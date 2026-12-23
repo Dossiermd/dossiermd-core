@@ -43,9 +43,10 @@ internal class KotlinDataAdapterFactory : TypeAdapterFactory {
         if (kotlinClass?.isData != true || kotlinClass.typeParameters.isNotEmpty()) return null
         val delegate = gson.getDelegateAdapter(this, type)
         val properties = properties(raw, kotlinClass)
+        val builder = Builder(raw, properties)
         // A class with an adapter of its own is read by it; only its answer is checked.
-        if (raw.isAnnotationPresent(JsonAdapter::class.java)) return Checked(raw, properties, delegate)
-        return Constructed(gson, raw, properties, delegate)
+        if (raw.isAnnotationPresent(JsonAdapter::class.java)) return Checked(properties, builder, delegate)
+        return Constructed(gson, properties, builder, delegate)
     }
 
     private class Property(val field: Field, val nullable: Boolean, val hasDefault: Boolean)
@@ -56,33 +57,8 @@ internal class KotlinDataAdapterFactory : TypeAdapterFactory {
             Property(field, it.type.isNullable, it.declaresDefaultValue)
         }
 
-    private class Checked<T>(
-        private val raw: Class<*>,
-        properties: List<Property>,
-        private val delegate: TypeAdapter<T>,
-    ) : TypeAdapter<T>() {
-        private val required = properties.filter { !it.nullable }
-
-        override fun write(out: JsonWriter, value: T) = delegate.write(out, value)
-
-        override fun read(input: JsonReader): T {
-            val value = delegate.read(input)
-            if (value != null) required.firstOrNull { it.field.get(value) == null }?.let { throw missing(raw, it) }
-            return value
-        }
-    }
-
-    private class Constructed<T>(
-        gson: Gson,
-        private val raw: Class<*>,
-        private val properties: List<Property>,
-        private val delegate: TypeAdapter<T>,
-    ) : TypeAdapter<T>() {
-        private val indexes = properties.withIndex()
-            .filter { !Modifier.isTransient(it.value.field.modifiers) }
-            .associate { (i, p) -> (p.field.getAnnotation(SerializedName::class.java)?.value ?: p.field.name) to i }
-        private val adapters = properties.map { gson.getAdapter(TypeToken.get(it.field.genericType)) }
-
+    /** Calls the primary constructor, with the declared default for each value that needs one. */
+    private class Builder(private val raw: Class<*>, private val properties: List<Property>) {
         // With any default, Kotlin compiles a second constructor that also takes one bit per
         // parameter ("use its default"), 32 to an Int, and a marker that is always null.
         private val masks = if (properties.any { it.hasDefault }) (properties.size + 31) / 32 else 0
@@ -90,6 +66,52 @@ internal class KotlinDataAdapterFactory : TypeAdapterFactory {
             *properties.map { it.field.type }.toTypedArray(),
             *(if (masks == 0) emptyArray() else Array<Class<*>>(masks) { Int::class.java } + DEFAULT_MARKER),
         ).apply { isAccessible = true }
+
+        /** [present] tells a null that was sent from a field that was left out. */
+        fun build(values: Array<Any?>, present: (Int) -> Boolean): Any {
+            val mask = IntArray(masks)
+            properties.forEachIndexed { i, property ->
+                if (values[i] != null || (property.nullable && (present(i) || !property.hasDefault))) return@forEachIndexed
+                if (!property.hasDefault) throw JsonParseException("${raw.simpleName}.${property.field.name} is missing")
+                mask[i / 32] = mask[i / 32] or (1 shl (i % 32))
+                // Ignored by the constructor, but a primitive parameter takes no null.
+                values[i] = java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(property.field.type, 1), 0)
+            }
+            return try {
+                if (masks == 0) constructor.newInstance(*values)
+                else constructor.newInstance(*values, *mask.toTypedArray(), null)
+            } catch (e: InvocationTargetException) {
+                throw JsonParseException("${raw.simpleName} could not be built", e.targetException)
+            }
+        }
+    }
+
+    private class Checked<T>(
+        private val properties: List<Property>,
+        private val builder: Builder,
+        private val delegate: TypeAdapter<T>,
+    ) : TypeAdapter<T>() {
+        override fun write(out: JsonWriter, value: T) = delegate.write(out, value)
+
+        @Suppress("UNCHECKED_CAST")
+        override fun read(input: JsonReader): T {
+            val value = delegate.read(input) ?: return null as T
+            val values = Array(properties.size) { properties[it].field.get(value) }
+            if (properties.indices.none { values[it] == null && !properties[it].nullable }) return value
+            return builder.build(values) { true } as T
+        }
+    }
+
+    private class Constructed<T>(
+        gson: Gson,
+        private val properties: List<Property>,
+        private val builder: Builder,
+        private val delegate: TypeAdapter<T>,
+    ) : TypeAdapter<T>() {
+        private val indexes = properties.withIndex()
+            .filter { !Modifier.isTransient(it.value.field.modifiers) }
+            .associate { (i, p) -> (p.field.getAnnotation(SerializedName::class.java)?.value ?: p.field.name) to i }
+        private val adapters = properties.map { gson.getAdapter(TypeToken.get(it.field.genericType)) }
 
         override fun write(out: JsonWriter, value: T) = delegate.write(out, value)
 
@@ -116,27 +138,11 @@ internal class KotlinDataAdapterFactory : TypeAdapterFactory {
             } catch (e: IllegalStateException) {
                 throw JsonSyntaxException(e)
             }
-            val mask = IntArray(masks)
-            properties.forEachIndexed { i, property ->
-                if (values[i] != null || (property.nullable && (present[i] || !property.hasDefault))) return@forEachIndexed
-                if (!property.hasDefault) throw missing(raw, property)
-                mask[i / 32] = mask[i / 32] or (1 shl (i % 32))
-                // Ignored by the constructor, but a primitive parameter takes no null.
-                values[i] = java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(property.field.type, 1), 0)
-            }
-            return try {
-                (if (masks == 0) constructor.newInstance(*values)
-                else constructor.newInstance(*values, *mask.toTypedArray(), null)) as T
-            } catch (e: InvocationTargetException) {
-                throw JsonParseException("${raw.simpleName} could not be built", e.targetException)
-            }
+            return builder.build(values) { present[it] } as T
         }
     }
 
     private companion object {
         val DEFAULT_MARKER: Class<*> = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
-
-        fun missing(raw: Class<*>, property: Property) =
-            JsonParseException("${raw.simpleName}.${property.field.name} is missing")
     }
 }

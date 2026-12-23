@@ -14,3 +14,7 @@
     <fields>;
     <init>(...);
 }
+
+# ML Kit (the barcode scanner) creates these by name. Its own rules keep the classes, but not the
+# constructors, and without them opening the scanner crashes.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

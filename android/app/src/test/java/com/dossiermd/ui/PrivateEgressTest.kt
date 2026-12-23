@@ -36,7 +36,7 @@ class PrivateEgressTest {
         val queue = vault.queue("u1")
         val capture = OfflineQueue.PendingWrite("capture-key-aaaa", "measurement", "f1", "measurements", "{}", 1)
         queue.enqueue(capture)
-        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A"), activeFamilyId = "f1", selfMemberId = "m1")
+        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A", units = emptyList()), activeFamilyId = "f1", selfMemberId = "m1")
         val credential = AtomicReference("existing-session")
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val server = MockWebServer().apply { start() }

@@ -651,14 +651,16 @@ data class Me(
     val onboarding: Map<String, String> = emptyMap(),
     // What the user wants from the app (welcome-wizard goal gate): a subset of condition / family /
     // documents / everyday in that fixed order. PATCH /me replaces the whole list. Null in a
-    // /me from an older server or a vault written before this field existed. Read it with `.orEmpty()` (iOS: @DefaultEmptyList).
+    // /me from an older server or a vault written before this field existed. Read it
+    // with `.orEmpty()` (iOS: @DefaultEmptyList).
     val goals: List<String>? = null,
     // When the user accepted the one-time "not medical advice" notice; null = not yet → gate.
     val disclaimer_acknowledged_at: String? = null,
     // Shared public-demo account (read-only server-side). Android has
     // no demo entry point yet — the field rides along for contract parity with web.
     val is_demo: Boolean = false,
-    val units: List<UnitDto> = emptyList(),
+    // No default: "no families" wipes this device's offline copy, so an answer without them is refused.
+    val units: List<UnitDto>,
     val email_status: String = "unchecked",
     val pending_email: String? = null,
     // Whether this instance really sends email (twin of web `email_configured`); an older server omits it.

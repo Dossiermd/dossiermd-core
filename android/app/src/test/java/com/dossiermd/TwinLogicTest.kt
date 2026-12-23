@@ -3953,7 +3953,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         flags: Map<String, Boolean> = emptyMap(),
         hidden: List<String> = emptyList(),
     ) = Session(
-        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden),
+        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden, units = emptyList()),
         activeFamilyId = "f1",
         selfMemberId = null,
         featureFlags = flags,

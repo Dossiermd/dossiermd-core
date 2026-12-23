@@ -171,7 +171,7 @@ class RecordExplanationInstrumentedTest {
         if (cacheLive) runBlocking { repo.readRecordExplanation(family, out.id) }
         if (reconnectSaved) { runBlocking { repo.readRecordExplanation(family, out.id) }; disconnected = true; OfflineState.markOffline(null) }
         if (saved) { runBlocking { repo.readRecordExplanation(family, out.id) }; server.shutdown(); stopped = true }
-        val session = Session(Me("user", "fixture@example.invalid", "Signed-in fixture"), family, "different-self", mapOf("record_explanations" to true), if (viewer) "viewer" else "member")
+        val session = Session(Me("user", "fixture@example.invalid", "Signed-in fixture", units = emptyList()), family, "different-self", mapOf("record_explanations" to true), if (viewer) "viewer" else "member")
         compose.setContent { DossierMDTheme(mode = ThemeMode.LIGHT) { RecordExplanation(repo, session, source) {} } }
     }
     @Test fun guidedReaderStartsCollapsedWithHonestBasicHeading() {

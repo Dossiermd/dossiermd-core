@@ -109,6 +109,18 @@ class AppGsonTest {
     }
 
     @Test
+    fun a_profile_without_its_families_is_refused_not_read_as_having_none() {
+        val me = """{"id":"u","email":"a@example.com","display_name":"A"}"""
+        assertEquals("Me.units is missing", assertThrows(JsonParseException::class.java) { read<Me>(me) }.message)
+    }
+
+    @Test
+    fun a_class_with_its_own_reader_still_gets_its_defaults() {
+        assertEquals("bearer", read<TokenPair>("""{"access_token":"a","refresh_token":"r"}""").token_type)
+        assertEquals("bearer", read<LoginResult>("""{"totp_required":true,"token_type":null}""").token_type)
+    }
+
+    @Test
     fun a_missing_lab_flag_or_reading_source_is_unknown_never_a_reassuring_value() {
         assertEquals("indeterminate", read<LabResultOut>("""{"id":"r","analyte":"potassium","value":6.9}""").flag)
         assertEquals("", read<MeasurementOut>(

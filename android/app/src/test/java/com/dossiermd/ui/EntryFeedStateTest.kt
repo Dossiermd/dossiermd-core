@@ -12,7 +12,7 @@ import java.time.ZoneId
 class EntryFeedStateTest {
     private val captured = "2026-09-07T23:45:00Z"
     private fun session(flags: Map<String, Boolean> = TEST_FEATURE_FLAGS) =
-        Session(Me("user", "me@example.com", "Me"), "family", "member", flags, flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
+        Session(Me("user", "me@example.com", "Me", units = emptyList()), "family", "member", flags, flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
     private fun queued(kind: String, body: String, key: String = kind,
         family: String = "family", path: String = kind, failureStatus: Int? = null) = OfflineQueue.PendingWrite(
         key, kind, family, path, body, Instant.parse(captured).toEpochMilli(), failureStatus)

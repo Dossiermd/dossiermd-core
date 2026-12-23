@@ -214,7 +214,7 @@ class MeasurementConsumersTest {
         val shown=measurementDailyForDisplay(decoded,"°F")!!
         assertEquals(98.6,shown.mean!!,1e-9); assertEquals("day",shown.grain); assertEquals(emptyList<String>(),shown.sources)
         val rows=glucose().dropLast(1)
-        val us=Me(id="u",email="a@example.com",display_name="A",country="US")
+        val us=Me(id="u",email="a@example.com",display_name="A",country="US", units = emptyList())
         val vital=widgetApiVitals(listOf(rows.last()),mapOf("blood_glucose" to rows),emptyMap(),us).single()
         assertEquals("mg/dL",vital.unit); assertEquals(12.0*18.0182,vital.latest!!,1e-6)
         assertEquals(5,vital.series.size); assertEquals(3.9*18.0182,vital.series.first(),1e-6)
@@ -227,7 +227,7 @@ class MeasurementConsumersTest {
     // Measurements screen uses — and judge them against a band resolved in that SAME unit (a
     // US glucose of 99 mg/dL is "Normal", never "High" against the canonical 3.9–7.8 mmol/L).
     @Test fun person_card_stories_trends_and_me_show_the_account_display_unit() {
-        val us=Me(id="u",email="a@example.com",display_name="A",country="US",unit_system="imperial")
+        val us=Me(id="u",email="a@example.com",display_name="A",country="US",unit_system="imperial", units = emptyList())
         val today=LocalDate.parse("2026-10-16")
         val weights=listOf(row("weight",70.0,i=0),row("weight",72.0,i=1))
         val lb={ kg: Double -> kg/0.45359237 }

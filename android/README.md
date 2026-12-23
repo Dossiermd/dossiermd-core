@@ -83,7 +83,7 @@ reaches. It does not rename anything. What the app reaches only by reflection mu
 `app/proguard-rules.pro` or `wear/proguard-rules.pro`; a missing rule compiles and passes every unit
 test, then fails on the phone. So after a change to those files, to `data/AppGson.kt`, or a new
 library that uses reflection, install the release APK and use it: sign in, open a person, log a
-reading, open a document. Crash reports need `app/build/outputs/mapping/release/mapping.txt` from the
+reading, open a document, scan a barcode. Crash reports need `app/build/outputs/mapping/release/mapping.txt` from the
 same build to give exact source lines (CI keeps it as `android-r8-mapping`).
 
 ## Dependency checksums

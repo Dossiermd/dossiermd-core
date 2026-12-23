@@ -377,7 +377,7 @@ class HubDataLayerTest {
                     else -> MockResponse().setResponseCode(404)
                 }
         }
-        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A"), activeFamilyId = "f1", selfMemberId = "m1", featureFlags = mapOf("condition_hubs" to true), flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
+        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A", units = emptyList()), activeFamilyId = "f1", selfMemberId = "m1", featureFlags = mapOf("condition_hubs" to true), flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
         VaultSync.refresh(api(server), v, session)
         assertNotNull(v.read("u1", "f1", VaultDatasets.hubList("m1")))
         assertNotNull(v.read("u1", "f1", VaultDatasets.hubLayout(virtualId)))

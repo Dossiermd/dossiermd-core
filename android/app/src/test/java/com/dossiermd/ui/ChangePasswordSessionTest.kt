@@ -112,7 +112,7 @@ class ChangePasswordSessionTest {
                     json(200, """{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}""")
                 "/me" ->
                     if (request.getHeader("Authorization") == "Bearer new-access") {
-                        json(200, """{"id":"user-1","email":"robert@example.com","display_name":"Robert Ellison"}""")
+                        json(200, """{"id":"user-1","email":"robert@example.com","display_name":"Robert Ellison","units":[]}""")
                     } else {
                         json(401, """{"detail":"session expired, please sign in again"}""")
                     }
