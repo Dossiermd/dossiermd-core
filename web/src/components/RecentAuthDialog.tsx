@@ -84,16 +84,20 @@ export function RecentAuthDialog({ open, description = RECENT_AUTH_DESCRIPTION, 
   } }}>
     {/* Tells a password manager which account this is, so it doesn't fill in another one's password. */}
     <input type="text" name="username" autoComplete="username" value={email ?? ""} readOnly hidden />
-    <Field label="Current password" htmlFor="recent-password">
-     <div className="relative">
-      <Input ref={input} id="recent-password" className="pr-10" type={visible ? "text" : "password"} autoComplete="current-password" aria-describedby="recent-auth-error" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy}/>
-      <button type="button" disabled={busy} onClick={() => setVisible(!visible)} aria-label={visible ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted-foreground hover:text-foreground">
-       {visible ? <EyeOff className="size-4"/> : <Eye className="size-4"/>}
-      </button>
+    <div>
+     <div className="space-y-4">
+      <Field label="Current password" htmlFor="recent-password">
+       <div className="relative">
+        <Input ref={input} id="recent-password" className="pr-10" type={visible ? "text" : "password"} autoComplete="current-password" aria-describedby="recent-auth-error" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy}/>
+        <button type="button" disabled={busy} onClick={() => setVisible(!visible)} aria-label={visible ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted-foreground hover:text-foreground">
+         {visible ? <EyeOff className="size-4"/> : <Eye className="size-4"/>}
+        </button>
+       </div>
+      </Field>
+      {factorRequired && <Field label="Authenticator or recovery code" htmlFor="recent-factor" hint={RECENT_AUTH_FACTOR}><Input id="recent-factor" autoComplete="one-time-code" value={factor} onChange={(e) => setFactor(e.target.value)} disabled={busy}/></Field>}
      </div>
-    </Field>
-    {factorRequired && <Field label="Authenticator or recovery code" htmlFor="recent-factor" hint={RECENT_AUTH_FACTOR}><Input id="recent-factor" autoComplete="one-time-code" value={factor} onChange={(e) => setFactor(e.target.value)} disabled={busy}/></Field>}
-    <div id="recent-auth-error" aria-live="polite" aria-atomic="true" className="text-sm text-destructive empty:!mt-0">{error}</div>
+     <div id="recent-auth-error" aria-live="polite" aria-atomic="true" className="text-sm text-destructive">{error && <p className="pt-2">{error}</p>}</div>
+    </div>
     {ownerShown && ownerFields}
     <div className="flex flex-col gap-2">
      <Button type="submit" variant={preferPasskey ? "outline" : "default"} disabled={busy || passwordDisabled || !password || (factorRequired && !factor)}>Confirm</Button>
