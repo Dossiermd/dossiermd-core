@@ -445,6 +445,7 @@ async def _queued_upload_harness(requests, observers, monkeypatch, pg_race=None)
     from app.models.feature_flag import FeatureFlag
     from app.services import parser_client
     from parser_runner.main import create_app
+    from tests.conftest import _client_transport
     from parser_runner.scheduler import Scheduler
     from tests.parser_runner_helpers import LocalContractRuntime
 
@@ -522,7 +523,7 @@ async def _queued_upload_harness(requests, observers, monkeypatch, pg_race=None)
     try:
         async with broker.router.lifespan_context(broker):
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
+                transport=_client_transport(), base_url="http://test"
             ) as client:
                 harness = PgUploadHarness(client, observers, monkeypatch)
                 harness.broker, harness.queue_arrived, harness.pg_race = broker, arrived, pg_race

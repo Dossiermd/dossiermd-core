@@ -55,7 +55,7 @@ _REAUTH_FORMS = {
 }
 # These still ask for the field, and an account whose password is never sent leaves it empty.
 _BLANK_PASSWORD = re.compile(
-    r"/auth/(2fa/enable|passkeys/.+)|/families/.*|/units.*|/family-claims.*"
+    r"/auth/(2fa/enable|passkeys/.+)|/families/.*|/units.*|/family-claims.*|/me/api-tokens"
 )
 _INVITE_STARTS = {"/auth/register-and-accept": "join", "/auth/register-and-graduate": "graduation"}
 

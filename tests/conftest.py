@@ -559,8 +559,9 @@ OLDER_SIGN_IN = {
 def _older_sign_in(request, monkeypatch):
     """Put a test listed in older_sign_in.txt back on the older password mode."""
     forget_devices()
+    file = request.path.relative_to(pathlib.Path(__file__).parent).as_posix()
     name = getattr(request.node, "originalname", None) or request.node.name
-    if OLDER_SIGN_IN.isdisjoint({request.path.name, f"{request.path.name}::{name}"}):
+    if OLDER_SIGN_IN.isdisjoint({file, f"{file}::{name}"}):
         return
     from app.config import get_settings
 
