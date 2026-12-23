@@ -68,6 +68,15 @@ export function contrast(foreground: string, background: string) {
   return Math.max(a, b) / Math.min(a, b);
 }
 
+/** Text on a surface, both Tailwind palette colours, with an optional translucent wash between. */
+export function hexContrast(ink: string, surface: string, wash = surface, alpha = 0) {
+  const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+  const under = channels(surface);
+  const a = rgbLuminance(channels(ink)) + 0.05;
+  const b = rgbLuminance(channels(wash).map((v, i) => v * alpha + under[i] * (1 - alpha))) + 0.05;
+  return Math.max(a, b) / Math.min(a, b);
+}
+
 // Compile the real utility classes too, so rendered shell/buttons test their actual pairs.
 const compiled = (await postcss([tailwindcss("./tailwind.config.js")])
   .process(stylesheet.toString(), { from: "src/index.css" })).root;

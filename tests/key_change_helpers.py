@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import select
 
 from app import db
+from app.models.feature_flag import FeatureFlag
 from app.security.envelope import wrap_key_to_xwing
 from app.security.grant_context import with_vault_bundle
 from app.security.opaque import wrap_recovery_v4
 from app.security.rotation import purge_rotation_blobs, rotate_tno_family_keys
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import xwing_keygen_derand
+from app.services.key_change import FLAG
 from tests.outward_helpers import Device
 
 PHRASE = "a new recovery phrase"
@@ -42,12 +46,13 @@ def new_keys(reg: dict, *others: dict, epoch: int = 2) -> tuple[dict, dict]:
         pub = xwing_keygen_derand(seed).public_key
         return signer.sign(f"dm-pv-sig-v3|{fid}|{epoch}|{slot}|".encode() + pub)
 
-    wraps: dict[uuid.UUID, tuple[bytes, bytes]] = {}
+    wraps: dict[uuid.UUID, tuple[bytes, bytes, bytes]] = {}
     for holder in (reg, *others):
         aad = f"fmk:v3:{fid}:{holder['user_id']}:{epoch}".encode()
         pub = xwing_keygen_derand(holder["user_xwing_seed"]).public_key
         wrapped = wrap_key_to_xwing(pub, raw, aad=aad)
         wraps[holder["user_id"]] = (
+            hashlib.sha256(pub).digest(),
             wrapped,
             signer.sign(b"dm-fmk-sig-v3|" + aad + b"|" + wrapped),
         )
@@ -69,7 +74,7 @@ async def change_keys(reg: dict, args: dict) -> int:
                 epoch = await rotate_tno_family_keys(session, reg["family_id"], **args)
                 await session.commit()
             except BaseException:
-                await session.rollback()  # also what deletes the files it had written
+                await session.rollback()
                 raise
         await purge_rotation_blobs(session)
     return epoch
@@ -83,3 +88,13 @@ class ChangedDevice(Device):
         if self.standard_only:
             full.dk_private = full.priv_vault_private_seed = None
         return full
+
+
+async def turn_on_key_changes() -> None:
+    async with db.SessionLocal() as session:
+        flag = await session.scalar(select(FeatureFlag).where(FeatureFlag.key == FLAG))
+        if flag is None:
+            session.add(FeatureFlag(key=FLAG, default_enabled=True, rules={}))
+        else:
+            flag.default_enabled = True
+        await session.commit()

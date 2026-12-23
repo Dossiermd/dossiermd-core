@@ -171,7 +171,7 @@ export function EditMeasurementDialog({
           </Field>
           {formError && <p id="ed-error" role="alert" className="text-sm text-destructive">{formError.message}</p>}
           {softPrompt && !formError && (
-            <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+            <p role="status" className="text-[13px] text-ochre">
               {softPrompt}
             </p>
           )}

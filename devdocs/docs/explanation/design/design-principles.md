@@ -45,7 +45,7 @@ second copy path. A fix to one of these reaches every persona at once.
 
 The same applies to family creation. A person who tracks only themselves and a six-person
 household run identical code: `create_unit` in
-[`app/services/units.py`](gh:app/services/units.py#L323) is the single path that makes any
+[`app/services/units.py`](gh:app/services/units.py#L330) is the single path that makes any
 family, and a solo account is a family of one. See
 [Families, people and logins](family-model.md).
 
