@@ -3,7 +3,7 @@ package com.dossiermd.operator
 import com.dossiermd.ui.theme.Tone
 
 // The words of the Security page. TWINS: admin/src/lib/secopsLabels.ts and the files under
-// admin/src/pages/security/ that hold the same names. SecurityLabelsTest reads both.
+// admin/src/pages/security/ that hold the same names. ConsoleLabelsTest reads both.
 
 internal val SEVERITY_LABEL = mapOf("critical" to "Critical", "high" to "High", "medium" to "Medium", "low" to "Low")
 internal val STATE_LABEL =

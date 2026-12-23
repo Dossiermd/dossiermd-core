@@ -32,6 +32,8 @@ data class AdminAccountOut(
     val email: String,
     val display_name: String,
     val role: String,
+    val is_active: Boolean,
+    val last_login_at: String?,
 )
 
 data class AdminStepUpOptionsRequest(val purpose: String, val target: String)
@@ -340,3 +342,87 @@ data class SecopsSecureAccountOut(
 )
 data class SecopsRevokeTokenRequest(val target: String, val alert_id: String?, val token_id: String)
 data class SecopsRevokeTokenOut(val revoked_at: String, val notice: String)
+
+data class AdminUserOut(
+    val id: String,
+    val email: String,
+    val display_name: String,
+    val is_active: Boolean,
+    val is_superuser: Boolean,
+    val email_verified: Boolean = true,
+    val erasure_pending: Boolean,
+    val created_at: String,
+)
+data class AdminUserUpdate(val is_active: Boolean)
+data class AdminEraseRequest(val reason: String)
+data class AdminEraseOut(val request_id: String, val ownerless_families: List<String> = emptyList())
+
+data class AdminOwnerlessFamilyOut(val family_id: String, val members: List<AdminOwnerCandidateOut>)
+data class AdminOwnerCandidateOut(
+    val membership_id: String,
+    val display_name: String,
+    val email: String,
+    val role: String,
+    val blocker: String?,
+)
+data class AdminOwnerAssignedOut(val family_id: String, val user_id: String)
+
+data class AdminErasureOut(
+    val id: String,
+    val request_id: String,
+    val scope: String,
+    val kind: String? = null,
+    val status: String,
+    val attempts: Int,
+    val accepted_at: String,
+    val last_error: String?,
+)
+
+data class FlagTargets(
+    val users: List<String> = emptyList(),
+    val families: List<String> = emptyList(),
+    val countries: List<String> = emptyList(),
+)
+data class FeatureFlagRules(val allow: FlagTargets = FlagTargets(), val deny: FlagTargets = FlagTargets())
+data class FeatureFlagOut(
+    val id: String,
+    val key: String,
+    val description: String,
+    val default_enabled: Boolean,
+    val rules: FeatureFlagRules,
+)
+data class FeatureFlagCreate(
+    val key: String,
+    val description: String,
+    val default_enabled: Boolean,
+    val rules: FeatureFlagRules,
+)
+data class FeatureFlagUpdate(
+    val description: String? = null,
+    val default_enabled: Boolean? = null,
+    val rules: FeatureFlagRules? = null,
+)
+data class IntegrationAdminOut(
+    val key: String,
+    val label: String,
+    val category: String,
+    val description: String,
+    val platforms: List<String>,
+    val provider: String? = null,
+    val available: Boolean,
+    val configured: Boolean,
+    val switched_off: Boolean,
+    val beta: Boolean,
+    val default_enabled: Boolean,
+    val rules: FeatureFlagRules,
+)
+data class IntegrationAdminUpdate(val default_enabled: Boolean? = null, val rules: FeatureFlagRules? = null)
+
+data class AdminAccountCreate(val email: String, val password: String, val display_name: String, val role: String)
+/** Only what is not null is sent, and changed. */
+data class AdminAccountUpdate(
+    val display_name: String? = null,
+    val role: String? = null,
+    val is_active: Boolean? = null,
+    val password: String? = null,
+)

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.WriteError
+import java.io.IOException
 import java.security.Signature
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -89,6 +90,9 @@ class StepUp(
                 mutate(receipt)
             } catch (e: HttpException) {
                 throw if (refusalCode(e) == "operator_step_up_required") PhoneException(STEP_UP_AGAIN) else e
+            } catch (e: IOException) {
+                // Sent, and the answer lost: it may have been made.
+                throw PhoneException(UNCONFIRMED)
             }
         }
     }
@@ -104,6 +108,8 @@ class StepUp(
     }
 }
 
+internal const val UNCONFIRMED =
+    "The connection was lost, so this change may have been made. Refresh this page before you try again."
 internal const val STEP_UP_AGAIN = "That confirmation can't be used any more. Try again."
 
 @Composable

@@ -5,6 +5,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Headers
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -67,6 +68,85 @@ interface ConsoleApi {
 
     @POST("admin/auth/password")
     suspend fun changePassword(@Body body: AdminPasswordChangeRequest, @Header(RECEIPT) receipt: String)
+
+    @GET("admin/users")
+    suspend fun users(@Query("q") q: String?): List<AdminUserOut>
+
+    @PATCH("admin/users/{user_id}")
+    suspend fun updateUser(
+        @Path("user_id") id: String,
+        @Body body: AdminUserUpdate,
+        @Header(RECEIPT) receipt: String,
+    ): AdminUserOut
+
+    @POST("admin/users/{user_id}/erase")
+    suspend fun eraseUser(
+        @Path("user_id") id: String,
+        @Body body: AdminEraseRequest,
+        @Header(RECEIPT) receipt: String,
+    ): AdminEraseOut
+
+    @GET("admin/ownerless-families")
+    suspend fun ownerlessFamilies(@Query("limit") limit: Int, @Query("offset") offset: Int): List<AdminOwnerlessFamilyOut>
+
+    @POST("admin/families/{family_id}/memberships/{membership_id}/owner")
+    suspend fun assignOwner(
+        @Path("family_id") familyId: String,
+        @Path("membership_id") membershipId: String,
+        @Header(RECEIPT) receipt: String,
+    ): AdminOwnerAssignedOut
+
+    @GET("admin/erasure-requests")
+    suspend fun erasures(@Query("status") status: String = "stuck"): List<AdminErasureOut>
+
+    @POST("admin/erasure-requests/{request_id}/retry")
+    suspend fun retryErasure(@Path("request_id") id: String, @Header(RECEIPT) receipt: String): AdminErasureOut
+
+    @GET("admin/admins")
+    suspend fun admins(): List<AdminAccountOut>
+
+    @POST("admin/admins")
+    suspend fun createAdmin(@Body body: AdminAccountCreate, @Header(RECEIPT) receipt: String): AdminAccountOut
+
+    @PATCH("admin/admins/{admin_id}")
+    suspend fun updateAdmin(
+        @Path("admin_id") id: String,
+        @Body body: AdminAccountUpdate,
+        @Header(RECEIPT) receipt: String,
+    ): AdminAccountOut
+
+    @DELETE("admin/admins/{admin_id}")
+    suspend fun deleteAdmin(@Path("admin_id") id: String, @Header(RECEIPT) receipt: String)
+
+    @POST("admin/admins/{admin_id}/factor-reset")
+    suspend fun resetAdminFactor(@Path("admin_id") id: String, @Header(RECEIPT) receipt: String)
+
+    @GET("admin/feature-flags")
+    suspend fun flags(): List<FeatureFlagOut>
+
+    @POST("admin/feature-flags")
+    suspend fun createFlag(@Body body: FeatureFlagCreate, @Header(RECEIPT) receipt: String): FeatureFlagOut
+
+    /** [receipt] only when who gets the flag changes. */
+    @PATCH("admin/feature-flags/{flag_id}")
+    suspend fun updateFlag(
+        @Path("flag_id") id: String,
+        @Body body: FeatureFlagUpdate,
+        @Header(RECEIPT) receipt: String?,
+    ): FeatureFlagOut
+
+    @DELETE("admin/feature-flags/{flag_id}")
+    suspend fun deleteFlag(@Path("flag_id") id: String, @Header(RECEIPT) receipt: String)
+
+    @GET("admin/integrations")
+    suspend fun integrations(): List<IntegrationAdminOut>
+
+    @PUT("admin/integrations/{key}")
+    suspend fun updateIntegration(
+        @Path("key") key: String,
+        @Body body: IntegrationAdminUpdate,
+        @Header(RECEIPT) receipt: String,
+    ): IntegrationAdminOut
 
     @GET("admin/audit")
     suspend fun audit(

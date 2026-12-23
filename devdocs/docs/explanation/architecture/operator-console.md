@@ -105,8 +105,8 @@ is queued for the worker rather than run in the request.
 ### The operator app
 
 [`android/operator/`](gh:android/operator/) is the console as an Android app. It is separate from the
-patient app, and it calls the same `/admin` routes as the console. So far it has the
-dashboard, **Security**, **Audit log** and **Your account**; the other pages follow. An operator pairs the phone from **Your account**, and
+patient app, and it calls the same `/admin` routes as the console. It has every page except
+**Observability**, **Email in** and **Data sources**, which follow. An operator pairs the phone from **Your account**, and
 the app then opens with a fingerprint
 ([ADR-0084](/adr/0084-operator-app-phone-keys)).
 [`OperatorModel`](gh:android/operator/src/main/java/com/dossiermd/operator/OperatorModel.kt#OperatorModel)

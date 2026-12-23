@@ -1,13 +1,11 @@
 package com.dossiermd.operator
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,20 +13,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso
-import androidx.test.core.app.ApplicationProvider
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
-import com.dossiermd.ui.theme.DossierMDTheme
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 private const val AT = "2026-12-23T10:00:00Z"
 private const val USER = "11111111-1111-4111-8111-111111111111"
@@ -37,19 +30,7 @@ private const val BLOCKS = """{"items":[{"id":"b","level":"network","label":"net
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
-class SecurityPageTest {
-    @get:Rule val compose = createComposeRule()
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val console = FakeConsole()
-    private val keys = FakeKeys()
-    private val store = PairedConsoleStore(context.getSharedPreferences("paired_console", Context.MODE_PRIVATE))
-    private var finger = FingerprintPrompt { signature, _, _ -> signature }
-
-    @After fun close() {
-        console.close()
-        assertEquals(emptyList<String>(), console.broken.toList())
-    }
-
+class SecurityPageTest : ConsolePageHarness() {
     private val summary = """"id":"a","rule_id":"r","title":"Many failed sign-ins","severity":"critical","category":"ato",
         "state":"open","mode":"live","entity_type":"account","entity_key":"$USER","entity_label":"account 11111111",
         "occurrences":3,"attack_id":"T1110","first_seen_at":"$AT","last_seen_at":"$AT","notify_state":"sent""""
@@ -57,7 +38,7 @@ class SecurityPageTest {
         "attack_url":"https://attack.mitre.org/","evidence":{"observed":12,"threshold":10,"window_seconds":600}}"""
 
     private fun openConsole(vararg answers: Pair<String, String>) {
-        console.answers += mapOf(
+        signIn(mapOf(
             "GET admin/secops/health" to health(critical = 1),
             "GET admin/secops/alerts" to """{"items":[{$summary}]}""",
             "GET admin/secops/alerts/a" to detail,
@@ -65,33 +46,11 @@ class SecurityPageTest {
             "GET admin/secops/entities/account/$USER" to """{"entity_type":"account","entity_key":"$USER",
                 "label":"account 11111111","account":{"user_id":"$USER","is_active":true,"totp_enabled":false}}""",
             *answers,
-        )
-        val paired = PairedConsole(console.origin, "ops@example.com", "id")
-        store.write(paired)
-        keys.create(paired.keyAlias)
-        val model = OperatorModel(store, keys)
-        compose.setContent { DossierMDTheme { OperatorApp(model) { signature, title, subtitle -> finger.release(signature, title, subtitle) } } }
-        compose.onNodeWithText("Unlock with fingerprint").performClick()
-        awaitText("7 / 9")
+        ))
     }
 
     private fun health(critical: Int) = """{"enabled":true,"generated_at":"$AT","tick_at":"$AT","tick_stale":false,
         "open_critical":$critical,"open_high":0}"""
-
-    private fun awaitText(text: String) = compose.waitUntil(10_000) {
-        ShadowLooper.idleMainLooper()
-        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    private fun await(condition: () -> Boolean) = compose.waitUntil(10_000) {
-        ShadowLooper.idleMainLooper()
-        condition()
-    }
-
-    private fun goTo(page: String) {
-        compose.onNodeWithContentDescription("Menu").performClick()
-        compose.onAllNodesWithText(page).onLast().performClick()
-    }
 
     private fun openAlert() {
         goTo("Security")
@@ -100,8 +59,6 @@ class SecurityPageTest {
         compose.onAllNodesWithText("Many failed sign-ins").onLast().performScrollTo().performClick()
         awaitText("Check the account.")
     }
-
-    private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
 
     @Test fun anOpenCriticalAlertIsSaidOnEveryPage() {
         openConsole()

@@ -11,10 +11,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GppMaybe
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Power
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -58,7 +63,12 @@ private const val HOME = "dashboard"
 private val PAGES = listOf(
     ConsolePage(HOME, "Dashboard", Icons.Outlined.Dashboard) { Dashboard(it) },
     ConsolePage("security", "Security", Icons.Outlined.GppMaybe, minRole = "admin") { SecurityPage(it) },
+    ConsolePage("users", "Patient users", Icons.Outlined.Group) { UsersPage(it) },
+    ConsolePage("erasures", "Erasures", Icons.Outlined.Delete, minRole = "admin") { ErasuresPage(it) },
+    ConsolePage("flags", "Feature flags", Icons.Outlined.Flag) { FlagsPage(it) },
+    ConsolePage("integrations", "Integrations", Icons.Outlined.Power) { IntegrationsPage(it) },
     ConsolePage("audit", "Audit log", Icons.Outlined.History) { AuditPage(it) },
+    ConsolePage("admins", "Admins", Icons.Outlined.AdminPanelSettings, minRole = "super_admin") { OperatorsPage(it) },
     ConsolePage("account", "Your account", Icons.Outlined.Person) { AccountPage(it) },
 )
 

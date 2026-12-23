@@ -58,7 +58,7 @@ class FakeConsole : Dispatcher() {
         if (request.method == "GET") {
             if (request.getHeader("Authorization") != "Bearer access-$generation") return refused(401, "token_invalid")
             return when (path) {
-                "admin/auth/me" -> json("""{"id":"1","email":"ops@example.com","display_name":"Ops","role":"$role"}""")
+                "admin/auth/me" -> json("""{"id":"1","email":"ops@example.com","display_name":"Ops","role":"$role","is_active":true}""")
                 "admin/auth/security-notices" -> json("""[{"id":"n","kind":"phone_added","created_at":"2026-12-23T10:00:00Z"}]""")
                 "admin/stats" -> json(
                     """{"users":9,"active_users":7,"members":1,"records":1,"documents":1,"storage_bytes":2048,
@@ -113,12 +113,13 @@ class FakeConsole : Dispatcher() {
         }
     }
 
-    /** A privileged change: signed in, with the one receipt made for it. */
+    /** A change: signed in, with the receipt of the confirmation just made, or none when none was. */
     private fun change(request: RecordedRequest, path: String): MockResponse {
         if (request.getHeader("Authorization") != "Bearer access-$generation") return refused(401, "token_invalid")
-        rule(path, "receipt") { receipt != null && request.getHeader("X-Operator-Step-Up") == receipt }
+        rule(path, "receipt") { request.getHeader("X-Operator-Step-Up") == receipt }
         receipt = null
         val answer = answers["${request.method} $path"] ?: return MockResponse().setResponseCode(404)
+        if (answer == LOST) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         return if (answer.isEmpty()) MockResponse().setResponseCode(204) else json(answer)
     }
 
@@ -141,6 +142,7 @@ class FakeConsole : Dispatcher() {
     ).setResponseCode(status)
 
     companion object {
+        const val LOST = "lost"
         const val PASSWORD = "correct horse"
         val CODE = "A".repeat(43)
     }
