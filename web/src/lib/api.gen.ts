@@ -20497,10 +20497,7 @@ export interface components {
         OpaqueLoginStartIn: {
             /** Attempt Grant */
             attempt_grant?: string | null;
-            /**
-             * Email
-             * Format: email
-             */
+            /** Email */
             email: string;
             /** Ke1 */
             ke1: string;
@@ -20627,10 +20624,7 @@ export interface components {
             country: string;
             /** Display Name */
             display_name: string;
-            /**
-             * Email
-             * Format: email
-             */
+            /** Email */
             email: string;
             /** Family Name */
             family_name: string;

@@ -1028,3 +1028,10 @@ async def test_an_address_that_is_not_an_email_is_a_bad_request_not_a_crash(clie
         },
     )
     assert (login.status_code, register.status_code) == (422, 422)
+
+
+async def test_a_punycode_address_keeps_its_spelling_through_sign_up_and_sign_in(client):
+    email, password = "ann@xn--bcher-kva.com", "Punycode-Password-1!"
+    await _opaque_register_helper(client, email=email, password=password)
+    code, _, _ = await _opaque_login_helper(client, email=email, password=password)
+    assert code == 200

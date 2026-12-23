@@ -29255,7 +29255,8 @@
             "title": "Attempt Grant"
           },
           "email": {
-            "format": "email",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email",
             "type": "string"
           },
@@ -29619,7 +29620,8 @@
             "type": "string"
           },
           "email": {
-            "format": "email",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email",
             "type": "string"
           },

@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -24,7 +24,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -432,10 +440,20 @@ class VaultEpochOut(BaseModel):
     pub_recovery: str | None = None
 
 
+def _is_an_email(value: str) -> str:
+    TypeAdapter(NormalizedEmail).validate_python(value.strip())
+    return value
+
+
+# Checked but not rewritten: the device binds its credential to the address as typed, and
+# ``NormalizedEmail`` would turn a punycode domain into its Unicode spelling.
+SubmittedEmail = Annotated[str, Field(min_length=3, max_length=320), AfterValidator(_is_an_email)]
+
+
 class OpaqueRegisterStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: NormalizedEmail
+    email: SubmittedEmail
     blinded_element: str = Field(max_length=128)  # base64url of 33B P-256 point
     display_name: str = Field(min_length=1, max_length=120)
     family_name: str = Field(min_length=1, max_length=120)
@@ -491,7 +509,7 @@ class OpaqueRegisterFinishIn(BaseModel):
 class OpaqueLoginStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
-    email: NormalizedEmail
+    email: SubmittedEmail
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
 
 
@@ -697,7 +715,7 @@ async def opaque_register_start(
     if req.setup_token is None:
         require_open_signup()
     validate_account_acceptance(req.acceptance)
-    email = req.email
+    email = req.email.strip().lower()
     verify_first = ev.verification_enabled()
     reservation = None
     setup_digest = None
@@ -1063,7 +1081,7 @@ async def opaque_login_start(
     A mailed code's grant admits one attempt past the account's wait, charged like any other;
     the ceremony carries that admission to ``/opaque/login/finish``."""
     ke1 = _decode_b64_exact(req.ke1, 98, "ke1")
-    email = req.email
+    email = req.email.strip().lower()
     owner: auth_links.OwnerAttempt | None = None
     if req.attempt_grant is not None and req.preauth_nonce is not None:
         _, owner = await auth_api.claim_signin_grant(
