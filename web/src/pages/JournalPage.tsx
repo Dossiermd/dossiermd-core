@@ -315,7 +315,7 @@ export function JournalPage() {
       }
     },
     onSuccess: () => setConfirmDel(null),
-    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }); },
+    onSettled: (_done, error) => { if (deleteLanded(error) || isJournalConflict(error)) void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }); },
   });
 
   const logged = useMemo(

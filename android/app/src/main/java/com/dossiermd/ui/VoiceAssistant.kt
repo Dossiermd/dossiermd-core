@@ -439,7 +439,7 @@ private fun VoiceAssistantContent(
                         repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody())
                     } catch (refused: retrofit2.HttpException) {
                         // The whole batch was refused and no receipt was spent.
-                        if (httpDetailCode(refused) == JOURNAL_UNREADABLE_CODE) throw LocalWriteRefusal(VOICE_JOURNAL_DAY_UNREAD)
+                        if (httpDetailCode(refused) == JOURNAL_UNREADABLE_CODE) throw LocalWriteRefusal(JournalUnreadableCopy.REFUSED)
                         if (isJournalConflict(refused)) throw LocalWriteRefusal(VOICE_JOURNAL_DAY_CHANGED)
                         throw refused
                     }
@@ -475,6 +475,9 @@ private fun VoiceAssistantContent(
                 throw cancelled
             } catch (locked: JournalKeyLockedException) {
                 error = locked.message
+                null
+            } catch (unreadable: LocalWriteRefusal) {
+                error = unreadable.message
                 null
             } catch (_: Exception) {
                 // The day could not be read or opened: sending the note alone would replace it.

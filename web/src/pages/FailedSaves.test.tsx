@@ -291,6 +291,19 @@ describe("delete confirmations", () => {
     expect(await within(dialog).findByText(/sealed with the author's journal key/)).toBeTruthy();
   });
 
+  it("keeping the newer journal entry after a refused delete reads the page again", async () => {
+    const row = (text: string, updated_at: string) => ({ id: "j1", member_id: "m", entry_date: DAY, text, mood: null, tags: [], record_ids: [], updated_at });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row("What I saw", "r1")] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    const qc = mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
+    list.mockResolvedValue([row("Written on the laptop", "r2")] as never);
+    fireEvent.click(dialog().getByRole("button", { name: /^Delete/ }));
+    await waitFor(() => expect(dialog().getByText(/Written on the laptop/)).toBeTruthy());
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["journal", "f", "m"] });
+  });
+
   it("a journal entry that is already gone says so", async () => {
     const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([
       { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Old", mood: 3, tags: [], record_ids: [], updated_at: "r1" },
