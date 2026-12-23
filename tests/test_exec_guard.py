@@ -369,15 +369,6 @@ async def test_the_worker_installs_the_hook_once(monkeypatch):
     assert roles == ["worker"]
 
 
-async def test_the_authority_repair_worker_installs_the_hook_once(monkeypatch):
-    from app.worker import main as worker
-
-    roles = []
-    monkeypatch.setattr(exec_guard, "install", roles.append)
-    await worker.on_authority_repair_startup({})
-    assert roles == ["worker"]
-
-
 # --- The wider tripwire --------------------------------
 
 WIDE = exec_guard.WIDE_MARKER

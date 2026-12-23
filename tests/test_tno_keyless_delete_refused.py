@@ -163,7 +163,6 @@ SWEEP = [
         ("Supplement", "supplement_id"),
     ),
     ("TreatmentCycle", "/treatment-cycles/{id}", None),
-    ("DailyCheckin", "/daily-checkins/{id}", None),
     ("StandTest", "/stand-tests/{id}", None),
     # Found by the route walk below: six more DELETEs that removed an
     # encrypted row (or, for the reminders, the encrypted calendar series) without keys.

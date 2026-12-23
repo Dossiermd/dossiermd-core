@@ -154,11 +154,6 @@ async def _request(session, family_id, member_id=None):
     )
 
 
-# A person purge marks the family's condition-catalog repair pending, which
-# locks its repair-state row: one more target lock than the blob work alone.
-CATALOG_REPAIR_LOCK = 1
-
-
 def _assert_crypto_bookkeeping(session, *, family_id=None, target_locks=0):
     # Crypto preparation keeps lock ownership in Session.info until the root
     # transaction ends. Blob cleanup remains wholly in durable outbox rows.
@@ -214,7 +209,7 @@ async def test_person_sweep_records_only_departing_person_blob_receipts(blob_ses
     _assert_crypto_bookkeeping(
         session,
         family_id=family_id,
-        target_locks=(5 if stays == "nothing" else 3) + CATALOG_REPAIR_LOCK,
+        target_locks=5 if stays == "nothing" else 3,
     )
 
 
@@ -269,7 +264,7 @@ async def test_person_sweep_records_only_member_linked_export_artifacts(blob_ses
             ("fs", "family-export"),
         ]
     )
-    _assert_crypto_bookkeeping(session, family_id=family_id, target_locks=3 + CATALOG_REPAIR_LOCK)
+    _assert_crypto_bookkeeping(session, family_id=family_id, target_locks=3)
 
 
 @pytest.mark.asyncio
@@ -530,7 +525,7 @@ async def test_person_sweep_removes_member_export_and_retains_photo(blob_session
     assert counts["workout_sessions"] == 1
     assert counts["meal_photos"] == 4
     assert counts["export_jobs"] == 1
-    _assert_crypto_bookkeeping(session, family_id=family_id, target_locks=3 + CATALOG_REPAIR_LOCK)
+    _assert_crypto_bookkeeping(session, family_id=family_id, target_locks=3)
     assert (await session.execute(select(ExportJob.artifact_ref))).first() is None
     photo = (
         await session.execute(

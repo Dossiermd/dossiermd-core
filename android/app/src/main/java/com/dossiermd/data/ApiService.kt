@@ -1821,15 +1821,6 @@ interface ApiService {
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
 
-    @POST("families/{familyId}/records/{recordId}/repair-catalog")
-    suspend fun repairCatalogRecord(
-        @Path("familyId") familyId: String,
-        @Path("recordId") recordId: String,
-    ): RecordOut
-
-    @GET("families/{familyId}/catalog-repair")
-    suspend fun catalogRepairStatus(@Path("familyId") familyId: String): CatalogRepairStatusOut
-
     @PATCH("families/{familyId}/records/{recordId}")
     suspend fun updateRecord(
         @Path("familyId") familyId: String,

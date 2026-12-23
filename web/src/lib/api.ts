@@ -2512,10 +2512,6 @@ export const api = {
     }),
   getRecord: (familyId: string, recordId: string) =>
     request<MedicalRecord>(`/families/${seg(familyId)}/records/${seg(recordId)}`),
-  repairCatalogRecord: (familyId: string, recordId: string) =>
-    request<MedicalRecord>(`/families/${seg(familyId)}/records/${seg(recordId)}/repair-catalog`, { method: "POST" }),
-  catalogRepairStatus: (familyId: string) =>
-    request<Schemas["CatalogRepairStatusOut"]>(`/families/${seg(familyId)}/catalog-repair`),
   updateRecord: (
     familyId: string,
     recordId: string,

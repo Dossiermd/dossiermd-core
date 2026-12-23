@@ -71,27 +71,6 @@
   },
   {
     "path": "app/api/admin.py",
-    "function": "admin_reindex_family",
-    "action": "AuditAction.rag_index",
-    "arguments": {
-      "resource": "str(family.id)",
-      "reason": "f\"operator reindex (full={full})\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/api/admin.py",
-    "function": "admin_run_compaction",
-    "action": "AuditAction.admin_measurement_compaction",
-    "arguments": {
-      "reason": "f\"mode={mode}\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/api/admin.py",
     "function": "create_admin",
     "action": "AuditAction.admin_account_create",
     "arguments": {
@@ -1622,16 +1601,6 @@
   },
   {
     "path": "app/api/triggers.py",
-    "function": "delete_checkin",
-    "action": "AuditAction.checkin_delete",
-    "arguments": {
-      "resource": "str(checkin_id)"
-    },
-    "argument_class": "dynamic",
-    "classification": "I"
-  },
-  {
-    "path": "app/api/triggers.py",
     "function": "list_stand_tests",
     "action": "AuditAction.stand_test_read",
     "arguments": {},
@@ -1846,10 +1815,10 @@
     "function": "apply_validated_backup",
     "action": "AuditAction.backup_restore",
     "arguments": {
-      "details": "AuditDetails(count=catalog_changed)"
+      "reason": "\"Restored backup\""
     },
-    "argument_class": "dynamic",
-    "classification": "D"
+    "argument_class": "fixed",
+    "classification": "F"
   },
   {
     "path": "app/backup/archive.py",
@@ -2320,54 +2289,11 @@
     "classification": "I"
   },
   {
-    "path": "app/services/condition_catalog_repair.py",
-    "function": "apply_catalog_record_repair",
-    "action": "AuditAction.record_update",
-    "arguments": {
-      "resource": "str(record.id)",
-      "reason": "TREE_NUT_RULE_VERSION"
-    },
-    "argument_class": "forwarded",
-    "classification": "F"
-  },
-  {
-    "path": "app/services/condition_catalog_repair.py",
-    "function": "repair_condition_catalog_batch",
-    "action": "AuditAction.record_update",
-    "arguments": {
-      "resource": "resource"
-    },
-    "argument_class": "forwarded",
-    "classification": "I"
-  },
-  {
     "path": "app/services/connection_authority.py",
     "function": "request_bridge",
     "action": "action",
     "arguments": {
       "resource": "str(resource)"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/connection_authority.py",
-    "function": "invalidate_connection",
-    "action": "AuditAction.connection_revoke",
-    "arguments": {
-      "resource": "str(conn.id)",
-      "reason": "\"unproved legacy consent\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/connection_authority.py",
-    "function": "invalidate_link",
-    "action": "AuditAction.link_remove",
-    "arguments": {
-      "resource": "str(link.id)",
-      "reason": "\"unproved legacy consent\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -3563,28 +3489,6 @@
     "arguments": {},
     "argument_class": "identity",
     "classification": "I"
-  },
-  {
-    "path": "app/services/sleep_semantics_repair.py",
-    "function": "repair_sleep_semantics_batch",
-    "action": "AuditAction.sleep_semantics_repair",
-    "arguments": {
-      "resource": "f\"{REPAIR_KEY}:v{REPAIR_VERSION}:scanned={len(rows)}:processed={processed}\"",
-      "reason": "\"batch committed\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/sleep_semantics_repair.py",
-    "function": "repair_sleep_semantics_batch",
-    "action": "AuditAction.sleep_semantics_repair",
-    "arguments": {
-      "resource": "resource",
-      "reason": "\"integrity failure\" if integrity else \"batch interrupted\""
-    },
-    "argument_class": "forwarded",
-    "classification": "D"
   },
   {
     "path": "app/services/stand_test.py",

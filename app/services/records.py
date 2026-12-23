@@ -375,9 +375,6 @@ async def create_record(
         family_id=family_id,
         resource=str(record.id),
     )
-    from app.services.condition_catalog_repair import mark_catalog_repair_pending
-
-    await mark_catalog_repair_pending(session, family_id)
     return record
 
 
@@ -477,10 +474,6 @@ async def update_record(
                 raise condition_exists_error(existing)
 
         # Validation is complete: apply.
-        catalog_changed = any(
-            key in scalar_changes and scalar_changes[key] != getattr(record, key)
-            for key in ("record_type", "exclude_from_processing", "code_system")
-        )
         privacy_flipped = "exclude_from_processing" in scalar_changes and bool(
             scalar_changes["exclude_from_processing"]
         ) != bool(record.exclude_from_processing)
@@ -508,10 +501,6 @@ async def update_record(
         from app.services.record_explanations.lifecycle import invalidate_source
 
         await invalidate_source(session, family_id, SourceRef(kind="record", id=record.id))
-    if catalog_changed or title != previous_title or "concept" in content:
-        from app.services.condition_catalog_repair import mark_catalog_repair_pending
-
-        await mark_catalog_repair_pending(session, family_id)
     # One exact change signal for the incremental RAG reindex (its chunks snapshot
     # content_version); a no-op or replayed save does not bump it.
     if changed:
@@ -546,7 +535,6 @@ def _decrypted_out(cipher: FamilyCipher, record: MedicalRecord) -> RecordOut:
         code=code,
         code_display=code_display,
         details=decrypt_details(cipher, record),
-        include_catalog_repair_status=True,
     )
 
 
@@ -637,7 +625,7 @@ def write_record_content(
     """Encrypt only the supplied title/body/concept/details that actually differ, under the
     record's own per-column AAD (``record:<id>|<column>``); untouched ciphertext stays
     byte-identical. Returns whether anything changed. No commit, audit or version bump:
-    callers own those (the catalogue repair calls this for its concept-only correction)."""
+    callers own those."""
     assignments: dict[str, bytes | None] = {}
     priv = bool(record.exclude_from_processing)
     for key in ("title", "body", "concept", "details"):
@@ -781,7 +769,7 @@ def decrypt_concept(cipher: FamilyCipher, record: MedicalRecord) -> tuple[str | 
 
 
 def decrypt_concept_payload(cipher: FamilyCipher, record: MedicalRecord) -> dict[str, Any]:
-    """Decode once in the shared core; repair retains unknown concept fields."""
+    """Decode once in the shared core."""
     if not record.concept_ciphertext:
         return {}
     return cast(
@@ -812,11 +800,8 @@ def record_out(
     code: str | None = None,
     code_display: str | None = None,
     details: dict[str, str] | None = None,
-    include_catalog_repair_status: bool = False,
 ) -> RecordOut:
-    from app.services.condition_catalog_repair import catalog_repair_decision
-
-    # A pre-repair or restored row may still hold a system outside the taxonomy: it reads
+    # An old or restored row may still hold a system outside the taxonomy: it reads
     # as uncoded (the display stays), never as an error.
     system = normalise_record_code_system(record.code_system)
     if system is None:
@@ -836,24 +821,12 @@ def record_out(
         code_display=code_display,
         details=details,
         **onset_fields(details),
-        catalog_repair_status=(
-            catalog_repair_decision(
-                record_type=record.record_type,
-                title=title,
-                code_system=system,
-                code=code,
-                code_display=code_display,
-            )
-            if include_catalog_repair_status
-            else None
-        ),
     )
 
 
 async def delete_record(session: AsyncSession, row: MedicalRecord) -> frozenset[uuid.UUID]:
     """Retain linked-event privacy and remove explanations in the delete transaction."""
     from app.schemas.record_explanations import SourceRef
-    from app.services.condition_catalog_repair import mark_catalog_repair_pending
     from app.services.private_egress import lock_source_egress_families
     from app.services.record_explanations.lifecycle import invalidate_source
 
@@ -871,6 +844,5 @@ async def delete_record(session: AsyncSession, row: MedicalRecord) -> frozenset[
     )
     await invalidate_source(session, row.family_id, SourceRef(kind="record", id=row.id))
     await session.delete(row)
-    await mark_catalog_repair_pending(session, row.family_id)
 
     return affected

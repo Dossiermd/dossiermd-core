@@ -19,7 +19,7 @@ from __future__ import annotations
 import enum
 import uuid
 
-from sqlalchemy import Enum, ForeignKey, Index, LargeBinary, text
+from sqlalchemy import Enum, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -83,18 +83,13 @@ class MemberLink(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("family_members.id", ondelete="SET NULL"), default=None
     )
 
-    # The families' identity link survives its creator's login closure, like confirmation history.
-    proposed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), default=None
-    )
+    # The families' identity link survives the confirmer's login closure.
     confirmed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
     status: Mapped[LinkStatus] = mapped_column(
         Enum(LinkStatus), default=LinkStatus.pending, index=True
     )
-    # Optional cross-unit label sealed to b_family_id's Pub_Vault X-Wing key on TNO v3 vaults.
-    shared_label_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
 
     def other_family(self, family_id: uuid.UUID) -> uuid.UUID:
         return self.b_family_id if family_id == self.a_family_id else self.a_family_id

@@ -49,7 +49,7 @@ cannot read another's rows by guessing identifiers.
 ## Invitations
 
 An owner or admin invites a new login by email ([`app/services/invitations.py`](gh:app/services/invitations.py),
-[`app/api/units.py`](gh:app/api/units.py#L629-L639)).
+[`app/api/units.py`](gh:app/api/units.py#L623-L633)).
 
 - The invitation token is random, returned once to the inviter, and stored only as a hash. The
   mailed link carries it in the URL fragment (`/accept-invite#token=…`), so it never appears in a
@@ -64,7 +64,7 @@ An owner or admin invites a new login by email ([`app/services/invitations.py`](
   the new login's email address is verified. On a server with email verification turned off,
   every address counts as verified. A leaked invitation therefore cannot hand a stranger control
   of the family. An admin who raises an existing login to `admin` also only creates a pending
-  role ([`update_membership`](gh:app/api/units.py#L1026-L1094)).
+  role ([`update_membership`](gh:app/api/units.py#L1001-L1069)).
 - An admin can manage invitations for any role except `owner`; only an owner can invite or revoke
   an owner.
 - Accepting an invitation as a new account needs a separate code or link mailed to the invited
@@ -137,9 +137,6 @@ Opening a link is not using it. The handle stores only ids and hashes, lasts at 
 current state, so a revocation takes effect on the next request even if the recipient already
 holds a handle. Handles are never written to a backup or archive.
 
-Older document, report and intake link formats that put the token in the path are retired: they
-answer a fixed `410` and read nothing ([`app/api/public.py`](gh:app/api/public.py)).
-
 ### Expiry, revocation and refusals
 
 - A document, report or intake link lasts 14 days unless the creator picks otherwise, and at most
@@ -155,7 +152,7 @@ answer a fixed `410` and read nothing ([`app/api/public.py`](gh:app/api/public.p
   is still being scanned.
 - Opening links is rate limited per network before any lookup, and each known link has its own
   budget of reads and password attempts (12 password guesses a minute), which bounds guessing at a
-  link's password ([`_share_password_gate`](gh:app/api/public.py#L90-L116)).
+  link's password ([`_share_password_gate`](gh:app/api/public.py#L85-L111)).
 
 ### What a link holder sees
 
@@ -225,7 +222,7 @@ medication or supplement are titled "Medication reminder" or "Supplement reminde
 The single exception is an emergency release. In a family with a server-held key it is an ordinary report link, minted without a
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
-([`resolve_request`](gh:app/services/breakglass.py#L522-L532),
+([`resolve_request`](gh:app/services/breakglass.py#L521-L531),
 [`report_share.py`](gh:app/services/report_share.py#L924-L934)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
@@ -235,8 +232,8 @@ grant with no window releases on the grantee's next check
 than its grant now allows: editing a grant to take out a section, or to turn `include_private`
 off, revokes a live link that went beyond the new terms, and a lost link is reissued only when
 its scope still fits them, with the original expiry
-([`link_exceeds`](gh:app/services/breakglass.py#L584-L592),
-[`end_links_beyond_terms`](gh:app/services/breakglass.py#L617-L651)). Adding sections or changing
+([`link_exceeds`](gh:app/services/breakglass.py#L583-L591),
+[`end_links_beyond_terms`](gh:app/services/breakglass.py#L616-L650)). Adding sections or changing
 the veto window leaves a live link alone. Which egress paths honour Tier 2 is
 listed in full in the [data tier reference](../../reference/data-tiers.md).
 

@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1952), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1782), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -47,9 +47,9 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | [Operator accounts](#operator-accounts) | `create-admin`, `issue-admin-enrollment`, `reset-admin-factor`, `invalidate-operator-auth`, `grant-admin` |
 | [Security operations](#security-operations) | `secops status`, `secops test-alert`, `secops block`, `secops unblock`, `secops secure-account`, `secops revoke-token`, `secops subject-report`, `secops after-restore` |
 | [Catalogues](#catalogues) | `import-off`, `import-usda`, `import-icd10`, `import-snomed`, `import-loinc`, `import-dsld` |
-| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
+| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-shared-parents`, `rescan` |
 | [Email in](#email-in) | `ingest-mail` |
-| [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs`, `repair-authority` |
+| [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs` |
 
 ## Setting up a server
 
@@ -557,22 +557,6 @@ python -m app.cli backfill-rollups [--family <family id>] [--since YYYY-MM-DD] [
 
 Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family and whether its rollups are now `complete`. Exits `1` when any family's are not, because a reading could not be read, the family was busy or `--since` skipped older days.
 
-### `backfill-sleep-semantics`
-
-```bash
-python -m app.cli backfill-sleep-semantics [--family <family id>] [--batch-size <1-500>]
-```
-
-Repairs the provenance of sleep entries written by older releases. Resumable. Prints one JSON line per family; a failed family prints `{"family", "error": "sleep_semantics_repair_failed"}`.
-
-### `backfill-condition-catalog`
-
-```bash
-python -m app.cli backfill-condition-catalog [--family <family id>] [--batch-size <1-200>] [--status-only]
-```
-
-Repairs the catalogue coding of older records where the match is exact, and keeps unresolved records as they are. `--status-only` prints the counts without repairing. Exits `1` on failure, a busy family or incomplete counts, and `2` when unresolved records remain.
-
 ### `backfill-shared-parents`
 
 ```bash
@@ -588,14 +572,6 @@ python -m app.cli rescan (--family <family id> | --all)
 ```
 
 Queues every stored file with scan state `not_scanned` for a malware scan. Those files become `pending`, and cannot be downloaded until the worker scans them. Prints `{"family", "queued"}`. If some files were busy, it adds `"complete": false` and exits `2`; run it again.
-
-### `repair-audit-log`
-
-```bash
-python -m app.cli repair-audit-log [--batch-size <1-500>] [--max-batches <1-10>] [--status]
-```
-
-Minimises legacy audit rows in bounded batches (default 500 rows, at most 10 batches per run), with a checkpoint so it resumes. `--status` prints the checkpoint and the pending count. Prints `status` (`progress`, `complete` or `busy`), `processed` and the cursor. Exits `2` when busy and `1` on failure.
 
 ## Email in
 
@@ -614,12 +590,11 @@ Feeds one raw email into Email in, for example from a mail server's pipe transpo
 
 ## Upgrade maintenance
 
-These two commands are steps in specific release upgrades, run with ingress closed. Run them only when a release's upgrade notes say so.
+This command is a step in a specific release upgrade, run with ingress closed. Run it only when a release's upgrade notes say so.
 
 | Command | Flags | Does |
 | --- | --- | --- |
 | `expire-invite-proofs` | `[--batch <1-500>]` (default 500) | Expires pending invitation proofs in batches. Prints the total |
-| `repair-authority` | `--phase actors\|bridges\|assistant`, `[--batch-size <1-500>]` (default 500) | Repairs authority records written by older releases, one phase at a time. Prints `state`, `stage`, `scanned`, `invalidated` and `busy`; exits `1` unless the phase completes |
 
 ## Related pages
 
