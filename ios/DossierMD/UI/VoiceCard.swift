@@ -690,7 +690,8 @@ struct JournalDayUnread: Error {}
 /// (`voiceJournalSealAuthor`) and `entryDays` the day each row lands on. For each such row the
 /// day's entry is read LIVE (`dayEntry`) and opened, so the sealed request carries the day's whole
 /// prose (`sealedJournal`); two notes for one day build on each other. A missing key throws
-/// `JournalKeyLocked`; a day that cannot be read or opened throws `JournalDayUnread`. Either way
+/// `JournalKeyLocked`; a day that cannot be read or opened throws `JournalDayUnread`, or
+/// `LocalWriteRefusal` when trying again can't help. Either way
 /// nothing is sent, and rows with nothing to seal pass through untouched (a mood-only row keeps
 /// the day's prose on the server).
 /// TWIN: Android ui/VoiceCard.kt `sealDictatedNotes` ↔ web lib/api.ts `sealVoiceJournalAction`.
@@ -728,7 +729,9 @@ func sealDictatedNotes(
             }
             let entry = read.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
             // Still sealed after opening: this device cannot read it, so it must not replace it.
-            if let entry, entry.isLocked || entry.unreadable != nil { throw JournalDayUnread() }
+            if let entry, entry.isLocked { throw JournalDayUnread() }
+            // It can't be opened, so it reads as empty: the note would replace it unseen.
+            if entry?.unreadable != nil { throw LocalWriteRefusal(message: JournalUnreadableCopy.REFUSED) }
             before = (text: entry?.text ?? "", entryId: entry?.id, revision: entry?.updated_at)
         }
         held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), entryId: before.entryId, revision: before.revision)

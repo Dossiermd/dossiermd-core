@@ -611,7 +611,7 @@ internal class JournalDayUnreadException : IllegalStateException(VOICE_JOURNAL_D
  * day's entry is read LIVE ([dayEntry]) and opened, so the sealed request carries the day's whole
  * prose ([sealedJournal]); two notes for one day build on each other. A missing key throws
  * [JournalKeyLockedException]; a day that cannot be read or opened throws
- * [JournalDayUnreadException]. Either way nothing is sent, and rows with nothing to seal pass
+ * [JournalDayUnreadException], or [LocalWriteRefusal] when trying again can't help. Either way nothing is sent, and rows with nothing to seal pass
  * through untouched. TWIN: iOS UI/VoiceCard.swift ↔ web lib/api.ts `sealVoiceJournalAction`.
  */
 internal suspend fun sealDictatedNotes(
@@ -640,7 +640,7 @@ internal suspend fun sealDictatedNotes(
             }
             val entry = read?.let { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = familyId) }
             // It can't be opened, so it reads as empty: the note would replace it unseen.
-            if (entry?.unreadable != null) throw JournalDayUnreadException()
+            if (entry?.unreadable != null) throw LocalWriteRefusal(JournalUnreadableCopy.REFUSED)
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if (entry != null && entry.text.isEmpty() && !entry.encrypted_text.isNullOrBlank()) throw JournalDayUnreadException()
             Triple(entry?.text.orEmpty(), entry?.id, entry?.updated_at)

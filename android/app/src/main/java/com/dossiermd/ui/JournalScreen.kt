@@ -1001,7 +1001,12 @@ fun JournalScreen(
             error = deleteWrite.error,
             confirmEnabled = !entry.keyMissing,
             extraContent = if (deleteChanged) ({ Column { SavedEntrySummary(entry) { recordName(it) } } }) else null,
-            onDismiss = { if (!deleteWrite.busy) toDelete = null },
+            onDismiss = {
+                if (!deleteWrite.busy) {
+                    toDelete = null
+                    if (deleteChanged) refresh++ // the newer entry stays: show it in the list too
+                }
+            },
             onConfirm = {
                 deleteWrite.run("Could not delete entry.",
                     write = {

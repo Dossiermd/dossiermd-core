@@ -239,6 +239,22 @@ class JournalConflictTest {
         until { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun keepingTheNewerEntryAfterARefusedDeleteShowsItInTheList() {
+        stored = entry("What I saw.", "r1")
+        api.onMethodResponse("$base/journal-entries/j1", "DELETE") {
+            stored = entry("Written on the laptop.", "r2")
+            json("""{"detail":{"code":"journal_entry_conflict","message":"This entry changed since you opened it. Nothing was deleted."}}""", 409)
+        }
+        render(signedIn())
+        holds("What I saw.")
+        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
+        tap("Delete")
+        compose.onNode(hasText("Delete") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.awaitText("This entry changed since you opened it. Nothing was deleted.")
+        compose.onNodeWithText("Cancel").performClick()
+        holds("Written on the laptop.")
+    }
+
     @Test fun aDamagedDayIsReplacedOnlyAfterItsOwnQuestion() {
         stored = unreadable("damaged", "r1")
         render(signedIn())
