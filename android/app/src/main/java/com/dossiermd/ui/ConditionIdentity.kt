@@ -46,12 +46,8 @@ internal fun sameCondition(a: ConditionKey, b: ConditionKey): Boolean {
  * code apart whatever the order, and two different codes in one system never share a group. An item is the keys of one
  * record, or of records already merged. TWIN: web `lib/conditionIdentity.ts` <-> iOS
  * `UI/ConditionIdentity.swift`, pinned on `condition_groups` in `tests/fixtures/family_history_v1.json`.
- * Android only: `acrossPeople` groups several people's conditions, where a title that fits two
- * conflicting codes stays out of both, so nobody is counted under a code not recorded for them.
  */
-internal fun conditionGroups(items: List<List<ConditionKey>>, acrossPeople: Boolean = false): List<Int> {
-    fun conflicts(a: ConditionKey, b: ConditionKey) =
-        a.code != null && b.code != null && a.codeSystem == b.codeSystem && a.code != b.code
+internal fun conditionGroups(items: List<List<ConditionKey>>): List<Int> {
     val (coded, uncoded) = items.indices.partition { i -> items[i].any { it.code != null } }
     // An item merged from two code systems can agree with another on one code and differ on the other.
     val byCode = mutableListOf<MutableList<Int>>()
@@ -59,23 +55,44 @@ internal fun conditionGroups(items: List<List<ConditionKey>>, acrossPeople: Bool
         val part = byCode.find { p ->
             val held = p.flatMap { items[it] }
             items[i].any { a -> a.code != null && held.any { it.codeSystem == a.codeSystem && it.code == a.code } } &&
-                items[i].none { a -> held.any { conflicts(a, it) } }
+                !conflicting(items[i], held)
         }
         if (part != null) part += i else byCode += mutableListOf(i)
     }
-    fun conflicts(p: List<Int>, q: List<Int>) = p.any { a -> items[a].any { x -> q.any { b -> items[b].any { conflicts(x, it) } } } }
-    fun fits(p: List<Int>, q: List<Int>) =
-        !conflicts(p, q) && p.any { a -> items[a].any { x -> q.any { b -> items[b].any { sameCondition(x, it) } } } }
     val groups = mutableListOf<MutableList<Int>>()
-    val unclear = mutableListOf<MutableList<Int>>() // fits two codes that rule each other out
     for (part in byCode + uncoded.map { listOf(it) }) {
-        val rivals = if (acrossPeople) byCode.filter { it !== part && fits(part, it) } else emptyList()
-        val isUnclear = rivals.any { a -> rivals.any { conflicts(a, it) } }
-        val into = if (isUnclear) unclear else groups
-        val group = if (isUnclear && part in byCode) null else into.find { fits(part, it) && !(isUnclear && it.any(coded::contains)) }
-        if (group != null) group += part else into += part.toMutableList()
+        val keys = part.flatMap { items[it] }
+        val group = groups.find { g -> fits(keys, g.flatMap { items[it] }) }
+        if (group != null) group += part else groups += part.toMutableList()
     }
-    return items.indices.map { i -> (groups + unclear).first { i in it }.min() }
+    return items.indices.map { i -> groups.first { i in it }.min() }
+}
+
+private fun conflicting(a: List<ConditionKey>, b: List<ConditionKey>) = a.any { x ->
+    b.any { x.code != null && it.code != null && x.codeSystem == it.codeSystem && x.code != it.code }
+}
+
+private fun fits(a: List<ConditionKey>, b: List<ConditionKey>) =
+    !conflicting(a, b) && a.any { x -> b.any { sameCondition(x, it) } }
+
+/**
+ * [conditionGroups] across several people (Android's cards; the other clients list one row per
+ * person). An item that fits two others which rule each other out ("Diabetes" beside E10 and E11)
+ * says nothing about which one it is, so it is grouped only with items recorded exactly alike:
+ * nobody is counted under a code not recorded for them, whatever the order.
+ */
+internal fun conditionGroupsAcrossPeople(items: List<List<ConditionKey>>): List<Int> {
+    fun identity(i: Int): Set<Any> = items[i].filter { it.code != null }.map { it.codeSystem to it.code }.toSet()
+        .ifEmpty { items[i].map { it.name }.toSet() }
+    val unclearIdentities = items.indices.filter { i ->
+        val rivals = items.filter { fits(items[i], it) }
+        rivals.any { a -> rivals.any { conflicting(a, it) } }
+    }.map(::identity).toSet()
+    val (unclear, clear) = items.indices.partition { identity(it) in unclearIdentities }
+    val first = conditionGroups(clear.map(items::get)).map(clear::get)
+    return items.indices.map { i ->
+        if (i in unclear) unclear.first { identity(it) == identity(i) } else first[clear.indexOf(i)]
+    }
 }
 
 /** Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`. */

@@ -67,14 +67,21 @@ class FamilyHistoryTwinTest {
     @Test fun anUncodedTitleNeverPicksOneOfTwoCodesAcrossPeople() {
         fun item(icd: String?) = listOf(conditionKey("Diabetes", icd?.let { "icd10" }, icd))
         val items = listOf(item(null), item("E10"), item("E11"), item(null))
-        assertEquals(listOf(0, 1, 2, 0), conditionGroups(items, acrossPeople = true))
-        assertEquals(listOf(0, 0), conditionGroups(items.take(2), acrossPeople = true))
+        assertEquals(listOf(0, 1, 2, 0), conditionGroupsAcrossPeople(items))
+        assertEquals(listOf(0, 0), conditionGroupsAcrossPeople(items.take(2)))
         // A code from another system is just as unclear, whatever the order.
         val snomed = listOf(conditionKey("Diabetes", "snomed", "73211009"))
         val (e10, e11) = item("E10") to item("E11")
         for (order in listOf(listOf(e10, snomed, e11), listOf(e10, e11, snomed), listOf(snomed, e10, e11)))
-            assertEquals(listOf(0, 1, 2), conditionGroups(order, acrossPeople = true))
-        assertEquals(listOf(0, 0), conditionGroups(listOf(e10, snomed), acrossPeople = true))
+            assertEquals(listOf(0, 1, 2), conditionGroupsAcrossPeople(order))
+        assertEquals(listOf(0, 0), conditionGroupsAcrossPeople(listOf(e10, snomed)))
+        // One code stays on one card, also under a title of its own.
+        val retitled = listOf(conditionKey("Sugar disease", "snomed", "73211009"))
+        assertEquals(listOf(0, 0, 2, 3), conditionGroupsAcrossPeople(listOf(retitled, snomed, e10, e11)))
+        // Two relatives coded in both systems disagree on one; a third with only the shared code joins neither.
+        val (ana, tom) = e10 + snomed to e11 + snomed
+        for (order in listOf(listOf(ana, snomed, tom), listOf(tom, snomed, ana), listOf(snomed, ana, tom)))
+            assertEquals(listOf(0, 1, 2), conditionGroupsAcrossPeople(order))
     }
 
     @Test fun mergesExposuresOnTheSharedVectors() = cases("merge").forEach { case ->
