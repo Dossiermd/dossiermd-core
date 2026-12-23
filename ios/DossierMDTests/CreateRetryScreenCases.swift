@@ -47,6 +47,14 @@ import SwiftUI
             // A saved record moves setup on to its measurement step.
             successLabel: "Log a measurement",
             view: { onboarding($0) }),
+        // The same step's Medication type saves a real medication, through the medication step's form.
+        Spec(ids: ["ios/onboarding-record-medication"],
+            group: "people", endpoint: "/supplements", response: supplement,
+            followingPatches: ["/me": Context.me],
+            prepare: [.tap("Next"), .tap("Skip step"), .tap("Medication")],
+            fill: [.text("Medication", "Fixture medicine")], submit: "Add medication",
+            successLabel: "Log a measurement",
+            view: { onboarding($0) }),
     ] }
 
     private struct ViewModelHost: View {

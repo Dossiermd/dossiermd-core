@@ -4322,7 +4322,10 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
   exit-the-wizard control. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
   setup" button. The record step uses the app's catalogue pickers (condition/allergy: the coded
   `ConditionCodingField` on web / `ConditionCatalogSelection` on mobile, stored with
-  `code_system`/`code`/`code_display`; medication: the medication catalogue typeahead), and the
+  `code_system`/`code`/`code_display`). Its Medication type saves a REAL medication (`POST
+  …/supplements`, never a `medication` record) through the `MedicationStep` the goals use, over the
+  name already typed; a medication counts towards the step's done check and the `hasRealActivity`
+  gate on all three clients, and the type is not offered while the `medications` flag is off. The
   document step's button reads "Upload and continue" on web (Android/iOS use the form's own Save) —
   it uploads the chosen file and moves on only on success; with nothing chosen it is "Skip step".
 - **Goal gate + follow-up steps**. After the five base steps the
