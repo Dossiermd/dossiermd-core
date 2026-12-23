@@ -212,7 +212,7 @@ function HomeContent() {
       : null;
   };
 
-  const laneAvatar = (lane: TimelineLane, size: number) => {
+  const laneAvatar = (lane: TimelineLane, size: number, decorative: boolean) => {
     const member = lane.memberId ? members.find((m) => m.id === lane.memberId) : undefined;
     if (member) {
       return (
@@ -223,6 +223,7 @@ function HomeContent() {
           hasPhoto={member.has_photo}
           photoScanStatus={member.photo_scan_status}
           className="size-[30px] shrink-0 text-[11px]"
+          decorative={decorative}
         />
       );
     }

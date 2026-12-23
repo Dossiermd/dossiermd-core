@@ -527,7 +527,9 @@ async def run_invite_race(
         # so the waiter announces its attempt before either path can block.
         source_lock = (
             name is not None
-            and getattr(statement, "text", None) == "SELECT pg_advisory_xact_lock(hashtext(:key))"
+            and str(getattr(statement, "text", "")).startswith(
+                "SELECT pg_advisory_xact_lock(hashtext(:key))"
+            )
             and isinstance(params, dict)
             and params.get("key") == f"dm_family_crypto:{case['family_id']}"
         )

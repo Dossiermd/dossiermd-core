@@ -109,7 +109,7 @@ export function NutritionCard({ familyId, member }: { familyId: string; member: 
               <span className="text-muted-foreground">Today</span>
               <span className="font-semibold tabular-nums">
                 {consumed} / {calTarget} kcal
-                <span className={cn("ml-2 text-xs font-normal", remaining < 0 ? "text-rose-500" : "text-muted-foreground")}>
+                <span className={cn("ml-2 text-xs font-normal", remaining < 0 ? "text-destructive" : "text-muted-foreground")}>
                   {Math.abs(remaining)} {remaining < 0 ? "over" : "left"}
                 </span>
               </span>

@@ -758,9 +758,7 @@ internal fun CreateMealPresetDialog(
     var protein by remember { mutableStateOf(frozen?.nutrients?.protein_g?.let { formatDecimalInput(it) }.orEmpty()) }
     var carbs by remember { mutableStateOf(frozen?.nutrients?.carbs_g?.let { formatDecimalInput(it) }.orEmpty()) }
     var fat by remember { mutableStateOf(frozen?.nutrients?.fat_g?.let { formatDecimalInput(it) }.orEmpty()) }
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
 
     val values = mapOf("calories" to calories, "protein_g" to protein, "carbs_g" to carbs, "fat_g" to fat)
     val validNumbers = values.values.none { nutritionNumberError(it) != null }
@@ -1542,8 +1540,7 @@ internal fun AddFoodDialog(
     // "Save to my foods": the catalogue parent is its own keyed create, frozen with the attempt;
     // once confirmed it is never recreated when only the diary entry's answer was lost.
     var catalogParent by remember { mutableStateOf<FoodCatalogParent?>(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     var mode by remember { mutableStateOf("search") }
     var meal by remember { mutableStateOf(initialMeal) } // fixed when lockMeal; picked otherwise
     var query by remember { mutableStateOf("") }
@@ -1626,7 +1623,7 @@ internal fun AddFoodDialog(
 
     val addLabel = "Add to ${mealLabel(meal)}"
     FullPageForm(
-        onDismissRequest = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } },
+        onDismissRequest = close,
         busy = write.busy,
         // The meal is fixed by which "Add to …" you tapped — the action names it, so the title
         // stays the one thing this page does.

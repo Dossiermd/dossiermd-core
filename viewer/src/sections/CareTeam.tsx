@@ -75,9 +75,9 @@ function ProviderCard({
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {/* The app's provider avatar: titles never become initials; the colour seed
-            and the accessible name stay the full name. */}
-        <GeneratedAvatar name={provider.name} provider className="size-9 text-xs" />
+        {/* The app's provider avatar: titles never become initials; the colour seed is
+            the full name. Decorative, because the name is written beside it. */}
+        <GeneratedAvatar name={provider.name} provider className="size-9 text-xs" decorative />
         <span className="font-semibold">{provider.name}</span>
         {provider.specialty && (
           <span className="text-sm text-muted-foreground">{provider.specialty}</span>

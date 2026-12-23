@@ -105,7 +105,7 @@ export function BreakGlassPanel({
   return (
     <div className="mt-2 rounded-lg border border-dashed border-border bg-muted/30 p-3">
       <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-1">
-        <ShieldAlert className="size-4 text-amber-500" aria-hidden />
+        <ShieldAlert className="size-4 text-ochre" aria-hidden />
         Emergency access
       </div>
       {sealed && ownCode.data && (
@@ -328,7 +328,7 @@ function GrantRow({
         {g.sections.length ? `${g.sections.length} sections` : "all sections"}, after{" "}
         {g.delay_hours}h
         {g.include_private && (
-          <span className="ml-1 rounded bg-red-500/10 px-1 py-0.5 font-semibold text-red-600 dark:text-red-400">
+          <span className="ml-1 rounded bg-destructive/10 px-1 py-0.5 font-semibold text-destructive">
             incl. private
           </span>
         )}

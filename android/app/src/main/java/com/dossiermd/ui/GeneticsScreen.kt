@@ -703,34 +703,23 @@ private fun VariantDialog(
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
 ) {
-    var gene by remember(memory) { memory?.state("gene") { existing?.gene ?: "" } ?: mutableStateOf(existing?.gene ?: "") }
-    var variant by remember(memory) { memory?.state("variant") { existing?.variant ?: "" } ?: mutableStateOf(existing?.variant ?: "") }
-    var zygosity by remember(memory) { memory?.state("zygosity") { existing?.zygosity ?: "" } ?: mutableStateOf(existing?.zygosity ?: "") }
-    var classification by remember(memory) { memory?.state("classification") { existing?.classification ?: "" } ?: mutableStateOf(existing?.classification ?: "") }
-    var condition by remember(memory) { memory?.state("condition") { existing?.condition ?: "" } ?: mutableStateOf(existing?.condition ?: "") }
-    var lab by remember(memory) { memory?.state("lab") { existing?.lab ?: "" } ?: mutableStateOf(existing?.lab ?: "") }
-    var notes by remember(memory) { memory?.state("notes") { existing?.notes ?: "" } ?: mutableStateOf(existing?.notes ?: "") }
-    var testedOn by remember(memory) { memory?.state("testedOn") { existing?.tested_on ?: "" } ?: mutableStateOf(existing?.tested_on ?: "") }
+    var gene by rememberField(memory, "gene") { existing?.gene ?: "" }
+    var variant by rememberField(memory, "variant") { existing?.variant ?: "" }
+    var zygosity by rememberField(memory, "zygosity") { existing?.zygosity ?: "" }
+    var classification by rememberField(memory, "classification") { existing?.classification ?: "" }
+    var condition by rememberField(memory, "condition") { existing?.condition ?: "" }
+    var lab by rememberField(memory, "lab") { existing?.lab ?: "" }
+    var notes by rememberField(memory, "notes") { existing?.notes ?: "" }
+    var testedOn by rememberField(memory, "testedOn") { existing?.tested_on ?: "" }
     // Off by default (recommended); when off the variant stays Tier-2.
-    var allowProcessing by remember(memory) { memory?.state("allowProcessing") { existing != null && !existing.exclude_from_processing } ?: mutableStateOf(existing != null && !existing.exclude_from_processing) }
+    var allowProcessing by rememberField(memory, "allowProcessing") { existing != null && !existing.exclude_from_processing }
     val valid = gene.trim().isNotBlank()
 
     // On UPDATE the server pops empty values, so "" (not null) clears an optional field.
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {

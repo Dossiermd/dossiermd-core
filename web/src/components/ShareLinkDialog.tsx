@@ -1,7 +1,7 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Lock, Share2, Trash2 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 import { RecipientEmailField } from "@/components/RecipientEmailField";
 import { rememberShareRecipient } from "@/lib/shareRecipients";
 import { toast } from "sonner";
@@ -62,10 +62,6 @@ export function ShareLinkDialog({
   useFormatPreferences();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  // Radix hears Escape on the document before the field does, so while the suggestions show,
-  // Escape must close them and not the dialog.
-  const suggestionsOpen = useRef(false);
-  const trackSuggestions = useCallback((o: boolean) => { suggestionsOpen.current = o; }, []);
   const [days, setDays] = useState(14);
   const [email, setEmail] = useState("");
   const [passwordProtect, setPasswordProtect] = useState(true);
@@ -249,7 +245,7 @@ export function ShareLinkDialog({
           <Share2 />
         </Button>
       </DialogTrigger>
-      <DialogContent onEscapeKeyDown={(event) => { if (suggestionsOpen.current) event.preventDefault(); }}>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex min-w-0 items-baseline gap-1">
             <span className="shrink-0">Share</span>
@@ -306,7 +302,6 @@ export function ShareLinkDialog({
                 hint="We'll email them the link — pick a care-team contact or type an address"
               >
                 <RecipientEmailField
-                  onSuggestionsOpenChange={trackSuggestions}
                   familyId={familyId}
                   value={email}
                   onChange={setEmail}

@@ -69,7 +69,6 @@ from app.services.share_link import hash_token
 logger = logging.getLogger("dossiermd.account_rescue")
 
 RESCUE_TTL_HOURS = 72
-RESCUE_PRUNE_DAYS = 7
 # Copy twin of the /secure-account page (web only: the link opens in a browser everywhere).
 RESCUE_INVALID = (
     "This link is no longer valid. If you're worried, sign in and review Settings → Security."
@@ -134,15 +133,6 @@ async def email_reserved(session: AsyncSession, email: str, *, holder: UUID | No
     if holder is not None:
         stmt = stmt.where(AccountRescueLink.user_id != holder)
     return await session.scalar(stmt.limit(1)) is not None
-
-
-async def prune_rescue_links(session: AsyncSession, *, now: datetime | None = None) -> int:
-    """Daily: drop every link seven days past its expiry, consumed or not. Caller commits."""
-    cutoff = (now or datetime.now(UTC)) - timedelta(days=RESCUE_PRUNE_DAYS)
-    result = await session.execute(
-        delete(AccountRescueLink).where(AccountRescueLink.expires_at < cutoff)
-    )
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
 async def secure_account_locked(

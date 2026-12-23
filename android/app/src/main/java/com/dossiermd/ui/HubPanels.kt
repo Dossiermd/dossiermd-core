@@ -330,22 +330,15 @@ private fun StandTestDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var supine by remember(memory) { memory?.state("supine") { "" } ?: mutableStateOf("") }
+    var supine by rememberField(memory, "supine") { "" }
     val hrs = remember(memory) { memory?.state("hrs") { mutableStateMapOf<Int, String>() }?.value ?: mutableStateMapOf<Int, String>() }
-    var salt by remember(memory) { memory?.state("salt") { false } ?: mutableStateOf(false) }
-    var fluids by remember(memory) { memory?.state("fluids") { false } ?: mutableStateOf(false) }
+    var salt by rememberField(memory, "salt") { false }
+    var fluids by rememberField(memory, "fluids") { false }
     val supineHr = supine.toIntOrNull() ?: 0
     val canSave = supineHr > 0 && STAND_MINUTES.any { (hrs[it]?.toIntOrNull() ?: 0) > 0 }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,
@@ -735,14 +728,7 @@ private fun CheckinDialog(
     val toggles = remember(memory) { memory?.state("toggles") { mutableStateMapOf<String, Boolean>() }?.value ?: mutableStateMapOf<String, Boolean>() }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,

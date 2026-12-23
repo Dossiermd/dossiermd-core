@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { RegimenEventDisplayProvider, useLiveRegimenDisplay } from "@/components/RegimenEventDisplay";
 import { LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useAuth } from "@/providers/AuthProvider";
@@ -68,10 +68,7 @@ function RetainedEventDetails({ familyId, event, memberName, onOpenChange, retur
         report(entry.event.id, false);
         if (event?.id === entry.event.id) onOpenChange(false);
       }} />)}
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-      confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => onOpenChange(false)} />
   </>;
 }
 

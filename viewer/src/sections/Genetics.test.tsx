@@ -29,7 +29,7 @@ describe("genetics", () => {
   it("tones a pathogenic classification as concern, per the app's own map", () => {
     deliverFixtureArchive();
     show();
-    expect(screen.getByText("pathogenic").className).toContain("text-red-600");
+    expect(screen.getByText("pathogenic").className).toContain("text-destructive");
   });
 
   it("says it is a record of a report, not a reading of one", () => {

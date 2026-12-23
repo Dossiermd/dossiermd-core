@@ -38,6 +38,7 @@ import {
 } from "@/components/LiveWorkoutShell";
 import { WorkoutFinishSummary } from "@/components/WorkoutFinishSummary";
 import { Button } from "@/components/ui/button";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -1332,18 +1333,10 @@ export function AddWorkoutDialog({
         }}
       />
       {/* A live workout's draft (and its key) survives this leave; Resume replays the same key. */}
-      <ConfirmDialog
-        open={confirmLeave}
-        onOpenChange={setConfirmLeave}
-        title="This save hasn't been confirmed. Leave this form?"
-        confirmLabel="Leave"
-        cancelLabel="Keep editing"
-        onConfirm={() => {
-          setConfirmLeave(false);
+      <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => {
           clearWrites();
           closeDialog();
-        }}
-      />
+        }} />
     </WorkoutFieldHint.Provider>
   );
 }
@@ -1744,7 +1737,7 @@ function SetRow({
         {prBadges.length > 0 && (
           <span
             title={prBadges.join(" · ")}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-ochre/15 px-1.5 py-0.5 text-[10px] font-semibold text-ochre"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-ochre-tint px-1.5 py-0.5 text-[10px] font-semibold text-ochre"
           >
             <Trophy className="size-3" aria-hidden /> PR
           </span>

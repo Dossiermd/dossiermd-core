@@ -475,6 +475,28 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
             {"password": "wrong"},
             "recovery_reissue",
         ),
+        # New family keys come with a new recovery phrase: the same budget and re-auth.
+        "keys": (
+            "POST",
+            f"/families/{fid}/key-change",
+            {
+                "attempt_id": str(uuid.uuid4()),
+                "new_keys": "AA",
+                "new_pub_vault_sig": "AA",
+                "new_pub_vault_private_sig": "AA",
+                "member_copies": [
+                    {
+                        "user_id": str(uuid.uuid4()),
+                        "sealed_to": "AA",
+                        "wrapped_vk": "AA",
+                        "signature": "AA",
+                    }
+                ],
+                "recovery_wrapped": "AA",
+                "password": "wrong",
+            },
+            "recovery_reissue",
+        ),
         "hold": ("DELETE", "/auth/reset-hold", {"current_password": PASSWORD}, "credential_change"),
         "list": ("GET", "/auth/passkeys", None, "security_read"),
         "activity": ("GET", "/me/security-activity", None, "security_read"),
@@ -488,6 +510,10 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
         body["current_password"] = PASSWORD
     if target == "reissue":
         body["password"] = PASSWORD
+    if target == "keys":
+        from tests.key_change_helpers import turn_on_key_changes
+
+        await turn_on_key_changes()
     if target == "enable":
         # Initial enable checks its code against the PENDING secret that setup stores; without
         # one the route answers "start setup first" before the password (and its KDF) is read.
@@ -598,6 +624,7 @@ MUTATION_OPERATIONS = [
     "member",
     "claim",
     "reissue",
+    "keys",
     "hold",
     "list",
     "activity",

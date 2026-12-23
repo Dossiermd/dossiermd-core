@@ -1,20 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LoadError, Spinner } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { readState, sectionReadError } from "@/lib/readState";
-import { parseNumber } from "@/lib/utils";
 
 /** The Insurance editors' "Covers" picker, with a "Whole family" option. A recorded duplicate of
  *  the canonical components/MemberSelect (which has no whole-family choice), moved here unchanged
@@ -35,68 +26,8 @@ export function MemberSelect({ familyId, value, onChange }: { familyId: string; 
   );
 }
 
-/** The policy / claim / expense dialog frame. A create renders its `trigger`; an edit, or a host
- *  that opens the dialog itself, passes none. */
-export function DialogShell({
-  trigger,
-  existing,
-  open,
-  onOpenChange,
-  title,
-  children,
-  onSubmit,
-  valid,
-  pending,
-  submitLabel,
-  locked = false,
-  errorId,
-  recovery,
-}: {
-  trigger?: ReactNode;
-  existing: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  children: ReactNode;
-  onSubmit: () => void;
-  valid: boolean;
-  pending: boolean;
-  submitLabel: string;
-  /** A create's unresolved save: every field is read-only until the person resolves it. */
-  locked?: boolean;
-  /** The id the recovery panel carries, named by the form's `aria-describedby`. */
-  errorId?: string;
-  /** The create's form-write recovery panel (retry / review), under the fields. */
-  recovery?: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {!existing && trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent>
-        <form
-          aria-describedby={errorId}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (valid) onSubmit();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>Your medical data is encrypted with a key unique to your family.</DialogDescription>
-          </DialogHeader>
-          <fieldset disabled={locked} className="mt-4 min-w-0 space-y-4">
-            {children}
-            <Button type="submit" className="w-full" disabled={!valid || pending}>
-              {pending && <Spinner className="size-4 text-primary-foreground" />}
-              {submitLabel}
-            </Button>
-          </fieldset>
-          {recovery}
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
+/** What every Insurance editor says under its title. */
+export const ENCRYPTED_NOTE = "Your medical data is encrypted with a key unique to your family.";
 
 /** The slice of a list query `ListsWaitDialog` waits for. */
 export interface ListQuery {
@@ -155,8 +86,4 @@ export function ListsWaitDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-export function num(s: string): number | null {
-  return parseNumber(s);
 }
