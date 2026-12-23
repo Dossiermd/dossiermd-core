@@ -107,7 +107,9 @@ async def test_operator_paths_need_no_receipt_store(
     monkeypatch.setattr(db, "SessionLocal", restored)
     monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x73" * 32))
     await cli._restore(
-        argparse.Namespace(**{"in": str(backup), "recovery_code": egress_actor.recovery_phrase})
+        cli.build_parser().parse_args(
+            ["restore", "--in", str(backup), "--recovery-code", egress_actor.recovery_phrase]
+        )
     )
     await cli._export(
         argparse.Namespace(family=egress_actor.family_id, format="json", out=str(readable))

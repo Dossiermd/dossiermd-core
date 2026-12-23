@@ -434,41 +434,47 @@ class GrantEpochStore:
 EPOCH_STORE = GrantEpochStore()
 
 
+def _vault_428(detail: dict[str, Any]) -> HTTPException:
+    """A typed 428, with the current grant epoch for the client's retry.
+
+    Outside a request (worker, cron) no client retries and the process holds no grant epoch, so
+    the 428 goes out without one: a job must end as locked, not as a key service outage."""
+    try:
+        epoch = EPOCH_STORE.current_epoch().to_header_dict()
+    except HTTPException:
+        if current_request_method():
+            raise
+        return HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail=detail)
+    return HTTPException(
+        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+        detail={**detail, "vault_epoch": epoch},
+        headers={"X-Vault-Epoch": json.dumps(epoch, separators=(",", ":"))},
+    )
+
+
 def vault_locked_exception(
     *, message: str = "Vault unlock required.", family_id: uuid.UUID | None = None
 ) -> HTTPException:
-    epoch = EPOCH_STORE.current_epoch()
     detail: dict[str, Any] = {
         "code": "vault_locked",
         "message": message,
-        "vault_epoch": epoch.to_header_dict(),
     }
     if family_id is not None:
         detail["family_id"] = str(family_id)
-    return HTTPException(
-        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-        detail=detail,
-        headers={"X-Vault-Epoch": json.dumps(epoch.to_header_dict(), separators=(",", ":"))},
-    )
+    return _vault_428(detail)
 
 
 def vault_grant_stale_exception(
     reason: str, *, family_id: uuid.UUID | None = None
 ) -> HTTPException:
-    epoch = EPOCH_STORE.current_epoch()
     detail: dict[str, Any] = {
         "code": "vault_grant_stale",
         "reason": reason,
         "message": "Vault grant epoch expired or clock skewed; retry with current epoch.",
-        "vault_epoch": epoch.to_header_dict(),
     }
     if family_id is not None:
         detail["family_id"] = str(family_id)
-    return HTTPException(
-        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-        detail=detail,
-        headers={"X-Vault-Epoch": json.dumps(epoch.to_header_dict(), separators=(",", ":"))},
-    )
+    return _vault_428(detail)
 
 
 def vault_key_epoch_mismatch_exception(
@@ -477,20 +483,14 @@ def vault_key_epoch_mismatch_exception(
     expected_key_epoch: int,
     actual_key_epoch: int,
 ) -> HTTPException:
-    epoch = EPOCH_STORE.current_epoch()
     detail: dict[str, Any] = {
         "code": "vault_key_epoch_mismatch",
         "message": "Vault key epoch mismatch; refresh family key material and retry.",
         "family_id": str(family_id),
         "expected_key_epoch": expected_key_epoch,
         "actual_key_epoch": actual_key_epoch,
-        "vault_epoch": epoch.to_header_dict(),
     }
-    return HTTPException(
-        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-        detail=detail,
-        headers={"X-Vault-Epoch": json.dumps(epoch.to_header_dict(), separators=(",", ":"))},
-    )
+    return _vault_428(detail)
 
 
 def vault_keys_unrecognised_exception(*, family_id: uuid.UUID) -> HTTPException:
@@ -537,18 +537,12 @@ def vault_private_key_required_exception(
     family_id: uuid.UUID,
     message: str = "Private vault key required for this operation; retry with dk_private.",
 ) -> HTTPException:
-    epoch = EPOCH_STORE.current_epoch()
     detail: dict[str, Any] = {
         "code": "vault_private_key_required",
         "message": message,
         "family_id": str(family_id),
-        "vault_epoch": epoch.to_header_dict(),
     }
-    return HTTPException(
-        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-        detail=detail,
-        headers={"X-Vault-Epoch": json.dumps(epoch.to_header_dict(), separators=(",", ":"))},
-    )
+    return _vault_428(detail)
 
 
 def vault_pending_batches_exception(
@@ -557,20 +551,14 @@ def vault_pending_batches_exception(
     slot: int | None = None,
     message: str = "Pending one-way vault batches require blind-ingest seed; retry with seed.",
 ) -> HTTPException:
-    epoch = EPOCH_STORE.current_epoch()
     detail: dict[str, Any] = {
         "code": "vault_pending_batches",
         "message": message,
         "family_id": str(family_id),
-        "vault_epoch": epoch.to_header_dict(),
     }
     if slot is not None:
         detail["slot"] = slot
-    return HTTPException(
-        status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-        detail=detail,
-        headers={"X-Vault-Epoch": json.dumps(epoch.to_header_dict(), separators=(",", ":"))},
-    )
+    return _vault_428(detail)
 
 
 @contextmanager

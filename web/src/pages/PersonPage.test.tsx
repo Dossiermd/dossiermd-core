@@ -180,7 +180,7 @@ beforeEach(() => {
   vi.mocked(api.deleteMember).mockReset().mockResolvedValue({ request_id: "r1" });
   vi.mocked(api.getCloseAccountPreview).mockReset().mockResolvedValue({ erase: [], shared: [] });
   vi.mocked(api.leaveFamily).mockReset().mockResolvedValue({ request_id: "r1", copy_family_id: "f2", recovery_code: "quasar nimbus falcon" });
-  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.getErasureRequest).mockReset().mockResolvedValue({ id: "r1", scope: "person", status: "accepted", accepted_at: "2026-10-04T12:00:00Z", completed_at: null });
 });
 afterEach(() => {

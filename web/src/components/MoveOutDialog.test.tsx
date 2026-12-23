@@ -84,7 +84,7 @@ async function moveOut() {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.user = { id: "user_alex" };
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.moveOutMember).mockResolvedValue({
     recovery_phrase: PHRASE_WORDS.join(" "),
     new_family_id: "fam_new",

@@ -23,7 +23,7 @@ function mount(ui: React.ReactNode) {
 }
 
 it("2FA enable asks for and sends the current password and preserves the server refusal", async () => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "twofaSetup").mockResolvedValue({ secret: "secret", uri: "otpauth://test" });
   const enable = vi.spyOn(api, "twofaEnable").mockRejectedValue(new ApiError(400, "current password is incorrect"));
   mount(<TwoFactorCard />);
@@ -41,7 +41,7 @@ it("2FA enable asks for and sends the current password and preserves the server 
 });
 
 it.each([false, true])("passkey enrollment asks for password and enabled TOTP (%s)", async (enabled) => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   const begin = vi.spyOn(api, "passkeyRegisterBegin").mockResolvedValue({ challenge: "challenge" });
   vi.spyOn(api, "passkeyRegisterComplete").mockResolvedValue({ id: "key", name: "This device" });
@@ -61,7 +61,7 @@ it.each([false, true])("passkey enrollment asks for password and enabled TOTP (%
 });
 
 it("passkey enrollment can retry when the required two-factor status read fails", async () => {
-  vi.spyOn(api, "twofaStatus").mockRejectedValueOnce(new ApiError(400, "unavailable")).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockRejectedValueOnce(new ApiError(400, "unavailable")).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   mount(<PasskeysCard />);
   const user = userEvent.setup();
@@ -74,7 +74,7 @@ it("passkey enrollment can retry when the required two-factor status read fails"
 const passkey = { id: "key-1", name: "Phone", created_at: "2026-10-11T12:00:00Z", last_used_at: null };
 
 it.each([false, true])("passkey removal confirms the password and any enabled second factor (%s)", async (enabled) => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetchMock);
@@ -103,7 +103,7 @@ it.each([false, true])("passkey removal confirms the password and any enabled se
 });
 
 it("a refused passkey removal preserves the key and displays the backend error", async () => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "current password is incorrect" }), {
     status: 403, headers: { "content-type": "application/json" },
@@ -120,7 +120,7 @@ it("a refused passkey removal preserves the key and displays the backend error",
 });
 
 it("cancelling passkey removal clears confirmation credentials", async () => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   const del = vi.spyOn(api, "deletePasskey").mockResolvedValue();
   mount(<PasskeysCard />);
@@ -136,7 +136,7 @@ it("cancelling passkey removal clears confirmation credentials", async () => {
 });
 
 it("passkey removal is unavailable until the second-factor status can be checked", async () => {
-  vi.spyOn(api, "twofaStatus").mockRejectedValueOnce(new ApiError(503, "unavailable")).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockRejectedValueOnce(new ApiError(503, "unavailable")).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   mount(<PasskeysCard />);
   const user = userEvent.setup();
@@ -147,7 +147,7 @@ it("passkey removal is unavailable until the second-factor status can be checked
 });
 
 it("passkey opening refreshes cached two-factor status from another device", async () => {
-  const status = vi.spyOn(api, "twofaStatus").mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  const status = vi.spyOn(api, "twofaStatus").mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   mount(<PasskeysCard />);
   const user = userEvent.setup();
@@ -159,7 +159,7 @@ it("passkey opening refreshes cached two-factor status from another device", asy
 });
 
 it.each(["invalid two-factor code", "two-factor code is required"])("a stale passkey form refreshes and reveals the code field after %s", async (detail) => {
-  const status = vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  const status = vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   vi.spyOn(api, "passkeyRegisterBegin").mockRejectedValue(new ApiError(400, detail));
   mount(<PasskeysCard />);
@@ -168,7 +168,7 @@ it.each(["invalid two-factor code", "two-factor code is required"])("a stale pas
   await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
   await user.click(open);
   await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
-  status.mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  status.mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   await user.type(screen.getByLabelText("Current password"), "current password");
   await user.click(screen.getByRole("button", { name: "Confirm & add passkey" }));
   expect(await screen.findByLabelText("Two-factor or recovery code")).toBeTruthy();
@@ -178,7 +178,7 @@ it.each(["invalid two-factor code", "two-factor code is required"])("a stale pas
 
 it.each(["begin", "prompt", "complete"])("a failed passkey %s clears the code and permits a fresh attempt", async (stage) => {
   const { startRegistration } = await import("@simplewebauthn/browser");
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   const begin = vi.spyOn(api, "passkeyRegisterBegin").mockResolvedValue({ challenge: "challenge" });
   const complete = vi.spyOn(api, "passkeyRegisterComplete").mockResolvedValue({ id: "key", name: "This device" });
@@ -204,7 +204,7 @@ it.each(["begin", "prompt", "complete"])("a failed passkey %s clears the code an
 
 it.each(["enable", "disable", "passkey", "password"])("%s waits after a 429 and enables an explicit Retry at the deadline", async (action) => {
   const { PasswordCard } = await import("./SecurityCards");
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: action === "disable", recovery_acknowledged: false, recovery_codes_remaining: action === "disable" ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: action === "disable", recovery_acknowledged: false, recovery_codes_remaining: action === "disable" ? 10 : 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
   vi.spyOn(api, "twofaSetup").mockResolvedValue({ secret: "secret", uri: "otpauth://test" });
   const enable = vi.spyOn(api, "twofaEnable");
@@ -261,7 +261,7 @@ it.each(["enable", "disable", "passkey", "password"])("%s waits after a 429 and 
 });
 
 it("passkey removal refreshes second-factor status before confirming", async () => {
-  const status = vi.spyOn(api, "twofaStatus").mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  const status = vi.spyOn(api, "twofaStatus").mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   const del = vi.spyOn(api, "deletePasskey").mockResolvedValue();
   mount(<PasskeysCard />);
@@ -275,7 +275,7 @@ it("passkey removal refreshes second-factor status before confirming", async () 
 });
 
 it.each(["invalid two-factor code", "two-factor code is required"])("passkey removal reveals a newly required factor after %s", async (detail) => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue([passkey]);
   const del = vi.spyOn(api, "deletePasskey").mockRejectedValueOnce(new ApiError(400, detail)).mockResolvedValue();
   mount(<PasskeysCard />);

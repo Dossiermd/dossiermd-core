@@ -401,6 +401,12 @@ async def process_next_ai_job(
                     and (attempts >= MAX_ATTEMPTS or locked is not None)
                 ):
                     await _fail_inbound(session, family_id, payload)
+                if (
+                    kind == KIND_PARSE_DOCUMENT
+                    and terminal
+                    and cast(CursorResult[Any], won_failure).rowcount
+                ):
+                    await _fail_parse(session, family_id, payload)
                 await session.commit()
         except Exception as recording_exc:  # noqa: BLE001 — the stale sweep is the backstop
             # and the drain loop must survive any single job (its documented contract).
@@ -420,6 +426,8 @@ async def process_next_ai_job(
             await publish_change(redis, family_id, "record-explanations")
         if kind == KIND_INBOUND_MAIL:
             await publish_change(redis, family_id, "inbox")
+        if kind == KIND_PARSE_DOCUMENT and terminal:
+            await publish_change(redis, family_id, "documents")
         return True
     if cast(CursorResult[Any], won).rowcount:
         await _after_job(redis, family_id, kind, result)
@@ -483,6 +491,8 @@ async def requeue_stale_ai_jobs(session: AsyncSession, now: datetime.datetime | 
                 await _fail_explanation(session, job.family_id, job.payload, job.error)
             if job.kind == KIND_INBOUND_MAIL:
                 await _fail_inbound(session, job.family_id, job.payload)
+            if job.kind == KIND_PARSE_DOCUMENT:
+                await _fail_parse(session, job.family_id, job.payload)
         else:
             job.status = STATUS_QUEUED
             job.scheduled_at = now
@@ -548,6 +558,27 @@ async def _fail_explanation(
 
     if cast(CursorResult[Any], changed).rowcount:
         await metrics.transition(session, explanation_id, metrics.Outcome.failed, reason)
+
+
+async def _fail_parse(session: AsyncSession, family_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Job→document only: the document stops saying it is being read, and offers a retry."""
+    from app.models.document import Document, ParseStatus
+
+    try:
+        document_id = uuid.UUID(payload["document_id"])
+        version = int(payload["content_version"])
+    except (KeyError, TypeError, ValueError):
+        return
+    await session.execute(
+        update(Document)
+        .where(
+            Document.id == document_id,
+            Document.content_version == version,  # a newer read may be queued
+            Document.family_id == family_id,
+            Document.parse_status == ParseStatus.pending,
+        )
+        .values(parse_status=ParseStatus.failed)
+    )
 
 
 async def _fail_inbound(

@@ -22,7 +22,7 @@ const attempt = (status: "running" | "done" | "failed", error: string | null = n
 beforeEach(() => {
   vi.spyOn(api, "familyKeyChange").mockResolvedValue(idle);
   vi.spyOn(api, "vaultKeys").mockResolvedValue({ user_id: "user-a", has_secret_key: false, family_keys: [{ family_id: "fam-a" }] } as never);
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
 });
 afterEach(() => {
   cleanup();

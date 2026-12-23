@@ -1185,6 +1185,8 @@ async def _run_download_job(
                     if isinstance(exc, ArtifactTooLarge)
                     else "export_failed"
                 )
+                if surviving.error == "export_failed":
+                    logger.error("export job %s (%s) failed", job_id, surviving.kind, exc_info=exc)
                 surviving.artifact_ref = None
                 surviving.artifact_bytes = None
                 surviving.byte_size = None

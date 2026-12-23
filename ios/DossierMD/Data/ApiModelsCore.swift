@@ -384,6 +384,7 @@ struct TwoFAStatus: Codable, Hashable {
     @DefaultFalse var enabled: Bool = false
     var recovery_acknowledged: Bool? = nil
     var recovery_codes_remaining: Int? = nil
+    var has_passkey: Bool? = nil
 }
 
 /// A signed-in device (session) on the Settings → Security devices list. `current` marks

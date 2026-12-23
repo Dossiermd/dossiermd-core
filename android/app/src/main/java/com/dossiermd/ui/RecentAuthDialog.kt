@@ -3,6 +3,9 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,9 +30,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 // Twins: web/components/RecentAuthDialog.tsx ↔ iOS Screens/RecentAuthDialog.swift.
+// [passkeyOffered]: false once the account is known to have no passkey.
+// [ownerCode]: the emailed sign-in code lifts a wait after too many tries and never replaces the
+// password, so with [ownerNeeded] it appears only when there is a wait, then stays until close.
 // Keep credentials through admission refusals; completion/cancellation removes this unsaved dialog state.
 @Composable
-internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,passwordEnabled:Boolean=true,passkeyEnabled:Boolean=true,onPassword:(String,String?)->Unit,onPasskey:(String?)->Unit,onCancel:()->Unit,ownerCode: @Composable () -> Unit = {},description:String=RECENT_AUTH_DESCRIPTION) {
+internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,passwordEnabled:Boolean=true,passkeyEnabled:Boolean=true,onPassword:(String,String?)->Unit,onPasskey:(String?)->Unit,onCancel:()->Unit,ownerCode: @Composable () -> Unit = {},description:String=RECENT_AUTH_DESCRIPTION,ownerNeeded:Boolean=true,passkeyOffered:Boolean=true) {
+    var ownerShown by remember{mutableStateOf(ownerNeeded)}
+    if(ownerNeeded)ownerShown=true
     var password by rememberUntilLock { "" };var factor by rememberUntilLock { "" };var visible by remember{mutableStateOf(false)}
     val focus=remember{FocusRequester()};val passkeyFocus=remember{FocusRequester()}
     Dialog(onDismissRequest=onCancel,properties=formDialogProperties(DialogProperties())){
@@ -44,13 +52,12 @@ internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Text(RECENT_AUTH_TITLE,style=MaterialTheme.typography.headlineSmall)
                 Text(description)
-                OutlinedTextField(password,{password=it},label={Text("Current password")},enabled=!busy,visualTransformation=if(visible)VisualTransformation.None else PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth().focusRequester(focus).onGloballyPositioned{fieldAttached=true}.semantics{contentDescription="Current password"})
-                TextButton(onClick={visible=!visible},enabled=!busy,modifier=Modifier.semantics{contentDescription=if(visible)"Hide password" else "Show password"}){Text(if(visible)"Hide password" else "Show password")}
+                OutlinedTextField(password,{password=it},label={Text("Current password")},enabled=!busy,visualTransformation=if(visible)VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={IconButton(onClick={visible=!visible},enabled=!busy){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,contentDescription=if(visible)"Hide password" else "Show password")}},modifier=Modifier.fillMaxWidth().focusRequester(focus).onGloballyPositioned{fieldAttached=true}.semantics{contentDescription="Current password"})
                 if(factorRequired){Text(RECENT_AUTH_FACTOR);OutlinedTextField(factor,{factor=it},label={Text("Authenticator or recovery code")},enabled=!busy,modifier=Modifier.fillMaxWidth().semantics{contentDescription="Authenticator or recovery code"})}
-                ownerCode()
-                if(!error.isNullOrEmpty())Text(error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                if(!error.isNullOrEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                if(ownerShown)ownerCode()
                 Button(onClick={proofAttempt++;onPassword(password,factor.ifBlank{null})},enabled=!busy && passwordEnabled && password.isNotEmpty() && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().semantics{contentDescription="Confirm"}){Text("Confirm")}
-                OutlinedButton(onClick={proofAttempt++;onPasskey(factor.ifBlank{null})},enabled=!busy && passkeyEnabled && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().focusRequester(passkeyFocus).semantics{contentDescription="Use a passkey"}){Text("Use a passkey")}
+                if(passkeyOffered)OutlinedButton(onClick={proofAttempt++;onPasskey(factor.ifBlank{null})},enabled=!busy && passkeyEnabled && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().focusRequester(passkeyFocus).semantics{contentDescription="Use a passkey"}){Text("Use a passkey")}
                 TextButton(onClick=onCancel,modifier=Modifier.fillMaxWidth().semantics{contentDescription="Cancel"}){Text("Cancel")}
             }
         }
@@ -76,6 +83,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
     var owner:RecentAuthOwner?=null;private set
     var busy by mutableStateOf(false)
     var factor by mutableStateOf(false)
+    var passkeyOffered by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
     var announcement by mutableStateOf<String?>(null)
     private var returnFocus:FocusRequester?=null
@@ -86,7 +94,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
         check(pending==null){RECENT_AUTH_FAILED}
         val reply=CompletableDeferred<RecentAuthReceipt?>();pending=reply;owner=captured;busy=true
         try{
-            try{val status=repo.api.twofaStatus();if(pending!==reply)throw RecentAuthCancelled();factor=status.enabled}catch(e:retrofit2.HttpException){if(e.code() in listOf(404,405))throw IllegalStateException(RECENT_AUTH_FAILED);throw e}
+            try{val status=repo.api.twofaStatus();if(pending!==reply)throw RecentAuthCancelled();factor=status.enabled;passkeyOffered=status.has_passkey!=false}catch(e:retrofit2.HttpException){if(e.code() in listOf(404,405))throw IllegalStateException(RECENT_AUTH_FAILED);throw e}
             busy=false;reply.await()
         }
         finally{if(pending===reply){pending=null;owner=null;busy=false}}
@@ -129,7 +137,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
         }catch(e:Exception){
             if(pending!==reply)return
             if(e is retrofit2.HttpException && e.code() in listOf(404,405)){reply.completeExceptionally(IllegalStateException(RECENT_AUTH_UNAVAILABLE));pending=null;owner=null}
-            else{retry.record(method,e);error=if(e is StepUpPasskeysUnavailable)RECENT_AUTH_PASSKEY_UNAVAILABLE else if(recentAuthRequired(e))RECENT_AUTH_REQUIRED else if(sharingAuthRequired(e))RECENT_AUTH_SHARING_REQUIRED else reauthFactorMessage(e) ?: RECENT_AUTH_FAILED}
+            else{retry.record(method,e);if(isPasskeyRequired(e))passkeyOffered=true;error=if(e is StepUpPasskeysUnavailable)RECENT_AUTH_PASSKEY_UNAVAILABLE else if(recentAuthRequired(e))RECENT_AUTH_REQUIRED else if(sharingAuthRequired(e))RECENT_AUTH_SHARING_REQUIRED else reauthFactorMessage(e) ?: RECENT_AUTH_FAILED}
         }finally{if(pending==null || pending===reply)busy=false}
     }
 }
@@ -159,5 +167,5 @@ private fun RecentAuthHost(repo:DossierMDRepository,state:RecentAuthState,descri
     state.announcement?.let{Text(it,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
     if(state.pending!=null)RecentAuthDialog(state.factor,state.busy,state.retry.message("password",now) ?:state.retry.message("passkey",now) ?:state.error,
         !state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("password",now)),!state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("passkey",now)),
-        onPassword={password,code->scope.launch{state.prove("password",password,code,adapter)}},onPasskey={code->scope.launch{state.prove("passkey",null,code,adapter)}},onCancel=state::cancel,ownerCode={SigninCodeEntry(repo,state.signinCode,enabled=!state.busy,showFactor=false)},description=description)
+        onPassword={password,code->scope.launch{state.prove("password",password,code,adapter)}},onPasskey={code->scope.launch{state.prove("passkey",null,code,adapter)}},onCancel=state::cancel,ownerCode={SigninCodeEntry(repo,state.signinCode,enabled=!state.busy,showFactor=false)},description=description,ownerNeeded=!state.signinCode.ready && !(state.retry.canRetry("password",now) && state.retry.canRetry("passkey",now)),passkeyOffered=state.passkeyOffered)
 }
