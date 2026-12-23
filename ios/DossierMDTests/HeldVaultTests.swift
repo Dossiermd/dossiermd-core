@@ -319,6 +319,25 @@ final class HeldVaultTests: XCTestCase {
         await assertStillHeld()
     }
 
+    /// Once the app opened with the entries, a later sign-out from that screen deletes like any other:
+    /// the person was using this account. TWIN: Android anOpenedAccountIsDeletedByALaterSignOut.
+    @MainActor func testAnOpenedAccountIsDeletedByALaterSignOut() async throws {
+        try await refreshRefusedAs("refresh_expired")
+        let model = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        vm = model
+        try await waitUntil { if case .LoggedOut = model.auth { return true } else { return false } }
+        RecoveryURLProtocol.route("/me", .init())
+        model.loginStubbed()
+        try await waitUntil(timeout: 30) { if case .LoggedIn = model.auth { return true } else { return false } }
+        XCTAssertFalse(fixture.repository.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        try await waitUntil { if case .LoggedOut = model.auth { return true } else { return false } }
+
+        XCTAssertNil(fixture.vault.heldUser())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: queueFile("user-1").path))
+    }
+
     private func assertStillHeld(line: UInt = #line) async {
         XCTAssertEqual(fixture.vault.heldUser(), "user-1", line: line)
         XCTAssertNil(fixture.vault.activeScope(), "held data must not be the active scope", line: line)

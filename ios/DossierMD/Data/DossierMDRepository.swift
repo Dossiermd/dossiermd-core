@@ -1768,6 +1768,10 @@ final class DossierMDRepository: @unchecked Sendable {
         return vault?.activeScope()?.user == claimed
     }
 
+    /// The app opened: the person has their entries back, and a later sign-out deletes like any other.
+    /// Twin: Android `endClaim`.
+    func endClaim() { withSweepState { claimedHold = nil } }
+
     // --- Offline vault ------------------------------------------------
 
     // The whole-vault sweep's lifecycle, all guarded by

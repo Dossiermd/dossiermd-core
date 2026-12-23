@@ -912,6 +912,7 @@ class MainViewModelOfflineUnlockTest {
             compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); asked.count == 0L }
 
             assertFalse("the sign-in ran beside the unlock", overlapped.get())
+            assertTrue("the unlock ended by itself, so this proves nothing", unlock.isCancelled)
         } finally {
             unlockRead.release()
             resetOpaqueSignIn()

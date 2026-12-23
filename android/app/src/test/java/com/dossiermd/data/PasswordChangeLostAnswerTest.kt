@@ -192,7 +192,7 @@ class PasswordChangeLostAnswerTest {
             val release = CountDownLatch(1)
             onChange = { arrived.countDown(); release.await(10, TimeUnit.SECONDS); if (committed) issued() else lost() }
             onRefresh = {
-                if (!committed) answer(8) else if (it.changeId() == changes.single().changeId()) issued() else revoked()
+                if (!committed) answer(8) else if (it.changeId() == changes.last().changeId()) issued() else revoked()
             }
             runBlocking {
                 val changing = async(Dispatchers.IO) { change() }
@@ -209,7 +209,9 @@ class PasswordChangeLostAnswerTest {
                     assertEquals(name, DossierMDRepository.RefreshOutcome.OK, repo.refreshAccess(20_000))
                 }
             }
-            assertEquals(name, changes.single().changeId(), refreshes.last().changeId())
+            // OkHttp may send a request again after a dropped connection: always the same change.
+            assertEquals(name, 1, changes.map { it.changeId() }.distinct().size)
+            assertEquals(name, changes.last().changeId(), refreshes.last().changeId())
             assertEquals(name, if (committed) NativeRefreshFixtures.OTHER_SID else NativeRefreshFixtures.SID,
                 tokens.refreshOwner()?.sessionId)
             assertNull(name, tokens.pendingChange())

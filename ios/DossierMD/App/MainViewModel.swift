@@ -323,7 +323,10 @@ final class MainViewModel: ObservableObject {
         // surface under the owner fence; warm unlock must keep its held session behind the lock.
         let adopted: Bool
         do {
-            adopted = try repo.tokens.withSessionAdoption(identity.generation) { auth = .LoggedIn(session) }
+            adopted = try repo.tokens.withSessionAdoption(identity.generation) {
+                auth = .LoggedIn(session)
+                repo.endClaim()
+            }
         } catch is CancellationError { return false }
         catch {
             try? repo.tokens.withSessionGeneration(identity.generation) {
