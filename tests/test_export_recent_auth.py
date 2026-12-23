@@ -615,7 +615,7 @@ async def test_unpublished_spool_closes_on_commit_or_wrap_failure(
         else kind
     )
     if kind == "wrapped_archive":
-        headers["X-Archive-Passphrase"] = "synthetic archive phrase"
+        headers["X-Archive-Passphrase"] = "synthetic-archive-phrase"
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
     ) as browser:

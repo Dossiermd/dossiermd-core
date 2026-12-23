@@ -185,7 +185,7 @@ final class ReportAvailabilityTests: XCTestCase {
         return session
     }
 
-    private let roster = #"[{"id":"member-1","display_name":"Robert","is_self":true}]"#
+    private let roster = #"[{"id":"member-1","display_name":"Robert","is_self":true,"journal_visibility":"private"}]"#
 
     @MainActor func testPersonReportReviewIsHeldAndNeverMints() async throws {
         RecoveryURLProtocol.reset()

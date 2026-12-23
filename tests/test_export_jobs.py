@@ -752,7 +752,7 @@ async def test_archive_downloads_encode_producer_names_only(client):
         f"/families/{unit_id}/archive",
         headers={
             **await proof_headers(client, _auth(token), unit_id),
-            "X-Archive-Passphrase": "correct horse battery",
+            "X-Archive-Passphrase": "correct-horse-battery",
         },
     )
     assert check(wrapped, "archive") == archive_name + ".enc"
