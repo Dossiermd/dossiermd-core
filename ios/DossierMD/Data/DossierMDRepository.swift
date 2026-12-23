@@ -849,7 +849,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// [background] is a read whose session the app does not adopt: a reminder check, a sync, a
     /// snapshot refresh. It neither ends another session read nor is ended by one. When a read the
     /// app adopts (or a profile save) starts meanwhile, that one decides the preferences and the
-    /// vault, and this read leaves them alone. Twin: Android `loadSession(background)`.
+    /// vault, and this read leaves them alone. Of reads that overlap, only one that started later
+    /// than the last to publish may publish. Twin: Android `loadSession(background)`.
     private let flagGenerationLock = NSLock()
     private var flagGeneration = 0
     private func beginFlagRequest() -> Int {
@@ -861,6 +862,19 @@ final class DossierMDRepository: @unchecked Sendable {
     private func currentFlagRequest() -> Int {
         flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
         return flagGeneration
+    }
+    private var readOrder = 0
+    private var publishedRead = 0
+    private func nextReadOrder() -> Int {
+        flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
+        readOrder += 1
+        return readOrder
+    }
+    private func claimPublication(_ order: Int) -> Bool {
+        flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
+        guard order > publishedRead else { return false }
+        publishedRead = order
+        return true
     }
     private func flagRequestCurrent(_ request: Int) -> Bool {
         flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
@@ -875,6 +889,7 @@ final class DossierMDRepository: @unchecked Sendable {
             onVaultUnlocked()
         }
         let flagsRequest = background ? currentFlagRequest() : beginFlagRequest()
+        let order = nextReadOrder()
         let preferenceGeneration = tokens.displayGeneration()
         let preferenceRevision = !applyPreferences ? nil
             : background ? tokens.currentFormatRevision() : tokens.reserveFormatRevision(preferenceGeneration)
@@ -928,10 +943,15 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         try Task.checkCancellation()
         try requireCurrent()
-        if applyPreferences, flagRequestCurrent(flagsRequest) {
-            let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
+        var newest = flagRequestCurrent(flagsRequest)
+        if applyPreferences, newest {
+            let (claimed, accepted) = await MainActor.run {
+                guard claimPublication(order) else { return (false, true) }
+                return (true, tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) })
+            }
             guard accepted || background else { throw CancellationError() }
-            if accepted { persistDisplayPrefs(me, generation: preferenceGeneration, revision: preferenceRevision) }
+            newest = claimed && accepted
+            if newest { persistDisplayPrefs(me, generation: preferenceGeneration, revision: preferenceRevision) }
         }
         try requireCurrent()
         let session = Session(
@@ -947,7 +967,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // that did land before the session expired is answered with its original receipt.
         if held == .resumed { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
-        if refreshVault, flagRequestCurrent(flagsRequest) { refreshVaultSoon(session) }
+        if refreshVault, newest, flagRequestCurrent(flagsRequest) { refreshVaultSoon(session) }
         return session
     }
 
