@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault

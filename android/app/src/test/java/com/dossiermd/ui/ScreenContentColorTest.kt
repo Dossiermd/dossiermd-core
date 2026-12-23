@@ -3,7 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
