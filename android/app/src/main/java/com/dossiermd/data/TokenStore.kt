@@ -1188,14 +1188,22 @@ class TokenStore(
         // Before the credential: a stop in between leaves the old login with less, never the new one
         // with something of the old.
         wipeLoginFiles(newSignIn = true)
-        val raw = writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
-            runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
-            runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
-            reminderPublication.retire()
-            retireDurableIdentity()
-        }, newLogin = true,
-            // A finished retirement cleared them already, and no other clean-up would remove the mark.
-            noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
+        var written = false
+        val raw = try {
+            writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
+                written = true
+                runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
+                runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
+                reminderPublication.retire()
+                retireDurableIdentity()
+            }, newLogin = true,
+                // A finished retirement cleared them already, and no other clean-up would remove the mark.
+                noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
+        } catch (error: Exception) {
+            // Written but not confirmed: a sign-in that failed must leave no session behind.
+            if (written) clearValue()
+            throw error
+        }
         record = next; installedItem = raw
         credentialsLoaded = true; credentialsUnavailable = false
         biometricMode = false; pinMode = false

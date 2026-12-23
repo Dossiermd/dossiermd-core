@@ -229,6 +229,16 @@ class NextLoginTest {
         assertFalse(store.hasSession())
     }
 
+    @Test fun aSaveThatFailsAfterItsWriteLeavesNoSession() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val failing = TokenStore(app, afterCredentialWrite = { throw java.io.IOException("fixture") })
+
+        assertTrue(runCatching { failing.save(TokenPair("next-access", "next-refresh")) }.isFailure)
+
+        assertFalse(failing.hasSession())
+        assertFalse(TokenStore(app).hasSession())
+    }
+
     /** A phone whose clock is wrong learns the server's time in the check before a sign-in; the save
      *  between that and storing the keys must not forget it. */
     @Test fun aNewSignInKeepsWhatTheServerCheckLearnt() = runBlocking {

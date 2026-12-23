@@ -141,6 +141,7 @@ jobs:
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
             -only-testing:DossierMDTests/NextLoginTests \
+            -only-testing:DossierMDTests/PendingRefreshTests \
             -only-testing:DossierMDTests/TnoCryptoTwinTests \
             -only-testing:DossierMDTests/TokenStoreSessionEndingTests \
             -only-testing:DossierMDTests/HealthSyncCursorTests \

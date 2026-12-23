@@ -1269,7 +1269,11 @@ final class TokenStore: @unchecked Sendable {
                 })
             } catch {
                 // Written but not confirmed: a sign-in that failed must leave no session behind.
-                if written { clearValue() }
+                if written {
+                    clearValue()
+                    // Still there, or unreadable: not a session this process may use.
+                    credentialsUnavailable = (try? readItem(credentialKey)) != .some(nil)
+                }
                 throw error
             }
             record = next; installedItem = raw
