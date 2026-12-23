@@ -79,7 +79,7 @@ def test_the_blocking_client_follows_the_same_rule():
     ("answer", "logged"),
     [
         (httpx.ReadError("read http://kms:8002 failed"), "error=ReadError status=None"),
-        (httpx.Response(429, text="echoed-body"), "error=HTTPStatusError status=429"),
+        (httpx.Response(500, text="echoed-body"), "error=HTTPStatusError status=500"),
     ],
 )
 async def test_a_failed_call_is_a_503_that_logs_its_cause_and_nothing_else(

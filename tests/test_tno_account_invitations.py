@@ -19,6 +19,8 @@ from app.models.family import Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyMemberKey
 from app.models.user import User
 from app.schemas import CapabilityInvitationAcceptRequest, InvitationAcceptStartRequest
+from app.security.khs_client import get_khs_client
+from app.security.kms import KMSBusy
 from app.security.opaque import b64u_decode, b64u_encode, oprf_blind
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import handle_headers
@@ -593,3 +595,35 @@ async def test_a_rotation_during_the_hold_keeps_the_members_wrap_and_reports_wai
     assert await share(new_credential_, 2) == 201
     keys = (await client.get("/auth/vault-keys", headers=bearer(signed_in.json()))).json()
     assert keys["pending_family_keys"] == [] and len(keys["family_keys"]) == 1
+
+
+async def test_a_busy_key_service_does_not_cost_the_invitation_its_code(client, mail, monkeypatch):
+    owner = await register(client, email="busy-owner@example.com", password=PASSWORD)
+    email = "busy-invitee@example.com"
+    invitation = await _invite(client, owner, email, role="member")
+    handle = await handle_headers(client, "invite", invitation["token"])
+
+    async def busy(**_kwargs):
+        raise KMSBusy(17)
+
+    secret = ceremony_secret()
+    with monkeypatch.context() as patched:
+        patched.setattr(get_khs_client(), "evaluate_oprf", busy)
+        for _ in range(6):  # more than one invitation's own attempt limits
+            refused, _ = await _start(client, handle, password=INVITEE_PASSWORD, secret=secret)
+            assert refused.status_code == 503, refused.text
+            assert refused.headers["Retry-After"] == "17"
+
+    started, blind = await _start(client, handle, password=INVITEE_PASSWORD, secret=secret)
+    assert started.status_code == 202, started.text
+    await mail.flush()
+    body, _ = _finish_body(
+        started.json(),
+        blind,
+        email=email,
+        password=INVITEE_PASSWORD,
+        secret=secret,
+        code=sent_code(mail, email),
+    )
+    done = await client.post("/auth/opaque/invitations/finish", headers=handle, json=body)
+    assert done.status_code == 201, done.text

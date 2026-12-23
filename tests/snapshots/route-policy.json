@@ -1371,6 +1371,7 @@
         "app.api.opaque_auth.OpaqueLoginStartOut",
         "app.api.opaque_auth._ceremony_proof_state",
         "app.api.opaque_auth._decode_b64_exact",
+        "app.api.opaque_auth._dummy_user_ref",
         "app.api.opaque_auth._save_ceremony",
         "app.api.opaque_auth.opaque_dummy_seed",
         "app.security.khs_client.get_khs_client",
