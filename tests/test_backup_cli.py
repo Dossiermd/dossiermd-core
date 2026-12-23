@@ -43,7 +43,6 @@ pytest_plugins = ["tests.backup_cases"]
 
 
 @pytest.mark.parametrize("failure", ["wrong-phrase", "late-write"])
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
 async def test_cli_admitted_failure_rolls_back_every_restore_row(
     backup_case, failure, monkeypatch, tmp_path, capsys
 ):

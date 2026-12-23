@@ -197,7 +197,7 @@ final class ImportRunsTests: XCTestCase {
     }
 
     func testDedupLineRendersEvenWhenNothingWasDuplicated() {
-        XCTAssertEqual(importDedupLine(0), "Nothing here duplicates what you already have.")
+        XCTAssertEqual(importDedupLine(0), "No duplicates found in this file.")
         XCTAssertEqual(
             importDedupLine(1204),
             "1,204 reading(s) are already in your record and will be skipped."

@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.security.field_aad import field_aad
+from tests.archive_helpers import archive_manifest
 
 
 async def document_store(session, seed):
@@ -180,7 +181,7 @@ async def portable_import(session, seed):
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr(
             "manifest.json",
-            json.dumps({"format": "dossiermd.archive.v1", "family": {"id": str(uuid4())}}),
+            json.dumps(archive_manifest()),
         )
         archive.writestr(
             "data/members.json",

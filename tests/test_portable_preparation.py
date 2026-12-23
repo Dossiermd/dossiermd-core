@@ -17,6 +17,7 @@ from app.models.family import Membership, Role
 from app.security.principal import Principal
 from app.services.blobstore import FsBlobStore
 from app.tasks import InlineDispatcher
+from tests.archive_helpers import archive_manifest
 from tests.conftest import _TABLES
 from tests.crypto_write_cases import seed_crypto_family
 from tests.quota_cases import family_owner
@@ -52,12 +53,7 @@ async def test_portable_apply_never_reopens_or_decodes_the_archive(client, monke
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr(
             "manifest.json",
-            json.dumps(
-                {
-                    "format": "dossiermd.archive.v1",
-                    "family": {"id": str(uuid.uuid4())},
-                }
-            ),
+            json.dumps(archive_manifest()),
         )
         archive.writestr(
             "data/members.json",
@@ -184,12 +180,7 @@ async def test_canonical_measurement_does_not_replace_prepared_meal_images(db_se
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr(
             "manifest.json",
-            json.dumps(
-                {
-                    "format": "dossiermd.archive.v2",
-                    "family": {"id": str(uuid.uuid4())},
-                }
-            ),
+            json.dumps(archive_manifest()),
         )
         archive.writestr(
             "data/members.json",

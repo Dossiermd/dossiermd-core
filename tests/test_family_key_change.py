@@ -34,18 +34,13 @@ from app.security.worker_ticket import (
 )
 from app.services import key_change, recovery_hsm_client
 from app.worker import main as worker
-from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys, turn_on_key_changes
+from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys
 from tests.outward_helpers import Device, device_member
 from tests.report_review_cases import enforced_mode  # noqa: F401
 from tests.test_tno_account_support import reauth_proof
 from tests.test_tno_outward_reports import PASSWORD, TITLE
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
-
-
-@pytest.fixture(autouse=True)
-async def _flag_on(client):
-    await turn_on_key_changes()
 
 
 async def _owner(client, prefix: str = "key-owner") -> Device:
@@ -184,11 +179,7 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
 async def test_the_route_is_absent_while_the_flag_is_off(client):
     dev = await _owner(client)
     async with db.SessionLocal() as session:
-        await session.execute(
-            update(FeatureFlag)
-            .where(FeatureFlag.key == key_change.FLAG)
-            .values(default_enabled=False)
-        )
+        session.add(FeatureFlag(key=key_change.FLAG, default_enabled=False, rules={}))
         await session.commit()
     assert (await dev.get(_path(dev))).status_code in (403, 404)
     assert (await dev.post(_path(dev), await _body(dev, new_keys(dev.reg)[1]))).status_code in (

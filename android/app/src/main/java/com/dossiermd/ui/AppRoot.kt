@@ -1632,6 +1632,7 @@ private fun MainShellContent(
         // Refused rows are counted apart — they never send themselves.
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
+        FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
         key(offlineQueue) {
             val captures = rememberPendingCaptures(vm.repo, state.session.activeFamilyId, state.session.me.id)
             ParkedCaptureNotice(captures.writes, state.session.activeFamilyId)
@@ -1951,6 +1952,10 @@ private fun MainShellContent(
                         }
                     } else {
                         null
+                    },
+                    onAddPerson = {
+                        PendingAdd.target = "person"
+                        nav.navigate("family-tree")
                     },
                     onOpenPerson = { nav.navigate("person/$it") },
                 )

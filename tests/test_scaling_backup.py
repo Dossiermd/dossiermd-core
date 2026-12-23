@@ -5,8 +5,7 @@ Covers the streamed builders introduced for scale:
 * the portable archive endpoint streams a real zip (spooled temp file, not one
   giant in-RAM Response) and still round-trips end-to-end through the API;
 * the encrypted backup v2 container (a ZIP with per-document ciphertext members)
-  round-trips with ids + document bytes preserved, and the legacy v1 JSON is
-  still restorable (sniffed by magic);
+  round-trips with ids + document bytes preserved;
 * a coverage guard: every family-scoped model must be either carried by the v2
   backup or on the explicit exclusion list — a new domain can't silently fall
   out of disaster recovery;
@@ -33,7 +32,6 @@ from app.backup.archive import (
     BACKUP_EXCLUDED_TABLES,
     BACKUP_TABLES,
     _blob_chunks,
-    create_backup,
     create_backup_archive,
     restore_backup_archive,
 )
@@ -80,7 +78,13 @@ from tests.account_security_artifacts import (
 )
 from tests.measurement_helpers import derived_pair
 from tests.recent_auth_cases import proof_headers
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import (
+    backup_bytes,
+    pack_backup,
+    replay_restored,
+    restore_in_scope,
+    unpack_backup,
+)
 from tests.test_viewer_emit import shard_payload as _shard_payload
 
 SECRET_TITLE = "SCALEBACKUPsecretDiagnosis"
@@ -460,9 +464,7 @@ async def _assert_no_restored_authority(session, *, expected_authority=None):
     )
 
 
-async def _assert_readable_and_viewer_absence(
-    session, family_id, sentinels, *, full_health=True, expected_members=1
-):
+async def _assert_readable_and_viewer_absence(session, family_id, sentinels, *, expected_members=1):
     __tracebackhide__ = True
     from app.export.exporter import export_family
     from app.export.portable import build_portable_archive
@@ -492,8 +494,8 @@ async def _assert_readable_and_viewer_absence(
                 "members": expected_members,
                 "records": 1,
                 "documents": 1,
-                "measurements": int(full_health),
-                "supplements": int(full_health),
+                "measurements": 1,
+                "supplements": 1,
             }
             for key, count in expected.items():
                 canonical = json.loads(archive.read(f"data/{key}.json"))
@@ -628,14 +630,11 @@ async def test_account_styles_stay_outside_family_backups_and_readable_exports(c
         assert '"date_style"' not in exported.text
         assert '"time_style"' not in exported.text
     async with db.SessionLocal() as session:
-        backup = await create_backup(session, uuid.UUID(unit_id), Principal.worker("backup"))
         spool, _ = await create_backup_archive(
             session, uuid.UUID(unit_id), Principal.worker("backup")
         )
-    assert "users" not in backup
-    assert '"date_style"' not in json.dumps(backup)
-    assert '"time_style"' not in json.dumps(backup)
     with spool, zipfile.ZipFile(spool) as archive:
+        assert "users" not in json.loads(archive.read("manifest.json"))["tables"]
         for name in archive.namelist():
             payload = archive.read(name)
             assert b'"date_style"' not in payload
@@ -1085,7 +1084,7 @@ async def test_archive_viewer_shards_split_and_stay_complete(client, monkeypatch
 
 
 # ---------------------------------------------------------------------------
-# (b) backup v2 zip round trip + legacy v1 restore
+# (b) backup v2 zip round trip
 # ---------------------------------------------------------------------------
 
 
@@ -1412,8 +1411,8 @@ async def test_backup_v2_zip_round_trip(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("auth_fixture", ["pre-session-backup", "populated-auth", "tampered-auth"])
-async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, auth_fixture):
-    token, unit_id, self_id, recovery = await _ctx(client, "scale-bk-v1@example.com")
+async def test_backup_restores_no_sign_in_state(client, db_session, monkeypatch, auth_fixture):
+    token, unit_id, self_id, recovery = await _ctx(client, "scale-bk-signin@example.com")
     from app.export.exporter import export_family
     from app.models.connection_code import ConnectionCode
     from app.services.connection_codes import connection_code_hash
@@ -1430,24 +1429,22 @@ async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, au
     auth_sentinels = (*auth_sentinels, *security_sentinels)
 
     async with db.SessionLocal() as s:
-        v1 = await create_backup(s, uuid.UUID(unit_id), Principal.worker("backup"))
+        backup = await backup_bytes(s, uuid.UUID(unit_id), Principal.worker("backup"))
         await s.commit()
-    assert v1["format"] == "dossiermd.backup.v1"
-    assert raw not in json.dumps(v1) and hashed not in json.dumps(v1)
-    _assert_no_auth_state(json.dumps(v1).encode(), auth_sentinels)
+    manifest, blobs = unpack_backup(backup)
+    assert raw not in json.dumps(manifest) and hashed not in json.dumps(manifest)
+    _assert_no_auth_state(json.dumps(manifest).encode(), auth_sentinels)
     if auth_fixture == "tampered-auth":
         async with db.SessionLocal() as session:
             tables = _forged_auth_tables(await _authority_snapshot(session))
-        _inject_auth_manifest(v1, tables)
-        # v1 keeps its recognized health collections at the top level.
-        v1.update(tables)
+        _inject_auth_manifest(manifest, tables)
+        backup = pack_backup(manifest, blobs)
 
     from app.security import boundary
     from app.security.kms import LocalKMS
 
     monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
 
-    # The sniffer takes raw bytes and detects JSON (no PK magic).
     await _assert_no_restored_authority(db_session)
     if auth_fixture == "tampered-auth":
         from app.backup.limits import BackupValidationError
@@ -1457,7 +1454,7 @@ async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, au
             await restore_in_scope(
                 restore_backup_archive,
                 db_session,
-                json.dumps(v1).encode(),
+                backup,
                 recovery,
                 Principal.worker("restore"),
             )
@@ -1467,7 +1464,7 @@ async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, au
     restored = await restore_in_scope(
         restore_backup_archive,
         db_session,
-        json.dumps(v1).encode(),
+        backup,
         recovery,
         Principal.worker("restore"),
     )
@@ -1493,9 +1490,7 @@ async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, au
             == SECRET_TITLE
         )
     await _assert_no_restored_authority(db_session)
-    await _assert_readable_and_viewer_absence(
-        db_session, unit_id, auth_sentinels, full_health=False
-    )
+    await _assert_readable_and_viewer_absence(db_session, unit_id, auth_sentinels)
     await _assert_no_restored_authority(db_session)
 
 
@@ -1770,7 +1765,7 @@ async def test_archive_round_trips_all_domains(client):
 
 
 @pytest.mark.asyncio
-async def test_old_connector_backup_strips_authority_and_requires_reconnect(
+async def test_connector_backup_strips_authority_and_requires_reconnect(
     client, db_session, monkeypatch, frozen_app_clock
 ):
     import datetime
@@ -1782,7 +1777,7 @@ async def test_old_connector_backup_strips_authority_and_requires_reconnect(
     from app.services import oauth_health
     from app.services.integrations import sync_integration
 
-    _, family, member, recovery = await _ctx(client, "legacy-connector-backup@example.com")
+    _, family, member, recovery = await _ctx(client, "connector-backup@example.com")
     principal = Principal.worker("backup-connector-test")
     bundle = {
         "access_token": "AT",
@@ -1802,42 +1797,11 @@ async def test_old_connector_backup_strips_authority_and_requires_reconnect(
         await oauth_health.store_bundle(session, row, bundle, principal)
         await session.commit()
         integration_id, ciphertext = row.id, row.credentials_ciphertext
-        spool, _ = await create_backup_archive(session, uuid.UUID(family), principal)
-        archived = spool.read()
-        spool.close()
-    # Construct an older v2 manifest that carries all 17 legacy operational values.
-    with zipfile.ZipFile(io.BytesIO(archived)) as zipped:
-        contents = {name: zipped.read(name) for name in zipped.namelist()}
-    manifest = json.loads(contents["manifest.json"])
-    old_row = manifest["tables"]["integrations"][0]
-    old_row.update(
-        {
-            "connected_by_user_id": str(uuid.uuid4()),
-            "sidecar_user_id": str(uuid.uuid4()),
-            "health_source_id": str(uuid.uuid4()),
-            "registration_state": "registered",
-            "registered_at": "2026-09-01T00:00:00Z",
-            "sync_state": "retrying",
-            "sync_generation": 7,
-            "sync_attempt_id": str(uuid.uuid4()),
-            "sync_started_at": "2026-09-01T00:00:00Z",
-            "sync_lease_expires_at": "2026-09-01T00:04:00Z",
-            "sync_window_start": "2026-08-30T00:00:00Z",
-            "sync_window_end": "2026-09-01T00:00:00Z",
-            "last_extracted_at": "2026-09-01T00:00:00Z",
-            "provider_coverage": "unknown",
-            "next_attempt_at": "2026-09-01T01:00:00Z",
-            "consecutive_failures": 3,
-            "sync_error_code": "provider_rate_limited",
-        }
-    )
-    contents["manifest.json"] = json.dumps(manifest).encode()
-    legacy = io.BytesIO()
-    with zipfile.ZipFile(legacy, "w") as zipped:
-        for name, data in contents.items():
-            zipped.writestr(name, data)
+        backup = await backup_bytes(session, uuid.UUID(family), principal)
+    [saved] = unpack_backup(backup)[0]["tables"]["integrations"]
+    assert not {"credentials_ciphertext", "connected_by_user_id"} & saved.keys()
     restored_family = await restore_in_scope(
-        restore_backup_archive, db_session, legacy.getvalue(), recovery, principal
+        restore_backup_archive, db_session, backup, recovery, principal
     )
     await db_session.commit()
     assert await replay_restored(db_session) == 1  # The restore/replay fence before any sync.
@@ -2603,11 +2567,8 @@ def test_receipts_remain_operational_not_patient_shards():
     assert "inbound_addresses" not in {model.__tablename__ for model, _, _ in BACKUP_TABLES}
 
 
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
 @pytest.mark.parametrize("current", [False, True], ids=["pre-consent", "current-receipt"])
-async def test_inbound_receipts_never_restore_authority(
-    client, db_session, monkeypatch, format_version, current
-):
+async def test_inbound_receipts_never_restore_authority(client, db_session, monkeypatch, current):
     from app.config import get_settings
     from app.security import boundary
     from app.security.kms import LocalKMS
@@ -2626,20 +2587,10 @@ async def test_inbound_receipts_never_restore_authority(
         token, family_id, member_id, current=current
     )
     async with db.SessionLocal() as source:
-        if format_version == "v1":
-            payload = json.dumps(
-                await create_backup(source, uuid.UUID(family_id), Principal.worker("backup"))
-            ).encode()
-            assert_no_authority_bytes(payload)
-        else:
-            spool, _ = await create_backup_archive(
-                source, uuid.UUID(family_id), Principal.worker("backup")
-            )
-            payload = spool.read()
-            spool.close()
-            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-                for name in archive.namelist():
-                    assert_no_authority_bytes(archive.read(name))
+        payload = await backup_bytes(source, uuid.UUID(family_id), Principal.worker("backup"))
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            for name in archive.namelist():
+                assert_no_authority_bytes(archive.read(name))
         await source.commit()
     # Restore uses only the recovery phrase, on a different installation's KMS.
     monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
@@ -2732,10 +2683,9 @@ async def _catalog_coding_backup(client, private):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
 @pytest.mark.parametrize("private", [False, True])
 async def test_backup_preserves_record_coding_across_fresh_instance_restore(
-    client, db_session, monkeypatch, format_version, private
+    client, db_session, monkeypatch, private
 ):
     from app.backup import archive as archive_mod
     from app.security import kms as kms_mod
@@ -2750,19 +2700,9 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
 
         patch.setattr(archive_mod, "open_family_cipher", unexpected_cipher)
         async with db.SessionLocal() as session:
-            if format_version == "v1":
-                manifest = await create_backup(session, uuid.UUID(family), principal)
-                blob = json.dumps(manifest).encode()
-                dumped_rows = manifest["records"]
-            else:
-                spool, _ = await create_backup_archive(session, uuid.UUID(family), principal)
-                try:
-                    blob = spool.read()
-                finally:
-                    spool.close()
-                with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-                    manifest = json.loads(archive.read("manifest.json"))
-                dumped_rows = manifest["tables"]["medical_records"]
+            blob = await backup_bytes(session, uuid.UUID(family), principal)
+            manifest, _ = unpack_backup(blob)
+            dumped_rows = manifest["tables"]["medical_records"]
             await session.commit()
     assert len(dumped_rows) == len(originals)
     for dumped in dumped_rows:
@@ -2793,8 +2733,8 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
     assert str(restored) == family
     from app.models.audit import AuditAction, AuditLog
 
-    assert "clinical_data_repair_state" not in manifest.get("tables", {})
-    assert "instance_settings" not in manifest.get("tables", {})
+    assert "clinical_data_repair_state" not in manifest["tables"]
+    assert "instance_settings" not in manifest["tables"]
     expected_codes = {}
     async with open_family_cipher(
         db_session, restored, principal, reason="own restored coding"
@@ -2876,30 +2816,28 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
 
 
 @pytest.mark.asyncio
-async def test_pre_coding_v1_backup_restores_without_optional_fields(
-    client, db_session, monkeypatch
-):
+async def test_backup_without_coding_fields_restores(client, db_session, monkeypatch):
     from app.security import kms as kms_mod
     from app.security.kms import LocalKMS
 
     family, recovery, principal, originals = await _catalog_coding_backup(client, True)
     async with db.SessionLocal() as session:
-        archive = await create_backup(session, uuid.UUID(family), principal)
+        manifest, blobs = unpack_backup(await backup_bytes(session, uuid.UUID(family), principal))
         await session.commit()
-    for row in archive["records"]:
+    for row in manifest["tables"]["medical_records"]:
         row.pop("code_system", None)
         row.pop("concept_ciphertext", None)
     monkeypatch.setattr(kms_mod, "_kms", LocalKMS(b"R" * 32))
     restored = await restore_in_scope(
         restore_backup_archive,
         db_session,
-        json.dumps(archive).encode(),
+        pack_backup(manifest, blobs),
         recovery,
         Principal.worker("restore"),
     )
     await db_session.commit()
     async with open_family_cipher(
-        db_session, restored, principal, reason="own old v1 records"
+        db_session, restored, principal, reason="records without coding"
     ) as cipher:
         for identity, original in originals.items():
             row = await db_session.get(MedicalRecord, uuid.UUID(identity))
@@ -2948,21 +2886,40 @@ def prepackage_backup_fixture():
                 context=field_aad("measurement", measurement["id"], "value_ciphertext"),
             )
         )
-        integration = manifest["tables"]["integrations"][0]
-        ciphertext = cipher.encrypt_str(
-            json.dumps({"access_token": "synthetic-test-only"}),
-            context=field_aad("integration", integration["id"], "credentials_ciphertext"),
-        )
-        integration["credentials_ciphertext"] = b64(ciphertext)
     finally:
         cipher.close()
-    return manifest, phrase, ciphertext
+    return manifest, phrase
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hostile", [False, True, "malformed-actor"])
+@pytest.mark.parametrize(
+    "authority",
+    [
+        {"credentials_ciphertext": base64.b64encode(b"sealed credentials").decode()},
+        {"connected_by_user_id": str(uuid.uuid4())},
+    ],
+    ids=["credentials", "connected-by"],
+)
+async def test_backup_that_carries_connection_authority_is_refused(db_session, authority):
+    from app.backup.limits import BackupValidationError
+    from app.models.family import Family
+
+    manifest, phrase = prepackage_backup_fixture()
+    manifest["tables"]["integrations"][0].update(authority)
+    with pytest.raises(BackupValidationError, match="invalid_backup"):
+        await restore_in_scope(
+            restore_backup_archive,
+            db_session,
+            pack_backup(manifest, {}),
+            phrase,
+            Principal.worker("restore"),
+        )
+    assert await db_session.scalar(select(func.count()).select_from(Family)) == 0
+
+
+@pytest.mark.asyncio
 async def test_prepackage_backup_roundtrip_preserves_history_but_no_authority(
-    db_session, monkeypatch, frozen_app_clock, hostile
+    db_session, monkeypatch, frozen_app_clock
 ):
     from unittest.mock import AsyncMock
 
@@ -2977,29 +2934,18 @@ async def test_prepackage_backup_roundtrip_preserves_history_but_no_authority(
     from app.services import oauth_health
     from app.services.integrations import sync_integration
 
-    manifest, phrase, ciphertext = prepackage_backup_fixture()
-    if hostile:
-        manifest["tables"]["integrations"][0].update(
-            connected_by_user_id="not-an-actor"
-            if hostile == "malformed-actor"
-            else str(uuid.uuid4()),
-            status="active",
-        )
-    zipped = io.BytesIO()
-    with zipfile.ZipFile(zipped, "w") as z:
-        z.writestr("manifest.json", json.dumps(manifest))
+    manifest, phrase = prepackage_backup_fixture()
     # Recovery works under a new installation master key, independent of the
     # original server. The fixed fixture carries only the recovery-wrapped DEK.
     monkeypatch.setattr(kms, "_kms", LocalKMS(b"\x01" * 32))
     principal = Principal.worker("prepackage-test")
     fid = await restore_in_scope(
-        restore_backup_archive, db_session, zipped.getvalue(), phrase, principal
+        restore_backup_archive, db_session, pack_backup(manifest, {}), phrase, principal
     )
     await db_session.commit()
     original = manifest["tables"]["integrations"][0]
     row = await db_session.get(Integration, uuid.UUID(original["id"]))
     assert row.id == uuid.UUID(original["id"])
-    assert row.credentials_ciphertext != ciphertext
     assert row.connected_by_user_id is None and row.status == "disabled"
     from app.models.family import FamilyMember
 
@@ -3184,8 +3130,6 @@ async def test_operator_realm_is_absent_from_patient_artifacts(client):
             session, uuid.UUID(family_id), Principal.worker("backup")
         )
         await session.commit()
-        v1 = await create_backup(session, uuid.UUID(family_id), Principal.worker("backup"))
-        await session.commit()
         readable = [
             await export_family(session, uuid.UUID(family_id), Principal.worker("verify"), fmt=fmt)
             for fmt in ("json", "fhir")
@@ -3200,7 +3144,6 @@ async def test_operator_realm_is_absent_from_patient_artifacts(client):
                 )
     finally:
         spool.close()
-    _assert_no_operator_state(json.dumps(v1).encode(), sentinels)
     for data in readable:
         _assert_no_operator_state(json.dumps(data).encode(), sentinels)
     reply = await client.get(
@@ -3241,46 +3184,22 @@ def _forged_operator_tables(before):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fmt", ["v1", "v2"])
-async def test_injected_operator_rows_are_rejected_before_restore_writes(client, db_session, fmt):
+async def test_injected_operator_rows_are_rejected_before_restore_writes(client, db_session):
     from app.backup.limits import BackupValidationError
     from app.models.family import Family
 
-    token, family_id, self_id, recovery = await _ctx(client, f"operator-{fmt}@example.com")
+    token, family_id, self_id, recovery = await _ctx(client, "operator-rows@example.com")
     await _seed(client, token, family_id, self_id)
     _, before = await _seed_operator_realm()
     forged = _forged_operator_tables(before)
     async with db.SessionLocal() as session:
-        if fmt == "v1":
-            payload = await create_backup(session, uuid.UUID(family_id), Principal.worker("backup"))
-            await session.commit()
-            payload.update(forged)  # v1 keeps its collections at the top level
-            blob = json.dumps(payload).encode()
-        else:
-            spool, _ = await create_backup_archive(
-                session, uuid.UUID(family_id), Principal.worker("backup")
-            )
-            await session.commit()
-            source = spool.read()
-            spool.close()
-            out = io.BytesIO()
-            with (
-                zipfile.ZipFile(io.BytesIO(source)) as archive,
-                zipfile.ZipFile(out, "w") as target,
-            ):
-                manifest = json.loads(archive.read("manifest.json"))
-                manifest["tables"].update(forged)
-                manifest.setdefault("counts", {}).update(
-                    {name: len(rows) for name, rows in forged.items()}
-                )
-                for member in archive.infolist():
-                    target.writestr(
-                        member,
-                        json.dumps(manifest).encode()
-                        if member.filename == "manifest.json"
-                        else archive.read(member),
-                    )
-            blob = out.getvalue()
+        manifest, blobs = unpack_backup(
+            await backup_bytes(session, uuid.UUID(family_id), Principal.worker("backup"))
+        )
+        await session.commit()
+    manifest["tables"].update(forged)
+    manifest.setdefault("counts", {}).update({name: len(rows) for name, rows in forged.items()})
+    blob = pack_backup(manifest, blobs)
     # Restore onto a FRESH instance: nothing at all may be written, operator rows least.
     with pytest.raises(BackupValidationError, match="invalid_backup"):
         await restore_backup_archive(db_session, blob, recovery, Principal.worker("restore"))
@@ -3444,12 +3363,11 @@ async def test_sleep_pre_package_portable_round_trip_is_lossless_and_recomputes_
 
 @pytest.mark.security_foundation
 @pytest.mark.asyncio
-@pytest.mark.parametrize("container", ["v1", "v2"])
-async def test_backups_restore_under_new_master(client, db_session, monkeypatch, container):
+async def test_backups_restore_under_new_master(client, db_session, monkeypatch):
     """Hostile labels survive backup → new-master recovery → portable export.
 
     With the test-only ``DM_TEST_OUTPUT_ARCHIVE_DIR`` set, the restored portable archive is
-    written there as ``restored-<container>.zip`` for the owner's file:// browser gate.
+    written there as ``restored-archive.zip`` for the owner's file:// browser gate.
     """
     import os
     from pathlib import Path
@@ -3463,7 +3381,7 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch,
     source_kms = LocalKMS(bytes(range(32)))
     target_kms = LocalKMS(bytes(range(32, 64)))
     monkeypatch.setattr(boundary, "get_kms", lambda: source_kms)
-    token, unit_id, self_id, recovery = await _ctx(client, f"enc-{container}@example.com")
+    token, unit_id, self_id, recovery = await _ctx(client, "enc-restore@example.com")
     family_id = uuid.UUID(unit_id)
     ids = await _seed(client, token, unit_id, self_id)
     hostile = await client.post(
@@ -3479,21 +3397,13 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch,
         )
         await s.execute(update(Family).where(Family.id == family_id).values(name=L25_FAMILY))
         await s.commit()
-        if container == "v1":
-            raw = json.dumps(await create_backup(s, family_id, Principal.worker("backup"))).encode()
-        else:
-            spool, _ = await create_backup_archive(s, family_id, Principal.worker("backup"))
-            try:
-                raw = spool.read()
-            finally:
-                spool.close()
-            source = await s.get(Document, document_id)
-            source_ciphertext = b"".join([chunk async for chunk in _blob_chunks(s, source)])
+        raw = await backup_bytes(s, family_id, Principal.worker("backup"))
+        source = await s.get(Document, document_id)
+        source_ciphertext = b"".join([chunk async for chunk in _blob_chunks(s, source)])
         await s.commit()
-    if container == "v2":
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            assert z.namelist() == ["manifest.json", f"documents/{document_id}.bin"]
-            assert z.read(f"documents/{document_id}.bin") == source_ciphertext
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        assert z.namelist() == ["manifest.json", f"documents/{document_id}.bin"]
+        assert z.read(f"documents/{document_id}.bin") == source_ciphertext
 
     # Recovery under an unrelated master key: the recovery phrase is the only bridge.
     monkeypatch.setattr(boundary, "get_kms", lambda: target_kms)
@@ -3549,13 +3459,13 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch,
     out = os.environ.get("DM_TEST_OUTPUT_ARCHIVE_DIR")
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)
-        (Path(out) / f"restored-{container}.zip").write_bytes(blob)
+        (Path(out) / "restored-archive.zip").write_bytes(blob)
         # Expected hashes for the owner browser gate (fixture-only metadata, no PHI).
         expected = {
             "zip": hashlib.sha256(blob).hexdigest(),
             "document": hashlib.sha256(DOC_BYTES).hexdigest(),
         }
-        (Path(out) / f"restored-{container}.sha256.json").write_text(json.dumps(expected))
+        (Path(out) / "restored-archive.sha256.json").write_text(json.dumps(expected))
 
 
 # --- Metadata-only originals through the v2 zip ---------------------------------

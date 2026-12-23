@@ -228,7 +228,7 @@ cannot compute from buckets, and relabel what they can.
 The same rule applies to sampled data. `GET /families/{id}/measurements` takes `max_points`, which
 thins a long series for plotting. It keeps both the lowest and the highest whole reading in each
 slice, and for blood pressure the lowest and highest diastolic too, so no spike is lost (`_minmax_decimate` in
-[`app/services/measurement.py`](gh:app/services/measurement.py#L3554)). It replaced a common
+[`app/services/measurement.py`](gh:app/services/measurement.py#L3530)). It replaced a common
 visual downsampling algorithm that, measured on realistic noisy series, could drop the global
 maximum. But a thinned payload is still not the data. Keeping the extremes and discarding the
 middle inflates the spread: on one 90-day glucose series, the coefficient of variation computed

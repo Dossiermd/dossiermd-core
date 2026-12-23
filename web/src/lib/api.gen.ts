@@ -11307,6 +11307,10 @@ export interface components {
              * @default 0
              */
             labs_recent: number;
+            /** Last Appointment On */
+            last_appointment_on?: string | null;
+            /** Last Lab On */
+            last_lab_on?: string | null;
             /**
              * Member Id
              * Format: uuid

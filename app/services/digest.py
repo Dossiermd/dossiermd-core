@@ -20,7 +20,7 @@ import dataclasses
 import datetime
 import uuid
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -32,8 +32,8 @@ from app.services.schedule import lapsing_reminder_sql
 #: is mentioned once rather than in every digest until it happens.
 UPCOMING_DAYS = 7
 
-# Scheduled care visits; medication/logging nudges, fitness classes and unspecified
-# "other" events do not establish that the person has an appointment.
+# Scheduled care visits; medication/logging nudges and fitness classes do not establish that the
+# person has an appointment. See ``appointment_sql`` for a custom one.
 APPOINTMENT_TYPES = (
     EventType.appointment,
     EventType.test,
@@ -78,12 +78,34 @@ def overdue_events(today: datetime.date) -> ColumnElement[bool]:
     )
 
 
+def appointment_sql() -> ColumnElement[bool]:
+    """A care visit: one of the types above, or an "other" event the person did not make as a
+    reminder. TWIN: web/src/lib/signals.ts ``isAppointment``."""
+    return or_(
+        CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
+        and_(
+            CalendarEvent.event_type == EventType.other,
+            CalendarEvent.is_reminder.is_(False),
+        ),
+    )
+
+
+def overdue_appointments(today: datetime.date) -> ColumnElement[bool]:
+    """The one definition of an overdue appointment: the caregiver overview, its weekly email
+    and the web Home signals all use it."""
+    return and_(
+        CalendarEvent.status == EventStatus.scheduled,
+        CalendarEvent.scheduled_for < today,
+        appointment_sql(),
+    )
+
+
 def upcoming_events(today: datetime.date) -> ColumnElement[bool]:
     return and_(
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.scheduled_for >= today,
         CalendarEvent.scheduled_for <= today + datetime.timedelta(days=UPCOMING_DAYS),
-        CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
+        appointment_sql(),
     )
 
 

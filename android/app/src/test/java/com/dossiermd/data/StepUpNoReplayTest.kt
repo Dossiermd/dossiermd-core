@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 class StepUpNoReplayTest {
     @Test fun lostProofResponseCannotResendRecoveryCode() {
-        for(path in listOf("/auth/step-up","/auth/step-up/passkey/begin","/families/family/exports","/auth/2fa/recovery/acknowledge")) {
+        for(path in listOf("/auth/step-up","/auth/step-up/passkey/begin","/families/family/exports","/families/family/key-change","/auth/2fa/recovery/acknowledge")) {
             val server=MockWebServer();server.start()
             try {
                 server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))

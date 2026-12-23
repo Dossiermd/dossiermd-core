@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   allClear,
-  APPOINTMENT_TYPES,
   coverageSummary,
   diffSignals,
   groupByMember,
   LAB_WINDOW_DAYS,
   MEASUREMENT_WINDOW_DAYS,
   MIN_SERIES_READINGS,
+  overdueEvents,
   signalCoverage,
   shiftDate,
   signalsSince,
@@ -824,8 +824,17 @@ describe("signalCoverage — what the sweep could actually check", () => {
     expect(MIN_SERIES_READINGS).toBe(3);
     expect(LAB_WINDOW_DAYS).toBe(120);
     expect(MEASUREMENT_WINDOW_DAYS).toBe(14);
-    // The existing list, deliberately unchanged here (the dead "procedure" type is E2, deferred).
-    expect([...APPOINTMENT_TYPES]).toEqual(["appointment", "test", "vaccination", "procedure"]);
+  });
+
+  // The server half is tests/test_caregiver_coverage.py `test_only_appointments_are_overdue`.
+  it("calls the same events overdue as the caregiver overview", () => {
+    const overdue = (event_type: string, is_reminder = false) =>
+      overdueEvents(base({ events: [event({ event_type, is_reminder, scheduled_for: day(3) } as never)] }), () => "Robin").length;
+    for (const type of ["appointment", "test", "screening", "vaccination", "treatment", "review", "other"]) {
+      expect(overdue(type), type).toBe(1);
+    }
+    for (const type of ["class", "medication", "measurement"]) expect(overdue(type), type).toBe(0);
+    expect(overdue("other", true), "a custom reminder").toBe(0);
   });
 
   it("has no sources on an empty account", () => {

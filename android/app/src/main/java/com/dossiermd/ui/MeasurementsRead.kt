@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.Composable
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.data.offline.liveMeasurementIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,6 +18,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /** One committed query, keeping plotted aggregates separate from identifiable raw readings. */
 internal data class MeasurementsQuery(
@@ -136,21 +138,39 @@ private suspend fun readOnlineMeasurements(
     // single-series read capped at RAW_PROMOTE_MAX_READINGS, never from this payload.
     // An index too dense to read raw (422 `raw_window_too_large`) — any one dense metric does it — is
     // an answer, not a failure: it comes back as null and the series is read on its own below.
-    val raw = async {
+    // The index read holds every series of its 90 days without a dense one in full; a longer or
+    // earlier window still needs the raw read. Incomplete, it only names the series, as a refused one.
+    val raw = async<Pair<Boolean, List<MeasurementOut>>?> {
+        val now = Instant.now()
+        val start = measurementInstant(query.pickerStart)
+        val end = measurementInstant(query.end)
+        if (start != null && end != null && start >= now.minus(TILE_WINDOW_DAYS, ChronoUnit.DAYS) && end >= now) {
+            // Too dense even for the index: the window itself may still be read raw below.
+            val index = try {
+                liveMeasurementIndex(repo.rawApi, query.family, query.member)
+            } catch (error: HttpException) {
+                if (isRawWindowRefusal(error)) null else throw error
+            }
+            if (index != null) {
+                val inWindow = index.readings.filter { r -> measurementInstant(r.measured_at)?.let { it >= start && it < end } == true }
+                return@async index.complete to inWindow
+            }
+        }
         try {
             repo.rawApi.measurements(query.family, memberId=query.member, start=query.pickerStart, end=query.end, maxPoints=1000, tz=query.tz)
+                .let { true to it }
         } catch (error: HttpException) {
             if (isRawWindowRefusal(error)) null else throw error
         }
     }
     val ranges = async { repo.rawApi.metricRanges(query.family, query.member) }
     val feed = async { repo.rawApi.measurements(query.family, memberId=query.member, start=query.start, end=query.end, limit=50, tz=query.tz) }
-    val rawReadings = raw.await()
-    val indexRefused = rawReadings == null
+    val index = raw.await()
+    val indexRefused = index?.first != true
     // The refused index names no series; the newest 50 of all time (a limited read, never refused)
     // do — the picker's index only, never charted (MeasurementsScreen charts `seriesRaw`).
     // TWIN: web `listMeasurementIndex` ↔ iOS MeasurementsScreen (the same all-time newest-50 read).
-    val readings = rawReadings ?: repo.rawApi.measurements(query.family, memberId=query.member, limit=50, tz=query.tz)
+    val readings = index?.second ?: repo.rawApi.measurements(query.family, memberId=query.member, limit=50, tz=query.tz)
     val keys = METRIC_LABELS.keys + readings.filter { it.metric_type == "other" }.map { seriesKeyOf(it) }
     val selected = query.requestedMetric?.takeIf { it in keys }
         ?: readings.maxByOrNull { it.measured_at }?.let { seriesKeyOf(it) } ?: "weight"
