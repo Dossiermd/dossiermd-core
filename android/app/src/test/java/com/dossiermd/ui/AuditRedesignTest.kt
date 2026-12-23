@@ -113,7 +113,6 @@ class AuditRedesignTest {
         compose.renderScreen { AuditScreen(repo, testSession(), now = { fixedNow }) }
         for (loaded in listOf(100, 200, 300, 400, 500)) {
             compose.awaitText("$loaded loaded")
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load older entries"))
             compose.onNodeWithText("Load older entries").performClick()
         }
         compose.awaitText("501 loaded")

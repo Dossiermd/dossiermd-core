@@ -30,6 +30,14 @@ const ACTORS: { value: Actor; label: string }[] = [
   { value: "system", label: "System" },
 ];
 
+function auditBounds(range: TimeRangeSel): { start?: string; end?: string } {
+  const { start, end } = rangeBounds(range);
+  return {
+    start: start != null ? new Date(start).toISOString() : undefined,
+    end: range.preset === "custom" ? new Date(end).toISOString() : undefined,
+  };
+}
+
 /**
  * Activity log — the dedicated, filterable view of this unit's append-only audit trail
  * (every privileged action, newest first). Filters (actor / free-text / date range) and
@@ -64,14 +72,9 @@ export function AuditPage() {
     setExportError(null);
   }, [familyId]);
 
-  // Fixed when the range is chosen: a cursor continues only the exact filters it came from.
-  const { start, end } = useMemo(() => {
-    const bounds = rangeBounds(range);
-    return {
-      start: bounds.start != null ? new Date(bounds.start).toISOString() : undefined,
-      end: range.preset === "all" ? undefined : new Date(bounds.end).toISOString(),
-    };
-  }, [range]);
+  // Fixed when the range is chosen: a cursor continues only the exact filters it came from. Only
+  // chosen dates have an end, so a page left open still reads what was recorded since.
+  const { start, end } = useMemo(() => auditBounds(range), [range]);
   const filters = { actor: actor === "all" ? undefined : actor, q: q || undefined, start, end };
 
   const log = useInfiniteQuery({
@@ -86,7 +89,9 @@ export function AuditPage() {
   const exportJson = async () => {
     const run = new AbortController();
     exportRun.current = run;
-    const fixed = { ...filters, end: end ?? new Date().toISOString() };
+    // Read now, not from the list: the search box may be ahead of it, and the range moves on.
+    const bounds = auditBounds(range);
+    const fixed = { ...filters, q: search.trim() || undefined, start: bounds.start, end: bounds.end ?? new Date().toISOString() };
     const deadline = setTimeout(() => run.abort(), LONG_REQUEST_TIMEOUT_MS);
     setExporting(true);
     setExportError(null);

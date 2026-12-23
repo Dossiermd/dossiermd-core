@@ -15,7 +15,7 @@ vi.mock("@/providers/UnitProvider", () => ({
 }));
 const unit = vi.hoisted(() => ({ id: "family-1" }));
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); unit.id = "family-1"; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); unit.id = "family-1"; });
 
 const rows = (count: number, from = 0): AuditEntry[] => Array.from({ length: count }, (_, i) => ({
   id: `e${from + i}`, action: "record_update", actor_type: "user", actor_label: "Alex",
@@ -92,6 +92,22 @@ describe("Export JSON", () => {
     const walk = read.mock.calls.filter(([, , page]) => page?.limit === 500);
     expect(walk.map(([, , page]) => page?.cursor)).toEqual([null, "500", "1000"]);
     expect(new Set(walk.map(([, sent]) => sent?.end))).toEqual(new Set([file.filters.end]));
+  });
+
+  it("uses the search box as it reads now, and a range that ends now", async () => {
+    const read = serve(10);
+    const saved = save();
+    mount();
+    await screen.findByText(/Entry 0\./);
+    vi.setSystemTime("2026-10-18T09:00:00Z");
+    fireEvent.click(screen.getByRole("tab", { name: "7D" }));
+    await waitFor(() => expect(read.mock.lastCall?.[1]).toMatchObject({ start: "2026-10-11T09:00:00.000Z", end: undefined }));
+    vi.setSystemTime("2026-10-18T15:00:00Z");
+    fireEvent.change(screen.getByLabelText("Search the activity log"), { target: { value: " export " } });
+    fireEvent.click(await button("Export JSON"));
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(JSON.parse(await saved.mock.lastCall![2].text()).filters)
+      .toEqual({ start: "2026-10-11T15:00:00.000Z", end: "2026-10-18T15:00:00.000Z", query: "export" });
   });
 
   it("saves exactly 50,000 entries, and above that says so and saves nothing", async () => {
