@@ -855,7 +855,7 @@ struct SendIntakeLinkDialog: View {
                             (link.emailed ? " A copy was emailed to the recipient." : "")
                         )
                         RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); toast = "Link copied" })
-                        ShareLink(item: url) { Text("Share") }
+                        ShareSecretButton(value: url)
                     }
                     if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }
                     if let pw = link.password {

@@ -321,7 +321,7 @@ The ZIP has no encryption of its own. Anyone with the file can read every entry,
 - **Plaintext:** every entry.
 - **Ciphertext:** none.
 - **Key:** none in the file. The family DEK is used only while the archive is built.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2307-L2504)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310-L2507)
 
 </Facts>
 
@@ -335,7 +335,7 @@ The archive's `index.html` is the page that starts the offline viewer: the commi
 - **Plaintext:** the page and the family name.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`render_index_html`](gh:app/export/viewer.py#L169-L171), [where it is written](gh:app/export/portable.py#L2437)
+- **Code:** [`render_index_html`](gh:app/export/viewer.py#L171-L173), [where it is written](gh:app/export/portable.py#L2652)
 
 </Facts>
 
@@ -349,7 +349,7 @@ The archive's `README.md` is a plain-language guide: the family name and export 
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_render_readme`](gh:app/export/portable.py#L5191-L5249)
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5194-L5252)
 
 </Facts>
 
@@ -363,7 +363,7 @@ The archive's `manifest.json` describes the archive: `format` (`dossiermd.archiv
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2724-L2781), [where it is written](gh:app/export/portable.py#L2435)
+- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2727-L2784), [where it is written](gh:app/export/portable.py#L2438)
 
 </Facts>
 
@@ -377,7 +377,7 @@ The archive's `data/` folder is the canonical copy of the family's data: `family
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2505), [where they are written](gh:app/export/portable.py#L2439-L2441)
+- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2508), [where they are written](gh:app/export/portable.py#L2442-L2444)
 
 </Facts>
 
@@ -391,7 +391,7 @@ The archive's `documents/` folder holds each person's uploaded files, decrypted 
 - **Plaintext:** the file.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the document files](gh:app/export/portable.py#L1527-L1541), [`decrypt_file_snapshot`](gh:app/services/file_snapshot.py#L206), [`is_servable`](gh:app/services/scan_gate.py#L25-L31)
+- **Code:** [the document files](gh:app/export/portable.py#L1530-L1544), [`decrypt_file_snapshot`](gh:app/services/file_snapshot.py#L206), [`is_servable`](gh:app/services/scan_gate.py#L25-L31)
 
 </Facts>
 
@@ -405,7 +405,7 @@ The archive's `photos/` folder holds one decrypted profile photo per person who 
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the photos](gh:app/export/portable.py#L1074-L1084)
+- **Code:** [the photos](gh:app/export/portable.py#L1077-L1087)
 
 </Facts>
 
@@ -419,7 +419,7 @@ The archive's `meal-photos/` folder holds the photographs of logged meals, decry
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the meal photos](gh:app/export/portable.py#L1786-L1795)
+- **Code:** [the meal photos](gh:app/export/portable.py#L1789-L1798)
 
 </Facts>
 
@@ -433,7 +433,7 @@ The archive's `fhir/bundle.json` is an HL7 FHIR R4 `Bundle` of the family's peop
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [where it is written](gh:app/export/portable.py#L2442-L2454), [`to_bundle`](gh:app/export/fhir.py#L160)
+- **Code:** [where it is written](gh:app/export/portable.py#L2445-L2457), [`to_bundle`](gh:app/export/fhir.py#L160)
 
 </Facts>
 
@@ -447,7 +447,7 @@ The archive's viewer app is `viewer/app.js`, `viewer/app.css`, `viewer/viewer-ma
 - **Plaintext:** the code.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the bundle files](gh:app/export/viewer.py#L643-L646), [`app/export/viewer_assets/`](gh:app/export/viewer_assets/)
+- **Code:** [the bundle files](gh:app/export/viewer.py#L658-L661), [`app/export/viewer_assets/`](gh:app/export/viewer_assets/)
 
 </Facts>
 
@@ -461,7 +461,7 @@ The archive's `viewer/data/<dataset>-NNN.js` files are a second copy of the data
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_statement`](gh:app/export/viewer.py#L485-L498), [`_shard_rows`](gh:app/export/viewer.py#L500), [`iter_viewer_payload`](gh:app/export/viewer.py#L618-L708)
+- **Code:** [`_statement`](gh:app/export/viewer.py#L500-L513), [`_shard_rows`](gh:app/export/viewer.py#L515), [`iter_viewer_payload`](gh:app/export/viewer.py#L633-L723)
 
 </Facts>
 
@@ -475,7 +475,7 @@ The archive's `viewer/data/boot.js` carries the manifest, the requester's featur
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the boot file](gh:app/export/viewer.py#L686-L708)
+- **Code:** [the boot file](gh:app/export/viewer.py#L701-L723)
 
 </Facts>
 
@@ -489,7 +489,7 @@ The archive's `viewer/previews/<document id>.png` files are DICOM scan slices re
 - **Plaintext:** the image.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_emit_previews`](gh:app/export/portable.py#L256-L281), [`app/export/dicom_preview.py`](gh:app/export/dicom_preview.py)
+- **Code:** [`_emit_previews`](gh:app/export/portable.py#L259-L284), [`app/export/dicom_preview.py`](gh:app/export/dicom_preview.py)
 
 </Facts>
 
@@ -553,14 +553,14 @@ When a person downloads an archive from the app and sets a passphrase, the serve
 <Details>
 <Detail part="w-file" title="The wrapped file">
 
-A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. Only the direct archive download from the app writes one, when the request carries a passphrase of 8 to 256 characters in the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The offline viewer cannot open it, and the command line does not read or write it.
+A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. Only the direct archive download from the app writes one, when the request carries a passphrase of 8 to 256 characters in the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns it back into the ZIP on a computer, without a server. The offline viewer cannot open it directly, and the command line does not read or write it.
 
 <Facts>
 
 - **Plaintext:** the 28-byte header and each frame's length.
 - **Ciphertext:** the whole archive ZIP.
 - **Key:** the archive key, derived from the passphrase. No other key opens it.
-- **Code:** [`download_archive`](gh:app/api/data.py#L332-L351), [the wrap](gh:app/api/data.py#L418-L435), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
+- **Code:** [`download_archive`](gh:app/api/data.py#L332-L351), [the wrap](gh:app/api/data.py#L418-L435), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py), [the unlock page's reader](gh:viewer/unlock/unwrap.ts)
 
 </Facts>
 
@@ -613,6 +613,7 @@ Every entry in a wrapped archive, as text:
 
 - [Backup, archive and export formats](file-formats.md): every field of each format
 - [Back up and restore](../how-to/self-hosting/back-up-and-restore.md)
+- [Open a protected archive](../how-to/self-hosting/open-a-protected-archive.md)
 - [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md): why a backup is built this way
 - [The life of a reading](../explanation/security/life-of-a-reading.mdx): one measurement on its way into a backup and an archive
 - [The offline archive viewer](../explanation/architecture/offline-viewer.md)

@@ -12,8 +12,7 @@ Format (``fmt`` 2; v1 has only the original lanes)::
       "dt": [<µs delta to the previous sample>, ...],   # len == count - 1
       "v":  [<value>, ...],                              # len == count
       "v2": [<value2 | null>, ...] | null,              # null when all-null
-      "cv": [...], "cv2": [...], "cu": [...],
-      "cs": [...], "cver": [...], "ou": [...] }                     # full-length canonical lanes
+      "ou": [<unit as submitted | null>, ...] }          # len == count
 
 Microseconds, not milliseconds: ``measured_at`` is µs-precision timestamptz and
 exact-timestamp equality is essential (overwrite dedup, the read-merge
@@ -27,7 +26,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import zstandard
 
@@ -52,11 +51,6 @@ class ChunkSample:
     measured_at: datetime.datetime  # tz-aware UTC
     value: float
     value2: float | None
-    canonical_value: float | None = None
-    canonical_value2: float | None = None
-    canonical_unit: str | None = None
-    canonical_status: str = "pending"
-    canonical_version: int | None = None
     original_unit: str | None = None
     custom_metric: str | None = None
 
@@ -73,25 +67,6 @@ def _finite(value: object) -> bool:
 def _validate_sample(s: ChunkSample) -> None:
     if not _finite(s.value) or (s.value2 is not None and not _finite(s.value2)):
         raise ChunkCodecError("chunk contains non-finite or invalid original values")
-    if s.canonical_status not in ("pending", "ready", "unconvertible", "custom"):
-        raise ChunkCodecError("invalid canonical status")
-    if s.canonical_version is not None and (
-        type(s.canonical_version) is not int or s.canonical_version < 1
-    ):
-        raise ChunkCodecError("invalid canonical version")
-    if s.canonical_unit is not None and not isinstance(s.canonical_unit, str):
-        raise ChunkCodecError("invalid canonical unit")
-    if s.canonical_status == "ready":
-        if (
-            not _finite(s.canonical_value)
-            or s.canonical_unit is None
-            or s.canonical_version is None
-            or (s.value2 is None) != (s.canonical_value2 is None)
-            or (s.canonical_value2 is not None and not _finite(s.canonical_value2))
-        ):
-            raise ChunkCodecError("incomplete or invalid ready canonical values")
-    elif s.canonical_value is not None or s.canonical_value2 is not None:
-        raise ChunkCodecError("nonready sample has canonical values")
 
 
 def _epoch_us(dt: datetime.datetime) -> int:
@@ -120,11 +95,6 @@ def pack_samples(samples: list[ChunkSample]) -> bytes:
         "t0": times[0],
         "dt": [b - a for a, b in zip(times, times[1:], strict=False)],
         "v": [s.value for s in ordered],
-        "cv": [s.canonical_value for s in ordered],
-        "cv2": [s.canonical_value2 for s in ordered],
-        "cu": [s.canonical_unit for s in ordered],
-        "cs": [s.canonical_status for s in ordered],
-        "cver": [s.canonical_version for s in ordered],
         "ou": [s.original_unit for s in ordered],
     }
     if any(s.value2 is not None for s in ordered):
@@ -199,10 +169,6 @@ def _unpack_samples(
         raise ChunkCodecError("chunk count mismatch")
     if type(doc.get("t0")) is not int or any(type(d) is not int or d < 0 for d in deltas):
         raise ChunkCodecError("invalid chunk timestamps")
-    if doc["fmt"] == 2:
-        for lane in ("cv", "cv2", "cu", "cs", "cver"):
-            if not isinstance(doc.get(lane), list) or len(doc[lane]) != len(values):
-                raise ChunkCodecError("chunk canonical lane length mismatch")
     originals = doc.get("ou", [legacy_original_unit] * len(values))
     if not isinstance(originals, list) or len(originals) != len(values):
         raise ChunkCodecError("chunk provenance lane length mismatch")
@@ -218,21 +184,11 @@ def _unpack_samples(
             at = _from_epoch_us(t)
         except (OverflowError, ValueError, OSError) as exc:
             raise ChunkCodecError("invalid chunk timestamp range") from exc
-        sample = ChunkSample(at, v, v2s[i] if v2s is not None else None)
-        if doc["fmt"] == 2:
-            sample = ChunkSample(
-                at,
-                v,
-                sample.value2,
-                doc["cv"][i],
-                doc["cv2"][i],
-                doc["cu"][i],
-                doc["cs"][i],
-                doc["cver"][i],
-            )
         # Provenance is carried data; malformed metadata never invalidates values.
-        sample = replace(
-            sample,
+        sample = ChunkSample(
+            at,
+            v,
+            v2s[i] if v2s is not None else None,
             original_unit=originals[i] if isinstance(originals[i], str) else None,
             custom_metric=cm if doc["fmt"] == 2 else None,
         )

@@ -24,11 +24,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import Select, and_, delete, func, or_, select, text, tuple_
+from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.log import AuditDetails, record_audit
 from app.config import get_settings
@@ -54,12 +55,15 @@ from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services import measurement_units
 from app.services.cost_admission import thread_work_to_completion
+from app.services.day_total_sources import counted_in_day_total
+from app.services.dose_schedule import due_at
 from app.services.measurement_codec import (
     ChunkCodecError,
     ChunkSample,
     pack_samples,
     unpack_samples,
 )
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.read_budgets import METADATA_BATCH_SIZE, RAW_READING_CAP
 
 # Key identifying one rollup DAY: (member, metric_type, custom_metric, day). This stays
@@ -74,7 +78,7 @@ BucketKey = tuple[uuid.UUID, MetricType, str | None, datetime.date, str, int]
 # before it can be served as complete. (A rule change that only affects families WITH
 # compacted chunks is handled by a migration marking exactly those families stale —
 # see 0149 — rather than a fleet-wide bump that would rebuild every family's cache.)
-ROLLUP_PAYLOAD_VERSION = 3
+ROLLUP_PAYLOAD_VERSION = 4
 
 
 class MeasurementDataUnreadable(RuntimeError):
@@ -117,26 +121,19 @@ def measurement_computation(
     return None
 
 
-def _prepare_canonical_sample(
-    target: Measurement | MeasurementChunk | RowReading,
-    sample: ChunkSample,
-    mode: Literal["interactive", "ingest", "archive", "preserve"],
-) -> ChunkSample:
+def derive_canonical(
+    target: Measurement | MeasurementChunk | RowReading, value: float, value2: float | None
+) -> measurement_units.PreparedMeasurementValue:
+    """The entered value in its metric's canonical unit, worked out on every read and never
+    stored. A reading that can't be converted is ``unconvertible`` and has no canonical value,
+    so it stays visible but never enters arithmetic."""
+    unit = measurement_units.measurement_ingest_unit(target.metric_type, target.unit)
     try:
-        prepared = measurement_units.prepare_measurement_value(
-            target.metric_type,
-            sample.value,
-            sample.value2,
-            measurement_units.measurement_ingest_unit(target.metric_type, target.unit)
-            if mode in ("ingest", "archive", "preserve")
-            else target.unit,
-        )
+        return measurement_units.prepare_measurement_value(target.metric_type, value, value2, unit)
     except (measurement_units.MeasurementRefusal, TypeError):
-        if mode in ("interactive", "ingest"):
-            raise
-        prepared = measurement_units.PreparedMeasurementValue(
-            sample.value,
-            sample.value2,
+        return measurement_units.PreparedMeasurementValue(
+            value,
+            value2,
             target.unit,
             None,
             None,
@@ -144,51 +141,6 @@ def _prepare_canonical_sample(
             measurement_units.MEASUREMENT_REGISTRY_VERSION,
             "unconvertible",
         )
-    if mode == "preserve":
-        current = sample.canonical_version == prepared.canonical_version
-        if current and sample.canonical_status in ("unconvertible", "custom"):
-            return _with_canonical(
-                sample, None, None, None, sample.canonical_status, sample.canonical_version
-            )
-        if not (
-            current
-            and sample.canonical_status == prepared.canonical_status == "ready"
-            and (sample.canonical_value, sample.canonical_value2, sample.canonical_unit)
-            == (prepared.canonical_value, prepared.canonical_value2, prepared.canonical_unit)
-        ):
-            return _with_canonical(sample, None, None, None, "pending", None)
-    return _with_canonical(
-        sample,
-        prepared.canonical_value,
-        prepared.canonical_value2,
-        prepared.canonical_unit,
-        prepared.canonical_status,
-        prepared.canonical_version,
-    )
-
-
-def _with_canonical(
-    sample: ChunkSample,
-    value: float | None,
-    value2: float | None,
-    unit: str | None,
-    status: str,
-    version: int | None,
-) -> ChunkSample:
-    """``dataclasses.replace`` of the canonical fields, built directly: this runs for every
-    reading on every read, and ``replace`` re-introspects the dataclass each time."""
-    return ChunkSample(
-        measured_at=sample.measured_at,
-        value=sample.value,
-        value2=sample.value2,
-        canonical_value=value,
-        canonical_value2=value2,
-        canonical_unit=unit,
-        canonical_status=status,
-        canonical_version=version,
-        original_unit=sample.original_unit,
-        custom_metric=sample.custom_metric,
-    )
 
 
 def write_measurement_value(
@@ -197,9 +149,7 @@ def write_measurement_value(
     *,
     reading: MeasurementValue | None = None,
     samples: list[ChunkSample] | None = None,
-    mode: Literal[
-        "interactive", "ingest", "archive", "preserve", "restore", "repair"
-    ] = "interactive",
+    mode: Literal["interactive", "ingest", "archive", "preserve", "restore"] = "interactive",
 ) -> None:
     """Prepare then encrypt a complete payload through an already-open family boundary.
 
@@ -207,60 +157,12 @@ def write_measurement_value(
     All validation and encryption finishes before any stored field is assigned.
     """
     cipher.assert_usable(for_write=True)
-    if mode not in ("interactive", "ingest", "archive", "preserve", "restore", "repair"):
+    if mode not in ("interactive", "ingest", "archive", "preserve", "restore"):
         raise ValueError("unsupported measurement write mode")
     if not isinstance(target, (Measurement, MeasurementChunk)):
         raise ValueError("expected a measurement row or chunk")
     if cipher.family_id != str(target.family_id):
         raise ValueError("measurement cipher family mismatch")
-    if mode == "repair":
-        if isinstance(target, MeasurementChunk):
-            if samples is None or reading is not None or sa_inspect(target).persistent:
-                raise ValueError("chunk repair requires samples and a new target")
-            checked_samples = [
-                sample
-                if sample.canonical_version == measurement_units.MEASUREMENT_REGISTRY_VERSION
-                and sample.canonical_status in ("ready", "custom", "unconvertible")
-                else _prepare_canonical_sample(target, sample, "archive")
-                for sample in samples
-            ]
-            payload = cipher.encrypt(
-                pack_samples(checked_samples), context=target.aad_context("payload_ciphertext")
-            )
-            spellings = {s.original_unit for s in checked_samples}
-            target.payload_ciphertext = payload
-            target.canonical_version = measurement_units.MEASUREMENT_REGISTRY_VERSION
-            target.original_unit = next(iter(spellings)) if len(spellings) == 1 else None
-            return
-        if reading is not None or samples is not None:
-            raise ValueError("row repair takes a loaded target only")
-        if (
-            target.canonical_version == measurement_units.MEASUREMENT_REGISTRY_VERSION
-            and target.canonical_status in ("ready", "custom", "unconvertible")
-        ):
-            return
-        repaired_sample = _prepare_canonical_sample(
-            target, _measurement_chunk_sample(cipher, target), "archive"
-        )
-        canonical_blob = None
-        if repaired_sample.canonical_status == "ready":
-            canonical_blob = cipher.encrypt_str(
-                json.dumps(
-                    {
-                        "value": repaired_sample.canonical_value,
-                        "value2": repaired_sample.canonical_value2,
-                    }
-                ),
-                context=target.canonical_aad_context("canonical_value_ciphertext"),
-            )
-        target.canonical_value_ciphertext = canonical_blob
-        target.canonical_unit = repaired_sample.canonical_unit
-        target.canonical_status = repaired_sample.canonical_status
-        target.canonical_version = repaired_sample.canonical_version
-        if sa_inspect(target).persistent:
-            # Emit updated_at=measurements.updated_at, suppressing the edit-time onupdate.
-            target.updated_at = Measurement.updated_at
-        return
     stored_unit = target.unit
     original_unit = target.original_unit
     if mode in ("interactive", "ingest"):
@@ -275,36 +177,24 @@ def write_measurement_value(
     if mode == "restore":
         if reading is not None or samples is not None:
             raise ValueError("restore takes a loaded target only")
-        version = measurement_units.MEASUREMENT_REGISTRY_VERSION
+        # Open every restored reading, so a damaged backup is refused here.
         if isinstance(target, MeasurementChunk):
-            stored = decode_chunk(cipher, target)
-            valid = target.canonical_version == version and all(
-                sample.canonical_version == version
-                and sample.canonical_status in ("ready", "custom", "unconvertible")
-                and sample == _prepare_canonical_sample(target, sample, "archive")
-                for sample in stored
-            )
-            target.canonical_version = version if valid else 0
-            target.original_unit = original_unit
-            return
-        # Authenticate current canonical blobs even if the associated metadata is inconsistent.
-        stored = _measurement_chunk_sample(cipher, target)
-        checked = _prepare_canonical_sample(target, stored, "archive")
-        valid = (
-            target.canonical_version == version
-            and stored == checked
-            and (
-                (target.canonical_value_ciphertext is not None)
-                == (checked.canonical_status == "ready")
-            )
-        )
-        if not valid:
-            target.canonical_value_ciphertext = None
-            target.canonical_unit = None
-            target.canonical_version = None
-            target.canonical_status = "pending"
+            decode_chunk(cipher, target)
+        else:
+            _decrypt_entered(cipher, target)
         target.original_unit = original_unit
         return
+    if mode in ("interactive", "ingest"):
+        # Refuse an unsupported unit or an impossible value before anything is stored.
+        checked_unit = (
+            measurement_units.measurement_ingest_unit(target.metric_type, target.unit)
+            if mode == "ingest"
+            else target.unit
+        )
+        for entry in samples or ([reading] if reading is not None else []):
+            measurement_units.prepare_measurement_value(
+                target.metric_type, entry.value, entry.value2, checked_unit
+            )
     if isinstance(target, MeasurementChunk):
         if samples is None or reading is not None:
             raise ValueError("chunks require samples only")
@@ -312,18 +202,14 @@ def write_measurement_value(
         # samples. Preserve/rewrite inputs already carry each sample's own spelling.
         use_header = mode != "preserve" and all(s.original_unit is None for s in samples)
         checked = [
-            _prepare_canonical_sample(
-                target,
-                replace(
-                    sample,
-                    original_unit=measurement_units.measurement_original_unit(
-                        target.metric_type,
-                        stored_unit,
-                        original_unit if use_header else sample.original_unit,
-                        ingest=mode != "interactive",
-                    ),
+            replace(
+                sample,
+                original_unit=measurement_units.measurement_original_unit(
+                    target.metric_type,
+                    stored_unit,
+                    original_unit if use_header else sample.original_unit,
+                    ingest=mode != "interactive",
                 ),
-                mode,
             )
             for sample in samples
         ]
@@ -332,45 +218,11 @@ def write_measurement_value(
         payload = cipher.encrypt(
             pack_samples(checked), context=target.aad_context("payload_ciphertext")
         )
-        version = measurement_units.MEASUREMENT_REGISTRY_VERSION
-        header = (
-            version
-            if all(
-                s.canonical_version == version
-                and s.canonical_status in ("ready", "custom", "unconvertible")
-                for s in checked
-            )
-            else None
-        )
         target.payload_ciphertext = payload
-        target.canonical_version = header
         target.unit, target.original_unit = stored_unit, original_unit
         return
     if reading is None or samples is not None:
         raise ValueError("rows require a reading only")
-    original = ChunkSample(target.measured_at, reading.value, reading.value2)
-    if mode == "preserve":
-        pair = {}
-        if (
-            target.canonical_status == "ready"
-            and target.canonical_version == measurement_units.MEASUREMENT_REGISTRY_VERSION
-            and target.canonical_value_ciphertext is not None
-        ):
-            pair = json.loads(
-                cipher.decrypt_str(
-                    target.canonical_value_ciphertext,
-                    context=target.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            )
-        original = replace(
-            original,
-            canonical_value=pair.get("value"),
-            canonical_value2=pair.get("value2"),
-            canonical_unit=target.canonical_unit,
-            canonical_status=target.canonical_status,
-            canonical_version=target.canonical_version,
-        )
-    checked_sample = _prepare_canonical_sample(target, original, mode)
     from app.security.envelope import PublicFamilyCipher
     from app.security.tno_metadata import blind_if_strict, is_blinded
 
@@ -396,20 +248,8 @@ def write_measurement_value(
         if reading.notes
         else None
     )
-    canonical_blob = None
-    if checked_sample.canonical_status == "ready":
-        canonical_blob = cipher.encrypt_str(
-            json.dumps(
-                {"value": checked_sample.canonical_value, "value2": checked_sample.canonical_value2}
-            ),
-            context=target.canonical_aad_context("canonical_value_ciphertext"),
-        )
     target.value_ciphertext = value_blob
     target.notes_ciphertext = notes_blob
-    target.canonical_value_ciphertext = canonical_blob
-    target.canonical_unit = checked_sample.canonical_unit
-    target.canonical_status = checked_sample.canonical_status
-    target.canonical_version = checked_sample.canonical_version
     target.unit, target.original_unit = stored_unit, original_unit
 
 
@@ -1036,25 +876,22 @@ def _decrypt_entered(
     return MeasurementValue(value=data["value"], value2=data.get("value2"), notes=notes)
 
 
-def _checked_read_sample(
-    target: Measurement | MeasurementChunk | RowReading, sample: ChunkSample
-) -> ChunkSample:
-    checked = _prepare_canonical_sample(target, sample, "preserve")
-    if checked.canonical_status == "pending":
-        checked = _prepare_canonical_sample(target, sample, "archive")
-    return checked
-
-
-def _sample_value(sample: ChunkSample, notes: str | None = None) -> MeasurementValue:
+def _derived_value(
+    target: Measurement | MeasurementChunk | RowReading,
+    value: float,
+    value2: float | None,
+    notes: str | None = None,
+) -> MeasurementValue:
+    canonical = derive_canonical(target, value, value2)
     return MeasurementValue(
-        sample.value,
-        sample.value2,
+        value,
+        value2,
         notes,
-        sample.canonical_value,
-        sample.canonical_value2,
-        sample.canonical_unit,
-        sample.canonical_status,
-        sample.canonical_version,
+        canonical.canonical_value,
+        canonical.canonical_value2,
+        canonical.canonical_unit,
+        canonical.canonical_status,
+        canonical.canonical_version,
     )
 
 
@@ -1062,15 +899,8 @@ def decrypt_measurement(
     cipher: FamilyCipher, measurement: Measurement | RowReading
 ) -> MeasurementValue:
     try:
-        if (
-            measurement.canonical_version == measurement_units.MEASUREMENT_REGISTRY_VERSION
-            and measurement.canonical_status == "ready"
-            and measurement.canonical_value_ciphertext is None
-        ):
-            raise ValueError("missing canonical lane")
         entered = _decrypt_entered(cipher, measurement)
-        sample = _measurement_chunk_sample(cipher, measurement, entered=entered)
-        return _sample_value(_checked_read_sample(measurement, sample), entered.notes)
+        return _derived_value(measurement, entered.value, entered.value2, entered.notes)
     except (InvalidTag, ValueError, KeyError, TypeError):
         logging.getLogger(__name__).error("measurement_data_unreadable row=%s", measurement.id)
         raise MeasurementDataUnreadable() from None
@@ -1154,13 +984,6 @@ class RowReading:
     notes_ciphertext: bytes | None
     value_ciphertext: bytes
     original_unit: str | None
-    canonical_value_ciphertext: bytes | None
-    canonical_unit: str | None
-    canonical_status: str | None
-    canonical_version: int | None
-
-    def canonical_aad_context(self, column: str) -> bytes:
-        return field_aad("measurement_canonical", self.id, column)
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1183,10 +1006,6 @@ _ROW_COLUMNS = (
     Measurement.notes_ciphertext,
     Measurement.value_ciphertext,
     Measurement.original_unit,
-    Measurement.canonical_value_ciphertext,
-    Measurement.canonical_unit,
-    Measurement.canonical_status,
-    Measurement.canonical_version,
 )
 
 
@@ -1236,25 +1055,8 @@ def decode_chunk(cipher: FamilyCipher, chunk: MeasurementChunk) -> list[ChunkSam
         raise MeasurementDataUnreadable() from None
 
 
-def _measurement_chunk_sample(
-    cipher: FamilyCipher, row: Measurement | RowReading, *, entered: MeasurementValue | None = None
-) -> ChunkSample:
-    reading = entered if entered is not None else _decrypt_entered(cipher, row)
-    pair = {}
-    if row.canonical_value_ciphertext is not None:
-        pair = json.loads(
-            cipher.decrypt_str(
-                row.canonical_value_ciphertext,
-                context=row.canonical_aad_context("canonical_value_ciphertext"),
-            )
-        )
-        if not isinstance(pair, dict) or not isinstance(pair.get("value"), int | float):
-            raise ValueError("invalid canonical payload")
-        if not math.isfinite(pair["value"]) or (
-            pair.get("value2") is not None
-            and (not isinstance(pair["value2"], int | float) or not math.isfinite(pair["value2"]))
-        ):
-            raise ValueError("invalid canonical payload")
+def _measurement_chunk_sample(cipher: FamilyCipher, row: Measurement | RowReading) -> ChunkSample:
+    reading = _decrypt_entered(cipher, row)
     at = row.measured_at
     if at.tzinfo is None:
         at = at.replace(tzinfo=datetime.UTC)
@@ -1265,31 +1067,9 @@ def _measurement_chunk_sample(
         at,
         reading.value,
         reading.value2,
-        pair.get("value"),
-        pair.get("value2"),
-        row.canonical_unit,
-        row.canonical_status,
-        row.canonical_version,
         measurement_units.measurement_original_unit(row.metric_type, row.unit, row.original_unit),
         sample_cm,
     )
-
-
-def _chunk_samples(cipher: FamilyCipher, chunk: MeasurementChunk) -> list[ChunkSample]:
-    samples = decode_chunk(cipher, chunk)
-    if chunk.canonical_version == 0:
-        return [
-            replace(
-                s,
-                canonical_value=None,
-                canonical_value2=None,
-                canonical_unit=None,
-                canonical_status="pending",
-                canonical_version=None,
-            )
-            for s in samples
-        ]
-    return samples
 
 
 def explode_chunk(
@@ -1297,7 +1077,6 @@ def explode_chunk(
 ) -> list[tuple[ChunkReading, MeasurementValue]]:
     """Decrypt + unpack one chunk (payload must be loaded — query with ``undefer``)
     into readings. Sync (call inside the read path's thread hop)."""
-    samples = [_checked_read_sample(chunk, s) for s in _chunk_samples(cipher, chunk)]
     return [
         (
             ChunkReading(
@@ -1312,9 +1091,9 @@ def explode_chunk(
                 source_app=chunk.source_app,
                 original_unit=s.original_unit,
             ),
-            _sample_value(s),
+            _derived_value(chunk, s.value, s.value2),
         )
-        for i, s in enumerate(samples)
+        for i, s in enumerate(decode_chunk(cipher, chunk))
     ]
 
 
@@ -1745,7 +1524,7 @@ async def overwrite_chunk_readings(
             await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
         )
         pairs = await asyncio.to_thread(
-            lambda: {chunk.id: _chunk_samples(cipher, chunk) for chunk in chunks}
+            lambda: {chunk.id: decode_chunk(cipher, chunk) for chunk in chunks}
         )
         touched: set[RollupKey] = set()
         for chunk in chunks:
@@ -1788,7 +1567,6 @@ async def rewrite_chunk(
     cipher: FamilyCipher,
     chunk: MeasurementChunk,
     samples: list[ChunkSample],
-    mode: Literal["preserve", "repair"] = "preserve",
 ) -> MeasurementChunk | None:
     """Replace an immutable chunk row with a new one holding ``samples`` (empty →
     the chunk is simply deleted). The new row gets a fresh id, hence fresh AAD —
@@ -1817,7 +1595,7 @@ async def rewrite_chunk(
         count=len(ordered),
         payload_ciphertext=b"",
     )
-    write_measurement_value(cipher, new, samples=ordered, mode=mode)
+    write_measurement_value(cipher, new, samples=ordered, mode="preserve")
     session.add(new)
     return new
 
@@ -1925,7 +1703,7 @@ async def delete_chunk_reading(
     async with open_family_cipher(
         session, family_id, principal, reason="delete packed measurement"
     ) as cipher:
-        samples = _chunk_samples(cipher, chunk)
+        samples = decode_chunk(cipher, chunk)
         remaining = [s for i, s in enumerate(samples) if i != index]
         await rewrite_chunk(session, cipher=cipher, chunk=chunk, samples=remaining)
         await session.flush()
@@ -1962,7 +1740,7 @@ async def extract_chunk_reading(
     async with open_family_cipher(
         session, family_id, principal, reason="edit packed measurement"
     ) as cipher:
-        samples = _chunk_samples(cipher, chunk)
+        samples = decode_chunk(cipher, chunk)
         sample_value = sample_reading = samples[index]
         remaining = [s for i, s in enumerate(samples) if i != index]
         if "value" in updates and updates["value"] is None:
@@ -2473,17 +2251,20 @@ class _RollupSample:
     original_unit: str | None
     status: str
     custom_metric: str | None = None
+    source_app: str | None = None
+    # False when another source supplies this day's total (`day_total_sources`).
+    counted: bool = True
 
 
 def _canonical_rollup_sample(
     cipher: FamilyCipher, target: Measurement | MeasurementChunk, sample: ChunkSample
 ) -> _RollupSample:
-    """Rollup projection of the same checked sample used by ordinary readers."""
+    """Rollup projection of the same derived value ordinary readers get."""
     from app.security.tno_metadata import is_blinded
 
-    checked = _checked_read_sample(target, sample)
-    ready = checked.canonical_status == "ready"
-    custom = checked.canonical_status == "custom"
+    canonical = derive_canonical(target, sample.value, sample.value2)
+    ready = canonical.canonical_status == "ready"
+    custom = canonical.canonical_status == "custom"
     raw_cm: str | None = None
     if cipher.strict_versioned and target.metric_type == MetricType.other:
         raw_cm = (
@@ -2492,16 +2273,31 @@ def _canonical_rollup_sample(
             or (None if is_blinded(target.custom_metric) else target.custom_metric)
         )
     return _RollupSample(
-        at_us=_utc_us(checked.measured_at),
-        value=checked.canonical_value if ready else checked.value if custom else None,
-        value2=checked.canonical_value2 if ready else checked.value2 if custom else None,
-        unit=checked.canonical_unit if ready else target.unit if custom else None,
+        at_us=_utc_us(sample.measured_at),
+        value=canonical.canonical_value if ready else sample.value if custom else None,
+        value2=canonical.canonical_value2 if ready else sample.value2 if custom else None,
+        unit=canonical.canonical_unit if ready else target.unit if custom else None,
         source=str(getattr(target.source, "value", target.source)),
         input_unit=target.unit,
-        original_unit=checked.original_unit,
-        status=checked.canonical_status,
+        original_unit=sample.original_unit,
+        status=canonical.canonical_status,
         custom_metric=raw_cm,
+        source_app=target.source_app,
     )
+
+
+def _count_one_source_per_day(
+    samples: list[_RollupSample], metric_type: MetricType, custom_metric: str | None
+) -> list[_RollupSample]:
+    """Mark what one WHOLE UTC day leaves out of its total, before the hours are cut from it,
+    so the day's hour totals always add up to its day total."""
+    # A tno_v3 key holds the blinded name; the samples then carry the real one.
+    name = next((s.custom_metric for s in samples if s.custom_metric is not None), custom_metric)
+    if not is_cumulative_metric(metric_type, name):
+        return samples
+    usable = [s for s in samples if s.value is not None]
+    counted = {id(s) for s in counted_in_day_total(usable, lambda s: s.unit or "")}
+    return [s if id(s) in counted else replace(s, counted=False) for s in samples]
 
 
 def _iso_us(at_us: int) -> str:
@@ -2531,7 +2327,7 @@ def _merged_rollup_samples(
     ]
     for chunk in chunks:
         key = (chunk.member_id, chunk.metric_type, chunk.custom_metric, chunk.day)
-        for sample in _chunk_samples(cipher, chunk):
+        for sample in decode_chunk(cipher, chunk):
             if (
                 _dedup_key(
                     chunk.member_id,
@@ -2618,7 +2414,12 @@ def _moments(vals: list[float]) -> tuple[float, float]:
 
 
 def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
-    """Exact v3 arithmetic over compatible included values; provenance covers all input."""
+    """Exact arithmetic over compatible included values; provenance covers all input.
+
+    ``sum`` covers every included value (``mean`` is ``sum / count``). ``total`` is the
+    amount the bucket adds to its day: the same number, except that a cumulative metric
+    counts one source per day. None when the bucket holds only readings left out of it.
+    """
     included = [s for s in samples if s.status != "unconvertible" and s.value is not None]
 
     def histogram(values: Iterable[str | None]) -> dict[str, int]:
@@ -2631,7 +2432,7 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
     def reduce_same_unit(group: list[_RollupSample]) -> dict[str, Any]:
         vals = [cast(float, s.value) for s in group]
         agg: dict[str, Any] = dict.fromkeys(
-            ("sum", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
+            ("sum", "total", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
         )
         agg["count"] = len(vals)
         if not vals:
@@ -2639,8 +2440,11 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
         total, m2 = _moments(vals)
         lo = min(range(len(vals)), key=lambda i: vals[i])
         hi = max(range(len(vals)), key=lambda i: vals[i])
+        left_out = any(not s.counted for s in group)
+        counted = [cast(float, s.value) for s in group if s.counted]
         agg.update(
             sum=total,
+            total=total if not left_out else sum(counted) if counted else None,
             min=vals[lo],
             max=vals[hi],
             first=vals[0],
@@ -2825,7 +2629,9 @@ async def _refresh_rollups(
             by_day.setdefault(k, []).append(sample)
         empty: set[BucketKey] = set()
         for k in keys:
-            samples = sorted(by_day.get(k, []), key=lambda s: s.at_us)
+            samples = _count_one_source_per_day(
+                sorted(by_day.get(k, []), key=lambda s: s.at_us), k[1], k[2]
+            )
             # Fan the day's readings out to their hour buckets. Hour is derived from the
             # SAME UTC instant the day key was derived from, so a reading can never land
             # in an hour outside its own day.
@@ -2975,25 +2781,48 @@ async def affected_rollup_keys(
     return keys
 
 
+# A rebuild that meets an unreadable reading pauses that family's rebuilds under this key.
+ROLLUP_REPAIR_KEY = "measurement_rollup_v1"
+
+
+def _rollup_eligible() -> tuple[ColumnElement[bool], ...]:
+    from app.models.family import Family, FamilyMember
+    from app.models.family_key import FamilyKey
+
+    return (
+        Family.erasure_requested_at.is_(None),
+        select(FamilyKey.id).where(FamilyKey.family_id == Family.id).exists(),
+        ~select(FamilyMember.id)
+        .where(
+            FamilyMember.family_id == Family.id,
+            FamilyMember.erasure_requested_at.is_not(None),
+        )
+        .exists(),
+    )
+
+
 async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) -> list[uuid.UUID]:
     """Families whose rollup cache is missing or built at a different payload version.
 
     Tier-0 only: it looks at which families have raw rows OR packed chunks and what their
     state row says — no DEK is unwrapped for a family with nothing to do, which is what
-    keeps a fleet-wide nightly sweep from becoming a key-unwrap storm. Demo families are
+    keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
     excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over nights rather than one long run.
+    instance spreads a rebuild over several runs rather than one long one.
     """
     if not await _rollups_available(session) or not await _rollup_state_available(session):
         return []
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
-    from app.services.measurement_canonical_repair import REPAIR_KEY, _eligible
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
 
     if await _chunks_available(session):
         # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
         with_data = (
-            select(Measurement.family_id).union(select(MeasurementChunk.family_id)).subquery()
+            select(Measurement.family_id)
+            .union(select(MeasurementChunk.family_id), select(MeasurementDailyRollup.family_id))
+            .subquery()
         )
     else:
         # Upgrade compatibility: the worker can run while the optional compaction table
@@ -3009,11 +2838,15 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
         .outerjoin(state, state.c.family_id == with_data.c.family_id)
         .where(
             (state.c.family_id.is_(None)) | (state.c.version != ROLLUP_PAYLOAD_VERSION),
-            *_eligible(),
+            *_rollup_eligible(),
+            # The worker holds no key for these: selected, they would fill the limit every run.
+            ~select(FamilyKey.id)
+            .where(FamilyKey.family_id == Family.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .exists(),
             ~select(ClinicalDataRepairState.id)
             .where(
                 ClinicalDataRepairState.family_id == Family.id,
-                ClinicalDataRepairState.repair_key == REPAIR_KEY,
+                ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
                 ClinicalDataRepairState.phase == "paused",
             )
             .exists(),
@@ -3128,12 +2961,14 @@ async def backfill_rollups(
     window_days: int = 31,
     pace_ms: int = 0,
     commit: bool = True,
+    resume_paused: bool = False,
 ) -> int:
     """Rebuild derived buckets in atomic windows, with a fresh locked key each time.
 
     A new full walk conservatively replays the prefix. Only this invocation's committed
     checkpoints certify it; old-version checkpoints and suffix-only walks never do.
     ``commit=False`` keeps every window inside the caller's transaction (demo seeding).
+    ``resume_paused`` retries, once, a family paused by an unreadable reading.
     """
     if window_days < 1:
         raise ValueError("window_days must be positive")
@@ -3142,7 +2977,6 @@ async def backfill_rollups(
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
     from app.models.family_key import FamilyKey
-    from app.services.measurement_canonical_repair import REPAIR_KEY, _eligible
 
     done = 0
     cursor = None
@@ -3159,19 +2993,23 @@ async def backfill_rollups(
             # Eligibility, key and operational state must be reread AFTER the crypto lock.
             family = await session.scalar(
                 select(Family)
-                .where(Family.id == family_id, *_eligible())
+                .where(Family.id == family_id, *_rollup_eligible())
                 .execution_options(populate_existing=True)
             )
             repair = await session.scalar(
                 select(ClinicalDataRepairState)
                 .where(
                     ClinicalDataRepairState.family_id == family_id,
-                    ClinicalDataRepairState.repair_key == REPAIR_KEY,
+                    ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
                 )
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if family is None or (repair is not None and repair.phase == "paused"):
+            if repair is not None and family is not None and resume_paused:
+                await session.delete(repair)
+                await session.flush()
+                repair = None
+            if family is None or repair is not None:
                 if commit:
                     await session.rollback()
                 return done
@@ -3293,7 +3131,7 @@ async def backfill_rollups(
                     if repair is None:
                         repair = ClinicalDataRepairState(
                             family_id=family_id,
-                            repair_key=REPAIR_KEY,
+                            repair_key=ROLLUP_REPAIR_KEY,
                             registry_version=measurement_units.MEASUREMENT_REGISTRY_VERSION,
                         )
                         session.add(repair)
@@ -3984,6 +3822,8 @@ async def satisfied_measurement_days(
     session: AsyncSession,
     quads: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]],
     family_id: uuid.UUID | None = None,
+    *,
+    tz: str | None = None,
 ) -> set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]:
     """Of the given ``(member_id, metric_type, custom_metric, date)`` quads, the subset
     where a matching reading already exists on that date — i.e. the measurement reminder
@@ -3991,32 +3831,34 @@ async def satisfied_measurement_days(
     custom_metric) is satisfied ONLY by readings of that exact series — logging water
     never clears an INR reminder; a NULL custom_metric keeps the legacy any-custom
     behaviour. Decoupled model: doneness comes from the logged readings, never from
-    completing the reminder event (mirrors ``satisfied_supplement_days``)."""
+    completing the reminder event (mirrors ``satisfied_supplement_days``). A day runs from
+    midnight to midnight in ``tz``, the reminder's zone (UTC when it has none)."""
     if not quads:
         return set()
     members = {m for m, _, _, _ in quads}
     metrics = {mt for _, mt, _, _ in quads}
     days = {d for _, _, _, d in quads}
-    # Sargable range bound first (func.date(...) alone can't use the measured_at
-    # index, so a dense series would be scanned on every notifications poll); the
-    # func.date() check then does the exact per-day match within the bounded slice.
-    range_lo = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=datetime.UTC)
-    range_hi = datetime.datetime.combine(
-        max(days) + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
-    )
+    # One index-friendly range per day, so a dense series is never scanned on a poll. The
+    # matched day comes back as its position in ``ordered``: SQL needs no timezone support.
+    ordered = sorted(days)
+    in_day = [
+        and_(
+            Measurement.measured_at >= due_at(day, "00:00", tz),
+            Measurement.measured_at < due_at(day + datetime.timedelta(days=1), "00:00", tz),
+        )
+        for day in ordered
+    ]
     stmt = (
         select(
             Measurement.member_id,
             Measurement.metric_type,
             Measurement.custom_metric,
-            func.date(Measurement.measured_at),
+            case(*((cond, literal(i)) for i, cond in enumerate(in_day))).label("day"),
         )
         .where(
             Measurement.member_id.in_(members),
             Measurement.metric_type.in_(metrics),
-            Measurement.measured_at >= range_lo,
-            Measurement.measured_at < range_hi,
-            func.date(Measurement.measured_at).in_(days),
+            or_(*in_day),
         )
         .distinct()
     )
@@ -4024,16 +3866,11 @@ async def satisfied_measurement_days(
         stmt = stmt.where(Measurement.family_id == family_id)
     rows = (await session.execute(stmt)).all()
 
-    # ``func.date(...)`` returns a Python date on Postgres but a 'YYYY-MM-DD' string on
-    # SQLite; normalise so the membership test works on either dialect.
-    def _as_date(v: object) -> datetime.date:
-        return v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
-
     def _norm(c: str | None) -> str | None:
         return c.strip().lower() if c else None
 
-    have = {(mid, mt, _norm(cm), _as_date(day)) for mid, mt, cm, day in rows}
-    have_any = {(mid, mt, _as_date(day)) for mid, mt, _cm, day in rows}
+    have = {(mid, mt, _norm(cm), ordered[day]) for mid, mt, cm, day in rows}
+    have_any = {(mid, mt, ordered[day]) for mid, mt, _cm, day in rows}
     out: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]] = set()
     for q in quads:
         mid, mt, cm, day = q

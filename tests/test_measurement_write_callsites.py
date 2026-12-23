@@ -12,11 +12,11 @@ from tests.source_roots import python_sources
 BAD_WRITERS = [
     "from app.models.measurement import Measurement as M\ndef bad():\n    return M(value_ciphertext=b'x')\n",
     "def bad(m, c):\n    m.value_ciphertext = c.encrypt(b'x')\n",
-    "def bad(m):\n    setattr(m, 'canonical_value_ciphertext', b'x')\n",
+    "def bad(m):\n    setattr(m, 'value_ciphertext', b'x')\n",
     "from sqlalchemy import insert\nfrom app.models.measurement import Measurement\ndef bad():\n    return insert(Measurement).values(value_ciphertext=b'x')\n",
     "from app.services.measurement_codec import pack_samples as p\ndef bad(samples):\n    return p(samples)\n",
     "from app.models.measurement import Measurement as M\ndef bad():\n    t = M.__table__\n    return t.update().values({'value_ciphertext': b'x'})\n",
-    "from sqlalchemy import text\ndef bad():\n    return text('UPDATE measurements SET canonical_value_ciphertext = :x')\n",
+    "from sqlalchemy import text\ndef bad():\n    return text('UPDATE measurements SET value_ciphertext = :x')\n",
     "from sqlalchemy import text\ndef bad():\n    return text('INSERT INTO measurement_chunks (payload_ciphertext) VALUES (:x)')\n",
     "from sqlalchemy import insert\nfrom app.models.measurement import Measurement\ndef bad():\n    stmt = insert(Measurement)\n    return stmt.values(value_ciphertext=b'x')\n",
     "import app.models.measurement as mm\nimport sqlalchemy as sa\ndef bad():\n    return sa.insert(mm.Measurement).values(value_ciphertext=b'x')\n",
@@ -26,10 +26,10 @@ BAD_WRITERS = [
     "from sqlalchemy import update\nfrom app.models import MeasurementChunk\ndef bad(d):\n    stmt = update(MeasurementChunk)\n    return stmt.values(d)\n",
     "import app.models.measurement as mm\ndef bad(d):\n    return mm.Measurement(**d)\n",
     "def bad(m):\n    return m.value_ciphertext\n",
-    "def bad():\n    return {'canonical_value_ciphertext': b'x'}\n",
+    "def bad():\n    return {'value_ciphertext': b'x'}\n",
     "def bad(m):\n    return m.payload_ciphertext\n",
     "def bad():\n    return {'payload_ciphertext': b'x'}\n",
-    "def bad():\n    return sink(canonical_value_ciphertext=b'x')\n",
+    "def bad():\n    return sink(value_ciphertext=b'x')\n",
 ]
 
 
@@ -74,7 +74,6 @@ CALLERS = {
     "app.export.portable:apply_portable_import",
     "app.services.measurement_compaction:_compact_group",
     "app.backup.archive:apply_validated_backup",
-    "app.services.measurement_canonical_repair:repair_measurement_canonical_batch",
     # Zero-standing-key custody. A keyless (one-way Pub_Vault) bulk write seals each reading
     # through the core in the bulk writer's own body, the connectors' keyless ingest does the
     # same for a pulled batch, and the fold re-seals those one-way rows through the core once
@@ -84,7 +83,6 @@ CALLERS = {
     "app.security.boundary:_fold_vault_batches_with_cipher",
 }
 CONSTRUCTORS = CALLERS - {
-    "app.services.measurement_canonical_repair:repair_measurement_canonical_batch",
     "app.backup.archive:apply_validated_backup",
     "app.services.measurement:update_measurement_value",
     "app.services.measurement:create_measurements_bulk._encrypt_all",
@@ -92,10 +90,9 @@ CONSTRUCTORS = CALLERS - {
     "app.security.boundary:_fold_vault_batches_with_cipher",
 }
 MODELS = {"Measurement", "MeasurementChunk"}
-REFERENCE_FIELDS = {"value_ciphertext", "canonical_value_ciphertext", "payload_ciphertext"}
+REFERENCE_FIELDS = {"value_ciphertext", "payload_ciphertext"}
 FIELDS = {
     "value_ciphertext",
-    "canonical_value_ciphertext",
     "notes_ciphertext",
     "payload_ciphertext",
 }
@@ -197,7 +194,6 @@ REFERENCES = {
     "app.services.journal:upsert_journal_entry",
     "app.services.measurement:<module>",
     "app.services.measurement:_canonical_rollup_window",
-    "app.services.measurement:_measurement_chunk_sample",
     "app.services.measurement:_decrypt_entered",
     "app.services.measurement:_refresh_rollups",
     "app.services.measurement:_refresh_rollups._work",
@@ -205,7 +201,6 @@ REFERENCES = {
     "app.services.measurement:create_measurement",
     "app.services.measurement:create_measurements_bulk",
     "app.services.measurement:decode_chunk",
-    "app.services.measurement:decrypt_measurement",
     "app.services.measurement:extract_chunk_reading",
     "app.services.measurement:find_chunk_for_reading",
     "app.services.measurement:list_daily_rollups",
@@ -214,10 +209,10 @@ REFERENCES = {
     "app.services.measurement:read_series",
     "app.services.measurement:rewrite_chunk",
     "app.services.measurement:write_measurement_value",
-    "app.services.measurement_canonical_repair:repair_measurement_canonical_batch",
     "app.services.measurement_compaction:_compact_group",
     "app.services.measurement_compaction:_sibling_chunks",
     "app.services.measurement_export:_write_chunks",
+    "app.services.measurement_index:_chunks_for",
     "app.services.newborn:create_newborn_log",
     "app.services.nutrition:create_food_entries_bulk",
     "app.services.nutrition:create_food_entries_bulk._encrypt_all",
@@ -358,10 +353,7 @@ def scan_source(source: str, module: str) -> dict[str, set[str]]:
         for target in targets:
             if isinstance(target, ast.Attribute) and target.attr in FIELDS:
                 base = getattr(target.value, "id", "")
-                if (
-                    target.attr in {"value_ciphertext", "canonical_value_ciphertext"}
-                    or base in objects
-                ):
+                if target.attr == "value_ciphertext" or base in objects:
                     found["ciphertext_write"].add(site)
         if isinstance(node, ast.Call):
             fn = name(node.func, names)
@@ -389,7 +381,7 @@ def scan_source(source: str, module: str) -> dict[str, set[str]]:
                 field = node.args[1]
                 if isinstance(field, ast.Constant) and field.value in FIELDS:
                     if (
-                        field.value in {"value_ciphertext", "canonical_value_ciphertext"}
+                        field.value == "value_ciphertext"
                         or getattr(node.args[0], "id", "") in objects
                     ):
                         found["ciphertext_write"].add(site)

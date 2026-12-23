@@ -116,6 +116,8 @@ export function EditDetailsDialog({
       qc.setQueryData(["member", familyId, member.id], updated);
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
+      // The summary withholds the adult blood pressure category by age.
+      qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       // Name/sex/birth/deceased/blood-type also show on the cross-family merged tree.
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
       // A cause-of-death condition record may have been created — refresh records views.

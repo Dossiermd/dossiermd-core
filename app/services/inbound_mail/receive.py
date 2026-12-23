@@ -50,14 +50,14 @@ from app.services.inbound_mail.constants import (
     PENDING_CAP_PER_ADDRESS,
     PENDING_CAP_PER_FAMILY,
 )
-from app.services.inbound_mail.storage import delete_blob_ref, put_raw
+from app.services.inbound_mail.health import note_drops
+from app.services.inbound_mail.storage import put_raw
 from app.services.ratelimit import rate_limit
 
 logger = logging.getLogger("mm.inbound_mail")
 
 # Match ratelimit/realtime: durable work must not wait forever for a Redis wake.
 _REDIS_TIMEOUT_S = 1
-_COMMIT_CHECK_TIMEOUT_S = 4
 
 
 @dataclass(frozen=True)
@@ -128,27 +128,6 @@ async def _owner_accepts(session: AsyncSession, target: _Target, via: InboundVia
     )
 
 
-async def _cleanup_uncertain_commit(ref: str | None) -> None:
-    """Delete only after an independent read proves no committed row references the blob."""
-    if not ref:
-        return
-    import app.db as _db
-
-    try:
-        async with asyncio.timeout(_COMMIT_CHECK_TIMEOUT_S):
-            async with _db.SessionLocal() as fresh:
-                referenced = await fresh.scalar(
-                    select(InboundMessage.id).where(InboundMessage.raw_storage_ref == ref).limit(1)
-                )
-    except (Exception, asyncio.CancelledError):
-        # A lost acknowledgement is not proof of rollback. Keep ciphertext on an
-        # unavailable/uncertain outcome rather than break a committed Inbox item.
-        logger.warning("could not establish inbound-mail commit outcome; blob kept")
-        return
-    if referenced is None:
-        await delete_blob_ref(ref)
-
-
 def _subject_indicates_private(raw: bytes) -> bool:
     """Conservatively detect ``#private`` or undecodable RFC2047 subjects at keyless receive."""
     from email.header import decode_header
@@ -201,8 +180,6 @@ async def _store(
         expires_at=now + datetime.timedelta(days=EXPIRY_DAYS),
     )
     session.add(msg)
-    stored_ref = None
-    commit_started = False
     try:
         await session.flush()  # the unique constraint arbitrates concurrent deliveries
         principal = INBOUND_PRINCIPAL
@@ -250,8 +227,7 @@ async def _store(
                         compress_blob(raw), context=msg.aad_context("raw_ciphertext")
                     )
                 )
-        await put_raw(msg, ciphertext)
-        stored_ref = msg.raw_storage_ref
+        await put_raw(session, msg, ciphertext)
         await ai_queue.enqueue_ai_job(
             session,
             family_id=target.family_id,
@@ -267,26 +243,15 @@ async def _store(
             resource=str(msg.id),
             reason=via.value,
         )
-        commit_started = True
         commit = asyncio.create_task(session.commit())
         try:
             await asyncio.shield(commit)
         except asyncio.CancelledError:
-            # Resolve the in-flight commit before checking for persisted references.
+            # Let the commit end before the rollback below uses the same connection.
             await commit
             raise
     except BaseException as exc:
-        # Capture before rollback expires ORM state; includes put/queue/audit/commit
-        # failures and cancellation, not just a duplicate IntegrityError.
-        if not commit_started:
-            stored_ref = msg.raw_storage_ref
-        try:
-            await session.rollback()
-        finally:
-            if commit_started:
-                await _cleanup_uncertain_commit(stored_ref)
-            else:
-                await delete_blob_ref(stored_ref)
+        await session.rollback()
         if isinstance(exc, IntegrityError):
             # Only a real winning delivery is a duplicate; other constraint failures
             # must reach the adapter so it can retry instead of acknowledging a loss.
@@ -314,21 +279,24 @@ async def receive_message(
     now = now or datetime.datetime.now(datetime.UTC)
     if not raw or len(raw) > get_settings().inbound_max_mb * 1024 * 1024:
         logger.info("inbound mail: %d recipient(s) dropped", 1)
+        await note_drops(redis, ["too_large" if raw else None])
         return ReceiveResult(dropped=1)
     targets = await _targets(session, recipients)
     if not targets:
         logger.info("inbound mail: %d recipient(s) dropped", 1)
+        await note_drops(redis, ["unknown_address"])
         return ReceiveResult(dropped=1)
 
     message_id = message_id_of(raw)
-    accepted = duplicates = dropped = 0
+    accepted = duplicates = 0
+    drops: list[str] = []
     for target in targets:
         try:
             # Rotation and other receipts use this SAME transaction-scoped lock.
             # The count and insertion remain serialised until _store commits.
             await acquire_family_crypto_lock(session, target.family_id, blocking=True)
             if not await _owner_accepts(session, target, via):
-                dropped += 1
+                drops.append("not_accepted")
                 continue
             digest = dedup_hash(raw, message_id, target.address_id)
             exists = (
@@ -351,7 +319,7 @@ async def receive_message(
                     window_seconds=86_400,
                 )
             except HTTPException:
-                dropped += 1
+                drops.append("rate_limited")
                 continue
             open_items, address_items = (
                 await session.execute(
@@ -367,7 +335,7 @@ async def receive_message(
                 )
             ).one()
             if open_items >= PENDING_CAP_PER_FAMILY or address_items >= PENDING_CAP_PER_ADDRESS:
-                dropped += 1
+                drops.append("inbox_full")
                 continue
             if await _store(session, raw, target, via, digest, now):
                 accepted += 1
@@ -378,12 +346,13 @@ async def receive_message(
             # avoiding cross-family lock ordering and leaving no locks on return.
             if session.in_transaction():
                 await session.rollback()
-    if dropped:
-        logger.info("inbound mail: %d recipient(s) dropped", dropped)
+    if drops:
+        logger.info("inbound mail: %d recipient(s) dropped", len(drops))
+        await note_drops(redis, drops)
     if accepted and redis is not None:
         try:
             async with asyncio.timeout(_REDIS_TIMEOUT_S):
                 await redis.enqueue_job("ai_queue_wake")
         except Exception:  # noqa: BLE001 - the 5-minute ai_queue_sweep is the backstop
             logger.warning("could not wake the AI queue after an inbound delivery")
-    return ReceiveResult(accepted=accepted, duplicates=duplicates, dropped=dropped)
+    return ReceiveResult(accepted=accepted, duplicates=duplicates, dropped=len(drops))

@@ -46,7 +46,8 @@ class DiaryDeleteConfirmationTest {
             else EpisodesScreen(repo, testSession(), todayDate = day)
         }
         if (journalScreen) {
-            awaitSubstring("History & mood insights")
+            // The editor replaces a loader above this section, which moves it: tap once it is there.
+            awaitSubstring("How was your day?")
             compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
             compose.awaitText("Selected synthetic entry")
         } else awaitSubstring("Selected synthetic episode")

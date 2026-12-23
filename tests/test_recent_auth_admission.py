@@ -525,7 +525,7 @@ async def test_recent_auth_review_rows_have_executed_regressions(
 ):
     from pathlib import Path
 
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.recent_auth_cases import actor_for
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
     from tests.test_recent_auth_compatibility import target

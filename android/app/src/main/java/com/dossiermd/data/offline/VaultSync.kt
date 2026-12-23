@@ -193,8 +193,8 @@ object VaultSync {
     suspend fun refreshDataset(
         api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String,
         publication: VaultRefreshGuard? = null,
-    ) {
-        if (publication?.active == false || vault.activeScope() != (uid to fid)) return
+    ): Boolean {
+        if (publication?.active == false || vault.activeScope() != (uid to fid)) return true
         // A confirmed measurement (or record/roster) change makes every saved summary of
         // this family stale. Retired BEFORE the refetch, so a failed refetch cannot leave them.
         if (dataset in SUMMARY_DEPENDENCIES) {
@@ -204,7 +204,7 @@ object VaultSync {
         // A fetch past [fetchDeadlineMs] leaves the previous file, like any other failure.
         val fetched = withTimeoutOrNull(fetchDeadlineMs) {
             fetchFamilyDataset(api, fid, dataset) ?: fetchRosterDataset(api, fid, dataset)
-        } ?: return
+        } ?: return false
         val json = gson.toJson(fetched)
         currentCoroutineContext().ensureActive()
         // Under [publication], so a wipe waits for a write already sealing rather than being undone
@@ -212,6 +212,7 @@ object VaultSync {
         val write = { if (vault.activeScope() == (uid to fid)) vault.write(uid, fid, dataset, json) }
         if (publication == null) write() else publication.publish(write)
         reconcileCaptures(vault, uid, fid, dataset, json)
+        return true
     }
 
     /**

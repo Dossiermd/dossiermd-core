@@ -22,6 +22,7 @@ from app.services.voice_intent import (
     tokens_for,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 from tests.policy_assertions import row_of
 from tests.quota_cases import legacy_create_unit
 
@@ -1001,7 +1002,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
 
     monkeypatch.setattr(voice, "_now", capture)
 
-    async def apply_with_reservation(session, family_id, req, current, now):
+    async def apply_with_reservation(session, family_id, req, current, now, journal_days):
         applied_at.append(now)
         receipt = (
             await session.execute(
@@ -1009,7 +1010,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
             )
         ).scalar_one()
         assert receipt.endpoint == form_endpoint("voice_apply_batch", family_id)
-        return await original(session, family_id, req, current, now)
+        return await original(session, family_id, req, current, now, journal_days)
 
     monkeypatch.setattr(voice, "_apply_one", apply_with_reservation)
     response = await client.post(
@@ -1752,7 +1753,6 @@ async def test_transcribe_hints_lock_only_target_and_never_read_other_families(c
 
 @pytest.mark.asyncio
 async def test_voice_core_refusal_has_no_success_receipt_and_valid_apply_is_canonical(client):
-    import json
 
     from sqlalchemy import select
 
@@ -1796,17 +1796,8 @@ async def test_voice_core_refusal_has_no_success_receipt_and_valid_apply_is_cano
         async with open_family_cipher(
             session, uuid.UUID(family), Principal.worker("test"), reason="canonical voice test"
         ) as cipher:
-            assert (
-                row.unit == "mg/dL"
-                and row.canonical_status == "ready"
-                and row.canonical_version == 1
-            )
-            assert json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 5, "value2": None}
+            assert row.unit == "mg/dL"
+            assert derived_pair(cipher, row) == {"value": 5, "value2": None}
 
 
 @pytest.mark.parametrize("batch", [False, True])

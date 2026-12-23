@@ -428,7 +428,7 @@ class OfflineQueueTest {
         // Fresh instance: GCM auth fails. That used to read as empty, and the next enqueue sealed a
         // new queue over the unsent entries (audit). It is "cannot open": kept, never counted as 0.
         val reopened = queue()
-        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen, reopened.open())
+        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen(com.dossiermd.data.offline.QueueDamage.FILE), reopened.open())
         assertTrue(runCatching { reopened.size() }.exceptionOrNull() is com.dossiermd.data.offline.QueueCannotOpenException)
     }
 

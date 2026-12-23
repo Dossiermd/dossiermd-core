@@ -122,8 +122,10 @@ final class TokenStoreSessionEndingTests: XCTestCase {
         addTeardownBlock { await f.close() }
         var endings = 0
         f.tokens.onSessionEnding = {
-            XCTAssertEqual(f.tokens.accessToken(), "access")
-            XCTAssertEqual(f.tokens.refreshToken(), "sealed.refresh.token")
+            // The reserved ending already withholds the tokens; the stored record is not removed yet.
+            XCTAssertNil(f.tokens.accessToken())
+            XCTAssertNil(f.tokens.refreshToken())
+            XCTAssertNotNil(KeychainStore.data("native_credentials_v1"))
             endings += 1
         }
         let work = f.start()

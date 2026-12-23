@@ -489,7 +489,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/records", method: "GET").isEmpty)
             XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/hub-templates", method: "GET").isEmpty)
             try await self.activate("Open hub", in: window)
-            try await self.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/records", method: "GET").isEmpty }
+            // The dialog sends both reads at once, in either order.
+            try await self.waitFor {
+                ["/records", "/hub-templates"].allSatisfy { !RepoStubURLProtocol.requests(pathSuffix: $0, method: "GET").isEmpty }
+            }
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/hub-templates", method: "GET").count, 1)
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
@@ -731,6 +734,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
     @MainActor func testOnboardingRecordDraftSurvivesHideAndReopen() async throws {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1", launcher: "Reopen setup")
+    }
+    @MainActor func testOnboardingMedicationDraftSurvivesHideAndReopen() async throws {
+        let spec = CreateRetryFixtures.onboardingRecordMedication
+        try await runCase(reopen: "Reopen setup") { window, repo in
+            CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo)
+        }
     }
 
     @MainActor func testCalendarDraftSurvivesHideAndReopen() async throws {
@@ -1074,17 +1083,17 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await stage("clean-up \(path)") { try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: path, method: "DELETE").isEmpty } }
         }
     }
-    @MainActor func testRegistryCoversEveryAdoptedSourceSite() throws {
+    @MainActor func testRegistryCoversEveryListedSender() throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("web/src/lib/formWriteSites.json")
         let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any])
-        let sites = try XCTUnwrap(manifest["sites"] as? [[String: Any]])
-        let expected = Set(sites.filter { $0["platform"] as? String == "ios" && ["form", "queue", "batch"].contains($0["mode"] as? String ?? "") }
-            .compactMap { $0["testCaseId"] as? String })
+        let senders = try XCTUnwrap(manifest["senders"] as? [String: [String: String]])
+        // A sender's rendered case has the sender's own ID, unless the list names another.
+        let expected = Set(senders.filter { $0.key.hasPrefix("ios:") }.map { $0.value["case"] ?? $0.key })
         let ids = Self.measurementIds + CreateRetryFixtures.specs.flatMap(\.ids)
         XCTAssertEqual(ids.count, Set(ids).count)
-        XCTAssertEqual(Set(ids), expected, "Missing real editor fixtures must stay visible until domain adoption")
+        XCTAssertEqual(Set(ids), expected, "Every listed sender needs a rendered retry case")
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
         for _ in 0..<750 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }

@@ -115,7 +115,8 @@ final class WriteSubmitTests: XCTestCase {
         XCTAssertTrue(cycle.contains(".retainsCreateSubmit("))
         let store = try String(contentsOf: screens.deletingLastPathComponent()
             .appendingPathComponent("UI/CreateSubmitStore.swift"), encoding: .utf8)
-        XCTAssertTrue(store.contains("addObserver(forName: TokenStore.sessionBoundaryChanged, object: nil, queue: .main)"))
+        // `addObserver(queue: .main)` would make the poster wait for main while it holds the token lock.
+        XCTAssertTrue(store.contains("TokenStore.onSessionBoundary {"))
         XCTAssertTrue(store.contains("self?.clearAll()"))
     }
 

@@ -180,6 +180,27 @@ describe("AddEventDialog draft / collect mode (email in)", () => {
     ));
   });
 
+  it("gives a reading reminder a time in the account's zone", async () => {
+    const previous = getFormatContext();
+    setUserFormatPreferences({ timezone: "Europe/London" });
+    try {
+      state.createEvent.mockResolvedValue({});
+      renderDialog({ defaultType: "measurement" });
+      fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-01" } });
+      fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add reminder" }));
+      await waitFor(() => expect(state.createEvent).toHaveBeenCalledWith(
+        "family-1",
+        expect.objectContaining({
+          event_type: "measurement", scheduled_time: "08:15", timezone: "Europe/London", reminder_days_before: 0,
+        }),
+        expect.anything(),
+      ));
+    } finally {
+      setUserFormatPreferences({ country: previous.country, date_style: previous.dateStyle, time_style: previous.timeStyle, timezone: previous.timezone });
+    }
+  });
+
   it("ignores draft and collect props when editing an existing event, including null fields", async () => {
     const onSubmitDraft = vi.fn();
     state.updateEvent.mockResolvedValue({});
@@ -204,6 +225,22 @@ describe("AddEventDialog draft / collect mode (email in)", () => {
     ));
     expect(onSubmitDraft).not.toHaveBeenCalled();
     expect(state.createEvent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the zone of an event from another one, and says so", async () => {
+    state.updateEvent.mockResolvedValue({});
+    const event = {
+      id: "event-1", member_id: "person-1", event_type: "appointment", title: "Visit",
+      scheduled_for: "2026-10-16", scheduled_time: "09:00", timezone: "Asia/Tokyo",
+      status: "scheduled", reminder_days_before: 7,
+    } as CalendarEvent;
+    renderDialog({ event });
+    expect(screen.getByText("Tokyo time")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "10:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(state.updateEvent).toHaveBeenCalledWith(
+      "family-1", "event-1", expect.objectContaining({ scheduled_time: "10:00", timezone: "Asia/Tokyo" }),
+    ));
   });
 
   it("keeps canonical formatted date/time inputs and an accessible collect dialog", async () => {

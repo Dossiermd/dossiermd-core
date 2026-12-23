@@ -1,4 +1,4 @@
-"""Canonical readers under concurrent compaction, repair, edit and rotation.
+"""Canonical readers under concurrent compaction, edit and rotation.
 
 The schedules seed 60 real observations (the clinical fixture's five value/unit pairs
 twelve times: 36 mmol/L + 24 mg/dL, so both source-unit groups meet
@@ -9,7 +9,7 @@ scheduling. The ``pg`` tests need a migrated PostgreSQL — ``DM_TEST_DATABASE_U
 ``DM_DATABASE_URL`` that ``pg_client`` and CI's ``-m pg`` lane use (each test writes only its own
 fresh family; nothing is dropped). A host skip is not race evidence.
 
-The two tests without the ``pg`` mark run the same seed, compaction, header-0 repair and
+The two tests without the ``pg`` mark run the same seed, compaction and
 correction helpers in order on SQLite. They prove the helpers and the expected tuples,
 never the isolation behaviour.
 """
@@ -197,8 +197,8 @@ async def compact_fixture(fid) -> None:
         await compact_family(session, uuid.UUID(fid), mode="on", now=COMPACT_NOW)
 
 
-async def storage(fid) -> tuple[int, list[tuple[uuid.UUID, str | None, int | None]]]:
-    """(row count, sorted chunk (id, unit, header)) from an independent connection."""
+async def storage(fid) -> tuple[int, list[tuple[uuid.UUID, str | None]]]:
+    """(row count, sorted chunk (id, unit)) from an independent connection."""
     async with db.SessionLocal() as s:
         rows = await s.scalar(
             select(func.count())
@@ -207,9 +207,7 @@ async def storage(fid) -> tuple[int, list[tuple[uuid.UUID, str | None, int | Non
         )
         chunks = (
             await s.execute(
-                select(
-                    MeasurementChunk.id, MeasurementChunk.unit, MeasurementChunk.canonical_version
-                )
+                select(MeasurementChunk.id, MeasurementChunk.unit)
                 .where(MeasurementChunk.family_id == uuid.UUID(fid))
                 .order_by(MeasurementChunk.unit)
             )
@@ -217,54 +215,11 @@ async def storage(fid) -> tuple[int, list[tuple[uuid.UUID, str | None, int | Non
     return int(rows or 0), [tuple(c) for c in chunks]
 
 
-async def set_chunk_headers_zero(fid) -> None:
-    """Mark every packed chunk as a pre-canonical (header 0) chunk awaiting repair."""
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.services.measurement_canonical_repair import REPAIR_KEY
-    from tests.test_measurement_canonical_repair import state_for
-
-    family = uuid.UUID(fid)
-    async with db.SessionLocal() as s:
-        await s.execute(
-            update(MeasurementChunk)
-            .where(MeasurementChunk.family_id == family)
-            .values(canonical_version=0)
-        )
-        state = await state_for(s, family)
-        if state is None:
-            s.add(
-                ClinicalDataRepairState(
-                    family_id=family, repair_key=REPAIR_KEY, phase="chunks", registry_version=1
-                )
-            )
-        else:
-            state.phase, state.cursor = "chunks", None
-        await s.commit()
-
-
-async def repair_attempt(fid) -> dict:
-    from app.services.measurement_canonical_repair import (
-        REPAIR_PRINCIPAL,
-        backfill_measurement_canonical,
-    )
-
-    async with db.SessionLocal() as s:
-        result = await backfill_measurement_canonical(s, uuid.UUID(fid), REPAIR_PRINCIPAL)
-        await s.commit()
-    return result
-
-
-async def repair_fixture(fid) -> None:
-    result = await repair_attempt(fid)
-    assert result["phase"] == "complete", result
-
-
-async def repair_excluded_by_paused_reader(fid, old) -> None:
-    """A paused reader holds the family crypto lock's SHARED mode, so the repair's
-    exclusive chunk rewrite cannot run: it does not complete and no chunk is replaced."""
-    result = await repair_attempt(fid)
-    assert result["phase"] != "complete", result
-    assert (await storage(fid))[1] == old
+async def compaction_excluded_by_paused_reader(fid, old) -> None:
+    """A paused reader holds the family crypto lock's SHARED mode, so compaction's
+    exclusive chunk rewrite cannot run: no chunk is replaced."""
+    await compact_fixture(fid)
+    assert await storage(fid) == old
 
 
 async def correct_packed_sample(fid, member, at: datetime.datetime) -> None:
@@ -457,21 +412,14 @@ async def test_sixty_row_seed_packs_into_two_unit_chunks_with_identical_exports(
 
 
 @pytest.mark.asyncio
-async def test_header_zero_repair_and_correction_keep_sixty_originals(client):
+async def test_a_corrected_packed_sample_keeps_sixty_originals(client):
     token, fid, member = await _ctx(client, f"pg-reader-repair-{uuid.uuid4().hex}@example.com")
     seeded = await seed_pg_clinical_rows(client, token, fid, member)
     await compact_fixture(fid)
     at = SEED_START + datetime.timedelta(minutes=5)  # the first packed 90.091 mg/dL
     assert next(t for t in seeded if t[0] == _utc_us(at))[1:4] == (90.091, None, "mg/dL")
     await correct_packed_sample(fid, member, at)
-    await set_chunk_headers_zero(fid)
     expected = corrected(seeded, at)
-    assert csv_tuples(await export_csv(client, token, fid, member)) == expected
-    _, old = await storage(fid)
-    await repair_fixture(fid)
-    _, new = await storage(fid)
-    assert {c[0] for c in old}.isdisjoint({c[0] for c in new})
-    assert {c[2] for c in new} == {1}
     exported = csv_tuples(await export_csv(client, token, fid, member))
     assert exported == expected and len(exported) == 60
     assert canonical_sum(exported) == 449.8
@@ -487,46 +435,7 @@ async def test_header_zero_repair_and_correction_keep_sixty_originals(client):
 @needs_pg
 @pytest.mark.parametrize("repeat", range(3))
 @pytest.mark.asyncio
-async def test_pg_csv_snapshot_survives_header_zero_repair(pg_client, monkeypatch, repeat):
-    token, fid, member = await _ctx(pg_client, f"pg-csv-h0-{uuid.uuid4().hex}@example.com")
-    seeded = await seed_pg_clinical_rows(pg_client, token, fid, member)
-    await compact_fixture(fid)
-    await set_chunk_headers_zero(fid)
-    _, old = await storage(fid)
-    assert len(old) == 2 and {c[2] for c in old} == {0}
-    seen: dict = {}
-    decrypted: list = []
-    record_exploded_chunks(monkeypatch, decrypted)
-    async with gate() as (reached, release):
-        pause_export_after_rows(monkeypatch, reached, release, seen)
-        task = asyncio.create_task(export_csv(pg_client, token, fid, member))
-        try:
-            await reach(task, reached)
-            await repair_excluded_by_paused_reader(fid, old)
-        finally:
-            release.set()
-        (paused,) = await join(task)
-    # With the export finished, the repair replaces both chunks.
-    await repair_fixture(fid)
-    _, current = await storage(fid)
-    assert {c[0] for c in old}.isdisjoint({c[0] for c in current})
-    assert {c[2] for c in current} == {1}
-    assert seen["isolation"] == "REPEATABLE READ"
-    # The paused export decrypted the OLD header-0 chunks from its snapshot...
-    assert set(decrypted) == {c[0] for c in old}
-    assert csv_tuples(paused) == seeded
-    assert canonical_sum(csv_tuples(paused)) == 454.8
-    # ...and the next export decrypts the NEW replacement chunks, not a cached spool.
-    decrypted.clear()
-    assert csv_tuples(await export_csv(pg_client, token, fid, member)) == seeded
-    assert set(decrypted) == {c[0] for c in current}
-
-
-@pytest.mark.pg
-@needs_pg
-@pytest.mark.parametrize("repeat", range(3))
-@pytest.mark.asyncio
-async def test_pg_corrected_excluded_row_keeps_ownership_during_repair(
+async def test_pg_corrected_excluded_row_keeps_ownership_during_compaction(
     pg_client, monkeypatch, repeat
 ):
     token, fid, member = await _ctx(pg_client, f"pg-csv-own-{uuid.uuid4().hex}@example.com")
@@ -534,9 +443,9 @@ async def test_pg_corrected_excluded_row_keeps_ownership_during_repair(
     await compact_fixture(fid)
     at = SEED_START + datetime.timedelta(minutes=5)
     await correct_packed_sample(fid, member, at)
-    await set_chunk_headers_zero(fid)
     expected = corrected(seeded, at)
-    _, old = await storage(fid)
+    old = await storage(fid)
+    chunk_ids = {c[0] for c in old[1]}
     seen: dict = {}
     decrypted: list = []
     record_exploded_chunks(monkeypatch, decrypted)
@@ -545,18 +454,14 @@ async def test_pg_corrected_excluded_row_keeps_ownership_during_repair(
         task = asyncio.create_task(export_csv(pg_client, token, fid, member))
         try:
             await reach(task, reached)
-            await repair_excluded_by_paused_reader(fid, old)
+            await compaction_excluded_by_paused_reader(fid, old)
         finally:
             release.set()
         (paused,) = await join(task)
-    await repair_fixture(fid)
-    _, current = await storage(fid)
-    assert {c[2] for c in current} == {1}
-    assert {c[0] for c in old}.isdisjoint({c[0] for c in current})
-    assert set(decrypted) == {c[0] for c in old}
+    assert set(decrypted) == chunk_ids
     decrypted.clear()
     following = await export_csv(pg_client, token, fid, member)
-    assert set(decrypted) == {c[0] for c in current}
+    assert set(decrypted) == chunk_ids
     for body in (paused, following):
         exported = csv_tuples(body)
         assert exported == expected and len(exported) == 60
@@ -771,14 +676,11 @@ async def test_pg_archive_snapshot_has_one_canonical_observation_during_compacti
 @needs_pg
 @pytest.mark.parametrize("repeat", range(3))
 @pytest.mark.asyncio
-async def test_pg_pending_read_has_no_primary_update_or_checkpoint_change(pg_client, repeat):
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-
-    token, fid, member = await _ctx(pg_client, f"pg-pending-read-{uuid.uuid4().hex}@example.com")
+async def test_pg_read_writes_nothing_to_the_measurement_tables(pg_client, repeat):
+    token, fid, member = await _ctx(pg_client, f"pg-plain-read-{uuid.uuid4().hex}@example.com")
     seeded = await seed_pg_clinical_rows(pg_client, token, fid, member)
     await compact_fixture(fid)
     current = await read_tuples(fid, member)
-    await set_chunk_headers_zero(fid)
     family = uuid.UUID(fid)
 
     async def snapshot():
@@ -787,8 +689,6 @@ async def test_pg_pending_read_has_no_primary_update_or_checkpoint_change(pg_cli
                 await s.execute(
                     select(
                         Measurement.id,
-                        Measurement.canonical_status,
-                        Measurement.canonical_version,
                         func.md5(Measurement.value_ciphertext),
                     ).where(Measurement.family_id == family)
                 )
@@ -797,7 +697,6 @@ async def test_pg_pending_read_has_no_primary_update_or_checkpoint_change(pg_cli
                 await s.execute(
                     select(
                         MeasurementChunk.id,
-                        MeasurementChunk.canonical_version,
                         func.md5(MeasurementChunk.payload_ciphertext),
                     ).where(MeasurementChunk.family_id == family)
                 )
@@ -807,21 +706,11 @@ async def test_pg_pending_read_has_no_primary_update_or_checkpoint_change(pg_cli
                 .select_from(MeasurementDailyRollup)
                 .where(MeasurementDailyRollup.family_id == family)
             )
-            states = (
-                await s.execute(
-                    select(
-                        ClinicalDataRepairState.phase,
-                        ClinicalDataRepairState.cursor,
-                        ClinicalDataRepairState.processed_count,
-                    ).where(ClinicalDataRepairState.family_id == family)
-                )
-            ).all()
-        return sorted(map(tuple, rows)), sorted(map(tuple, chunks)), rollups, states
+        return sorted(map(tuple, rows)), sorted(map(tuple, chunks)), rollups
 
     before = await snapshot()
     writes: list[str] = []
     guarded = ("measurements", "measurement_chunks", "measurement_daily_rollups")
-    guarded += ("clinical_data_repair_state",)
 
     def watch(conn, cursor, statement, parameters, context, executemany):
         verb = statement.lstrip().split(" ", 1)[0].upper()
@@ -833,7 +722,7 @@ async def test_pg_pending_read_has_no_primary_update_or_checkpoint_change(pg_cli
         event.listen(connection.sync_connection, "before_cursor_execute", watch)
         try:
             assert await read_tuples(fid, member, session=reader) == current == seeded
-            await reader.commit()  # the boundary audit is allowed and is not a repair write
+            await reader.commit()  # the boundary audit is allowed
         finally:
             event.remove(connection.sync_connection, "before_cursor_execute", watch)
     s = await summary(pg_client, token, fid, member)

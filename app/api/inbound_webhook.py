@@ -39,6 +39,7 @@ from app.security.kms import KMSBusy
 from app.services.feature_flags import feature_may_be_enabled
 from app.services.inbound_mail.addresses import recipient_addresses
 from app.services.inbound_mail.gate import postmark_configured
+from app.services.inbound_mail.health import note_drops
 from app.services.inbound_mail.receive import receive_message
 from app.services.ratelimit import client_identity
 from app.services.secops import SignalKind, emit
@@ -134,7 +135,11 @@ async def postmark_inbound(
             "unauthorized",
             headers={"WWW-Authenticate": f'Basic realm="{BASIC_REALM}"'},
         )
-    body = await _read_capped(request, s.inbound_webhook_max_mb * 1024 * 1024)
+    try:
+        body = await _read_capped(request, s.inbound_webhook_max_mb * 1024 * 1024)
+    except HTTPException:
+        await note_drops(redis, ["too_large"])
+        raise
     try:
         payload = json.loads(body)
     except (ValueError, RecursionError) as exc:
@@ -153,6 +158,7 @@ async def postmark_inbound(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "RawEmail is not valid UTF-8") from exc
     recipients = _recipients(payload)
     if not recipients:
+        await note_drops(redis, ["unknown_address"])
         return {"status": "ok"}
     try:
         await receive_message(session, redis, raw_bytes, recipients, InboundVia.postmark)

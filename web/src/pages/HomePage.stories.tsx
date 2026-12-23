@@ -38,7 +38,7 @@ function seedSweep(
 function seedMine(qc: QueryClient) {
   qc.setQueryData(["records", "fam_demo", "mem_self", "allergy"], []);
   qc.setQueryData(["audit", "fam_demo", 6], []);
-  qc.setQueryData(["measurements", "fam_demo", "mem_self"], []);
+  qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [] });
   qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
 }
 
@@ -171,6 +171,7 @@ export const DayOne: Story = {
         seedSweep(qc);
         seedMine(qc);
         qc.setQueryData(["records", "fam_demo", "dashboard-probe"], []);
+        qc.setQueryData(["supplements", "fam_demo", "onboarding-probe"], []);
         qc.setQueryData(["measurements", "fam_demo", "dashboard-probe"], []);
         qc.setQueryData(["documents", "fam_demo", { ungrouped: true }], []);
         qc.setQueryData(["collections", "fam_demo"], []);

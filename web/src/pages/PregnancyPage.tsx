@@ -557,7 +557,7 @@ function UpcomingAppointmentsCard({
   // "No upcoming appointments." only from a calendar read that landed — a failed one is not "none".
   const read = readState(events, (rows) =>
     rows
-      .filter((e) => !isReminderEvent(e.event_type) && e.scheduled_for >= td)
+      .filter((e) => !isReminderEvent(e) && e.scheduled_for >= td)
       .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))
       .slice(0, 5),
   );

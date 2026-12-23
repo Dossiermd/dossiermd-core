@@ -56,7 +56,6 @@ private struct RegimenScreenContent: View {
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editTarget: SupplementOut? = nil
-    @State private var deleteTarget: SupplementOut? = nil
     @State private var historyTarget: SupplementOut? = nil
     @State private var targetHandled = false
     @State private var logEarlierTarget: SupplementOut? = nil
@@ -400,40 +399,12 @@ private struct RegimenScreenContent: View {
             .focusPresented(addSheet)
         }
         .sheet(item: $editTarget) { s in
-            EditSupplementDialog(
-                supplement: s,
+            RegimenEditor(
+                repo: repo, familyId: fid, supplement: s,
                 onDismiss: { editTarget = nil },
-                // The form awaits the real write and keeps itself open on a failure
-                // (a typed timing refusal targets its slot); only a confirmed save closes it. The
-                // key names this exact edit, so a resend after a lost answer replays it.
-                onSave: { update, idempotencyKey in
-                    _ = try await repo.api.updateSupplement(fid, s.id, idempotencyKey: idempotencyKey, update)
-                },
                 onSaved: {
                     editTarget = nil
                     refresh += 1
-                },
-                onDeactivate: {
-                    Task {
-                        do {
-                            // No `ended_on`: the server ends the period on the schedule's own day.
-                            _ = try await repo.api.updateSupplement(fid, s.id,
-                                SupplementUpdate(active: !s.active))
-                            OfflineState.shared.toast = s.active ? regimenVocabulary(s.kind).stopped : regimenVocabulary(s.kind).start
-                            editTarget = nil
-                            refresh += 1
-                        } catch {
-                            OfflineState.shared.toast = friendlyWriteError(error, "Could not update.")
-                        }
-                    }
-                },
-                onDelete: {
-                    editTarget = nil
-                    // Let the sheet finish dismissing before presenting the confirm alert.
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        deleteTarget = s
-                    }
                 },
                 personOf: { id in members.value?.first { $0.id == id }?.display_name },
                 onOpenItem: { kind, member, id in
@@ -441,23 +412,6 @@ private struct RegimenScreenContent: View {
                     onOpenItem(kind, member, id)
                 }
             )
-        }
-        .alert(
-            "Delete \(deleteTarget?.name ?? "")?",
-            isPresented: Binding(
-                get: { deleteTarget != nil },
-                set: { if !$0 { deleteTarget = nil } }
-            ),
-            presenting: deleteTarget
-        ) { s in
-            Button("Delete", role: .destructive) {
-                actions.run("delete|\(s.id)", "Couldn't delete \(s.name). Try again.", deleting: true) {
-                    try await repo.api.deleteSupplement(fid, s.id)
-                } onDone: { refresh += 1 }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { s in
-            Text(regimenVocabulary(s.kind).deleteDescription)
         }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)") { _, _ in historyTarget = nil }
         .sheet(item: $historyTarget) { s in
@@ -1616,4 +1570,61 @@ private struct DoseChangeDialog: View {
 private func trimNum(_ v: Double?) -> String {
     guard let v else { return "–" }
     return v.truncatingRemainder(dividingBy: 1.0) == 0.0 ? String(Int64(v)) : String(format: "%.1f", v)
+}
+
+/// One regimen's edit form with its writes: save, stop or start, and delete.
+/// TWIN: Android ui/SupplementsScreen.kt RegimenEditor.
+struct RegimenEditor: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let supplement: SupplementOut
+    let onDismiss: () -> Void
+    let onSaved: () -> Void
+    /// The roster's name for a person, and the way to another entry, for the duplicate review.
+    var personOf: (String) -> String? = { _ in nil }
+    var onOpenItem: OpenRegimen?
+    @State private var confirmDelete = false
+    @StateObject private var actions = ActionWrites()
+
+    var body: some View {
+        EditSupplementDialog(
+            supplement: supplement,
+            onDismiss: onDismiss,
+            // The form awaits the real write and keeps itself open on a failure
+            // (a typed timing refusal targets its slot); only a confirmed save closes it. The
+            // key names this exact edit, so a resend after a lost answer replays it.
+            onSave: { update, idempotencyKey in
+                _ = try await repo.api.updateSupplement(familyId, supplement.id, idempotencyKey: idempotencyKey, update)
+            },
+            onSaved: onSaved,
+            onDeactivate: {
+                Task {
+                    let active = supplement.active, words = regimenVocabulary(supplement.kind)
+                    do {
+                        // No `ended_on`: the server ends the period on the schedule's own day.
+                        _ = try await repo.api.updateSupplement(familyId, supplement.id,
+                            SupplementUpdate(active: !active))
+                        OfflineState.shared.toast = active ? words.stopped : words.start
+                        onSaved()
+                    } catch {
+                        OfflineState.shared.toast = friendlyWriteError(error, "Could not update.")
+                    }
+                }
+            },
+            onDelete: { confirmDelete = true },
+            personOf: personOf,
+            onOpenItem: onOpenItem
+        )
+        .actionWriteErrors(actions)
+        .alert("Delete \(supplement.name)?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) {
+                actions.run("delete|\(supplement.id)", "Couldn't delete \(supplement.name). Try again.", deleting: true, {
+                    try await repo.api.deleteSupplement(familyId, supplement.id)
+                }, onLanded: onSaved, onDone: {})
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(regimenVocabulary(supplement.kind).deleteDescription)
+        }
+    }
 }

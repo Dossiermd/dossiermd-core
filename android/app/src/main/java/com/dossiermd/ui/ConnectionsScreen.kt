@@ -34,7 +34,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -362,7 +361,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             if (metadata?.isFailure == true) SectionReadError("Couldn't check your connection code.", onRetry = { metadataRefresh++ })
             val issued = issue.issued
             if (issued != null) {
-                SelectionContainer { Text(issued.code, fontFamily = FontFamily.Monospace) }
+                Text(issued.code, fontFamily = FontFamily.Monospace)
                 MutedText(CONNECTION_COPY.getValue("expires").replace("{date/time}", fmtDateTime(issued.expires_at)))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { copyShareText(context, "Connection code", issued.code, sensitive = true) }) { Text("Copy code") }

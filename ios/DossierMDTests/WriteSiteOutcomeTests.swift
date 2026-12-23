@@ -448,7 +448,7 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "syncBuildFailureMessage(error, \"backup\", canPrepare: editable, passphraseSet: false)",
             ],
             "JournalScreen.swift": [
-                "journalSubmit.editsLocked || !journalSaveEnabled(",
+                "!locked && !dayUndecrypted && dayKnown && !sending && !landing && !moved && journalSaveEnabled(",
                 "try snapshot.decoded(JournalEntryUpsert.self), idempotencyKey: snapshot.key",
             ],
         ]

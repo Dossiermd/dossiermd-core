@@ -1697,8 +1697,15 @@ async def compact_measurements(ctx: dict[str, Any]) -> int:
     return total
 
 
+async def enqueue_rollup_backfill(ctx: dict[str, Any]) -> None:
+    """Hourly trigger; the fixed job id keeps a long sweep from overlapping the next one."""
+    redis = ctx.get("redis")
+    if redis is not None:
+        await redis.enqueue_job("rollup_backfill", _job_id="rollup_backfill")
+
+
 async def rollup_backfill(ctx: dict[str, Any]) -> int:
-    """Cron (nightly): rebuild the measurement rollup cache for families that are missing
+    """Hourly: rebuild the measurement rollup cache for families that are missing
     one or are below the current payload version.
 
     A family whose readings arrived outside the normal write path — backup restore,
@@ -1733,48 +1740,6 @@ async def rollup_backfill(ctx: dict[str, Any]) -> int:
         except Exception:  # noqa: BLE001 — one family must never abort the sweep
             logging.getLogger("mm.worker").warning("rollup backfill failed family=%s", fid)
     return total
-
-
-async def enqueue_measurement_canonical_backfill(ctx: dict[str, Any]) -> None:
-    """Repeatable startup/hourly trigger; database discovery is the durable backstop."""
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job(
-            "measurement_canonical_backfill", _job_id="repair:measurement_canonical_v1"
-        )
-
-
-async def measurement_canonical_backfill(ctx: dict[str, Any]) -> int:
-    from app.services.measurement_canonical_repair import (
-        REPAIR_PRINCIPAL,
-        backfill_measurement_canonical,
-        canonical_repair_candidates,
-        canonical_repair_counts,
-    )
-
-    after = None
-    total = 0
-    while True:
-        async with SessionLocal() as discovery:
-            family_ids = await canonical_repair_candidates(discovery, after=after, limit=50)
-        if not family_ids:
-            return total
-        for fid in family_ids:
-            try:
-                async with SessionLocal() as discovery:
-                    before = (await canonical_repair_counts(discovery, fid))["processed"]
-                async with SessionLocal() as session:
-                    result = await backfill_measurement_canonical(session, fid, REPAIR_PRINCIPAL)
-                # Erasure/restore can replace the checkpoint after discovery.
-                changed = max(0, int(result["processed"]) - before)
-                total += changed
-                if changed or result["phase"] == "complete":
-                    await publish_change(ctx.get("redis"), fid, "measurements")
-            except Exception:  # noqa: BLE001 — isolate families, never log SQL/PHI/tracebacks
-                logging.getLogger("mm.worker").warning(
-                    "measurement canonical backfill failed family=%s registry_version=1", fid
-                )
-        after = family_ids[-1]
 
 
 async def enqueue_condition_catalog_repair(ctx: dict[str, Any]) -> None:
@@ -2144,13 +2109,11 @@ async def prune_import_runs_job(ctx: dict[str, Any]) -> int:
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
     """Daily 04:25: expire unfiled mail and prune old dedup tombstones."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.inbound_mail.actions import purge_inbound_blobs
     from app.services.inbound_mail.retention import prune_inbound_messages
 
     async with SessionLocal() as session:
         n = await prune_inbound_messages(session, now=datetime.datetime.now(tz=datetime.UTC))
         await session.commit()
-        await purge_inbound_blobs(session)
         return n
 
 
@@ -2279,10 +2242,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
                     "erasure history is not verified complete; recovery continues on restart"
                 ) from None
     try:
-        await enqueue_measurement_canonical_backfill(ctx)
-    except Exception:  # noqa: BLE001 — hourly discovery retries without logging exception text
-        logging.getLogger("mm.worker").warning("startup measurement canonical backfill failed")
-    try:
         await enqueue_condition_catalog_repair(ctx)
     except Exception:  # noqa: BLE001 — hourly discovery retries
         logging.getLogger("mm.worker").warning("startup condition catalog repair failed")
@@ -2327,15 +2286,6 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
-    try:
-        from app.services.blob_mutation import drain_scheduled_settlements
-
-        # Background deletes of replaced/abandoned blob refs scheduled after commits.
-        await drain_scheduled_settlements()
-    except Exception as exc:  # noqa: BLE001 - class-only log; shutdown carries on
-        logging.getLogger("mm.worker").warning(
-            "blob settlement drain failed (%s)", type(exc).__name__
-        )
     if heartbeat:
         try:
             await ctx["redis"].delete(_heartbeat_key())
@@ -2431,6 +2381,13 @@ async def erasure_effects_sweep(ctx: dict[str, Any]) -> int:
     return await run_due_side_effects()
 
 
+async def blob_delete_sweep(ctx: dict[str, Any]) -> int:
+    """Every minute: delete the stored files whose rows are gone."""
+    from app.services.blob_mutation import run_due_blob_deletes
+
+    return await run_due_blob_deletes()
+
+
 async def inbound_imap_poll(ctx: dict[str, Any]) -> int:
     """Every minute: pull self-host Email in when the IMAP entry point is configured."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
@@ -2486,11 +2443,10 @@ class WorkerSettings:
         # DM_MEASUREMENT_COMPACTION; fixed _job_id so double-triggers coalesce.
         arq_func(instrument(compact_measurements), keep_result=0),
         # Same shape: an operator (or a restore/import) can ask for a rebuild now
-        # instead of waiting for the 03:45 cron. Self-gates on DM_ROLLUP_BACKFILL.
+        # instead of waiting for the hourly cron. Self-gates on DM_ROLLUP_BACKFILL.
         arq_func(instrument(rollup_backfill), keep_result=0),
         arq_func(instrument(sleep_semantics_backfill), keep_result=0),
         arq_func(instrument(private_reminder_title_backfill), keep_result=0),
-        arq_func(instrument(measurement_canonical_backfill), keep_result=0),
         arq_func(cast(WorkerCoroutine, instrument(condition_catalog_repair)), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
@@ -2504,6 +2460,7 @@ class WorkerSettings:
         # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
         cron(instrument(erasure_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(erasure_effects_sweep), minute=set(range(60))),  # type: ignore[arg-type]
+        cron(instrument(blob_delete_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(ledger_fence_resume), minute=set(range(60))),  # type: ignore[arg-type]
         cron(
             instrument(deliver_security_notices_job),  # type: ignore[arg-type]
@@ -2528,11 +2485,10 @@ class WorkerSettings:
         # Measurement chunk compaction (no-op unless DM_MEASUREMENT_COMPACTION is
         # shadow/on). 03:30: clear of the 03:00 reindex and the 04:15-05:10 cluster.
         cron(instrument(compact_measurements), hour=3, minute=30),
-        # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). 03:45: after
-        # compaction at 03:30, so a night's chunking is already reflected.
-        cron(instrument(rollup_backfill), hour=3, minute=45),
+        # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). Hourly, so a restored or
+        # imported family's long charts come back soon; :45 follows compaction at 03:30.
+        cron(instrument(enqueue_rollup_backfill), minute=45),
         cron(instrument(enqueue_private_reminder_title_backfill), minute=12),
-        cron(instrument(enqueue_measurement_canonical_backfill), minute=17),
         cron(cast(WorkerCoroutine, instrument(enqueue_condition_catalog_repair)), minute=19),
         cron(instrument(enqueue_sleep_semantics_backfill), minute=23),
         # AI-queue durability backstop: requeue crash-orphaned jobs + drain lost wake-ups.

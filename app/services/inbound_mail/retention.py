@@ -1,4 +1,4 @@
-"""Inbox retention. Callers commit, then drain purge_inbound_blobs."""
+"""Inbox retention. Callers commit."""
 
 from __future__ import annotations
 

@@ -74,10 +74,10 @@ struct ClaimGrantDialog: View {
                         if let result {
                             Text("Share this code only with \(recipient). It expires in 24 hours and works once. This permission does not verify anyone's medical identity.")
                             Text("Claim code")
-                            Text(result.token).textSelection(.enabled)
+                            Text(result.token)
                             Button("Copy claim code") {
                                 copyShareText(result.token, sensitive: true)
-                                message = UIPasteboard.general.string == result.token ? "Claim code copied." : "Could not copy the code. Select and copy it."
+                                message = UIPasteboard.general.string == result.token ? "Claim code copied." : "Could not copy the code. Try again."
                             }
                             MutedText("This code is shown only once. If you lose it, cancel unused permissions and create a new code.")
                         } else {

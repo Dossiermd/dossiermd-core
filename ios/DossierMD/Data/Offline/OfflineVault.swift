@@ -41,6 +41,10 @@ enum VaultDatasets {
     static func hubData(_ hubId: String, _ windowKey: String) -> String { "hub_data_" + safeSegment(hubId) + "_" + safeSegment(windowKey) }
     // TWIN: Android VaultDatasets.hubAccess — encrypted, per-reader/family/person quarantine.
     static func hubAccess(_ memberId: String) -> String { "hub_access_" + safeSegment(memberId) }
+
+    // Unsaved journal words for one person and day; the login is the vault's directory. Written only
+    // on this device, never fetched. TWIN: Android VaultDatasets.journalDraft ↔ web `draftKey`.
+    static func journalDraft(_ memberId: String, _ day: String) -> String { "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day) }
 }
 
 /// Ids are server-issued UUIDs, but never trust them as path segments — anything outside
@@ -232,7 +236,13 @@ final class OfflineVault: @unchecked Sendable {
     // TWIN: Android OfflineVault.hasActiveSnapshot; unreadable authorization state fails closed.
     func hasActiveSnapshot(_ dataset: String) -> Bool {
         guard let scope = activeScope() else { return false }
-        return FileManager.default.fileExists(atPath: familyDir(scope.user, scope.family).appendingPathComponent("\(dataset).bin").path)
+        return hasSnapshot(scope.user, scope.family, dataset)
+    }
+
+    /// Whether a [dataset] file is on disk for exactly this (user, family). When it is and [read]
+    /// answers nil, the saved copy cannot be opened (`SavedCopyUnreadableError`), never "nothing saved".
+    func hasSnapshot(_ userId: String, _ familyId: String, _ dataset: String) -> Bool {
+        FileManager.default.fileExists(atPath: familyDir(userId, familyId).appendingPathComponent("\(dataset).bin").path)
     }
 
     /// The stored JSON + its `synced_at` (epoch ms), or nil when absent/unopenable —

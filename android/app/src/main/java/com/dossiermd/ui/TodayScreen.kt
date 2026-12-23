@@ -162,6 +162,7 @@ private fun TodayScreenContent(
         }
     }
     val documents by featureLoad(session, listOf("documents"),fid to gsActive) { if (gsActive && !offline) repo.api.documents(fid, ungrouped = true) else emptyList() }
+    val medications by featureLoad(session, listOf("medications"), fid to gsActive) { if (gsActive && !offline) repo.api.supplements(fid, includeInactive = true, kind = "medication") else emptyList() }
     val measurements by load(listOf(Triple(fid, selfId, gsActive), displayZone().id)) {
         if (gsActive && !offline) repo.api.measurements(fid, selfId, limit = 1) else emptyList()
     }
@@ -319,7 +320,8 @@ private fun TodayScreenContent(
             OfflineHomeContent(queuedProjection, roster.orEmpty())
         } else {
             GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
-                measurements?.getOrNull(), documents?.getOrNull(), onOpen)
+                measurements?.getOrNull(), documents?.getOrNull(),
+                if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen)
         }
         // Nothing below renders until the person's own edits are known: a hidden card must never
         // flash in and out while the store is read.
@@ -1032,9 +1034,7 @@ private fun TodayComingUp(
             read.isFailure -> SectionReadError("Your calendar couldn't be loaded.", onRetry)
             upcoming.isEmpty() -> MutedText("Nothing scheduled")
             else -> upcoming.forEachIndexed { index, event ->
-                val time = event.scheduled_time?.let { raw ->
-                    fmtTime(raw)
-                }
+                val time = eventTimeLabel(event)
                 RowItem(
                     LocalRegimenEventDisplay.current(event).title,
                     listOfNotNull(if (LocalRegimenEventDisplay.current(event).keptPrivate) "Kept private" else null, fmtShortDate(event.scheduled_for), time).joinToString(" · "),

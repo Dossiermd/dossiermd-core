@@ -168,6 +168,17 @@ async def admit_latest_measurements(redis: RedisScriptClient | None, family_id: 
     )
 
 
+async def admit_measurement_index(redis: RedisScriptClient | None, family_id: UUID) -> None:
+    """A person's series and their newest readings, before any member lookup or decrypt."""
+    await _admit_closed(
+        redis,
+        key=f"rl:measurements-index:family:{family_id}",
+        limiter_id="measurements.index.family",
+        limit=120,
+        unavailable="Readings are temporarily unavailable. Try again.",
+    )
+
+
 async def admit_export_download(redis: RedisScriptClient | None, family_id: UUID) -> None:
     """A finished export's download opens the sealed artifact (one decrypt of the whole file):
     one closed per-family budget, after authority and the step-up receipt, before any bytes."""
@@ -440,14 +451,15 @@ async def admit_operator_password_change(redis: RedisScriptClient | None, admin_
 
 async def admit_operator_privileged(redis: RedisScriptClient | None, admin_id: UUID) -> None:
     """Closed per-operator budget (30/minute) for a super_admin's privileged actions (the
-    online factor reset, and finding and rescuing families without an owner); runs after
+    online factor reset, and finding and rescuing families without an owner) and for any
+    operator's read of Email-in health, which may probe the malware scanner; runs after
     authentication, before any lock or effect."""
     await _admit_closed(
         redis,
         key=f"rl:admin-privileged:admin:{admin_id}",
         limiter_id="admin.privileged.user",
         limit=30,
-        unavailable="Operator changes are temporarily unavailable. Try again.",
+        unavailable="This is temporarily unavailable. Try again.",
     )
 
 

@@ -552,6 +552,7 @@ def _s3(monkeypatch, client):
     monkeypatch.setattr(get_settings(), "blob_backend", "s3")
     monkeypatch.setattr(get_settings(), "blob_s3_bucket", "ledger")
     monkeypatch.setattr(blobstore, "S3BlobStore", _bound_store(blobstore.S3BlobStore, client))
+    monkeypatch.setattr(blobstore, "_s3_store", blobstore._s3_store.__wrapped__)
 
 
 def _bound_store(cls, fake):

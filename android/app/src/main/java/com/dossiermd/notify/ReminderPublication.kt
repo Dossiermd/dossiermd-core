@@ -51,11 +51,14 @@ class ReminderRetirement internal constructor() {
 /** Delivery seams observe the actual synchronous boundary; they never grant admission. */
 internal class ReminderDelivery(
     context: Context,
-    val cancelPolls: () -> List<Operation> = { Reminders.cancelPolls(context) },
-    val clear: () -> Unit = { NotificationManagerCompat.from(context).cancelAll() },
+    cancelPolls: (() -> List<Operation>)? = null,
+    clear: (() -> Unit)? = null,
     var beforeClear: (() -> Unit)? = null,
     var beforeEffect: (() -> Unit)? = null,
-)
+) {
+    val cancelPolls: () -> List<Operation> = cancelPolls ?: { Reminders.cancelPolls(context) }
+    val clear: () -> Unit = clear ?: { NotificationManagerCompat.from(context).cancelAll() }
+}
 
 /** State, notify/shown transactions and retirement share the token mutation monitor. No Main hop
  *  or await under it. DataStore transforms are IO-only (TokenStore.editPrefs). Cancellation
@@ -77,10 +80,8 @@ class ReminderPublication internal constructor(
     private val polls = mutableSetOf<Job>()
     // One retained operation, independent of the initiating caller's cancellation.
     private val drainScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** One poll's session read, and one feed read, at a time. Each owner has its own, so a retired
-     *  read that is slow to stop never holds up the next owner's. */
-    @Volatile internal var sessionMutex = Mutex()
-        private set
+    /** One feed read at a time. Each owner has its own, so a retired read that is slow to stop
+     *  never holds up the next owner's. */
     @Volatile internal var feedMutex = Mutex()
         private set
     /** When this process last started a feed read that succeeded; 0 for a new owner. */
@@ -123,7 +124,6 @@ class ReminderPublication internal constructor(
         scope = null
         ownerStamp = null
         feedReadAtMs = 0L
-        sessionMutex = Mutex()
         feedMutex = Mutex()
         val handle = ReminderRetirement()
         retirement = handle

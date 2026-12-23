@@ -53,6 +53,17 @@ it.each([
   expect(view.getByRole("link", { name: /export.csv/ }).getAttribute("download")).toBe(`${id}.bin`);
   expect(view.container.querySelector("iframe,img,embed,object")).toBeNull();
 });
+it("offers a HEIC photo under its own suffix, as a download only", () => {
+  const heic = { ...doc, filename: "IMG_0001.HEIC", content_type: "image/heic", file_content_type: "image/heic",
+    preview_kind: "unsupported", file_path: `documents/${id}/${id}.heic` } as DocumentRow;
+  expect(archivePreviewKind(heic)).toBe("unsupported");
+  const view = render(<DocumentPreview doc={heic} />);
+  expect(view.getByRole("link", { name: /IMG_0001.HEIC/ }).getAttribute("download")).toBe(`${id}.heic`);
+  expect(view.container.querySelector("iframe,img,embed,object")).toBeNull();
+  // The path and the attested type must still agree.
+  view.rerender(<DocumentPreview doc={{ ...heic, file_content_type: "image/png" } as DocumentRow} />);
+  expect(view.container.querySelector("a[href]")).toBeNull();
+});
 it("keeps active original labels as text over a bin target", () => {
   const view = render(<DocumentPreview doc={{ ...doc, filename: "evil.html", content_type: "application/octet-stream", preview_kind: "unsupported", file_path: `documents/${id}/${id}.bin` }} />);
   expect(view.getByRole("link", { name: /evil.html/ }).getAttribute("download")).toBe(`${id}.bin`);

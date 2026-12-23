@@ -270,7 +270,7 @@ enum GlucoseObserver {
         if let cached = bufferLock.withLock({ epoch == clears ? session : nil }) { return cached }
         // No vault refresh: see loadSession(refreshVault:) — it would cost ~11 requests and 11
         // encrypted file writes in a process woken to deliver one reading.
-        guard let loaded = try? await repo.loadSession(refreshVault: false) else { return nil }
+        guard let loaded = try? await repo.loadSession(refreshVault: false, background: true) else { return nil }
         return bufferLock.withLock {
             guard epoch == clears else { return nil } // signed out meanwhile: never cache it
             session = loaded

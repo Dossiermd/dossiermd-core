@@ -30,8 +30,8 @@ pytestmark = pytest.mark.security_foundation
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = REPO_ROOT / "tests/fixtures/legacy_capability_allowlist.json"
 
-# Production source only. Generated contract mirrors (openapi.json, api.gen.ts, the
-# Android reference) and the generated route-policy table are checked by test_contract /
+# Production source only. Generated contract mirrors (openapi.json, api.gen.ts)
+# and the generated route-policy table are checked by test_contract /
 # test_route_policy; the committed viewer dist is rebuilt from web/src and viewer/src.
 SCAN_ROOTS: dict[str, str] = {
     "app": "app/main.py",
@@ -43,7 +43,7 @@ SCAN_ROOTS: dict[str, str] = {
     "viewer/src": "viewer/src/registry.tsx",
 }
 SUFFIXES = {".py", ".ts", ".tsx", ".kt", ".swift", ".js", ".mjs", ".html"}
-EXCLUDED_FILES = {"app/route_policy.py"}  # generated from the reviewed policy JSON
+EXCLUDED_FILES: set[str] = set()  # the hosted extension names its own
 # The retired landing prefixes and raw-token API paths. The hosted extension adds its own
 # source roots when it is loaded.
 PATH_TOKEN_PREFIXES = ["s", "report", "intake"]

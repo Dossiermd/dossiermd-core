@@ -626,7 +626,7 @@ class Settings(BaseSettings):
     # (raw readings + rollup buckets + domain rows). A tile that would exceed it answers
     # unavailable/too_much_data ("choose a shorter window") — never a silent truncation.
     hub_decrypt_budget: int = 200_000
-    # Nightly rebuild sweep for families whose cache is missing or below the current
+    # Hourly rebuild sweep for families whose cache is missing or below the current
     # payload version (restored, imported, bulk-seeded, or predating the cache).
     # "on" (default) | "off". Defaults ON because a family it never reaches reports
     # `coverage.complete = false` forever, which clamps every client's 90D/1Y/All chart to
@@ -635,7 +635,7 @@ class Settings(BaseSettings):
     # after `mark_rollups_current` landed don't need the sweep at all; it is the recovery
     # path for restored/imported/bulk-seeded and pre-existing ones. Tier-0 pre-filtered,
     # capped by `rollup_backfill_max_families` and paced by `rollup_backfill_pace_ms`, so a
-    # large instance spreads the first run over nights rather than one long burst.
+    # large instance spreads the first run over hours rather than one long burst.
     rollup_backfill: str = "on"
     rollup_backfill_max_families: int = 50
     rollup_backfill_pace_ms: int = 50

@@ -241,8 +241,9 @@ private data class UploadPresentation(
  */
 class MainViewModel(
     app: Application,
-    private val networkValidated: () -> Boolean = { hasValidatedNetwork(app) },
+    networkValidated: (() -> Boolean)? = null,
 ) : AndroidViewModel(app) {
+    private val networkValidated: () -> Boolean = networkValidated ?: { hasValidatedNetwork(app) }
     val repo: DossierMDRepository = DossierMDApp.repository(app)
 
     private val reportScheduleStates = mutableMapOf<Pair<String, String>, ReportScheduleWrites>()
@@ -777,7 +778,6 @@ class MainViewModel(
         showSavedLock()
         if (biometricEnabled || pinLockEnabled) runCatching { Reminders.clearShadeForAppLock(getApplication()) }
         biometricCapability = AppLock.capability(getApplication())
-        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
         // Lock armed + no live session → show the lock screen; we restore the session only after an
         // unlock decrypts the sealed refresh token (biometric [unlock] or [unlockWithPin]).
         if (credentials is com.dossiermd.data.CredentialLoadState.Locked) {
@@ -1064,6 +1064,7 @@ class MainViewModel(
                         attemptOverdue = true
                         recovering = false
                     }
+                    var superseded = false
                     val fresh = try {
                         // A budget per ROUND TRIP, not per attempt. One
                         // RECOVERY_DEADLINE_MS used to cover the token mint AND loadSession's four
@@ -1074,6 +1075,12 @@ class MainViewModel(
                         // run for all four reads' share and still be adopted. A read that runs out
                         // is an InterruptedIOException, so it fails the attempt like a dropped one.
                         readRecoverySession(OfflinePolicy.RECOVERY_DEADLINE_MS, ::current, owner.second)
+                    } catch (cancelled: CancellationException) {
+                        // Another session read ended this one. Unless this attempt was cancelled too,
+                        // the app still has no answer, so read again after the usual delay.
+                        currentCoroutineContext().ensureActive()
+                        superseded = true
+                        null
                     } finally {
                         overdue.cancel()
                     }
@@ -1115,7 +1122,7 @@ class MainViewModel(
                         }
                         return@launch
                     }
-                    if (!OfflineState.offline) return@launch
+                    if (!superseded && !OfflineState.offline) return@launch
                     withTimeoutOrNull(retryDelay) { recoveryWake.receive() }
                     retryDelay = (retryDelay * 2).coerceAtMost(OfflinePolicy.RECOVERY_RETRY_MAX_MS)
                 }
@@ -2302,6 +2309,8 @@ class MainViewModel(
         private set
     var ownServerError by mutableStateOf<String?>(null)
         private set
+    /** The check of a typed address; a test points it at its own server. */
+    internal var probe: (String) -> Boolean = { probeServer(it) }
 
     /** The own server's host, shown plainly on the sign-in screen; null on a preset. */
     var ownServerHost by mutableStateOf(currentOwnServerHost())
@@ -2325,7 +2334,7 @@ class MainViewModel(
                 ownServerError = null
                 ownServerChecking = true
                 viewModelScope.launch {
-                    val answered = withContext(Dispatchers.IO) { probeServer(address.baseUrl) }
+                    val answered = withContext(Dispatchers.IO) { probe(address.baseUrl) }
                     if (answered) {
                         leavePreviousServer()
                         switchServer(ApiEnv.CUSTOM, address.baseUrl)
@@ -2401,11 +2410,12 @@ class MainViewModel(
         pendingServerPinCheck = check
     }
 
-    /** The lock switches show what the credential store holds: a fresh sign-in saves its tokens
-     *  with no app lock. TWIN: iOS `showSavedLock`. */
-    private fun showSavedLock() {
+    /** The lock switches and the auto-lock time show what the store holds: a fresh sign-in saves its
+     *  tokens with no app lock, and a sign-out clears the time. TWIN: iOS `showSavedLock`. */
+    private suspend fun showSavedLock() {
         biometricEnabled = repo.tokens.biometricMode
         pinLockEnabled = repo.tokens.pinMode
+        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
     }
 
     private suspend fun onLoggedIn(session: Session) {

@@ -9,9 +9,10 @@ import { Timer } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { LOCAL_PHI_CLEARED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/api";
+import { countLiveWorkout, liveWorkoutRunning } from "@/lib/liveWorkout";
 import type { WorkoutExercise, WorkoutSet } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { formatTime } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 
 // --- draft persistence ------------------------------------------------------------------
 
@@ -94,7 +95,6 @@ export function clearWorkoutDraft(): void {
 // and resuming there makes two editors clobber the single draft key last-writer-wins.
 const LIVE_OPEN_EVENT = "dm-workout-live-open";
 const LIVE_CHANNEL = "dm-workout-live";
-let liveOpenCount = 0;
 let remoteAliveAt = 0; // last time ANOTHER tab confirmed a running live session
 let bc: BroadcastChannel | null | undefined;
 
@@ -106,7 +106,7 @@ function liveChannel(): BroadcastChannel | null {
   }
   bc = new BroadcastChannel(LIVE_CHANNEL);
   bc.addEventListener("message", (e: MessageEvent) => {
-    if (e.data === "ping" && liveOpenCount > 0) bc?.postMessage("alive");
+    if (e.data === "ping" && liveWorkoutRunning()) bc?.postMessage("alive");
     if (e.data === "alive") {
       remoteAliveAt = Date.now();
       window.dispatchEvent(new Event(LIVE_OPEN_EVENT));
@@ -117,16 +117,18 @@ function liveChannel(): BroadcastChannel | null {
 
 export function setLiveWorkoutOpen(open: boolean): void {
   if (open) draftVoided = false; // a live session opened inside THIS session may persist again
-  liveOpenCount = Math.max(0, liveOpenCount + (open ? 1 : -1));
+  countLiveWorkout(open);
   if (open) liveChannel()?.postMessage("alive"); // announce to other tabs immediately
   window.dispatchEvent(new Event(LIVE_OPEN_EVENT));
 }
 
+/** In this tab, or in another that answered a ping within the last cycle+slack. */
+export const liveWorkoutOpen = (): boolean => liveWorkoutRunning() || Date.now() - remoteAliveAt < 7_000;
+
 export function useLiveWorkoutOpen(): boolean {
-  const [open, setOpen] = useState(liveOpenCount > 0);
+  const [open, setOpen] = useState(liveWorkoutRunning);
   useEffect(() => {
-    // "Open" = this tab, or another tab that answered a ping within the last cycle+slack.
-    const refresh = () => setOpen(liveOpenCount > 0 || Date.now() - remoteAliveAt < 7_000);
+    const refresh = () => setOpen(liveWorkoutOpen());
     refresh();
     window.addEventListener(LIVE_OPEN_EVENT, refresh);
     liveChannel()?.postMessage("ping");
@@ -170,7 +172,7 @@ export function ResumeWorkoutBanner({
 }) {
   const formatContext = useFormatPreferences();
   const startedLabel = draft.startedAtMs != null
-    ? formatTime(draft.startedAtMs, formatContext)
+    ? formatDateTime(draft.startedAtMs, formatContext)
     : null;
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">

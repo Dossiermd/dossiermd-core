@@ -58,7 +58,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_DATABASE_URL` | string | `postgresql+asyncpg://dossiermd@localhost:5432/dossiermd` | SQLAlchemy URL of the PostgreSQL database (the default carries no password: set the whole URL when you run without Compose). Compose sets it to the `db` container, with the password from `DM_POSTGRES_PASSWORD` (a Compose-only setting; Compose refuses to start without it). Production refuses the development password. |
 | `DM_AUTO_CREATE_SCHEMA` | bool | `true` | Runs the migrations (core, then each extension) at startup. Development only; in production run migrations yourself. **Startup check:** must be `false`. |
 | `DM_DB_ROLE` | string | `api` | Labels the process (`api` or `worker`) for observability. Compose sets it per container. |
-| `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool; keep the total under PostgreSQL's `max_connections`. |
+| `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool, and one connection beside it for storing files; keep the total under PostgreSQL's `max_connections`. |
 | `DM_DB_MAX_OVERFLOW` | int | `10` | Extra connections allowed above the pool size. |
 | `DM_DB_POOL_TIMEOUT` | float | `30.0` | Seconds to wait for a free pooled connection. |
 | `DM_DB_LOCK_TIMEOUT_MS` | int | `10000` | Aborts a statement that waits longer than this for a lock. `0` waits forever. |
@@ -201,7 +201,7 @@ The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on 
 
 ## New-account policy
 
-What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form then shows no link.
+What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form and Settings then show no link.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -337,8 +337,8 @@ Beyond these bounds a family falls back to a slower, truncated per-query scan.
 | `DM_ROLLUP_DEFAULT_WINDOW_DAYS` | int | `1825` | Window of the daily and hourly rollup endpoint when no dates are given. |
 | `DM_ROLLUP_MAX_DAYS` | int | `3660` | Widest window one rollup request may ask for. |
 | `DM_ROLLUP_MAX_ROWS` | int | `20000` | Most rollup rows in one response. |
-| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Nightly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
-| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per night. |
+| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Hourly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
+| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per run. |
 | `DM_ROLLUP_BACKFILL_PACE_MS` | int | `50` | Pause between rebuild windows. |
 | `DM_HUB_DECRYPT_BUDGET` | int | `200000` | Most rows one condition-hub request may decrypt. A tile that needs more asks for a shorter window. |
 

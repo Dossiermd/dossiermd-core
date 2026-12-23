@@ -11,6 +11,7 @@ import app.db as db
 from app.api import auth
 from app.models.user import User
 from app.services import ratelimit as limits
+from scripts.limiter_policy import limiter_registry
 from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_twofa import _code
 
@@ -616,8 +617,8 @@ async def test_change_email_kdf_has_reviewed_executed_binding(
     from pathlib import Path
 
     from app.main import create_app
-    from app.route_policy import OperationKey, enforcement_matches
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.route_policy import OperationKey, enforcement_matches
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
 
     evidence = AdmissionEvidence()
@@ -632,7 +633,7 @@ async def test_change_email_kdf_has_reviewed_executed_binding(
     policies, _ = load_review(Path(__file__).parent / "snapshots/route-policy-review.json")
     assert "kdf.process" in policies[key].limiter_ids
     observed = next(row for row in inventory_app(create_app()) if row.key == key)
-    refs = limits.limiter_registry(auth.get_settings())["kdf.process"].enforcement
+    refs = limiter_registry(auth.get_settings())["kdf.process"].enforcement
     assert any(
         enforcement_matches(ref, observed, budget=True)
         and ref.call_chain

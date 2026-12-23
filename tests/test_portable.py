@@ -13,8 +13,10 @@ import pytest
 from sqlalchemy import select
 
 from app.security.field_aad import field_aad
+from app.services.measurement import decrypt_measurement
 from tests.account_acceptance import valid_acceptance
 from tests.invitation_helpers import complete_invite_signup
+from tests.measurement_helpers import derived_pair
 from tests.quota_cases import family_owner
 from tests.recent_auth_cases import proof_headers
 
@@ -996,6 +998,19 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h,
     )
     assert retake.status_code == 201, retake.text
+    for title, is_reminder in (("Do the stretches", True), ("Support group", False)):
+        r = await client.post(
+            f"/families/{unit_id}/events",
+            json={
+                "member_id": self_id,
+                "event_type": "other",
+                "is_reminder": is_reminder,
+                "title": title,
+                "scheduled_for": start.isoformat(),
+            },
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
 
     archive = (
         await client.get(
@@ -1010,9 +1025,15 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h2,
     )
     assert imp.status_code == 200, imp.text
-    assert imp.json()["counts"]["events"] == 2
+    assert imp.json()["counts"]["events"] == 4
 
     events = (await client.get(f"/families/{unit2}/events", headers=h2)).json()
+    assert {e["title"]: e["is_reminder"] for e in events} == {
+        "Physio": False,
+        "Re-take PHQ-9": True,
+        "Do the stretches": True,
+        "Support group": False,
+    }
     physio = next(e for e in events if e["title"] == "Physio")  # decrypts under the new key
     assert physio["recurrence_weekdays"] == "0,2,4"
     assert physio["recurrence_until"] == (start + datetime.timedelta(days=60)).isoformat()
@@ -2189,17 +2210,13 @@ async def test_historical_import_recomputes_supplied_canonical_and_preserves_ori
             )
         )
         assert len(rows) == 3 and all(str(r.id) not in {i["id"] for i in inputs} for r in rows)
-        assert {r.canonical_status for r in rows} == {"ready", "unconvertible", "custom"}
         async with open_family_cipher(
             session, uuid.UUID(family2), Principal.worker("test"), reason="canonical archive test"
         ) as cipher:
-            row = next(r for r in rows if r.canonical_status == "ready")
-            assert json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 5, "value2": None}
+            by_status = {decrypt_measurement(cipher, r).canonical_status: r for r in rows}
+            assert set(by_status) == {"ready", "unconvertible", "custom"}
+            row = by_status["ready"]
+            assert derived_pair(cipher, row) == {"value": 5, "value2": None}
             with pytest.raises(InvalidTag):
                 cipher.decrypt(
                     row.value_ciphertext,

@@ -207,12 +207,11 @@ async def test_audit_repair_worker_session_close_failure_is_fixed(monkeypatch, c
     assert "PATIENT_PHI_SENTINEL" not in caplog.text
 
 
-async def test_startup_enqueues_canonical_after_erasure_reapply(client, monkeypatch, caplog):
+async def test_startup_replays_erasures_after_the_authority_and_ledger_checks(client, monkeypatch):
     import uuid
 
     from app.services import authority_repair
     from app.services.erasure import ledger, ledger_index
-    from app.worker import main as worker
 
     calls = []
     check_authority = authority_repair.assert_authority_repairs_complete
@@ -232,10 +231,6 @@ async def test_startup_enqueues_canonical_after_erasure_reapply(client, monkeypa
         calls.append("reapply")
         return await real_reapply(**kwargs)
 
-    async def enqueue(_ctx):
-        calls.append("canonical")
-        raise RuntimeError("PHI SQL secret")
-
     # History the database lacks: startup verifies, fences and replays it first.
     await ledger.write_mirror(
         {
@@ -250,11 +245,8 @@ async def test_startup_enqueues_canonical_after_erasure_reapply(client, monkeypa
     monkeypatch.setattr(authority_repair, "assert_authority_repairs_complete", authority)
     monkeypatch.setattr(ledger_index, "run_ledger_verification_pass", verification)
     monkeypatch.setattr(ledger, "reapply_erasures", reapply)
-    monkeypatch.setattr(worker, "enqueue_measurement_canonical_backfill", enqueue, raising=False)
     await on_startup({})
-    assert calls == ["authority", "check", "reapply", "canonical"]
-    assert "startup measurement canonical backfill failed" in caplog.text
-    assert "PHI SQL secret" not in caplog.text
+    assert calls == ["authority", "check", "reapply"]
 
 
 async def test_startup_enqueues_sleep_repair_with_its_single_flight_id(client, monkeypatch):

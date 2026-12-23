@@ -26,13 +26,19 @@ vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => auth }));
 
 // Records every stream the bridge opens so a test can drive its handlers.
 class FakeEventSource {
-  onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  addEventListener = vi.fn();
+  listeners: Record<string, (e: { data: string }) => void> = {};
   close = vi.fn();
   constructor(public url: string) {
     streams.push(this);
+  }
+  addEventListener(type: string, listener: (e: { data: string }) => void) {
+    this.listeners[type] = listener;
+  }
+  /** The stream opened: the server pings at once (app/api/events.py). */
+  open() {
+    this.listeners.ping({ data: "{}" });
   }
 }
 let streams: FakeEventSource[] = [];
@@ -133,14 +139,14 @@ describe("RealtimeBridge", () => {
       expect(extract).toHaveBeenCalledTimes(1);
     });
 
-    streams[0].onopen!(); // the first open is not a reconnect: nothing to resync
+    streams[0].open(); // the first open is not a reconnect: nothing to resync
     await vi.advanceTimersByTimeAsync(0);
     expect(records).toHaveBeenCalledTimes(1);
 
     streams[0].onerror!(); // stream drops; the bridge retries after its backoff
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(streams).toHaveLength(2));
-    streams[1].onopen!();
+    streams[1].open();
     await vi.waitFor(() => expect(records).toHaveBeenCalledTimes(2));
     // The extraction GET re-POSTs and would wipe the user's review edits — never re-run.
     expect(extract).toHaveBeenCalledTimes(1);
@@ -159,7 +165,7 @@ describe("RealtimeBridge", () => {
     streams[0].onerror!(); // never opened (e.g. the server is restarting); events are being lost
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(streams).toHaveLength(2));
-    streams[1].onopen!();
+    streams[1].open();
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(2));
     view.unsubscribe();
   });
@@ -174,7 +180,7 @@ describe("RealtimeBridge", () => {
     const qc = mount();
     const view = openView(qc, ["records", "f1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].onopen!();
+    streams[0].open();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
 
@@ -193,7 +199,7 @@ describe("RealtimeBridge", () => {
     const qc = mount();
     const view = openView(qc, ["records", "f1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].onopen!();
+    streams[0].open();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
 
@@ -201,7 +207,7 @@ describe("RealtimeBridge", () => {
     rerenderBridge();
     await vi.waitFor(() => expect(streams).toHaveLength(2));
     expect(streams[0].close).toHaveBeenCalled();
-    streams[1].onopen!();
+    streams[1].open();
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(2));
     view.unsubscribe();
   });
@@ -210,14 +216,14 @@ describe("RealtimeBridge", () => {
     const qc = mount();
     const view = openView(qc, ["records", "f1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].onopen!();
+    streams[0].open();
 
     auth.user = null;
     rerenderBridge();
     auth.user = { id: "u2", units: [{ id: "f3" }] };
     rerenderBridge();
     await vi.waitFor(() => expect(streams).toHaveLength(2));
-    streams[1].onopen!();
+    streams[1].open();
     await flush();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
@@ -235,7 +241,7 @@ describe("RealtimeBridge", () => {
     );
     const view = openView(qc, ["records", "f1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].onopen!();
+    streams[0].open();
     await flush();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
@@ -261,7 +267,7 @@ describe("RealtimeBridge own-write echoes", () => {
     const qc = mount();
     const view = openView(qc, ["measurements", "f1", "m1"]);
     await vi.waitFor(() => expect(streams).toHaveLength(1));
-    streams[0].onopen!();
+    streams[0].open();
     await flush();
     expect(view.queryFn).toHaveBeenCalledTimes(1);
     await ownWrite(qc, "f1", "measurements", async () => ({}));
@@ -295,14 +301,14 @@ describe("RealtimeBridge own-write echoes", () => {
       expect(streams).toHaveLength(1);
       expect(view.queryFn).toHaveBeenCalledTimes(1);
     });
-    streams[0].onopen!();
+    streams[0].open();
     await ownWrite(qc, "f1", "measurements", async () => ({}));
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(2));
 
     streams[0].onerror!(); // the echo may be lost with the stream
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(streams).toHaveLength(2));
-    streams[1].onopen!();
+    streams[1].open();
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(3));
     send({ resource: "measurements", family_id: "f1" });
     await vi.waitFor(() => expect(view.queryFn).toHaveBeenCalledTimes(4));

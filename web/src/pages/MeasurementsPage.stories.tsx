@@ -29,7 +29,7 @@ const meta = {
       const window = measurementFetchBounds(range, effectiveTimeZone());
       qc.setQueryData(["feature-flags"], { ...demoFeatureFlags, medications: true, supplements: true });
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["measurements", "fam_demo", "mem_self"], demoMeasurements);
+      qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: demoMeasurements });
       qc.setQueryData(["measurements", "fam_demo", "mem_self", "recent", "weight", ""], demoMeasurements);
       qc.setQueryData(
         rawSeriesQuery("fam_demo", "mem_self", "weight", null, window).queryKey,

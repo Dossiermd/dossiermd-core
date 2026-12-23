@@ -34,7 +34,10 @@ final class McpTokenState: ObservableObject {
         minted = token
         return true
     }
-    func clear() { generation += 1; owner = nil; minted = nil }
+    func clear() {
+        if let minted { SensitiveShareSheet.close(holding: minted) }  // the token's share sheet goes with it
+        generation += 1; owner = nil; minted = nil
+    }
 }
 
 /// A refusal the server explained, shown as it said it; anything else gets fixed copy. TWIN: web failureMessage.
@@ -56,6 +59,7 @@ struct AiAssistantsScreen: View {
             AiAssistantsContent(repo: repo, session: session, onOpenHelp: onOpenHelp)
                 .id("\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(session.activeFamilyId)|\(session.role)|\(boundary)")
                 .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+                    McpTokenState.clearAll()
                     boundary += 1
                 }
         }
@@ -82,7 +86,7 @@ private struct AiAssistantsContent: View {
             SectionCard(HOW_TO_CONNECT_HEADING) {
                 MutedText(AI_ASSISTANTS_INTRO)
                 Text(AI_ASSISTANTS_LIMITS).font(.subheadline)
-                if let data { CopyValueRow(label: ENDPOINT_LABEL, value: data.endpoint_url, sensitive: false) }
+                if let data { CopyValueRow(label: ENDPOINT_LABEL, value: data.endpoint_url) }
                 Text(CONNECT_HOSTED_HEADING).font(.subheadline.weight(.semibold))
                 MutedText(CONNECT_HOSTED_STEPS)
                 Text(CONNECT_LOCAL_HEADING).font(.subheadline.weight(.semibold))
@@ -330,23 +334,30 @@ struct McpAccessChoice: View {
     }
 }
 
-/// A labelled value that wraps (never scrolls sideways) with a Copy button named after it.
+/// A labelled value that wraps (never scrolls sideways) with a Copy button named after it. A sensitive
+/// value is not selectable, because a long-press copy would neither expire nor stay on this device;
+/// Share is the deliberate way to move it to a computer.
 private struct CopyValueRow: View {
     let label: String
     let value: String
-    let sensitive: Bool
+    var sensitive = false
     @State private var copied = false
+
+    private var text: some View {
+        Text(value).font(.system(.footnote, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.footnote.weight(.medium))
-            Text(value).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            if sensitive { text } else { text.textSelection(.enabled) }
             HStack(spacing: 8) {
                 Button("Copy") { copyShareText(value, sensitive: sensitive); copied = true }
                     .accessibilityLabel("Copy \(label)")
+                if sensitive { ShareSecretButton(value: value).accessibilityLabel("Share \(label)") }
                 if copied { MutedText("Copied") }
             }
+            if copied && sensitive { MutedText("The copy lasts one minute and stays on this device. Use Share to send it to a computer.") }
         }
         .onChange(of: value) { _, _ in copied = false }
     }

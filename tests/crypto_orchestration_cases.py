@@ -578,6 +578,7 @@ ORCHESTRATION_CASES = (
             "app.services.erasure.engine.execute_request",
             "app.services.erasure.engine.run_due_erasures",
             "app.services.erasure.sweep.sweep_person_rows",
+            "app.services.erasure.sweep._lock_person",
         ),
         ("kdf", "row_lock", "multi_family", "replay"),
         "outer acceptance prepares first; engine/sweep retain family-first atomic cut and durable receipts",
@@ -851,21 +852,6 @@ ORCHESTRATION_CASES += (
         "family crypto lock then rollup state then refreshed target; one live write lease",
         (
             "tests/test_measurement_rollup_lock_order.py::test_row_mutations_lock_rollups_before_data_rows",
-        ),
-    ),
-    OrchestrationCase(
-        (
-            "app.services.measurement_canonical_repair.repair_measurement_canonical_batch",
-            "app.services.measurement_canonical_repair.backfill_measurement_canonical",
-            "app.worker.main.measurement_canonical_backfill",
-            "app.cli._backfill_measurement_canonical",
-        ),
-        ("row_lock", "commit", "canonical_value", "rollup"),
-        "fresh nonblocking family lock and transaction-bound lease per primary batch and v3 window",
-        (
-            "tests/test_family_crypto_transactions_pg.py::test_every_writer_serializes_with_rotation",
-            "tests/test_family_crypto_transactions_pg.py::test_every_writer_serializes_with_master_rewrap",
-            "tests/test_measurement_canonical_worker_cli.py::test_operational_scan_isolates_families_and_stops_retrying_terminal_data",
         ),
     ),
     # Owners added by bundles 3-10 (tip-red cleanup 2026-10-26): each row records the
