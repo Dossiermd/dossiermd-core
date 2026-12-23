@@ -139,6 +139,7 @@ describe("CyclePage account reminder clocks", () => {
 // DECIMAL_FORM_CASE D21.bbt
 it.each([["c", "36,2", 36.2], ["f", "97,2", (97.2 - 32) * 5 / 9]] as const)("BBT %s commaAndDotReachTheRealSave and malformedNonblankBlocksTheRealSave", async (unit, raw, expected) => {
   setUserTempUnit(unit);
+  vi.mocked(api.unitUsage).mockResolvedValue({} as never);
   const save = vi.spyOn(api, "logCycle").mockResolvedValue({} as never);
   const client = new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();
@@ -149,7 +150,10 @@ it.each([["c", "36,2", 36.2], ["f", "97,2", (97.2 - 32) * 5 / 9]] as const)("BBT
   const field = screen.getByLabelText(`Basal temp (${unit === "c" ? "°C" : "°F"})`) as HTMLInputElement;
   fireEvent.change(field,{target:{value:"1e3"}}); fireEvent.click(screen.getByRole("button", {name:"Save entry"}));
   expect(field.value).toBe("1e3"); expect(save).not.toHaveBeenCalled();
-  fireEvent.change(field,{target:{value:raw}}); fireEvent.click(screen.getByRole("button", {name:"Save entry"}));
+  fireEvent.change(field,{target:{value:raw}});
+  // Save also waits for the family's privacy default.
+  await waitFor(() => expect((screen.getByRole("button", {name:"Save entry"}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", {name:"Save entry"}));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   expect(save.mock.calls[0][1].member_id).toBe("m1");
   expect(save.mock.calls[0][1].bbt).toBeCloseTo(expected, 10);
@@ -183,6 +187,7 @@ it.each([false, true])("registers its real h1 for route focus instead of the she
 // After a committed save whose answer was lost, Retry sends the original key and bytes to
 // logCycle even when the committed day lands in a background read.
 it("retries a lost whole-day cycle save with its original key and body", async () => {
+  vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
   const save = vi.spyOn(api, "logCycle")
@@ -195,7 +200,9 @@ it("retries a lost whole-day cycle save with its original key and body", async (
     render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Log today" }));
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Mood" })).getByRole("radio", { name: "calm" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Keep this day private/ }));
+    const keepPrivate = screen.getByRole("checkbox", { name: /Keep this day private/ }) as HTMLInputElement;
+    await waitFor(() => expect(keepPrivate.disabled).toBe(false));
+    fireEvent.click(keepPrivate);
     fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Fictional cycle note café 🌱" } });
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
@@ -288,4 +295,71 @@ it("closes the editor when a replayed save answers only its id", async () => {
     await waitFor(() => expect(screen.queryByLabelText("Notes")).toBeNull());
     expect(client.getQueryData(["cycle", "f1", "m1"])).toEqual([day]);
   } finally { save.mockRestore(); vi.useRealTimers(); }
+});
+
+// A new day follows the family's "Private by default", read afresh when the logger opens.
+// TWIN: Android CycleDayCaptureTest, iOS CycleDayEditorSeedTests.
+describe("Keep this day private while the family's default loads", () => {
+  const TODAY = "2026-10-16";
+  const toggle = () => screen.getByRole("checkbox", { name: /Keep this day private/ }) as HTMLInputElement;
+  const saveButton = () => screen.getByRole("button", { name: /^(Save|Update) entry$/ }) as HTMLButtonElement;
+  const type = (value: string) => fireEvent.change(screen.getByLabelText("Notes"), { target: { value } });
+  let save: ReturnType<typeof vi.spyOn>;
+  /** `cached` is the answer an earlier page left behind. */
+  const openToday = (cached: { default_private: boolean } | null, days: object[] = []) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(["members", "f1"], [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]);
+    for (const [key, value] of [["cycle", days], ["pregnancies", []], ["cycle-preference", {}], ["events", []]] as const) client.setQueryData([key, "f1", "m1"], value);
+    if (cached) client.setQueryData(["usage", "f1"], cached);
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+  };
+  const sentPrivacy = async () => {
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    return (save.mock.calls[0] as unknown[])[1];
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+    save = vi.spyOn(api, "logCycle").mockResolvedValue({ id: "c1", idempotent_replay: true } as never);
+  });
+  afterEach(() => { save.mockRestore(); vi.useRealTimers(); });
+
+  it.each([null, { default_private: false }])("holds, private, until a slow default answers, even after an edit (cached: %j)", async (cached) => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    vi.mocked(api.unitUsage).mockReturnValue(new Promise((ok) => { answer = ok; }) as never);
+    openToday(cached);
+    type("written while loading");
+    expect([toggle().checked, toggle().disabled, saveButton().disabled]).toEqual([true, true, true]);
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(toggle().checked).toBe(true);
+    expect(await sentPrivacy()).toMatchObject({ notes: "written while loading", exclude_from_processing: true });
+  });
+
+  it("follows a family default that is off", async () => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
+    openToday(null);
+    type("ordinary day");
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(toggle().checked).toBe(false);
+    expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: false });
+  });
+
+  it("stays private when the default can't be read, whatever was cached", async () => {
+    vi.mocked(api.unitUsage).mockRejectedValue(new Error("offline"));
+    openToday({ default_private: false });
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect([toggle().checked, toggle().disabled]).toEqual([true, false]);
+    expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: true });
+  });
+
+  it("a saved day keeps its own privacy and never waits for the default", async () => {
+    vi.mocked(api.unitUsage).mockReturnValue(new Promise(() => {}) as never);
+    openToday(null, [{ id: "c1", member_id: "m1", logged_on: TODAY, notes: "saved", symptoms: [], exclude_from_processing: false, updated_at: "2026-10-16T08:00:00.000001Z" }]);
+    expect([toggle().checked, toggle().disabled, saveButton().disabled]).toEqual([false, false, false]);
+    expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: false });
+  });
 });

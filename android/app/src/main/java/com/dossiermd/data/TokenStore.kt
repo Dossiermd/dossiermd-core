@@ -359,18 +359,18 @@ class TokenStore(
      * change out. Null when the login moved on or an earlier change is unsettled; a failed write
      * throws. Nothing was sent then.
      */
-    suspend fun beginPasswordChange(owner: RefreshOwner): String? {
-        if (pendingPasswordChange() != null) return null // its outcome is still unknown
+    suspend fun beginChange(owner: RefreshOwner): String? {
+        if (pendingChange() != null) return null // its outcome is still unknown
         val id = requestIdFactory()
         return if (editRecord(owner) { it.copy(pending_change_id = id) }) id else null
     }
 
     /** DossierMD refused the change [id]: nothing was saved, so nothing needs settling. */
-    suspend fun dropPasswordChange(owner: RefreshOwner, id: String) {
+    suspend fun dropChange(owner: RefreshOwner, id: String) {
         editRecord(owner) { if (it.pending_change_id == id) it.copy(pending_change_id = null) else it }
     }
 
-    fun pendingPasswordChange(): String? = lockedSession { currentRecord()?.pending_change_id }
+    fun pendingChange(): String? = lockedSession { currentRecord()?.pending_change_id }
 
     /** Rewrite the record of [owner]'s login under its seal. A refresh that rotated it meanwhile
      *  only means "read it again", as in [publishCredentialPair]. */
@@ -397,8 +397,8 @@ class TokenStore(
     }
 
     /** Close the fence [beginCredentialChange] opened. A pair that [published] makes a deferred
-     *  refusal stale, so it is dropped, and so does a password change with no known outcome
-     *  ([pendingPasswordChange]); otherwise the refusal is applied now, through
+     *  refusal stale, so it is dropped, and so does a change with no known outcome
+     *  ([pendingChange]); otherwise the refusal is applied now, through
      *  [rejectRefresh]'s own ownership check. Outside the lock, as any rejection's cleanup. */
     fun endCredentialChange(owner: RefreshOwner, published: Boolean) {
         val deferred = synchronized(sessionMutationLock) {
@@ -407,7 +407,7 @@ class TokenStore(
             credentialChangeSessionId = null
             deferredRefusal.also { deferredRefusal = null }
         }
-        if (!published && deferred != null && pendingPasswordChange() == null) rejectRefresh(deferred.first, deferred.second)
+        if (!published && deferred != null && pendingChange() == null) rejectRefresh(deferred.first, deferred.second)
     }
 
     /**
@@ -532,13 +532,20 @@ class TokenStore(
                     newerDurableAccess(owner) ?: if (markRefreshSuperseded(owner)) RefreshResult.SignInRequired else RefreshResult.Rejected
                 } else if (com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e)) {
                     val refusal = RefreshRefusal.of(e)
-                    if (askedAbout == null && pendingPasswordChange() != null) {
-                        // Sent while a password change was on the wire: the refusal may only mean
+                    if (askedAbout == null && pendingChange() != null) {
+                        // Sent while a change was on the wire: the refusal may only mean
                         // that the change went through. The refresh that asks about it decides.
                         holdRefreshRefusal(owner, refusal)
                         RefreshResult.Unreachable
                     } else if (rejectRefresh(owner, refusal)) RefreshResult.Refused(refusal) else RefreshResult.Unreachable
-                } else RefreshResult.Unreachable
+                } else {
+                    // A token published for the same session meanwhile is as good as this flight's own.
+                    // Read it with the checked read: [newerDurableAccess] holds the owner back when the
+                    // store cannot be read, and a failed refresh must leave the session as it was.
+                    val live = runCatching { accessForOwnerChecked(owner) }.getOrNull()
+                    if (live == null || live == owner.access) RefreshResult.Unreachable
+                    else newerDurableAccess(owner) ?: RefreshResult.Unreachable
+                }
             }
         }
     }

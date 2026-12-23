@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -25,6 +26,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.ExplanationCreate
 import com.dossiermd.data.ExplanationOut
 import com.dossiermd.data.ExplanationOutState
+import com.dossiermd.data.ExplanationReason
 import com.dossiermd.data.ExplanationStatement
 import com.dossiermd.data.ExplanationStatementSection
 import com.dossiermd.data.SAVED_EXPLANATION_BANNER
@@ -248,10 +250,32 @@ class RecordExplanationReadStateTest {
         assertEquals(1, api.requests.count { it == "PUT $base/$explanationId/saved-questions" })
     }
 
-    /** A save that fails after the reader's content was withdrawn (here the vault's revocation signal)
-     *  does not overwrite the withdrawal's own line with "Couldn't save". Twin: iOS saveQuestion's
-     *  epoch/stamp guard on its catch. */
+    /** A save that fails after DossierMD denied the record does not overwrite that line with
+     *  "Couldn't save". Twin: iOS saveQuestion's `withdrawnSince`. */
     @Test fun aSaveThatFailsAfterTheReaderWasWithdrawnDoesNotOverwriteWhy() {
+        failASaveAfter({ java.io.IOException("connection reset") }) {
+            api.on("$base/sources/record/$record", """{"detail":"source_not_found"}""", statusCode = 404)
+            compose.runOnIdle { RecordExplanationsRefresh.bump() }
+            compose.awaitText("This record is unavailable. Try again.")
+        }
+
+        compose.onNodeWithText("Couldn't save this question", substring = true).assertDoesNotExist()
+        compose.awaitText("This record is unavailable. Try again.")
+    }
+
+    /** A saved copy evicted meanwhile may be another record's: it clears the reader, but the save that
+     *  timed out still says so. It said nothing. Twin: iOS saveQuestion. */
+    @Test fun aSaveThatTimesOutAfterASavedCopyWasEvictedStillSaysUnconfirmed() {
+        failASaveAfter({ java.net.SocketTimeoutException("timeout") }) { vault ->
+            vault.explanationAuthorizationChanged()
+            compose.awaitText("The saved explanation is no longer available")
+        }
+
+        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+    }
+
+    /** Taps Save question, runs [meanwhile] while the PUT is in flight, then ends it with [failure]. */
+    private fun failASaveAfter(failure: () -> Exception, meanwhile: (OfflineVault) -> Unit) {
         reachable()
         api.on("$base/$explanationId", Gson().toJson(questionOut()))
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
@@ -260,7 +284,7 @@ class RecordExplanationReadStateTest {
         val live = api.service()
         val held = object : ApiService by live {
             override suspend fun saveExplanationQuestions(familyId: String, id: String, body: SavedQuestionsUpdate): ExplanationOut {
-                putting.complete(Unit); release.await(); throw java.io.IOException("connection reset")
+                putting.complete(Unit); release.await(); throw failure()
             }
         }
         val ctx = RuntimeEnvironment.getApplication()
@@ -269,15 +293,170 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText("Save question").performScrollTo().performClick()
         compose.waitUntilShowing(10_000) { putting.isCompleted }
 
-        vault.explanationAuthorizationChanged()
-        compose.awaitText("The saved explanation is no longer available")
+        meanwhile(vault)
         release.complete(Unit)
         compose.waitForIdle()
         Thread.sleep(300)
         compose.waitForIdle()
+    }
 
-        compose.onNodeWithText("Couldn't save this question", substring = true).assertDoesNotExist()
+    /** A poll or discovery DossierMD did not deny keeps the explanation on screen and says what went
+     *  wrong; its own denial withdraws it. Both used to clear the reader on any failure. Twin: iOS
+     *  poll and discover (`explanationDenied`). */
+    @Test fun onlyADenialWithdrawsTheExplanationOnScreen() {
+        reachable()
+        open()
+        compose.awaitText("The record describes condition X")
+        val source = "$base/sources/record/$record"
+        for ((path, body) in listOf("$base/$explanationId" to case(0)["explanation"].toString(), source to case(0)["source_preview"].toString())) {
+            for ((status, line) in listOf(503 to unreachable, 429 to EXPLANATION_READ_FAILED)) {
+                api.on(path, """{"detail":"later"}""", statusCode = status)
+                compose.runOnIdle { RecordExplanationsRefresh.bump() }
+                compose.awaitText(line)
+                compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
+                api.on(path, body)
+                compose.onNodeWithText("Reread").performScrollTo().performClick()
+                compose.waitUntilShowing(10_000) { compose.countOf(line) == 0 && compose.countOf("Checking access") == 0 }
+            }
+        }
+        api.on("$base/$explanationId", """{"detail":"excluded_from_processing"}""", statusCode = 422)
+        compose.runOnIdle { RecordExplanationsRefresh.bump() }
+        compose.awaitText("This explanation is unavailable. Try again.")
+        compose.onNodeWithText("The record describes condition X", substring = true).assertDoesNotExist()
+    }
+
+    /** An Original opened while its explanation is being written stays open: each poll tick closed it,
+     *  because a queued explanation has no result. Twin: iOS accept. */
+    @Test fun anOriginalOpenedWhileAnExplanationIsWrittenStaysOpenAcrossPollTicks() {
+        reachable()
+        api.on("$base/$explanationId", Gson().toJson(ExplanationOut(id = explanationId, state = ExplanationOutState.queued)))
+        open()
+        compose.awaitText("Queued")
+        compose.onNodeWithText("Original").performScrollTo().performClick()
+        compose.awaitText("Current record details")
+        val reads = { api.requests.count { it == "GET $base/$explanationId" } }
+        val before = reads()
+        compose.waitUntilShowing(20_000) { reads() >= before + 2 }
+
+        assertTrue("a poll tick closed the Original", originalOpen())
+
+        // Its record changed, or may no longer be read: that does close it.
+        api.on("$base/$explanationId", Gson().toJson(ExplanationOut(id = explanationId, state = ExplanationOutState.stale, reason = ExplanationReason.source_changed)))
+        compose.waitUntilShowing(20_000) { !originalOpen() }
+    }
+
+    /** Dropping a related record while an explanation is being written does not stop the poll: it sat on
+     *  "Queued" until Reread. Twin: iOS discover (`readVersion`). */
+    @Test fun aRelatedRecordDroppedWhileAnExplanationIsWrittenDoesNotStopThePoll() {
+        reachable()
+        api.on("$base/$explanationId", Gson().toJson(ExplanationOut(id = explanationId, state = ExplanationOutState.queued)))
+        api.on("families/$family/records", """[{"id":"$relatedRecord","member_id":"$member","record_type":"medication","title":"Amoxicillin"}]""")
+        api.on("$base/sources/record/$relatedRecord", case(1)["source_preview"].toString())
+        open()
+        compose.awaitText("Queued")
+        pick("Add related records", "Amoxicillin") { heldNodes("Remove context: Amoxicillin").isNotEmpty() }
+        api.on("$base/sources/record/$relatedRecord", """{"detail":"source_not_found"}""", statusCode = 404)
+        compose.runOnIdle { RecordExplanationsRefresh.bump() }
+        compose.awaitText("A related record is no longer available.")
+        compose.waitUntilShowing(10_000) { compose.countOf("Checking access") == 0 }
+        api.on("$base/$explanationId", case(0)["explanation"].toString())
+
+        compose.waitUntilShowing(20_000) { compose.countOf("The record describes condition X") > 0 }
+    }
+
+    /** Explain after a failed explanation asks for a new one: without `refresh` the server answers with
+     *  the same failed one. A first explanation is not a refresh. Twin: iOS generate ↔ web startCreate. */
+    @Test fun explainingAgainAfterAFailedExplanationAsksForANewOne() {
+        assertTrue(explainSendsRefresh(ExplanationOut(id = explanationId, state = ExplanationOutState.failed)))
+    }
+    @Test fun aFirstExplanationIsNotARefresh() { assertFalse(explainSendsRefresh(null)) }
+    private fun explainSendsRefresh(shown: ExplanationOut?): Boolean {
+        reachable()
+        if (shown != null) api.on("$base/$explanationId", Gson().toJson(shown))
+        else api.on("$base/sources/record/$record", case(0)["source_preview"].asJsonObject.deepCopy().apply { add("latest_result_id", com.google.gson.JsonNull.INSTANCE) }.toString())
+        api.onMethod(base, "POST", case(0)["explanation"].toString(), 201)
+        open()
+        awaitExactly("Explain")
+        // A request the fake server has seen is not an answer the reader has shown: until both the
+        // shown explanation and the capability land, the tap asks for a first one, or is disabled.
+        compose.settleFakeApi()
+        compose.onNodeWithText("Explain").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntilShowing(10_000) { "POST $base" in api.requests }
+        return JsonParser.parseString(api.requestBodies.single { it.first == "POST" }.third).asJsonObject["refresh"].asBoolean
+    }
+
+    /** An eviction that overtakes a discovery, a poll read or a picked record makes it ask again. Each
+     *  ended silently: an empty reader, a stopped poll, a pick that did nothing. Twin: iOS `askAgain`. */
+    @Test fun aDiscoveryOvertakenByAnEvictionAsksAgain() {
+        val reader = overtakenReader("source $record")
+        reader.overtake()
+
+        compose.awaitText("The record describes condition X")
+    }
+    @Test fun aPollOvertakenByAnEvictionAsksAgain() {
+        val reader = overtakenReader("read $explanationId")
+        reader.overtake()
+
+        compose.awaitText("The record describes condition X")
+    }
+    @Test fun aPickedRecordOvertakenByAnEvictionIsStillAdded() {
+        val reader = overtakenReader("source $relatedRecord")
+        compose.awaitText("The record describes condition X")
+        pick("Add related records", "Amoxicillin") { reader.asked.isCompleted }
+        reader.overtake()
+
+        compose.awaitText("Remove context: Amoxicillin")
+        assertEquals(2, reader.asks.get())
+    }
+    /** A revocation is not asked past: the reader was withdrawn. */
+    @Test fun aPickedRecordOvertakenByARevocationIsNotAskedAgain() {
+        val reader = overtakenReader("source $relatedRecord")
+        compose.awaitText("The record describes condition X")
+        pick("Add related records", "Amoxicillin") { reader.asked.isCompleted }
+        compose.runSessionIo { reader.cache.removeIds(reader.vault.scopeStamp(), listOf("another-explanation")) }
         compose.awaitText("The saved explanation is no longer available")
+        reader.release.complete(Unit)
+        repeat(20) { compose.waitForIdle(); Thread.sleep(50) }
+
+        assertEquals(1, reader.asks.get())
+        compose.onNodeWithText("Remove context:", substring = true).assertDoesNotExist()
+    }
+
+    private inner class OvertakenReader(val vault: OfflineVault, val other: ExplanationOut) {
+        val cache = RecordExplanationCache(vault)
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        suspend fun hold() { if (asks.incrementAndGet() == 1) { asked.complete(Unit); release.await() } }
+        /** Evicts an unrelated saved copy, which moves the fence without a notice, and lets the held call answer. */
+        fun overtake() {
+            compose.waitUntilShowing(10_000) { asked.isCompleted }
+            compose.runSessionIo { cache.put(vault.scopeStamp(), other.copy(state = ExplanationOutState.failed, result = null)) }
+            release.complete(Unit)
+        }
+    }
+    /** Opens the reader over a vault holding an unrelated copy. The first call named [held] waits. */
+    private fun overtakenReader(held: String): OvertakenReader {
+        reachable()
+        api.on("families/$family/records", """[{"id":"$relatedRecord","member_id":"$member","record_type":"medication","title":"Amoxicillin"}]""")
+        api.on("$base/sources/record/$relatedRecord", case(1)["source_preview"].toString())
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
+        val reader = OvertakenReader(vault, Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java).copy(id = "another-explanation"))
+        compose.runSessionIo { reader.cache.put(vault.scopeStamp(), reader.other) }
+        val live = api.service()
+        val holding = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut {
+                if (held == "source $id") reader.hold()
+                return live.explanationSource(familyId, kind, id)
+            }
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (held == "read $id") reader.hold()
+                return live.explanation(familyId, id)
+            }
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(holding, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        return reader
     }
 
     /** A write says its own outcome whatever else moved meanwhile. Here the reader moved on to a
@@ -762,6 +941,260 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
 
+    /** Reading an unusable explanation evicts its saved copy and moves the fence without a revocation
+     *  notice, so nothing re-keys the Original's check: it stayed on "Checking original access…" until
+     *  Reread. It asks again. Twin: iOS ExplanationOriginal's `explanationCancelled` branch. */
+    @Test fun anOriginalCheckOvertakenByAnEvictionAsksAgainWithoutReread() {
+        reachable()
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
+        val other = Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java).copy(id = "another-explanation")
+        val cache = RecordExplanationCache(vault)
+        compose.runSessionIo { cache.put(vault.scopeStamp(), other) }
+        val hold = java.util.concurrent.atomic.AtomicBoolean(false)
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val live = api.service()
+        val held = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut {
+                if (hold.getAndSet(false)) { asked.complete(Unit); release.await() }
+                return live.explanationSource(familyId, kind, id)
+            }
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(held, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        hold.set(true)
+        compose.onNodeWithText("Original").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        compose.awaitText("Checking original access…")
+
+        compose.runSessionIo { cache.put(vault.scopeStamp(), other.copy(state = ExplanationOutState.failed, result = null)) }
+        release.complete(Unit)
+
+        compose.awaitText("Current record details")
+        compose.onNodeWithText("Checking original access…").assertDoesNotExist()
+    }
+
+    /** A proxy's HTML 404 is not DossierMD's answer: neither the record nor the explanation is
+     *  "unavailable". */
+    @Test fun aProxysNotFoundDuringDiscoveryReadsAsCouldNotReachNotAsUnavailable() {
+        reachable()
+        val live = api.service()
+        val misrouted = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw proxyNotFound()
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(misrouted, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This record is unavailable", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aProxysNotFoundReadingTheExplanationReadsAsCouldNotReachNotAsUnavailable() {
+        reachable()
+        val live = api.service()
+        val misrouted = object : ApiService by live {
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut = throw proxyNotFound()
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(misrouted, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
+    /** A fault on the phone itself, or an answer it can't read, blames neither the record nor the connection. */
+    @Test fun aReadThatFailedOnThePhoneBlamesNeitherTheRecordNorTheConnection() {
+        reachable()
+        val live = api.service()
+        val broken = object : ApiService by live {
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut = throw java.io.IOException("No space left on device")
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(broken, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText("Couldn't load this. Try again.")
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
+    /** DossierMD's own not-found still says so. */
+    @Test fun dossierMDsOwnNotFoundDuringDiscoveryStillReadsAsUnavailable() {
+        reachable()
+        api.on("$base/sources/record/$record", """{"detail":"source_not_found"}""", statusCode = 404)
+        open()
+
+        compose.awaitText("This record is unavailable. Try again.")
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
+    private fun proxyNotFound() = retrofit2.HttpException(retrofit2.Response.error<Any>(404, "<html>Not Found</html>".toResponseBody("text/html".toMediaType())))
+
+    /** A vault holding this record's explanation, an unrelated one, and a saved comparison. */
+    private fun savedWithComparison(): Triple<OfflineVault, ExplanationOut, ExplanationOut> {
+        val normal = Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java)
+        // The vector's own primary record, renamed to the one this reader opens.
+        val vector = JsonParser.parseString(requireNotNull(javaClass.classLoader?.getResource("record_comparison_conformance_v1.json")).readText()
+            .replace("10000000-0000-4000-8000-000000000201", record)).asJsonObject["cases"].asJsonArray[1].asJsonObject
+        val sources = Gson().fromJson(vector["sources"], Array<com.dossiermd.data.SourceSnapshot>::class.java).toList()
+        val comparison = normal.copy(id = "saved-comparison", state = ExplanationOutState.basic, result = normal.result!!.copy(
+            mode = com.dossiermd.data.ExplanationResultMode.basic, statements = emptyList(), terms = emptyList(), saved_question_indices = emptyList(),
+            sources = sources, comparison = Gson().fromJson(vector["expected"], com.dossiermd.data.RecordComparison::class.java)))
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
+        compose.runSessionIo { RecordExplanationCache(vault).let { it.put(vault.scopeStamp(), normal); it.put(vault.scopeStamp(), normal.copy(id = "another-explanation")); it.put(vault.scopeStamp(), comparison) } }
+        return Triple(vault, normal, comparison)
+    }
+
+    /** A saved comparison opened offline that DossierMD did not refuse says it could not reach
+     *  DossierMD and offers a retry; the explanation on screen stays. It said "This saved comparison is
+     *  unavailable." with no way to try again. */
+    @Test fun aSavedComparisonThatCouldNotBeOpenedOfflineOffersARetry() {
+        val (vault, normal, comparison) = savedWithComparison()
+        val misrouted = java.util.concurrent.atomic.AtomicBoolean(true)
+        val live = api.service()
+        val holding = java.util.concurrent.atomic.AtomicBoolean(false)
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (holding.getAndSet(false)) { asked.complete(Unit); release.await() }
+                if (id == comparison.id && misrouted.get()) throw proxyNotFound() else throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This saved comparison is unavailable.").assertDoesNotExist()
+        compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
+
+        // The retry survives an eviction that overtakes it: it asks again instead of doing nothing.
+        misrouted.set(false)
+        holding.set(true)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        compose.runSessionIo { RecordExplanationCache(vault).put(vault.scopeStamp(), normal.copy(id = "another-explanation", state = ExplanationOutState.failed, result = null)) }
+        release.complete(Unit)
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
+    /** Two quick taps: the first one's late failure says nothing over the comparison the second opened. */
+    @Test fun aSupersededComparisonOpenDoesNotReportItsFailureOverTheOneThatOpened() {
+        val (vault, _, comparison) = savedWithComparison()
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id && asks.incrementAndGet() == 1) { release.await(); finished.complete(Unit); throw proxyNotFound() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asks.get() == 1 }
+        compose.onNodeWithText("View saved comparison").performClick()
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+        release.complete(Unit)
+        compose.waitUntilShowing(10_000) { finished.isCompleted }
+        compose.waitForIdle()
+        Thread.sleep(300)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
+    /** A discovery that starts while a saved comparison is opening does not throw its answer away. */
+    @Test fun aDiscoveryMeanwhileDoesNotDropAComparisonThatOpened() {
+        openComparisonAcrossADiscovery { java.net.ConnectException("offline") }
+
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+    }
+
+    /** Nor does it silence one that failed. */
+    @Test fun aDiscoveryMeanwhileDoesNotSilenceAComparisonThatFailed() {
+        openComparisonAcrossADiscovery { proxyNotFound() }
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
+    }
+
+    /** Opens the saved comparison offline and ends its request with [failure] only after another
+     *  discovery has run. */
+    private fun openComparisonAcrossADiscovery(failure: () -> Exception) {
+        val (vault, _, comparison) = savedWithComparison()
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val discoveries = java.util.concurrent.atomic.AtomicInteger()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut {
+                discoveries.incrementAndGet(); throw java.net.ConnectException("offline")
+            }
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id) { asked.complete(Unit); release.await(); throw failure() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        val before = discoveries.get()
+        compose.runOnIdle { RecordExplanationsRefresh.bump() }
+        compose.waitUntilShowing(10_000) { discoveries.get() > before && compose.countOf("Checking access") == 0 }
+        compose.awaitText("The record describes condition X")
+        release.complete(Unit)
+    }
+
+    /** A revocation while a saved comparison is opening ends it: no second request, only the
+     *  withdrawal's own line. */
+    @Test fun aRevocationWhileAComparisonOpensIsNotAskedPast() {
+        val (vault, _, comparison) = savedWithComparison()
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id) { asks.incrementAndGet(); release.await() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asks.get() == 1 }
+        compose.runSessionIo { RecordExplanationCache(vault).removeIds(vault.scopeStamp(), listOf(comparison.id)) }
+        compose.awaitText("The saved explanation is no longer available")
+        release.complete(Unit)
+        // A repeat would hop between the disk and main threads a few times before it asks.
+        repeat(20) { compose.waitForIdle(); Thread.sleep(50) }
+
+        assertEquals(1, asks.get())
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
     @Test fun retainedOriginalRetryCannotRestartReadsAfterExplanationOffAndReenable() {
         readerSession.value = session
         openRelatedOriginal()
@@ -891,7 +1324,9 @@ class RecordExplanationReadStateTest {
         val repo = api.repository()
         api.on(path, case(0)["source_preview"].toString())
         assertEquals(record, recheckExplanationSource(repo, family, source)?.source?.id)
-        api.on(path, """{"detail":"Not found"}""", statusCode = 404)
+        api.on(path, """{"detail":"Not Found"}""", statusCode = 404)
+        assertTrue("a missing route is not evidence", runCatching { recheckExplanationSource(repo, family, source) }.isFailure)
+        api.on(path, """{"detail":"source_not_found"}""", statusCode = 404)
         assertNull("DossierMD's own denial is gone", recheckExplanationSource(repo, family, source))
         api.on(path, """{"source":null,"reason":"excluded_from_processing"}""")
         assertNull("an answered null source is gone", recheckExplanationSource(repo, family, source))

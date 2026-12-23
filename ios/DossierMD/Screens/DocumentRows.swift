@@ -791,7 +791,7 @@ struct ShareLinkDialog: View {
                                     subtitle: "Tap to copy link",
                                     onClick: { copyShareLink(url); toast = "Link copied" }
                                 )
-                                ShareLink(item: url) { Text("Share") }
+                                ShareSecretButton(value: url)
                                     .font(.subheadline)
                             }
                             if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }

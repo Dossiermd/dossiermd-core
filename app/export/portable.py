@@ -1558,7 +1558,7 @@ async def _collect(
                 }
             )
 
-        from app.services.schedule import decrypt_event
+        from app.services.schedule import decrypt_event, is_reminder_event
 
         for ev in events:
             # Supplement reminders are a derived layer tied to a supplement; the
@@ -1582,6 +1582,7 @@ async def _collect(
                     ),
                     "exclude_from_processing": ev.exclude_from_processing,
                     "event_type": ev.event_type.value,
+                    "is_reminder": is_reminder_event(ev),
                     "metric_type": ev.metric_type.value if ev.metric_type else None,
                     "custom_metric": ev.custom_metric,
                     "scheduled_for": ev.scheduled_for.isoformat(),
@@ -2891,6 +2892,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     ),
     "audit_logs": "append-only operational log, not user data",
     "export_jobs": "transient async export/import job state + TTL'd artifacts, not user data",
+    "family_key_changes": "the state of one background key change; holds no user data",
     "ai_jobs": "transient durable-queue state for background AI work, not user data",
     "notifications": "derived reminder state; regenerated from events",
     "record_chunks": "RAG index; rebuilt by reindex",
@@ -4303,6 +4305,9 @@ async def apply_portable_import(
                 treatment_cycle_id=treatment_cycle_id,
                 exclude_from_processing=private,
                 event_type=EventType(ev["event_type"]),
+                is_reminder=(
+                    ev["event_type"] == EventType.other.value and bool(ev.get("is_reminder"))
+                ),
                 metric_type=_enum(MetricType, ev.get("metric_type")),
                 custom_metric=(
                     blind_if_strict(cipher, "custom_metric", raw_ev_cm) if raw_ev_cm else None
@@ -5689,8 +5694,9 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"It re-encrypts the data under the target unit's key, so it works across versions.\n\n"
         f"An optional archive passphrase protects the downloaded archive; it is separate "
         f"from your recovery phrase. A forgotten archive passphrase cannot be recovered.\n\n"
-        f"Keep an unprotected ZIP in a secure location for direct offline viewing; the "
-        f"protected download cannot be opened directly in the offline viewer.\n\n"
+        f"The protected download is an encrypted .enc file. To open it, use the unlock page "
+        f"on a computer: it gives you back the ZIP, with no internet and no DossierMD server. "
+        f"Save the page from Your data and keep it with the file.\n\n"
         f"This copy can contain authorised private records. Private journals are limited "
         f"to those the requester can access. Store it securely.\n"
     )

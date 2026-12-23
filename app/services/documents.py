@@ -302,8 +302,6 @@ async def store_documents(
                     store=store,
                     ref=new_ref(family_id),
                     data=ciphertext,
-                    family_id=family_id,
-                    column=Document.storage_ref,
                 )
                 document.storage_ref = ref
                 document.content_ciphertext = b""
@@ -370,13 +368,11 @@ async def load_document_blob(session: AsyncSession, document: Document) -> bytes
     return await load_document_ciphertext(session, document.id)
 
 
-async def delete_document_blob(document: Document) -> None:
-    """Best-effort removal of a document's external blob (no-op for "db" rows). Call this when
-    deleting a document so an ``fs`` blob doesn't orphan; a "db" blob is removed with its row."""
-    if getattr(document, "storage_backend", None) != BACKEND_DB and getattr(
-        document, "storage_ref", None
-    ):
-        await blob_store_for(document.storage_backend).delete(document.storage_ref)
+def delete_document_blob(session: AsyncSession, document: Document) -> None:
+    """Delete a document's external blob once the transaction deleting its row commits."""
+    from app.services.blob_mutation import defer_blob_delete
+
+    defer_blob_delete(session, backend=document.storage_backend, ref=document.storage_ref)
 
 
 async def parse_document_isolated(
@@ -1023,5 +1019,5 @@ async def delete_document(session: AsyncSession, row: Document) -> None:
     )
     await preserve_linked_event_privacy(session, Document.__table__, Document.id == row.id)
     await invalidate_source(session, row.family_id, SourceRef(kind="document", id=row.id))
-    await delete_document_blob(row)
+    delete_document_blob(session, row)
     await session.delete(row)

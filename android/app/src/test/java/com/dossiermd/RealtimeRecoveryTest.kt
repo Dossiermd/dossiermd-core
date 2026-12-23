@@ -171,7 +171,7 @@ class RealtimeRecoveryTest {
     }
 
     @Test fun aDeadStreamIsDetectedByTheServerHeartbeat() {
-        // app/api/events.py writes ": ping" every _HEARTBEAT_SECONDS = 20. A read timeout of 0
+        // app/api/events.py sends a `ping` event every _HEARTBEAT_SECONDS = 20. A read timeout of 0
         // waits for ever on a half-open socket, so the stream dies silently and never reconnects.
         val heartbeatMs = 20_000
         val client = RealtimeClient(Tickets { SseTicket("t") }.service)

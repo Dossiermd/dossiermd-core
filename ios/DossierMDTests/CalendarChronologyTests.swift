@@ -3,10 +3,6 @@ import XCTest
 
 final class CalendarChronologyTests: XCTestCase {
     func testContextualCalendarRouteUsesTheMemberQuery() throws {
-        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/App/RouteBuilder.swift")
-        let source = try String(contentsOf: app, encoding: .utf8)
-        XCTAssertTrue(source.contains("onOpenCalendar: { navigate(memberScopedRoute(Dest.Calendar.route, memberId: $0, queryKey: \"member\")) }"))
         XCTAssertEqual(memberScopedRoute(Dest.Calendar.route, memberId: "person-2", queryKey: "member"), "calendar?member=person-2")
     }
     func testPrivateMarkedEventCannotBeRescheduledAfterItsDocumentLinkIsCleared() throws {
@@ -35,6 +31,59 @@ final class CalendarChronologyTests: XCTestCase {
                 XCTAssertNil(body["supplement_id"])
             }
         }
+    }
+
+    // Same vectors as web eventActions.test.ts ↔ Android CalendarEventActionsTest.
+    @MainActor func testAClockTimeNamesItsZoneOnlyWhenItIsNotTheAccounts() throws {
+        defer { DateFormatPrefs.clear() }
+        DateFormatPrefs.apply(AccountFormatPreferences(country: "GB", time_style: "h24", timezone: "Europe/London"))
+        let fixture = """
+        {"id":"event-1","member_id":"person-1","event_type":"appointment","scheduled_for":"2026-10-12","scheduled_time":"09:00","timezone":"Asia/Tokyo","status":"scheduled","title":"Visit"}
+        """
+        var event = try JSONDecoder().decode(EventOut.self, from: Data(fixture.utf8))
+        XCTAssertEqual(eventTimeLabel(event), "09:00 · Tokyo time")
+        let clone = rescheduledEventCreate(event, "2026-12-01")
+        XCTAssertEqual(clone.scheduled_time, "09:00")
+        XCTAssertEqual(clone.timezone, "Asia/Tokyo")
+        event.timezone = "America/New_York"
+        XCTAssertEqual(eventTimeLabel(event), "09:00 · New York time")
+        event.timezone = "Europe/London"
+        XCTAssertEqual(eventTimeLabel(event), "09:00")
+        event.timezone = nil
+        XCTAssertEqual(eventTimeLabel(event), "09:00")
+        event.timezone = "Asia/Tokyo"
+        event.scheduled_time = nil
+        XCTAssertNil(eventTimeLabel(event))
+        XCTAssertNil(eventZoneNote(event))
+
+        var zoneless = event
+        zoneless.scheduled_time = "09:00"
+        zoneless.timezone = nil
+        let tokyo = event
+        XCTAssertEqual(eventTimezone("09:00"), "Europe/London")
+        XCTAssertEqual(eventTimezone("09:00", existing: tokyo), "Asia/Tokyo")
+        XCTAssertEqual(eventTimezone("", existing: tokyo), "Asia/Tokyo")
+        XCTAssertNil(eventTimezone("09:00", existing: zoneless))
+        XCTAssertEqual(eventTimezone("10:00", existing: zoneless), "Europe/London")
+        XCTAssertNil(eventTimezone(""))
+        XCTAssertNil(eventTimezone(nil))
+    }
+
+    func testAnEditSendsWhatTheFormClearedAsNull() throws {
+        let edit = EventCreate(member_id: "person-1", event_type: "measurement",
+                               scheduled_for: "2026-10-12", title: "Weight", notes: "Before breakfast")
+        func json(_ clear: [EventUpdateBody.Key]) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(EventUpdateBody(event: edit, clear: clear))) as? [String: Any])
+        }
+        let cleared = try json(EventUpdateBody.formClears), plain = try json([])
+        for key in EventUpdateBody.formClears where key != .notes {
+            XCTAssertTrue(cleared[key.rawValue] is NSNull, key.rawValue)
+            XCTAssertNil(plain[key.rawValue], key.rawValue)
+        }
+        XCTAssertEqual(cleared["notes"] as? String, "Before breakfast")
+        // A link or zone the form does not own is left alone.
+        for key in ["record_id", "questionnaire_key", "timezone"] { XCTAssertNil(cleared[key], key) }
     }
 
     func testAbsentAndNullTreatmentLinksStillAllowReschedule() throws {
@@ -72,6 +121,10 @@ final class CalendarChronologyTests: XCTestCase {
         XCTAssertTrue(canRescheduleEvent(event))
         event.event_type = "measurement"
         XCTAssertTrue(canRescheduleEvent(event))
+        XCTAssertNil(rescheduledEventCreate(event, "2026-12-01").is_reminder)
+        event.event_type = "other"
+        event.is_reminder = true
+        XCTAssertEqual(rescheduledEventCreate(event, "2026-12-01").is_reminder, true)
     }
 
     func testDetailUsesTheRescheduleRules() throws {

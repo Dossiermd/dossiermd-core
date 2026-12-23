@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { addPerson, asUser, registerFreshUser, signIn, type FreshUser } from "./helpers";
 
 // Measurement back-entry against the BUILT SPA and a real API — keep-open
@@ -14,6 +14,13 @@ const YESTERDAY = isoDay(-1);
 
 const isCreate = (r: Request, u: FreshUser) =>
   r.method() === "POST" && new URL(r.url()).pathname === `/families/${u.familyId}/measurements`;
+
+/** "Skip for now" on the Measurements first-run card, as the app saves it: until then a person with
+ *  no readings gets that card in place of the chart and its "Enter several readings" button. */
+async function skipFirstRunCard(request: APIRequestContext, u: FreshUser) {
+  const res = await asUser(request, u).patch("/me", { data: { onboarding: { measurements: "skipped" } } });
+  expect(res.status(), await res.text()).toBe(200);
+}
 
 async function readingsOf(page: Page, u: FreshUser, memberId: string, metric: string) {
   const res = await asUser(page.request, u).get(`/families/${u.familyId}/measurements`, {
@@ -69,6 +76,7 @@ test("a reminder's keep-open save stays on the route; ordinary Save returns to t
 
 test("the day sheet recovers a lost fourth reply without resending the first three", async ({ page, request }) => {
   const user = await registerFreshUser(request, "Fictional W3D day");
+  await skipFirstRunCard(request, user);
   await page.clock.setFixedTime(new Date());
   await signIn(page, user);
   const posts: { key: string; body: string }[] = [];
@@ -130,7 +138,11 @@ test("a chart in lb opens both editors on lb even when this device remembers kg"
     await expect(dialog.getByLabel("Unit", { exact: true })).toHaveValue("lb");
     const day = launcher === "Enter several readings";
     const fields = day ? dialog.getByRole("group", { name: "Reading 1" }) : dialog;
-    if (day) await fields.getByLabel("Time", { exact: true }).fill("08:15");
+    if (day) {
+      // Yesterday: 08:15 today is still in the future when this runs early in the day (UTC).
+      await dialog.getByLabel("Date", { exact: true }).fill(YESTERDAY);
+      await fields.getByLabel("Time", { exact: true }).fill("08:15");
+    }
     await fields.getByLabel("Value", { exact: true }).fill("160");
     await dialog.getByRole("button", { name: day ? "Save readings" : "Save", exact: true }).click();
     await expect.poll(() => bodies.length).toBe(day ? 2 : 1);
@@ -139,14 +151,15 @@ test("a chart in lb opens both editors on lb even when this device remembers kg"
 });
 
 for (const width of [320, 360, 390, 430]) {
-  test(`the day sheet fits ${width}px with reachable 44px actions and an honest import note`, async ({ page, request }) => {
+  test(`the day sheet fits ${width}px with reachable 44px actions and sends nothing while empty`, async ({ page, request }) => {
     const user = await registerFreshUser(request, `Fictional W3D ${width}`);
+    await skipFirstRunCard(request, user);
     await page.setViewportSize({ width, height: 800 });
     await signIn(page, user);
     await page.goto(`/measurements/${user.selfMemberId}?metric=blood_pressure`);
     await page.getByRole("button", { name: "Enter several readings", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Enter several readings" });
-    for (const name of ["Add row", "Save readings", "Cancel"]) {
+    for (const name of ["Add row", "Save readings", "Cancel", "Import readings from a file"]) {
       const button = dialog.getByRole("button", { name, exact: true });
       await button.scrollIntoViewIfNeeded();
       const box = (await button.boundingBox())!;
@@ -155,8 +168,6 @@ for (const width of [320, 360, 390, 430]) {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    // Without the file-import flag the sheet explains instead of offering a dead link.
-    await expect(dialog.getByText("File import isn't available here. You can still enter readings above.")).toBeVisible();
     // Everything validates before anything is sent: an empty sheet sends nothing.
     let sent = 0;
     page.on("request", (r) => { if (isCreate(r, user)) sent++; });

@@ -112,7 +112,7 @@ The API checks the caller's session, that the caller may write to this family an
 - **Plaintext:** the value and note, in memory until the request ends; the DEK, in memory for the block only.
 - **Ciphertext:** `value_ciphertext` and `notes_ciphertext`.
 - **Key:** the family DEK, unwrapped by the master key. In a Compose install the master key stays in the separate `kms` container; the API holds only a token to ask it for unwraps.
-- **Code:** [`create_measurement`](gh:app/services/measurement.py#L335-L450), [`write_measurement_value`](gh:app/services/measurement.py#L143-L250), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
+- **Code:** [`create_measurement`](gh:app/services/measurement.py#L338-L453), [`write_measurement_value`](gh:app/services/measurement.py#L146-L253), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
 
 </Facts>
 
@@ -135,7 +135,7 @@ After the commit, the API publishes `{"resource": "measurements", "family_id": â
 - **Plaintext:** the Tier 0 columns.
 - **Ciphertext:** the value, the second value and the note; the rollup statistics.
 - **Key:** none in the clear. `family_keys` holds the DEK twice, wrapped by the master key and by the key derived from the family's recovery phrase.
-- **Code:** [`Measurement`](gh:app/models/measurement.py#L110-L178), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L181-L242), [`publish_change`](gh:app/realtime.py#L56-L78)
+- **Code:** [`Measurement`](gh:app/models/measurement.py#L110-L178), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L181-L242), [`publish_change`](gh:app/realtime.py#L57-L79)
 
 </Facts>
 
@@ -183,7 +183,7 @@ If someone asks the optional assistant about recent readings, the latest reading
 - **Plaintext:** the Tier 0 columns, readable by anyone with the file.
 - **Ciphertext:** the value and the note, exactly as stored; the DEK, recovery-wrapped.
 - **Key:** at restore, the recovery key, derived from the phrase with Argon2id.
-- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L706), [the measurement tables in `BACKUP_TABLES`](gh:app/backup/archive.py#L207-L213)
+- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L707), [the measurement tables in `BACKUP_TABLES`](gh:app/backup/archive.py#L207-L213)
 
 </Facts>
 

@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { api, ApiError, NetworkError } from "@/lib/api";
-import type { DocumentCollection, DocumentMeta, LabPanel, MedicalRecord, Member, WorkoutSession } from "@/lib/types";
+import type { DocumentCollection, DocumentMeta, LabPanel, Measurement, MedicalRecord, Member, WorkoutSession } from "@/lib/types";
 import { useMeasurementSeries, type MeasurementSeriesResult } from "@/lib/useMeasurementSeries";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { AllergiesCard } from "./AllergiesCard";
@@ -64,7 +64,7 @@ vi.mock("@/components/AddMeasurementDialog", () => ({ AddMeasurementDialog: () =
 vi.mock("@/components/TakeAssessmentDialog", () => ({ TakeAssessmentDialog: () => null }));
 vi.mock("@/components/AddSleepDialog", () => ({ AddSleepDialog: () => null }));
 // The chart's series hook is stubbed; the card's index read (listMeasurementIndex) stays real,
-// so it reads through the mocked api.listMeasurements below.
+// so it reads through the mocked api.getMeasurementIndex below.
 vi.mock("@/lib/useMeasurementSeries", async (original) => ({
   ...await original<typeof import("@/lib/useMeasurementSeries")>(),
   useMeasurementSeries: vi.fn(() => ({ points: [], grain: "raw", note: null })),
@@ -91,6 +91,7 @@ vi.mock("@/lib/api", async (original) => {
       listCollections: vi.fn(),
       listEpisodes: vi.fn(),
       listMeasurements: vi.fn(),
+      getMeasurementIndex: vi.fn(),
       listMetricRanges: vi.fn(),
       getQuestionnaireCatalog: vi.fn(),
       listAssessments: vi.fn(),
@@ -163,6 +164,7 @@ beforeEach(() => {
   ]) {
     vi.mocked(fn).mockReset().mockResolvedValue([] as never);
   }
+  vi.mocked(api.getMeasurementIndex).mockReset().mockResolvedValue({ complete: true, readings: [] });
   // The history reads answer pages.
   for (const fn of [api.listLabPanels, api.analyteTrend, api.listEpisodes, api.listWorkouts, api.listFoodEntries]) {
     vi.mocked(fn).mockResolvedValue(historyPageOf([]) as never);
@@ -436,7 +438,7 @@ describe("LogDoseDialog idempotency", () => {
 const offlineNet = () => Promise.reject(new NetworkError());
 
 it("shows LoadError instead of a chart when the measurement-series read fails", async () => {
-  vi.mocked(api.listMeasurements).mockResolvedValue([
+  vi.mocked(api.getMeasurementIndex).mockResolvedValue({ complete: true, readings: [
     {
       id: "reading",
       member_id: member.id,
@@ -449,7 +451,7 @@ it("shows LoadError instead of a chart when the measurement-series read fails", 
       source: "manual",
       measured_at: new Date().toISOString(),
     },
-  ]);
+  ] });
   const retry = vi.fn();
   vi.mocked(useMeasurementSeries).mockReturnValue({
     units:[], retainedCount:0,
@@ -468,13 +470,30 @@ it("shows LoadError instead of a chart when the measurement-series read fails", 
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalledOnce();
 });
+
+it("lists a dense series from the index alone, without its 90 days of readings", async () => {
+  const glucose = (n: number) => ({
+    id: `g${n}`, member_id: member.id, metric_type: "blood_glucose", unit: "mmol/L", value: 5 + n / 10, value2: null,
+    canonical_value: 5 + n / 10, canonical_value2: null, canonical_unit: "mmol/L", canonical_status: "ready", canonical_version: 1,
+    custom_metric: null, notes: null, source: "manual", measured_at: new Date(Date.now() - n * 60_000).toISOString(),
+  }) as Measurement;
+  vi.mocked(api.getMeasurementIndex).mockResolvedValue({ complete: false, readings: Array.from({ length: 9 }, (_, n) => glucose(8 - n)) });
+  renderUi(<MeasurementsCard familyId="f1" member={member} />);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Recent readings (8)" }));
+  expect((await screen.findAllByText(/5\.7/)).length).toBeGreaterThan(0); // the eighth newest
+  expect(screen.queryByText(/5\.8/)).toBeNull(); // the ninth only says that there are more
+  expect(api.listMeasurements).not.toHaveBeenCalled();
+});
+
 const EMPTY_COPY = /No .* (yet|logged)/;
 
 describe.each([
   {
     name: "Measurements",
     card: () => <MeasurementsCard familyId="f1" member={member} />,
-    read: () => vi.mocked(api.listMeasurements),
+    read: () => vi.mocked(api.getMeasurementIndex),
+    landedEmpty: () => ({ complete: true, readings: [] }),
     subject: "this person's measurements",
     empty: /No measurements yet/,
   },

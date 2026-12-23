@@ -21,6 +21,10 @@
     "RECOVERY_SAVED_LABEL": "I saved these recovery codes somewhere safe.",
     "RECOVERY_FINISH": "Finish",
     "RECOVERY_REPLACED": "These recovery codes were replaced. Get new recovery codes to see the ones that work.",
+    "RECOVERY_NOT_SHOWN": "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work.",
+    "CHANGE_NOT_SAVED": "The change wasn't saved. Check your connection and try again.",
+    "SECRET_KEY_UNCONFIRMED": "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in.",
+    "SECRET_KEY_SAVED": "I've saved this key",
     "RECOVERY_ACK_RETRY": "We couldn't record that you saved these codes. They still work. Press Finish again.",
     "RECOVERY_REISSUE_WARNING": "New codes replace all earlier recovery codes.",
     "RECOVERY_GET_NEW": "Get new recovery codes",
@@ -520,6 +524,12 @@
         "generation": "g2",
         "saved": true,
         "phase": "done",
+        "canFinish": false
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "not_shown",
         "canFinish": false
       }
     ],

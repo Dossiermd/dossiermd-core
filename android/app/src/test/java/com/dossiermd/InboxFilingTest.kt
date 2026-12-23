@@ -2,6 +2,7 @@ package com.dossiermd
 
 import com.dossiermd.data.ApiService
 import com.dossiermd.ui.clickRegimenAdd
+import com.dossiermd.ui.settleFakeApi
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InboxFileAppointment
 import com.dossiermd.data.InboxFileNewAppointment
@@ -1273,6 +1274,8 @@ class InboxScreenTest {
         compose.renderScreen { com.dossiermd.ui.DocumentsScreen(vm, session(), {}) }
         compose.awaitText("Nothing filed yet")
         compose.awaitText("Couldn't load — pull again later.")
+        // A read still on its way would answer after the page is put offline, and bring it back online.
+        compose.settleFakeApi()
         // Whatever latched known-offline meanwhile (the connectivity monitor, a session restore), the
         // user's own Try again must reach the network rather than be answered by the short-circuit.
         // The dwell clock is frozen, so the recovery loop alone can never end the episode and stand in

@@ -436,6 +436,7 @@ def _s3(monkeypatch, fake):
             super().__init__(bucket=kwargs["bucket"], client=fake)
 
     monkeypatch.setattr(blobstore, "S3BlobStore", Bound)
+    monkeypatch.setattr(blobstore, "_s3_store", blobstore._s3_store.__wrapped__)
 
 
 @pytest.mark.asyncio

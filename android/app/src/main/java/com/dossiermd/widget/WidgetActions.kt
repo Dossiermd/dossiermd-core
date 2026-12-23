@@ -149,8 +149,8 @@ class LogDoseAction : ActionCallback {
             refreshAfterWrite(context, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)
-            // The day's later alarms were saved before this dose. After the rebuild, not before it:
-            // two session reads at once cancel each other.
+            // The day's later alarms were saved before this dose. After the rebuild, so the tap
+            // shows on the widget first.
             if (served) com.dossiermd.notify.pollForSession(context, repo)
         }
     }
@@ -241,7 +241,7 @@ private suspend fun refreshAfterWriteNow(
         withTimeoutOrNull(OfflinePolicy.SESSION_DEADLINE_MS) {
             try {
                 // False when it ran but published nothing (the day could not be read).
-                refreshWidget(context, repo, repo.loadSession())
+                refreshWidget(context, repo, repo.loadSession(background = true))
             } catch (e: CancellationException) {
                 // The deadline — withTimeoutOrNull turns it into null. Never swallowed here, or
                 // the rest of the rebuild would run on as if the budget had not expired.

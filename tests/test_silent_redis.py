@@ -151,6 +151,7 @@ async def test_live_updates_survive_a_quiet_spell_longer_than_the_timeout(server
     pool = await server.open()
     subscriber = realtime.RealtimeSubscriber(pool)
     try:
+        await subscriber.ready()
         queue = subscriber.register(["mm:events:fam1"])
         async with asyncio.timeout(5):
             while not server.subscribers:

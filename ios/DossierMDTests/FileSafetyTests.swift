@@ -35,6 +35,13 @@ final class FileSafetyTests: XCTestCase {
             "FS27_literal_html_text": ["text/plain", "txt", "text", "00000000-0000-0000-0000-000000000024.txt"],
             "FS28_cda_lf": ["application/x-cdax", "cdax", "cda", "00000000-0000-0000-0000-000000000024.cdax"],
             "FS29_cda_crlf": ["application/x-cdax", "cdax", "cda", "00000000-0000-0000-0000-000000000024.cdax"],
+            "FS30_heic": ["image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"],
+            "FS31_heic_no_type": ["image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"],
+            "FS32_heif_compatible_brand": ["image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"],
+            "FS33_avif_named_heic": ["application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"],
+            "FS34_heic_brand_outside_box": ["application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"],
+            "FS35_heic_minor_version": ["application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"],
+            "FS36_heic_named_jpg": ["application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"],
         ]
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "goldens", withExtension: "json"))
         let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])

@@ -18,6 +18,9 @@ private val fileTypes = mapOf(
     "webp" to FileSafety("image/webp", "webp", "image", "inline"),
     "gif" to FileSafety("image/gif", "gif", "image", "inline"),
     "bmp" to FileSafety("image/bmp", "bmp", "image", "inline"),
+    // Named, but never inline: only Safari can draw it in a browser.
+    "heic" to FileSafety("image/heic", "heic", "unsupported", "attachment"),
+    "heif" to FileSafety("image/heic", "heic", "unsupported", "attachment"),
     "pdf" to FileSafety("application/pdf", "pdf", "pdf", "inline"),
     "txt" to FileSafety("text/plain", "txt", "text", "inline"),
     "csv" to FileSafety("text/csv", "txt", "text", "inline"),
@@ -40,6 +43,7 @@ fun fileMetadata(filename: String, declaredType: String?): FileSafety {
     val mime = (declaredType ?: "").substringBefore(';').trim(' ', '\t').lowercase(Locale.ROOT)
     val compatible = mutableSetOf("", "application/octet-stream", spec.contentType)
     if (spec.previewKind == "text") compatible.add("text/plain")
+    if (spec.suffix == "heic") compatible.add("image/heif")
     if (spec.previewKind == "rtf") compatible.add("text/rtf")
     if (spec.previewKind == "cda") compatible.add("application/hl7-v3+xml")
     if (mime !in compatible) return BINARY_SAFETY
@@ -73,6 +77,16 @@ private fun dicomSignature(bytes: ByteArray): Boolean {
     }
     return false
 }
+/** An ISO file whose `ftyp` box names an HEVC still-image brand (AVIF names none). */
+private fun heicSignature(bytes: ByteArray): Boolean {
+    if (!bytes.starts("ftyp", 4)) return false
+    val box = (0..3).fold(0L) { size, i -> (size shl 8) or (bytes[i].toLong() and 255) }
+    val end = minOf(bytes.size.toLong(), box)
+    // The major brand, then (past the 4-byte minor version) the compatible brands.
+    return (8..end - 4 step 4).any { i ->
+        i != 12L && listOf("heic", "heix", "heim", "heis").any { bytes.starts(it, i.toInt()) }
+    }
+}
 private fun fileSignature(safety: FileSafety, bytes: ByteArray): Boolean {
     if (safety.previewKind == "text") {
         if (bytes.isEmpty() || bytes.any { it == 0.toByte() }) return false
@@ -104,6 +118,7 @@ private fun fileSignature(safety: FileSafety, bytes: ByteArray): Boolean {
     return when (safety.suffix) {
         "png" -> bytes.starts("\u0089PNG\r\n\u001a\n")
         "jpg" -> bytes.starts("\u00ff\u00d8\u00ff")
+        "heic" -> heicSignature(bytes)
         "webp" -> bytes.starts("RIFF") && bytes.starts("WEBP", 8)
         "gif" -> bytes.starts("GIF87a") || bytes.starts("GIF89a")
         "bmp" -> bytes.starts("BM")
@@ -116,7 +131,7 @@ private fun fileSignature(safety: FileSafety, bytes: ByteArray): Boolean {
 fun classifyFile(filename: String, declaredType: String?, head: ByteArray): FileSafety {
     require(head.size <= FILE_SIGNATURE_BYTES) { "file_signature_limit" }
     val safety = fileMetadata(filename, declaredType)
-    return if (safety.previewKind != "unsupported" && fileSignature(safety, head)) safety else BINARY_SAFETY
+    return if (fileSignature(safety, head)) safety else BINARY_SAFETY
 }
 private val SAFE_FILE_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 

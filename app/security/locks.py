@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Final
 
 from fastapi import HTTPException
-from sqlalchemy import Result, event, text
+from sqlalchemy import Result, Uuid, bindparam, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
@@ -48,16 +48,18 @@ BACKUP_CAPTURE_LOCK_KEY: Final[tuple[int, int]] = (7400, 5)
 
 
 @asynccontextmanager
-async def backup_capture_lock(bind: AsyncEngine) -> AsyncIterator[bool]:
+async def backup_capture_lock(bind: AsyncEngine, *, shared: bool = False) -> AsyncIterator[bool]:
     """Try :data:`BACKUP_CAPTURE_LOCK_KEY` on a dedicated connection, never waiting: yields
-    True while held, False when another holder has it. SQLite (tests, one writer) has no
+    True while held, False when another holder has it. ``shared`` holders exclude a capture but
+    not each other. SQLite (tests, one writer) has no
     advisory locks: True without a connection."""
     if bind.dialect.name != "postgresql":
         yield True
         return
     params = {"a": BACKUP_CAPTURE_LOCK_KEY[0], "b": BACKUP_CAPTURE_LOCK_KEY[1]}
+    mode = "_shared" if shared else ""
     async with bind.connect() as conn:
-        held = bool(await conn.scalar(text("SELECT pg_try_advisory_lock(:a, :b)"), params))
+        held = bool(await conn.scalar(text(f"SELECT pg_try_advisory_lock{mode}(:a, :b)"), params))
         await conn.commit()
         if not held:
             yield False
@@ -66,7 +68,7 @@ async def backup_capture_lock(bind: AsyncEngine) -> AsyncIterator[bool]:
             yield True
         finally:
             try:
-                await conn.execute(text("SELECT pg_advisory_unlock(:a, :b)"), params)
+                await conn.execute(text(f"SELECT pg_advisory_unlock{mode}(:a, :b)"), params)
                 await conn.commit()
             except BaseException:
                 # Dropping the connection releases the lock too.
@@ -97,6 +99,25 @@ class FamilyBusy(HTTPException):
     def __init__(self) -> None:
         super().__init__(
             409, "Your family is busy. Please try again.", headers={"Retry-After": "1"}
+        )
+
+
+class FamilyKeyChangeRunning(FamilyBusy):
+    """The family's keys are being changed. 503, so a phone treats it like an unreachable server
+    (it shows its saved copy and keeps new entries queued) instead of waiting on the lock. A
+    :class:`FamilyBusy`, so a public link answers it the same uniform way."""
+
+    def __init__(self) -> None:
+        HTTPException.__init__(
+            self,
+            503,
+            {
+                "code": "family_key_change_running",
+                "message": (
+                    "Your family's keys are being changed. Please try again in a few minutes."
+                ),
+            },
+            headers={"Retry-After": "30"},
         )
 
 
@@ -174,11 +195,34 @@ async def acquire_family_crypto_locks(
         await acquire_family_crypto_lock(session, family_id, blocking=True)
 
 
+async def _wait_unless_keys_change(session: AsyncSession, family_id: uuid.UUID, lock: str) -> None:
+    """Wait for the family's advisory lock, or refuse at once while a key change holds it: that
+    can take minutes, and every waiting request would keep a pooled connection."""
+    running = "SELECT 1 FROM family_key_changes WHERE family_id = :family_id AND status = 'running'"
+    params: dict[str, object] = {"family_id": family_id}
+    if session.get_bind().dialect.name == "postgresql":
+        # One statement: PostgreSQL checks the condition before it calls the lock function.
+        statement = f"SELECT {lock}(hashtext(:key)) WHERE NOT EXISTS ({running})"
+        params["key"] = f"dm_family_crypto:{family_id}"
+    else:
+        statement = f"SELECT 1 WHERE NOT EXISTS ({running})"
+    query = text(statement).bindparams(bindparam("family_id", type_=Uuid()))
+    free = (await session.execute(query, params)).first() is not None
+    if not free:
+        raise FamilyKeyChangeRunning()
+
+
 async def acquire_family_crypto_lock(
-    session: AsyncSession, family_id: uuid.UUID, *, blocking: bool = False
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    *,
+    blocking: bool = False,
+    for_key_change: bool = False,
 ) -> bool:
     """Take the family's crypto advisory xact lock. Returns False only when
-    ``blocking=False`` and another holder has it (skip this family, retry later)."""
+    ``blocking=False`` and another holder has it (skip this family, retry later). A blocking
+    call raises :class:`FamilyKeyChangeRunning` while the family's keys change, except for the
+    key change itself (``for_key_change``)."""
     with session.no_autoflush:
         if not session.in_transaction():
             await session.begin()
@@ -193,7 +237,9 @@ async def acquire_family_crypto_lock(
             raise RuntimeError("family crypto locks must be acquired in sorted order")
         bind = session.bind
         got = True
-        if bind is not None and bind.dialect.name == "postgresql":
+        if blocking and not for_key_change:
+            await _wait_unless_keys_change(session, family_id, "pg_advisory_xact_lock")
+        elif bind is not None and bind.dialect.name == "postgresql":
             key = f"dm_family_crypto:{family_id}"
             if blocking:
                 await session.execute(
@@ -225,10 +271,5 @@ async def acquire_family_crypto_read_lock(session: AsyncSession, family_id: uuid
             return
         if any(str(existing) > str(family_id) for existing in {*held, *writers}):
             raise RuntimeError("family crypto locks must be acquired in sorted order")
-        bind = session.bind
-        if bind is not None and bind.dialect.name == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock_shared(hashtext(:key))"),
-                {"key": f"dm_family_crypto:{family_id}"},
-            )
+        await _wait_unless_keys_change(session, family_id, "pg_advisory_xact_lock_shared")
         held[family_id] = transaction_scopes(session.sync_session)

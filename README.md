@@ -234,8 +234,9 @@ files and an offline viewer, or **Download encrypted backup** for operator recov
 Backup and export are always available; **Plan & limits** shows your current allowances.
 
 An optional archive passphrase is separate from your recovery phrase and cannot be
-recovered if forgotten. Keep an unprotected ZIP securely for direct offline viewing;
-the protected download cannot open directly in the viewer. An encrypted family backup
+recovered if forgotten. A protected download opens on a computer with the
+[unlock page](shared/dossiermd-unlock.html), which needs no internet and no DossierMD server:
+save it from **Your data** and keep it with the file. An encrypted family backup
 contains no login accounts and needs the **recovery phrase that matches that backup**.
 An instance operator can restore it under a new master key; encrypted backups are
 version-fragile. HTTP archive import is off by default; an operator's archive merge is additive and

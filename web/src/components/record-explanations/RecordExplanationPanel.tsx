@@ -639,7 +639,7 @@ export function RecordExplanationPanel({
             {capability.data?.available && (
               <Button
                 disabled={invalidSelection}
-                onClick={() => startCreate("auto", !!current?.result)}
+                onClick={() => startCreate("auto", !!current?.result || current?.state === "failed")}
               >
                 Generate explanation
               </Button>

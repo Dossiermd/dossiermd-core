@@ -63,10 +63,11 @@ receiving-off requires zero.
 | `empty-state.spec.ts` | Skipping the first-run card on an empty Medications page showed a second overlay with the same copy. | Skip for now → exactly one "No medications yet", no "Skip for now", no "like the preview behind this" — also after a reload. |
 | `schedule.spec.ts` | "Remind me" only offered once-daily-style frequencies. | Add a Custom medication on Mondays only, "With meals", reminders on → the card reads `Mon · 3 times a day · with breakfast (…), with lunch (…) and with dinner (…)` → Edit opens with only Monday pressed and three time rows. |
 | `quick-add-reading.spec.ts` | A quick-add reading went on your own chart while the page showed someone else. | Switch the header to a second person → Quick add → Log a reading defaults to them → a custom "E2E ketones" reading → the toast names them → View opens `/measurements/<them>?metric=other:E2E ketones` with that tab selected. |
-| `measurement-back-entry.spec.ts` | Entering several readings meant re-choosing person, series and unit for each. | Reminder "Save & add another" with a lost reply stays on `/log/<id>` and a plain Save returns to that person's reminders; a five-row day sheet loses the 4th reply, Retry resends only that body/key and five resources exist (no `/measurements/batch`); a chart in lb opens both editors on lb over a remembered kg; 320–430 px geometry and the import-unavailable note. Not yet wired into a required built-browser job (tracked as an issue). |
+| `measurement-back-entry.spec.ts` | Entering several readings meant re-choosing person, series and unit for each. | Reminder "Save & add another" with a lost reply stays on `/log/<id>` and a plain Save returns to that person's reminders; a five-row day sheet loses the 4th reply, Retry resends only that body/key and five resources exist (no `/measurements/batch`); a chart in lb opens both editors on lb over a remembered kg; 320–430 px geometry, and an empty sheet sends nothing. |
 | `quick-add-dose.spec.ts` | Quick add's "Log a dose" was free text, unconnected to what you track. | Nothing tracked → "Add a new medication" opens the add dialog on your Medications page → add a daily medication → Quick add logs a dose of it → the toast, the card's `1/1 today` and the picker's `1 of 1 today`. |
-
-| `measurements.spec.ts` | Measurements regressions: a reversed or diastolic-high blood pressure read "Normal", a lb value typed as kg saved silently, one typo squashed the chart, the page scrolled sideways on a phone. | Log 120/130 → the swap prompt ("Save" acknowledges, "Save anyway" commits) → the BP tile reads **High**. After 82.5 kg, typing 181 shows "Did you mean 181 lb?" and saves nothing. After 82.0–83.0 kg, a confirmed 260 kg offers "Focus on usual readings" (aria-pressed), captioned "1 reading above the axis", and the average says the reading pulls it up. At 390px the populated page never scrolls sideways. |
+| `family-history-context.spec.ts` | Opening a relative from someone's family history switched the app to the relative. | Capture a father, then his condition with an age at onset → open him from the family history → reload and both kinds of Back keep the original person as the subject. |
+| `create-form-retry.spec.ts` | A save whose answer is lost could store the same thing twice. | A food estimate, a cycle day, a meal template, a study upload and a public health-history form each lose the first answer after the server saved it → Retry sends the same key and body, and exactly one item exists. A health-history link revoked before Retry reads "Link unavailable" and stores nothing more. The study upload needs the parser sidecar (`docker-compose.ci.yml` starts it). |
+| `measurements.spec.ts` | Measurements regressions: a reversed or diastolic-high blood pressure read "Normal", a lb value typed as kg saved silently, one typo squashed the chart, the page scrolled sideways on a phone. | Log 120/130 → the swap prompt ("Save" acknowledges, "Save anyway" commits) → the BP tile reads **Above your range**. After 82.5 kg, typing 181 shows "Did you mean 181 lb?" and saves nothing. After 82.0–83.0 kg, a confirmed 260 kg offers "Focus on usual readings" (aria-pressed), captioned "1 reading above the axis", and a note says extreme readings pull the average up. At 390px the populated page never scrolls sideways. |
 
 Every test registers its own fresh account through the API with the password-never-sent
 sign-up the web client runs (the OPAQUE ceremony and the device-held key bundle, built with the
@@ -175,8 +176,7 @@ same day.
   Docker is quiet.
 - **It leaves accounts behind.** Each run adds `e2e-…@example.com` accounts to the database it
   runs against. Point it at a local or throwaway stack only — never staging or production.
-- **Not in CI yet.** It needs a live stack; wiring one into CI is tracked as
-  an issue.
+- **In CI**, the built-browser gate below runs every spec in the table.
 # Sharing and portability suite
 
 The `sharing-portability-browser` project runs `your-data-plan.spec.ts` once; the
@@ -358,7 +358,7 @@ from the repository root. The script:
   on exit;
 - starts ONE disposable Compose project, `browser-gate-<run id>-<attempt>`, from
   `docker-compose.yml` + `docker-compose.e2e.yml` + `docker-compose.ci.yml` (API + worker +
-  PG + Redis only; loopback browser cookies, no AI sidecar), and always runs
+  parser sidecar + PG + Redis only; loopback browser cookies, no AI sidecar), and always runs
   `down --volumes --remove-orphans`;
 - provisions, once the builds are served, a separate fictional operator (`E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`; the CLI
   reads the password from a private file written from stdin, never from an argument, and writes
@@ -369,12 +369,14 @@ from the repository root. The script:
   `VITE_BROWSER_CREDENTIALS=include`, and previews them on 7401/7402 with `--strictPort`;
 - runs `ci-admission-reset.spec.ts`, then `shared-consumers` (first, right after the operator's
   enrollment code is minted: the code lives 10 minutes), then `quick-add-reading`,
-  `quick-add-dose` and `accessibility-appearance`.
+  `quick-add-dose`, `accessibility-appearance`, `measurement-back-entry`,
+  `family-history-context`, `empty-state`, `schedule`, `measurements` and `create-form-retry`.
 
 The suite registers more accounts than the sign-up admits per IP per hour, and its browser
 session reads pass the per-IP browser admission (60 per minute). With `E2E_BROWSER_PROJECT` set,
-`registerFreshUser` first deletes only the per-network sign-up bucket (`auth:v1:network:register:*`) and
-the patient browser-admission bucket (`rl:browser:user:network:*`) in THAT project's Redis (the name must match `^browser-gate-[0-9]+-[0-9]+$`); without it, nothing
+`registerFreshUser` first deletes only the per-network sign-up bucket (`auth:v1:network:register:*`), the key-read
+bucket (`auth:v1:network:vault_epoch:*`) and the patient browser-admission bucket
+(`rl:browser:user:network:*`) in THAT project's Redis (the name must match `^browser-gate-[0-9]+-[0-9]+$`); without it, nothing
 is reset. Never set it for a shared stack.
 
 Locally, `shared-consumers.spec.ts` needs a built admin preview on `E2E_ADMIN_URL` (default

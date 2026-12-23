@@ -21,6 +21,8 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   clearWorkoutDraft,
+  liveWorkoutOpen,
+  loadWorkoutDraft,
   MinimizedWorkoutPill,
   playPrChime,
   playRestChime,
@@ -81,11 +83,15 @@ import {
   formatWeight,
   isStrength,
   kgToDisplay,
+  LIVE_CLOCK_CHECK_SECONDS,
+  liveWorkoutSeconds,
   MUSCLE_LANDMARKS,
   parseMinSec,
   plateBreakdown,
   progressionHint,
   recentExercises,
+  sessionDurationInput,
+  sessionElapsedSeconds,
   sessionSpanForSave,
   SET_FIELDS,
   SET_TYPE_LABELS,
@@ -94,6 +100,7 @@ import {
   usesReps,
   warmupLadder,
   weightUnitLabel,
+  workoutSaveRequirement,
 } from "@/lib/workouts";
 import { DECIMAL_HINT, parseNumber, formatDecimalInput, cn, today as todayIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
@@ -144,22 +151,17 @@ function defaultActivity(items: WorkoutExercise[]): string {
     : "strength_training";
 }
 
-// TWIN: Android ExerciseScreen.kt / iOS WorkoutEditor.swift sessionDurationInputW.
-function sessionDurationInputW(durationMin: number | null | undefined): string {
-  return durationMin != null ? (durationMin === 0 ? "0:00" : formatMinSec(Math.round(durationMin * 60))) : "";
-}
-
 /** Full workout-session editor — add exercises from the catalog, log sets per exercise
  *  (fields adapt to each exercise's measurement type), with "previous" auto-fill from the
  *  member's last session of that exercise. Create or edit (`session` prop), edit a routine
  *  template (`routineEdit`), or resume a persisted live draft (`draft`). Live mode is a
  *  full-screen, non-scrim-dismissible surface with draft persistence + wake lock. */
 export function AddWorkoutDialog({
-  familyId,
-  memberId,
-  loggedOn,
+  familyId: pageFamilyId,
+  memberId: pageMemberId,
+  loggedOn: pageLoggedOn,
   session,
-  priorSessions,
+  priorSessions: pagePriorSessions,
   initialExercises,
   initialActivity,
   initialTitle,
@@ -169,7 +171,7 @@ export function AddWorkoutDialog({
   draft,
   open: openProp,
   onOpenChange: onOpenChangeProp,
-  weekMinutes,
+  weekMinutes: pageWeekMinutes,
   weekMinutesTarget,
   trigger,
   onSaved,
@@ -205,6 +207,14 @@ export function AddWorkoutDialog({
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const liveMode = !!live && !routineEdit;
+  // A live workout belongs to the person and day it was started for: the page can move to another
+  // one while it is minimized, and that person's history is not this one's either.
+  const pageOwner = { familyId: pageFamilyId, memberId: pageMemberId, loggedOn: pageLoggedOn };
+  const [startedFor, setStartedFor] = useState(pageOwner);
+  const { familyId, memberId, loggedOn } = liveMode && open ? startedFor : pageOwner;
+  const samePage = familyId === pageFamilyId && memberId === pageMemberId && loggedOn === pageLoggedOn;
+  const weekMinutes = samePage ? pageWeekMinutes : undefined;
+  const priorSessions = memberId === pageMemberId ? pagePriorSessions : undefined;
 
   function closeDialog() {
     setMinimized(false);
@@ -256,10 +266,10 @@ export function AddWorkoutDialog({
   const [instructor, setInstructor] = useState(draft?.instructor ?? session?.instructor ?? "");
   const isClass = activityView(activity) === "classes";
   const [exercises, setExercises] = useState<WorkoutDraftExercise[]>(seedExercises);
-  // Retrospective session duration ("27:35" mm:ss or plain minutes).
-  const [durationText, setDurationText] = useState(
-    sessionDurationInputW(session?.duration_min),
-  );
+  // Session duration ("27:35" mm:ss or plain minutes); live, the real length of a clock that ran on.
+  // `openedDuration` is what it opened on: a refetch behind the dialog is not something typed here.
+  const [openedDuration, setOpenedDuration] = useState(() => sessionDurationInput(session));
+  const [durationText, setDurationText] = useState(openedDuration);
   const [query, setQuery] = useState("");
   // Custom-exercise config: shown after "Add …" — measurement type + muscle + save.
   const [customDraft, setCustomDraft] = useState<{
@@ -369,7 +379,8 @@ export function AddWorkoutDialog({
     setStudio(draft?.studio ?? session?.studio ?? "");
     setInstructor(draft?.instructor ?? session?.instructor ?? "");
     setExercises(seedExercises());
-    setDurationText(sessionDurationInputW(session?.duration_min));
+    setOpenedDuration(sessionDurationInput(session));
+    setDurationText(sessionDurationInput(session));
     setQuery("");
     setCustomDraft(null);
     setRest(null);
@@ -379,24 +390,22 @@ export function AddWorkoutDialog({
     clearWrites();
     setDismissedHints(new Set());
     setStartedAtMs(liveMode ? (draft?.startedAtMs ?? Date.now()) : null);
+    ownsDraftRef.current = !!draft;
+    setStartedFor(pageOwner);
     setFavs(getFavExercises());
   }
 
-  const dirty = exercises.length > 0;
+  // Whether this dialog wrote (or resumed) the persisted draft; it must not clear another's.
+  const ownsDraftRef = useRef(!!draft);
+  // Outside the strength view a live session's clock alone can be saved, so it is work to protect.
+  // Once drafted it stays protected even when emptied, until it is saved or discarded.
+  const dirty =
+    exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
-  // `ownsDraft` = this dialog wrote (or resumed) the persisted draft, so emptying the
-  // editor also clears it — otherwise removing every exercise and closing (no discard
-  // confirm fires when clean) resurrects the deleted content in the resume banner. A
-  // fresh dialog that never wrote anything must NOT clear a crashed session's draft.
-  const ownsDraftRef = useRef(!!draft);
   useEffect(() => {
-    if (!open || !liveMode) return;
-    if (!dirty) {
-      if (ownsDraftRef.current) clearWorkoutDraft();
-      return;
-    }
+    if (!open || !liveMode || !dirty) return;
     ownsDraftRef.current = true;
     saveWorkoutDraft({
       familyId,
@@ -416,6 +425,24 @@ export function AddWorkoutDialog({
 
   function handleOpenChange(o: boolean) {
     if (o) {
+      // The start button stays in reach of a minimized workout: it goes back to it.
+      if (open && samePage) {
+        setMinimized(false);
+        return;
+      }
+      // One at a time, or the new one would take the unfinished one's draft.
+      if (liveMode && (open || liveWorkoutOpen() || loadWorkoutDraft()?.familyId === pageFamilyId)) {
+        toast.info("Finish or discard the workout in progress first.");
+        return;
+      }
+      if (liveMode && loadWorkoutDraft()) {
+        // Discarding is offered here too: this person may no longer be able to open that family.
+        toast.info("You have an unfinished workout in another family. Switch to that family to finish it.", {
+          action: { label: "Discard it", onClick: () => { if (!liveWorkoutOpen()) clearWorkoutDraft(); } },
+          duration: 10_000,
+        });
+        return;
+      }
       reset();
       if (!isControlled) setOpenU(true);
       onOpenChangeProp?.(true);
@@ -593,18 +620,24 @@ export function AddWorkoutDialog({
   const invalidDraft = invalidDuration || exercises.some((ex) => ex.sets.some((s) =>
     Object.entries(s.inputs ?? {}).some(([field, text]) => invalidSetInput(field as WorkoutInputField, text)),
   ));
-  const durationMin =
-    !liveMode && durationSeconds != null && durationSeconds > 0
+  const durationTyped = durationText !== openedDuration;
+  const durationMin = session && !durationTyped
+    ? (session.duration_min ?? null)
+    : !liveMode && durationSeconds != null && durationSeconds > 0
       ? durationSeconds / 60
       : null;
+  const clockSeconds = (atMs: number) => (startedAtMs !== null ? Math.max(0, (atMs - startedAtMs) / 1000) : 0);
 
-  const buildSessionBody = () => ({
+  const buildSessionBody = (atMs = Date.now()) => ({
     member_id: memberId,
     performed_on: session?.performed_on ?? loggedOn,
     activity_type: activity,
     // Live session → record how long it ran; editing carries the recorded span
-    // through (the PUT is a full replace — an absent key would wipe it).
-    ...sessionSpanForSave(liveMode, startedAtMs, session),
+    // through, ended where a typed duration puts it (the PUT is a full replace — an absent
+    // key would wipe it).
+    ...sessionSpanForSave(liveMode, startedAtMs, session, liveMode
+      ? liveWorkoutSeconds(clockSeconds(atMs), durationText)
+      : durationTyped ? durationSeconds : null),
     title: title.trim() || null,
     notes: notes.trim() || null,
     // Retrospective logs can state how long the workout took (Tier-1 payload key).
@@ -635,7 +668,7 @@ export function AddWorkoutDialog({
   });
   const afterSaved = () => {
     qc.invalidateQueries({ queryKey: ["workouts", familyId, memberId] });
-    if (liveMode) clearWorkoutDraft();
+    if (liveMode && ownsDraftRef.current) clearWorkoutDraft();
     closeDialog();
     onSaved?.();
   };
@@ -668,7 +701,13 @@ export function AddWorkoutDialog({
   /** The summary's Done: freeze the body once. A live workout's attempt carries its draft key. */
   function logWorkout() {
     if (invalidDraft) return;
-    const body = buildSessionBody();
+    // Read the clock afresh: the summary may have stayed open while the computer slept.
+    const atMs = Date.now();
+    if (liveMode && liveWorkoutSeconds(clockSeconds(atMs), durationText) === null) {
+      setNowMs(atMs);
+      return;
+    }
+    const body = buildSessionBody(atMs);
     const live = liveWorkoutKey();
     const owner = ownerFor("workout-sessions");
     void logWrite.submit(body, live ? { owner, body, key: live, capturedAtMs: Date.now(), capturedMonoMs: performance.now() } : undefined);
@@ -760,7 +799,23 @@ export function AddWorkoutDialog({
   const replaceErrorId = useId();
   const logErrorId = useId();
   const customErrorId = useId();
-  const canSave = !invalidDraft && exercises.length > 0 && exercises.every((ex) => ex.sets.length > 0);
+  const requirementId = useId();
+  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
+  const setCounts = exercises.map((ex) => ex.sets.length);
+  const saveRequirement = invalidDraft
+    ? "Correct the highlighted numbers before saving."
+    : workoutSaveRequirement(
+        activity,
+        // An edit carries a recorded span through, which is the duration when the field is empty.
+        // A route's length is its own moving time, even a zero one: nothing can be typed for it.
+        liveMode ? elapsed : session?.moving_seconds != null ? 1
+          : (session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds),
+        setCounts,
+        !!routineEdit,
+      );
+  const canSave = saveRequirement === null;
+  // The routine buttons beside a workout save its exercises, which a duration cannot stand in for.
+  const canSaveRoutine = !invalidDraft && workoutSaveRequirement(activity, null, setCounts, true) === null;
   // Superset letter per group id (A, B, …) in first-appearance order.
   const groupLetters = useMemo(() => {
     const m = new Map<number, number>();
@@ -769,8 +824,6 @@ export function AddWorkoutDialog({
     }
     return m;
   }, [exercises]);
-
-  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
 
   return (
     <WorkoutFieldHint.Provider value={hintId}>
@@ -849,6 +902,11 @@ export function AddWorkoutDialog({
                 live={liveMode}
                 startedAtMs={startedAtMs}
                 durationMin={durationMin}
+                realLength={liveMode && elapsed > LIVE_CLOCK_CHECK_SECONDS ? {
+                  clockSeconds: elapsed,
+                  text: durationText,
+                  onChange: setDurationText,
+                } : undefined}
                 unitSystem={unitSystem}
                 priorSessions={priorSessions}
                 weekMinutesBefore={weekMinutes}
@@ -934,8 +992,8 @@ export function AddWorkoutDialog({
                     </Field>
                   </div>
 
-                  {/* Retrospective duration — live mode times itself instead. */}
-                  {!liveMode && !routineEdit && (
+                  {/* Live mode times itself, and a route's moving time is always the one shown. */}
+                  {!liveMode && !routineEdit && session?.moving_seconds == null && (
                     <Field label="Duration (mm:ss or minutes, optional)" htmlFor="wk-duration">
                       <Input
                         id="wk-duration"
@@ -1184,8 +1242,8 @@ export function AddWorkoutDialog({
                         Cancel
                       </Button>
                       <Button
-                        aria-describedby={replaceErrorId}
-                        disabled={!canSave || !title.trim() || replaceRoutine.editsLocked}
+                        aria-describedby={`${replaceErrorId} ${requirementId}`}
+                        disabled={!canSaveRoutine || !title.trim() || replaceRoutine.editsLocked}
                         onClick={submitRoutineReplace}
                       >
                         {replaceRoutine.busy ? <Spinner /> : <Check />} Update routine
@@ -1197,7 +1255,7 @@ export function AddWorkoutDialog({
                         <Button
                           variant="outline"
                           aria-describedby={replaceErrorId}
-                          disabled={!canSave || replaceRoutine.editsLocked}
+                          disabled={!canSaveRoutine || replaceRoutine.editsLocked}
                           title={`Replace "${fromRoutine.name}" with these exercises`}
                           onClick={submitRoutineReplace}
                         >
@@ -1208,7 +1266,7 @@ export function AddWorkoutDialog({
                         <Button
                           variant="outline"
                           aria-describedby={routineErrorId}
-                          disabled={!canSave || !title.trim() || saveRoutine.editsLocked}
+                          disabled={!canSaveRoutine || !title.trim() || saveRoutine.editsLocked}
                           title={!title.trim() ? "Name the workout first" : "Save these exercises as a reusable routine"}
                           onClick={() => void saveRoutine.submit({
                             name: title.trim(),
@@ -1224,18 +1282,21 @@ export function AddWorkoutDialog({
                         Cancel
                       </Button>
                       {session ? (
-                        <Button disabled={!canSave || save.isPending} onClick={() => save.mutate()}>
+                        <Button aria-describedby={requirementId} disabled={!canSave || save.isPending} onClick={() => save.mutate()}>
                           {save.isPending ? <Spinner /> : <Check />} Save changes
                         </Button>
                       ) : (
                         // Finish/Log → summary sheet first; "Done" there performs the save.
-                        <Button disabled={!canSave} onClick={() => setSummaryOpen(true)}>
+                        <Button aria-describedby={requirementId} disabled={!canSave} onClick={() => setSummaryOpen(true)}>
                           <Check /> {liveMode ? "Finish workout" : "Log workout"}
                         </Button>
                       )}
                     </>
                   )}
                 </div>
+                {saveRequirement && (
+                  <p id={requirementId} className="mt-2 text-right text-sm text-muted-foreground">{saveRequirement}</p>
+                )}
                 {saveRoutine.snapshot && <FormWriteError id={routineErrorId} write={saveRoutine} onRetry={saveRoutine.retry}
                   onStartNewAfterReview={saveRoutine.startNewAfterReview} />}
                 {replaceRoutine.snapshot && <FormWriteError id={replaceErrorId} write={replaceRoutine} onRetry={replaceRoutine.retry}
@@ -1260,12 +1321,12 @@ export function AddWorkoutDialog({
         open={confirmDiscard}
         onOpenChange={setConfirmDiscard}
         title="Discard this workout?"
-        description="Your in-progress sets will be lost. Keep training to pick up where you left off."
+        description="This workout will be lost. Keep training to pick up where you left off."
         confirmLabel="Discard workout"
         cancelLabel="Keep training"
         destructive
         onConfirm={() => {
-          clearWorkoutDraft();
+          if (ownsDraftRef.current) clearWorkoutDraft();
           setConfirmDiscard(false);
           closeDialog();
         }}

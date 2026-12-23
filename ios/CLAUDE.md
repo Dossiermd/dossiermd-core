@@ -322,12 +322,18 @@ Twin: Android `data/offline/OfflineQueue.kt` / `VaultKey.kt` (same names).
   file stays byte for byte, every mutation throws `QueueCannotOpenError`
   (`QUEUE_CANNOT_OPEN_MESSAGE`), nothing is held in memory, and every access tries the read again.
   One undecodable ENTRY is kept raw and written back after the readable ones on each rewrite; the
-  readable entries load and replay.
+  readable entries load and replay, and `.entries(live, unreadable:)` lists it (never `.empty`).
+- **Discard.** `.cannotOpen(damage:)` names a `QueueDamage` only when no later read can succeed; nil is
+  a phone still locked, a Keychain that did not answer or a newer build's file, and offers nothing.
+  `OfflineQueue.discardUnreadable(_:)` deletes exactly the damage the confirmation named, checked
+  again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Saved copies.** A snapshot that is there and cannot be opened throws `SavedCopyUnreadableError`
+  (`ReadFailureKind.savedCopy`), never "nothing saved".
 - **Wipes** go through `OfflineVault.wipe` / `wipeAll`, which delete the file whatever its state.
-- **Surface.** `MainShell`'s banner area shows `QUEUE_CANNOT_OPEN_MESSAGE`
-  (`OfflineQueue.cannotOpenNow()`, memory only), and `SignOutConfirm` asks with
-  `QUEUE_CANNOT_OPEN_SIGN_OUT` instead of signing out as if nothing waited
-  (`MainViewModel.queuedEntriesCannotOpen`).
+- **Surface.** `UnreadableQueueNotice` in `MainShell`'s banner area shows
+  `QUEUE_CANNOT_OPEN_MESSAGE` or the count (`OfflineQueue.unreadableNow()`, memory only) and the
+  discard. Every sign-out confirm, the change-email and change-password dialogs and the lock screens
+  take their line from `MainViewModel.signOutQueueLine()`, never from a count alone.
 
 ## Email in (Inbox) — iOS specifics
 
