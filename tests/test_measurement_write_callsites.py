@@ -212,6 +212,7 @@ REFERENCES = {
     "app.services.measurement_compaction:_compact_group",
     "app.services.measurement_compaction:_sibling_chunks",
     "app.services.measurement_export:_write_chunks",
+    "app.services.measurement_index:_chunks_for",
     "app.services.newborn:create_newborn_log",
     "app.services.nutrition:create_food_entries_bulk",
     "app.services.nutrition:create_food_entries_bulk._encrypt_all",

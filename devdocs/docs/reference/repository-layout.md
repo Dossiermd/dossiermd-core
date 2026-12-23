@@ -127,6 +127,7 @@ Beside it: [`DossierMDWidgets/`](gh:ios/DossierMDWidgets/) and [`DossierMDWidget
 | [`src/sections/`](gh:viewer/src/sections/) | One component per archive section |
 | [`src/data/`](gh:viewer/src/data/) | Loading the archive's data shards, the boot contract and offline ports of server logic |
 | [`src/shell/`](gh:viewer/src/shell/) | The page frame and navigation |
+| [`unlock/`](gh:viewer/unlock/) | The page that opens a passphrase-protected archive, built into [`shared/dossiermd-unlock.html`](gh:shared/dossiermd-unlock.html) for the apps to hand out |
 | [`fixtures/`](gh:viewer/fixtures/) | Sample archive data for the dev server and tests |
 | [`e2e/`](gh:viewer/e2e/) | Playwright tests that open an assembled archive over `file://` |
 
@@ -160,7 +161,6 @@ The built viewer is committed at [`app/export/viewer_assets/`](gh:app/export/vie
 | [`tests/`](gh:tests/) | `test_*.py` files and their helpers. Tests that need a real PostgreSQL (mostly in `*_pg.py` files) are skipped when no PostgreSQL URL is configured |
 | [`tests/fixtures/`](gh:tests/fixtures/) | Shared vectors read by the backend and by the web, Android and iOS twin tests |
 | [`scripts/export_openapi.py`](gh:scripts/export_openapi.py) | Writes `openapi.json` |
-| [`scripts/gen_android_models.py`](gh:scripts/gen_android_models.py) | Generates the Android DTO reference from `openapi.json` |
 | [`scripts/lock_python.py`](gh:scripts/lock_python.py) | Regenerates or checks the uv locks (`uv.lock` and `scripts/sast/uv.lock`) |
 | [`scripts/build_brand.py`](gh:scripts/build_brand.py) | Builds the brand assets and the generated mark code for every client |
 

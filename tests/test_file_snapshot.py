@@ -12,9 +12,10 @@ import app.db as db
 from app.models.document import ScanStatus
 from app.models.family import FamilyMember
 from app.security.principal import Principal
-from app.services import file_scan, photo
+from app.services import blob_mutation, photo
+from app.services.blob_mutation import run_due_blob_deletes
 from app.services.blobstore import FsBlobStore
-from app.services.file_scan import commit_and_purge
+from app.tasks import commit_and_run_followups
 from tests.file_safety_helpers import (  # noqa: F401
     CORPUS,
     PHOTO_A_VERSION,
@@ -51,7 +52,8 @@ async def test_replacement_retires_old_ref_only_after_commit(
     from app.services.inbound_mail import storage
 
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
-    monkeypatch.setattr(file_scan, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await seed_photo(file_world)
     async with db.SessionLocal() as session:
         member = await session.get(FamilyMember, UUID(file_world.member))
@@ -68,7 +70,8 @@ async def test_replacement_retires_old_ref_only_after_commit(
         assert old_ref != new_ref
         assert await store.get(old_ref) == old_bytes
         if ending == "commit":
-            await commit_and_purge(session)
+            await commit_and_run_followups(session)
+            await run_due_blob_deletes()
             assert not store._resolve(old_ref).exists()
         else:
             if ending == "failed_commit":
@@ -76,16 +79,16 @@ async def test_replacement_retires_old_ref_only_after_commit(
                 async def fail():
                     raise RuntimeError("synthetic commit failure")
 
-                monkeypatch.setattr(session, "commit", fail)
-                with pytest.raises(RuntimeError, match="synthetic commit failure"):
-                    await commit_and_purge(session)
-                monkeypatch.undo()
+                with monkeypatch.context() as patch:
+                    patch.setattr(session, "commit", fail)
+                    with pytest.raises(RuntimeError, match="synthetic commit failure"):
+                        await commit_and_run_followups(session)
             if ending == "close":
                 await session.close()
             else:
                 await session.rollback()
+            await run_due_blob_deletes()
             assert await store.get(old_ref) == old_bytes
-            assert not session.info.get("file_scan_stale_refs")
 
 
 async def test_failed_replacement_upload_never_queues_the_live_ref(
@@ -97,7 +100,8 @@ async def test_failed_replacement_upload_never_queues_the_live_ref(
     monkeypatch.setattr(photo, "get_blob_store", lambda: store)
     monkeypatch.setattr(photo, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
-    monkeypatch.setattr(file_scan, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await seed_photo(file_world)
     async with db.SessionLocal() as session:
         member = await session.get(FamilyMember, UUID(file_world.member))
@@ -116,7 +120,8 @@ async def test_failed_replacement_upload_never_queues_the_live_ref(
                 data=(CORPUS / "control.jpg").read_bytes(),
                 principal=Principal.worker("fixture"),
             )
-        await commit_and_purge(session)
+        await commit_and_run_followups(session)
+        await run_due_blob_deletes()
         assert await store.get(old_ref) == original
 
 
@@ -282,7 +287,7 @@ async def test_snapshot_row_lock_releases_before_outer_family_fence(
         )
         member.photo_scan_status = ScanStatus.clean
         member.updated_at = PHOTO_A_VERSION
-        await commit_and_purge(session)
+        await commit_and_run_followups(session)
         # Pin the version after every follow-up write: the commit's own bookkeeping bumps it.
         await session.execute(
             text("UPDATE family_members SET updated_at = :v WHERE id = :i"),

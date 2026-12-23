@@ -190,8 +190,8 @@ struct LockScreen: View {
 struct BiometricLockScreen: View {
     @EnvironmentObject var vm: MainViewModel
     @State private var confirmPassword = false
-    /// Unsent entries the password confirm would delete, read when it is asked for.
-    @State private var queued = 0
+    /// The unsent entries the password confirm would delete, read when it is asked for.
+    @State private var unsent: String?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -223,7 +223,7 @@ struct BiometricLockScreen: View {
                 .disabled(vm.unlocking)
             Button("Use password instead") {
                 Task {
-                    queued = await vm.queuedEntryCount()
+                    unsent = await vm.signOutQueueLine()
                     confirmPassword = true
                 }
             }
@@ -249,7 +249,7 @@ struct BiometricLockScreen: View {
         let message = "This turns off biometric unlock, signs you out, and deletes the offline copy " +
             "on this device. Your data stays safe on the server — but you'll need a " +
             "connection to sign back in."
-        guard let unsent = signOutConfirmCopy(count: queued) else { return message }
+        guard let unsent else { return message }
         return message + "\n\n" + unsent
     }
 }
@@ -326,14 +326,13 @@ struct SignOutConfirm: ViewModifier {
         content
             .task(id: asked) {
                 guard asked else { return }
-                let count = await vm.queuedEntryCount()
-                let cannotOpen = await vm.queuedEntriesCannotOpen()
+                // A queue that cannot be opened is not an empty one: the sign-out still asks.
+                let line = await vm.signOutQueueLine()
                 // A screen that went away meanwhile signs nobody out, now or when it comes back.
                 let abandoned = Task.isCancelled
                 asked = false
                 if abandoned { return }
-                // A queue that cannot be opened is not an empty one: the sign-out still asks.
-                if let line = cannotOpen ? QUEUE_CANNOT_OPEN_SIGN_OUT : signOutConfirmCopy(count: count) { copy = line } else { signOut() }
+                if let line { copy = line } else { signOut() }
             }
             .confirmationDialog(
                 "Sign out?",

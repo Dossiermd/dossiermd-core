@@ -206,6 +206,10 @@ RETENTION_RULES: dict[str, Rule] = {
         where=lambda t: t.c.completed_at.is_not(None),
         reason="Completed outbox receipts expire after 30 days; pending work must survive.",
     ),
+    "blob_deletes": Rule(
+        "existing",
+        reason="blob_delete_sweep: a row goes once its file is deleted, and never before.",
+    ),
     "audit_logs": Rule("existing", reason="prune_audit_log_job (app/services/audit_retention.py)"),
     "intake_submit_receipts": Rule(
         "existing",

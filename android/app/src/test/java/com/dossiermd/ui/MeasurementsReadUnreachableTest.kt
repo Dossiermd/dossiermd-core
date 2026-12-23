@@ -101,6 +101,19 @@ class MeasurementsReadUnreachableTest {
         assertAnsweredFromTheSavedCopy(readMeasurements(repo, query))
     }
 
+    @Test fun aServerErrorOverADamagedSavedCopyKeepsItsRequestId() = runBlocking {
+        val id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        temp.root.walk().single { it.name == "${VaultDatasets.MEASUREMENTS}.bin" }.writeBytes(byteArrayOf(2, 0))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+                .setHeader("Content-Type", "application/json").setHeader("X-Request-ID", id).setBody("{}")
+        }
+        assertEquals(ReadFailure(ReadFailureKind.SERVER, id), readFailure(runCatching { readMeasurements(repo, query) }.exceptionOrNull()))
+
+        answerEverything(502, "text/html", "proxy")
+        assertEquals(ReadFailure(ReadFailureKind.SAVED_COPY), readFailure(runCatching { readMeasurements(repo, query) }.exceptionOrNull()))
+    }
+
     @Test fun theApisOwnAnswersStillSurface() = runBlocking {
         // DossierMD saying no — a JSON 403 after a role change, a 404 — must never be masked by stale data.
         for (code in listOf(403, 404)) {

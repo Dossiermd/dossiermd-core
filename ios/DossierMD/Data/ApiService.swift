@@ -166,13 +166,15 @@ func stampClientSignal(_ request: inout URLRequest, version: String = CLIENT_VER
 /// this — Swift's stand-in for the Kotlin `ApiService by delegate` interface delegation.
 class ApiService: @unchecked Sendable {
     func explanationCapability(_ familyId: String) async throws -> CapabilityOut {
-        try await request("GET", "families/\(p(familyId))/record-explanations/capability")
+        // Waits for the AI provider. TWIN: Android Network.kt LongDownloadTimeoutInterceptor.
+        try await request("GET", "families/\(p(familyId))/record-explanations/capability", timeout: OfflinePolicy.readDeadline)
     }
     func explanationSource(_ familyId: String, _ kind: String, _ id: String) async throws -> SourcePreviewOut {
         try await request("GET", "families/\(p(familyId))/record-explanations/sources/\(p(kind))/\(p(id))")
     }
     func createExplanation(_ familyId: String, _ body: ExplanationCreate) async throws -> ExplanationOut {
-        try await request("POST", "families/\(p(familyId))/record-explanations", body: body)
+        // Waits for the AI provider, then for a busy family (see explanationCapability).
+        try await request("POST", "families/\(p(familyId))/record-explanations", body: body, timeout: OfflinePolicy.formWriteDeadline)
     }
     func explanation(_ familyId: String, _ id: String) async throws -> ExplanationOut {
         try await request("GET", "families/\(p(familyId))/record-explanations/\(p(id))")
@@ -618,7 +620,7 @@ class ApiService: @unchecked Sendable {
                     let refusal = RefreshRefusal.of(error)
                     // Sent while a password change was on the wire: the refusal may only mean that
                     // the change went through. The refresh that asks about it decides.
-                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                    if askedAbout == nil, tokens.pendingChange() != nil {
                         _ = tokens.holdRefreshRefusal(owner, refusal)
                         return .unreachable
                     }
@@ -696,9 +698,12 @@ class ApiService: @unchecked Sendable {
     // Typed helpers — bodyless / Encodable-body variants for each return shape.
 
     private func request<T: Decodable>(
-        _ method: String, _ path: String, query: [(String, String?)] = [], headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], headers: [String: String] = [:],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
-        let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: nil, contentType: nil, headers: headers))
+        var request = makeRequest(method, path, query: query, bodyData: nil, contentType: nil, headers: headers)
+        if let timeout { request.timeoutInterval = timeout }
+        let (data, _) = try await execute(request)
         return try path.contains("/record-explanations") ? ExplanationJSONCodec.decode(T.self, from: data) : decodeBody(data)
     }
 
@@ -1983,6 +1988,8 @@ class ApiService: @unchecked Sendable {
     ) async throws -> [EventOut] {
         try await request("GET", "families/\(p(familyId))/events", query: [
             ("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)),
+            // The zone a reminder's time is read in when neither it nor the account names one.
+            ("viewer_tz", displayZone().identifier),
         ])
     }
 
@@ -2565,8 +2572,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/records/\(p(recordId))")
     }
 
-    func updateEvent(_ familyId: String, _ eventId: String, _ body: EventCreate) async throws -> EventOut {
-        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))", body: body)
+    func updateEvent(
+        _ familyId: String, _ eventId: String, _ body: EventCreate, clear: [EventUpdateBody.Key] = []
+    ) async throws -> EventOut {
+        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))",
+                          body: EventUpdateBody(event: body, clear: clear))
     }
 
     func deleteEvent(_ familyId: String, _ eventId: String) async throws {

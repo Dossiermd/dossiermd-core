@@ -261,8 +261,7 @@ private struct NutritionBody: View {
         let expendedOriginals = (measurements.value ?? []).filter {
             ($0.metric_type == "calories_burned" || ($0.metric_type == "other" && $0.custom_metric == "calories_burned")) && measurementContains($0.measured_at, energyWindow)
         }
-        let expendedValues = expendedOriginals.compactMap { expendedEnergyKcal($0) }
-        let expendedDay: Double? = expendedValues.isEmpty ? nil : expendedValues.reduce(0,+)
+        let expendedDay: Double? = expendedDailyKcal(expendedOriginals)
         let intakeKcal: Double = list.reduce(0.0) { $0 + $1.nutrients.calories }
         let foodWindowLabel: String = "\(fmtDate(trendStart))–\(fmtDate(day))"
         let foodKnown = foodBaseline != nil
@@ -946,7 +945,7 @@ struct WaterCard: View {
         let dayWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: day, end: day), zone: zone)
         let todayReadings = hydration.filter { measurementContains($0.measured_at, dayWindow) }
         let savedMl = todayReadings.compactMap { hydrationMl($0) }
-        let dayMl = savedMl.reduce(0.0,+)
+        let dayMl = hydrationDailyMl(todayReadings) ?? 0
         let pendingHydration = pendingHydrationHistory(hydration, day, zone: zone)
         // With no target (0 = "no goal"), the glass still fills against a soft reference so it
         // stays a useful "how much today" gauge — the % / progress bar / target line stay hidden.
@@ -1629,11 +1628,17 @@ private func trimNum(_ d: Double) -> String {
         : String(d)
 }
 
-/// Selected ml custom-scale subtotal; absent/incompatible days stay unavailable. TWIN: Android.
-func hydrationDailyMl(_ rows:[MeasurementOut]) -> Double? {
-    let values=rows.compactMap { hydrationMl($0) }
-    return values.isEmpty ? nil : values.reduce(0,+)
+/// One day's readings → its total, from one automatic source (ADR-0076); nil without a usable one.
+private func dayTotal(_ rows: [MeasurementOut], _ amount: (MeasurementOut) -> Double?) -> Double? {
+    let values = countedInDayTotal(rows.filter { amount($0) != nil }) { _ in "" }.compactMap(amount)
+    return values.isEmpty ? nil : values.reduce(0, +)
 }
+
+/// One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ Android.
+func hydrationDailyMl(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, hydrationMl) }
+
+/// One day's kcal burned. TWIN: web nutrition.ts ↔ Android.
+func expendedDailyKcal(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, expendedEnergyKcal) }
 
 /// Canonical known energy and the selected custom kcal scale. TWIN: web nutrition.ts ↔ Android.
 func expendedEnergyKcal(_ m:MeasurementOut) -> Double? {

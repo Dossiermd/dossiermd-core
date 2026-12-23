@@ -309,6 +309,11 @@ events stream on `GET /events`, opened with a one-use ticket from `POST /events/
 normal endpoints. Events carry no health data. Publishing is best-effort; a Redis hiccup never
 fails the write that caused it.
 
+Redis does not replay missed events. When the API has lost its Redis connection and subscribed
+again, it ends every stream that was open during the gap. Clients reconnect after a short random
+delay and refetch what is on screen. The server also sends a `ping` event every 20 seconds. The web
+app reopens a stream that delivers nothing for a minute.
+
 ## How to find things
 
 | You want | Look in |

@@ -67,7 +67,7 @@ export const articles: HelpArticle[] = [
           </p>
         </Callout>
         <p>An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered.</p>
-        <p>Keep an unprotected ZIP in a secure location for direct offline viewing; the protected download cannot be opened directly in the offline viewer.</p>
+        <p>The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file.</p>
         <p>Your server's operator may enable archive upload after the required security checks. It appears only when available to your account.</p>
         <p>Archive merge is additive and is not encrypted-backup restore.</p>
         <ActionRow>

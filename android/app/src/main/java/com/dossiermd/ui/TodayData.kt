@@ -77,9 +77,9 @@ internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, 
         .filter { inLast14(localDayOf(it.measured_at, zone).toString(), today) }
     if (water.isEmpty()) return null
     val todayWater=water.filter { localDayOf(it.measured_at,zone) == today }
-    val compatible=todayWater.mapNotNull { hydrationMl(it) }
-    if (todayWater.isNotEmpty() && compatible.isEmpty()) return DayTile(DayTileKind.WATER,"Water","—","ml","Water subtotal unavailable for ml",null,Tone.STEEL,null,"nutrition/$memberId")
-    val litres = compatible.sum() / 1000.0
+    val dayMl=hydrationDailyMl(todayWater)
+    if (todayWater.isNotEmpty() && dayMl == null) return DayTile(DayTileKind.WATER,"Water","—","ml","Water subtotal unavailable for ml",null,Tone.STEEL,null,"nutrition/$memberId")
+    val litres = (dayMl ?: 0.0) / 1000.0
     val target = goal?.water_target_ml?.takeIf { it > 0 }?.div(1000.0)
     return DayTile(
         DayTileKind.WATER, "Water", String.format(java.util.Locale.getDefault(), "%.1f", litres),

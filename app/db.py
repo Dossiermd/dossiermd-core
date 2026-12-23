@@ -208,21 +208,12 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     """
     async with SessionLocal() as session:
         ordinary_session(session)
-        from app.services.blob_mutation import mark_settle_owner
-
-        mark_settle_owner(session)
         try:
             yield session
             from app.tasks import assert_followups_owned
 
             assert_followups_owned(session)
             await session.commit()
-            from app.services.blob_mutation import settle_blob_writes
-
-            await settle_blob_writes(session)
         except BaseException:
             await session.rollback()
-            from app.services.blob_mutation import settle_blob_writes
-
-            await settle_blob_writes(session)
             raise

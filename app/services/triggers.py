@@ -53,7 +53,9 @@ from app.services.condition_pack_catalog import (
     ConditionPack,
     Feature,
 )
+from app.services.day_total_sources import counted_in_day_total
 from app.services.measurement import measurement_computation, read_series
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.sleep import decrypt_sleep, eligible_asleep_minutes, sleep_payload_for_read
 from app.services.weather import weather_feature_series
 
@@ -462,11 +464,11 @@ async def compute_triggers(
                 }
                 series[f.key] = vals
 
-    # Measurement features — one merged read per (metric_type, custom_metric), daily
-    # mean. Through the shared chunk-aware reader (with THIS pack's already-open
-    # cipher — one unwrap for the whole compute): device history older than the
-    # compaction watermark lives packed in chunks, and the packs' long analysis
-    # windows are exactly what would otherwise go silently blind to it.
+    # Measurement features — one merged read per (metric_type, custom_metric), daily mean, or
+    # the day's total for a cumulative metric (steps). Through the shared chunk-aware reader
+    # (with THIS pack's already-open cipher — one unwrap for the whole compute): device
+    # history older than the compaction watermark lives packed in chunks, and the packs'
+    # long analysis windows are exactly what would otherwise go silently blind to it.
     for f in pack.features:
         if f.source != SRC_MEASUREMENT or not f.metric:
             continue
@@ -483,6 +485,7 @@ async def compute_triggers(
                 end + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
             ),
         )
+        cumulative = is_cumulative_metric(mtype, custom)
         buckets: dict[datetime.date, list[float]] = {}
         projected = [(m, measurement_computation(m, mv)) for m, mv in result.items]
         measurement_excluded += sum(p is None for _, p in projected)
@@ -490,10 +493,15 @@ async def compute_triggers(
         if len(units) > 1:
             measurement_excluded += sum(p is not None for _, p in projected)
             projected = []
-        for m, p in projected:
-            if p is not None:
-                buckets.setdefault(m.measured_at.date(), []).append(p.value)
-        series[f.key] = {day: sum(vs) / len(vs) for day, vs in buckets.items() if vs}
+        values = {id(m): p.value for m, p in projected if p is not None}
+        usable = [m for m, p in projected if p is not None]
+        if cumulative:
+            usable = counted_in_day_total(usable, lambda m: m.measured_at.date())
+        for m in usable:
+            buckets.setdefault(m.measured_at.date(), []).append(values[id(m)])
+        series[f.key] = {
+            day: sum(vs) if cumulative else sum(vs) / len(vs) for day, vs in buckets.items()
+        }
 
     # Daily check-in features (scale + toggles) — one decrypt of the check-in series.
     if _need(SRC_CHECKIN_SCALE) or _need(SRC_CHECKIN_TOGGLE):

@@ -80,6 +80,10 @@ def on(changed: list[str]) -> set[str]:
         (["ios/DossierMD/UI/DialogSheet.swift"], {"android", "backend", "docs", "ios", "web"}),
         (["ios/project.yml"], {"backend", "docs", "ios", "web"}),
         (["shared/tno-pins.json"], {"backend", "docs", "ios", "sharing", "viewer", "web", "app"}),
+        (
+            ["shared/dossiermd-unlock.html"],
+            {"android", "backend", "docs", "ios", "sharing", "viewer", "web", "app"},
+        ),
         (["NOTICE"], {"backend", "ios", "app"}),
         (["scripts/ios_test_report.py"], {"android", "backend", "docs", "ios", "web", "app"}),
         # The shared twin fixtures: every client's tests read them.

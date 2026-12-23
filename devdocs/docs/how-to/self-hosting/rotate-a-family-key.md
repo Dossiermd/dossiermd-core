@@ -14,11 +14,11 @@ recovery phrase, or when you suspect the key was exposed.
 The `rotate-dek` command makes a new data key, re-encrypts every encrypted field of the family
 under it, wraps the new key with the master key and with a new recovery phrase, and voids the old
 phrase for this family. It is all or nothing: if anything fails, the family stays readable under
-its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L826).
+its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L821).
 
 This works only for a family in the legacy custody mode. A family created under
 `DM_TNO_MODE=enforce` has no key on the server to rotate, and the command refuses it
-([`app/security/rotation.py`](gh:app/security/rotation.py#L889-L892)). There is no rotation for
+([`app/security/rotation.py`](gh:app/security/rotation.py#L884-L887)). There is no rotation for
 such a family yet: a member removed from it keeps the keys their devices already hold.
 
 To replace the master key that protects every family, see [Rotate the master
@@ -61,7 +61,7 @@ do not run it from a script that saves its output.
    You see the family id and `new_recovery_phrase`, followed by:
 
    ```text
-   Deleting files under the old key. Leave the command running.
+   Deleting files under the old key.
    Save the new recovery phrase — the previous one no longer works. Then reindex: dossiermd reindex --family <family-id> --full
    ```
 
@@ -73,9 +73,9 @@ do not run it from a script that saves its output.
 4. If the command stops before it shows a phrase, run it again. The family's data stays readable,
    and the new run shows a new phrase.
 
-   Once the phrase is shown, let the command finish: it is deleting files encrypted under the old
-   key. If it is stopped there, any of those files that remain stay in the file store, and running
-   the command again does not delete them.
+   Once the phrase is shown, the rotation is saved. The files encrypted under the old key are
+   queued for deletion: if the command stops there, or the file store is down, the worker deletes
+   them later.
 
 ## 2. Rebuild the search index
 

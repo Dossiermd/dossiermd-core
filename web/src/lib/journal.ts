@@ -259,9 +259,14 @@ export type JournalDraft = {
   conditions: string[];
 };
 
-/** Per person AND per day — switching either must not resurrect the other's draft. */
-export function draftKey(memberId: string, date: string): string {
-  return `journal-draft:${memberId}:${date}`;
+/** A stored draft also remembers the revision (`updated_at`) of the entry it was started from, so
+ * restoring it later can never lend a newer entry's revision to older words. */
+export type StoredJournalDraft = JournalDraft & { base: string | null };
+
+/** Per login, person AND day — switching any of them must not resurrect the other's draft.
+ *  TWIN: Android `ui/JournalDraft.kt` / iOS `UI/JournalDraft.swift`, with `draftWorthRestoring`. */
+export function draftKey(userId: string, memberId: string, date: string): string {
+  return `journal-draft:${userId}:${memberId}:${date}`;
 }
 
 const sameSet = (a: string[], b: string[]): boolean =>
@@ -284,4 +289,29 @@ export function draftWorthRestoring(
     !sameSet(draft.tags, saved.tags) ||
     !sameSet(draft.conditions, saved.conditions)
   );
+}
+
+// --- a saved entry that is not the one the text started from -------------------------------
+// A save names the revision it replaces (`expected_updated_at`, null when no entry was saved);
+// the server refuses a stale one with 409 `journal_entry_conflict` and writes nothing. The editor
+// then keeps the typed text, shows the saved entry beside it and lets the person choose.
+
+/** TWIN (copy byte-identical): Android `ui/JournalDraft.kt` / iOS `UI/JournalDraft.swift`.
+ *  `refused` is also the server's message in `app/api/journal.py`. */
+export const JOURNAL_CONFLICT_COPY = {
+  refused: "This entry changed since you opened it. Nothing was replaced.",
+  changed: "A different entry is saved for this day. What you typed is still here.",
+  deleted: "The saved entry for this day was deleted. What you typed is still here.",
+  savedHeading: "Saved entry",
+  keepMine: "Keep mine",
+  useSaved: "Use the saved one",
+  discardMine: "Discard mine",
+  restored: "Restored what you were writing.",
+  discardDraft: "Discard draft",
+} as const;
+
+export function isJournalConflict(err: unknown): boolean {
+  const e = err as { status?: unknown; detail?: unknown; isApiResponse?: unknown } | null;
+  const d = e?.detail as { code?: unknown } | null | undefined;
+  return e?.status === 409 && e.isApiResponse === true && d?.code === "journal_entry_conflict";
 }

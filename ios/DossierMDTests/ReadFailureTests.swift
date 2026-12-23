@@ -51,6 +51,44 @@ final class ReadFailureTests: XCTestCase {
         XCTAssertEqual(readFailure(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "PRIVATE"))), ReadFailure(kind: .unavailable))
     }
 
+    /// A saved copy that does not open is said to be unreadable, never "nothing saved" and never an
+    /// empty list, after a failed attempt and while known offline alike. TWIN: Android ReadFailureTest.
+    func testASavedCopyThatCannotBeOpenedIsReportedAsUnreadable() async throws {
+        let unreadable = ReadFailure(kind: .savedCopy)
+        let copy = "Couldn't reach DossierMD, and the copy saved on this device can't be opened. Try again when you're online."
+        XCTAssertEqual(readFailureMessage(unreadable), copy)
+        XCTAssertEqual(friendlyError(SavedCopyUnreadableError()), copy)
+        XCTAssertTrue(OfflinePolicy.isUnreachable(SavedCopyUnreadableError()))
+        let api = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
+        RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}", headers: [:]) }
+
+        func failure() async -> ReadFailure? {
+            do { _ = try await api.notifications("f"); return nil } catch { return readFailure(error) }
+        }
+        XCTAssertFalse(vault.hasSnapshot("u", "f", VaultDatasets.NOTIFICATIONS))
+        let absent = await failure()
+        XCTAssertEqual(absent?.kind, .server, "no saved copy: the failed attempt's own answer")
+        for damage in ["bytes", "json"] {
+            vault.write("u", "f", VaultDatasets.NOTIFICATIONS, damage == "json" ? "not json" : "[]")
+            if damage == "bytes" {
+                try Data([2, 0]).write(to: directory.appendingPathComponent("u/f/\(VaultDatasets.NOTIFICATIONS).bin"))
+            }
+            XCTAssertTrue(vault.hasSnapshot("u", "f", VaultDatasets.NOTIFICATIONS))
+            await MainActor.run { OfflineState.shared.markOnline() }
+            // DossierMD's own answer is the cause; anything else was not reached.
+            RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}", headers: [:]) }
+            let answered = await failure()
+            XCTAssertEqual(answered?.kind, .server, damage)
+            await MainActor.run { OfflineState.shared.markOnline() }
+            RepoStubURLProtocol.respond { _ in .init(status: 502, contentType: "text/html", body: "proxy", headers: [:]) }
+            let attempted = await failure()
+            XCTAssertEqual(attempted, unreadable, damage)
+            await MainActor.run { OfflineState.shared.markOffline(nil) }
+            let offline = await failure()
+            XCTAssertEqual(offline, unreadable, damage)
+        }
+    }
+
     func testFullyReceivedMalformedJSONIsUnavailableWithoutAReference() async throws {
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         let reference = id

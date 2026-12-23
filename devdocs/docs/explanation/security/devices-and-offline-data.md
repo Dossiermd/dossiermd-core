@@ -28,6 +28,7 @@ differently.
 | Sign-in tokens | Android: app-private DataStore, excluded from OS backup and device transfer. iOS: Keychain, `AfterFirstUnlockThisDeviceOnly` | With an app lock on, the stored credential record (refresh token included) is sealed under a biometric-gated or PIN-derived key, and the access token is kept only in memory |
 | The offline vault (a snapshot of the family's recent data) | App-private files, excluded from OS backup (on Android also from device-to-device transfer) | AES-256-GCM under a device key, per file |
 | The offline queue (entries made without a signal) | A file in the vault | The same encryption as the vault |
+| Unsaved journal words | Files in the vault, one per person and day | The same encryption as the vault; the text of a private journal is also sealed with its author's journal key. Removed when the entry is saved or discarded, and whenever the vault is wiped |
 | Coming dose times (Android) | App-private DataStore, excluded from OS backup and device transfer | For the next 24 hours: times, dates, time zones, item ids and how many doses are left, with no names or amounts. Cleared on sign-out and when the app locks; if Android ended the app before it could lock, when the lock screen next opens |
 | Coming dose notifications (iOS) | The system's notification store, and the app's preferences for the times | For the next 7 days. The preferences hold times, dates, time zones, item ids and how many doses are left, with no names or amounts. The notification text names the person, and the medication only for the next 24 hours; with an app lock on it names neither. Cleared on sign-out |
 | Family keys (zero-standing-key families only) | Android: app-private preferences. iOS: Keychain | See [Family keys on the device](#family-keys-on-the-device) |
@@ -184,9 +185,10 @@ the queue replays. If someone else signs in, it is wiped. If the marker cannot b
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
 
-A password change whose answer was lost is not a refusal. Until the app has learned what became
-of the change, a refused refresh deletes nothing
-([ADR-0074](/adr/0074-recover-a-lost-password-change)).
+A password, two-factor or Secret Key change whose answer was lost is not a refusal. Until the app
+has learned what became of the change, a refused refresh deletes nothing
+([ADR-0074](/adr/0074-recover-a-lost-password-change),
+[ADR-0079](/adr/0079-recover-every-lost-credential-change)).
 
 After every successful live read of `/me`, the app also checks that the vault's family is still
 one of the person's memberships. If it is not, because the person left or the family was erased
@@ -236,7 +238,16 @@ Retry and a confirmed Discard, because the queue may be the only copy. An entry 
 in three replays while DossierMD accepts other entries is parked the same way
 ([`ReplayWorker.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/ReplayWorker.kt)).
 Offline edits and deletes are not supported. Apart from the journal, whose save replaces the
-whole day, only new entries are queued.
+whole day, only new entries are queued. A journal save names the version of the day it was written
+over ([`put_entry`](gh:app/services/journal.py)). If the day changed on another device meanwhile,
+DossierMD stores nothing and the phone holds the entry until the person chooses which one to keep.
+
+A queue the phone cannot read is never shown as empty. The phone says that the entries are kept, and
+signing out still warns that it deletes them. When the file or some entries are damaged for good, the
+phone offers to discard them after a confirmation, and every entry it can still read stays queued
+([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
+offers nothing while the phone is locked, while its key store does not answer, or when a newer
+version of the app wrote the file.
 
 ## Only DossierMD can end a session
 

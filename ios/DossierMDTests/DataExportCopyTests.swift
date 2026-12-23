@@ -20,6 +20,14 @@ func portabilityUsageStates() throws -> [UsageOut] {
         XCTAssertEqual(DataPortabilityCopy.json, "JSON includes people, relationships, medical records and document metadata, without original file bytes.")
         XCTAssertEqual(DataPortabilityCopy.fhir, "FHIR includes Patient resources and mapped medical records. It does not include the relationship graph, uploaded-document metadata or original file bytes.")
     }
+    /// Same words as web DataExportPage.test.tsx ↔ Android FileSavePathsTest.
+    func testTheUnlockPageShipsInTheApp() throws {
+        XCTAssertEqual(DataPortabilityCopy.unlockAction, "Save the unlock page")
+        XCTAssertEqual(DataPortabilityCopy.archiveReady(isProtected: true), "Archive ready — choose where to save or share it. It needs the unlock page to open, so save that page too.")
+        XCTAssertEqual(DataPortabilityCopy.archiveReady(isProtected: false), "Archive ready — choose where to save or share it.")
+        let page = try XCTUnwrap(Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html"))
+        XCTAssertTrue(try String(contentsOf: page, encoding: .utf8).contains("<title>Unlock a DossierMD archive</title>"))
+    }
     func testAllPlanStatesKeepTheSameCapturedActionsAndCancellation() async throws {
         for usage in try portabilityUsageStates() {
             XCTAssertFalse(usage.archive_import_enabled)

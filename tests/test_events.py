@@ -235,9 +235,12 @@ async def test_without_redis_admission_is_unavailable_and_spends_nothing(client,
 
 class FakeSubscriber:
     def __init__(self):
-        self.queue: asyncio.Queue[str] = asyncio.Queue()
+        self.queue: asyncio.Queue[str | None] = asyncio.Queue()
         self.registered: list[str] = []
         self.unregister = Mock(side_effect=self._unregister)
+
+    async def ready(self):
+        assert not self.registered  # subscribed before the stream opens
 
     def register(self, channels):
         self.registered = list(channels)
@@ -267,6 +270,7 @@ async def _open(monkeypatch, raw: str, headers: dict[str, str] | None = None):
     assert raw_headers["x-accel-buffering"] == "no"
     stream = response.body_iterator
     assert await anext(stream) == ": connected\n\n"
+    assert await anext(stream) == "event: ping\ndata: {}\n\n"
     return stream, subscriber
 
 
@@ -351,6 +355,14 @@ async def test_open_stream_ends_when_its_session_does(
         await stream.aclose()
 
 
+async def test_a_stream_that_may_have_missed_hints_ends(client, enforced, monkeypatch):
+    body = await _signed_in(client, "sse-gap@example.com")
+    stream, subscriber = await _open(monkeypatch, await _ticket(client, body["access_token"]))
+    subscriber.queue.put_nowait(None)  # the shared subscriber lost Redis and is back
+    await _ended(stream)
+    subscriber.unregister.assert_called_once()
+
+
 async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforced, monkeypatch):
     body = await _signed_in(client, "sse-alive@example.com")
     family = (await _me(client, body["access_token"]))["units"][0]["id"]
@@ -364,7 +376,7 @@ async def test_live_stream_forwards_hints_and_survives_heartbeats(client, enforc
         assert await anext(stream) == f"data: {_family_hint(family)}\n\n"
         clock["now"] = 21.0
         # Grant expiry alone never ends a live session's stream.
-        assert await asyncio.wait_for(anext(stream), timeout=1) == ": ping\n\n"
+        assert await asyncio.wait_for(anext(stream), timeout=1) == "event: ping\ndata: {}\n\n"
     finally:
         await stream.aclose()
 
@@ -516,7 +528,7 @@ async def test_each_forwarded_hint_and_heartbeat_uses_short_closed_sessions(
         opened.clear()
         closed.clear()
         clock["now"] = 21.0
-        assert await asyncio.wait_for(anext(stream), timeout=1) == ": ping\n\n"
+        assert await asyncio.wait_for(anext(stream), timeout=1) == "event: ping\ndata: {}\n\n"
         assert len(opened) == 2 and len(closed) == 2
     finally:
         await stream.aclose()

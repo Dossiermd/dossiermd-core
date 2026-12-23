@@ -1852,7 +1852,7 @@ private struct CycleReminderCard: View {
                 } else {
                     ForEach(reminders) { e in
                         HStack {
-                            Text("Daily\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " at \(fmtTime($0))" } ?? "") — “Log your cycle”")
+                            Text("Daily\(eventTimeLabel(e).map { " at \($0)" } ?? "") — “Log your cycle”")
                                 .font(.body)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Clear") { onClear(e) }
@@ -1882,6 +1882,7 @@ private struct CycleReminderCard: View {
                     event_type: "cycle",
                     scheduled_for: cycleTodayIso(),
                     scheduled_time: time.trimmingCharacters(in: .whitespaces),
+                    timezone: eventTimezone(time),
                     title: "Log your cycle",
                     recurrence_interval: 1,
                     recurrence_unit: "day",

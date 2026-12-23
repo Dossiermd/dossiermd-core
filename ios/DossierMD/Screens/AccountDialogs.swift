@@ -163,7 +163,7 @@ struct ChangePasswordDialog: View {
 /// nothing about the change; calling it "check your password" sent people back to a password, or a
 /// recovery phrase, the server had already retired. Only DossierMD's own 4xx refuses up front.
 func outcomeUnknown(_ error: Error) -> Bool {
-    if error is PasswordNotChanged || authRetry(error) != nil { return false }
+    if error is ChangeNotSaved || authRetry(error) != nil { return false }
     guard let api = error as? ApiError, (400..<500).contains(api.status) else { return true }
     return OfflinePolicy.isUnreachable(api)
 }
@@ -177,7 +177,7 @@ let PASSWORD_CHANGED_SIGN_IN_AGAIN = "Your password was changed. Sign in again w
 /// What a failed password change says. "Check your current one" only when
 /// DossierMD refused the change; a lost answer may have changed the password.
 func changePasswordFailureMessage(_ error: Error) -> String {
-    if error is PasswordNotChanged { return passwordNotChangedMessage }
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if let refusal = error as? OpaqueAccount.Refusal { return refusal.message }
     if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
     if let factor = reauthFactorMessage(error) { return factor }
@@ -342,8 +342,9 @@ struct VerifyEmailDialog: View {
 /// new address. Both old + new addresses are emailed by the server.
 struct ChangeEmailDialog: View {
     let repo: DossierMDRepository
-    /// Entries not yet sent: a change signs out, which deletes them, so the dialog warns first.
-    let queuedCount: Int
+    /// Entries not yet sent: a change signs out, which deletes them, so the dialog warns first
+    /// (`MainViewModel.signOutQueueLine`).
+    let unsentWarning: String?
     let onChanged: () -> Void
     let onDismiss: () -> Void
     var enabled: Bool = true
@@ -365,14 +366,14 @@ struct ChangeEmailDialog: View {
     @State private var factorCode = ""
 
     init(
-        repo: DossierMDRepository, queuedCount: Int, onChanged: @escaping () -> Void,
+        repo: DossierMDRepository, unsentWarning: String?, onChanged: @escaping () -> Void,
         onDismiss: @escaping () -> Void, pendingEmail: String? = nil, enabled: Bool = true,
         onIssued: @escaping () -> Void = {}, familyId: String? = nil, me: Me? = nil
     ) {
         self.repo = repo
         self.familyId = familyId
         self.me = me
-        self.queuedCount = queuedCount
+        self.unsentWarning = unsentWarning
         self.onChanged = onChanged
         self.onDismiss = onDismiss
         self.enabled = enabled
@@ -393,8 +394,8 @@ struct ChangeEmailDialog: View {
                             "new addresses are emailed to confirm."
                         )
                         if let pending {
-                            if let warning = signOutConfirmCopy(count: queuedCount) {
-                                ErrorText(warning)
+                            if let unsentWarning {
+                                ErrorText(unsentWarning)
                             }
                             EmailCodeField(
                                 repo: repo, email: pending, enabled: enabled, changingEmail: true,
@@ -410,8 +411,8 @@ struct ChangeEmailDialog: View {
                                 .textContentType(.oneTimeCode)
                             ReauthPasskeyNote(reauth: reauth)
                             SigninCodeEntry(repo: repo, state: ownerCode, disabled: busy)
-                            if let warning = signOutConfirmCopy(count: queuedCount) {
-                                ErrorText(warning)
+                            if let unsentWarning {
+                                ErrorText(unsentWarning)
                             }
                             AuthRetryNotice(state: retries, action: "email")
                             if !retries.showsRetry("email"), let error { ErrorText(error) }

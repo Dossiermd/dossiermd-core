@@ -29,10 +29,8 @@ import SwiftUI
             group: "people", endpoint: "/events", response: event,
             prepare: [.tap("Add event")], fill: [.text("Title", "Fixture appointment")], submit: "Save",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
-        // The relationship rides the same POST /members (the manifest's onboarding relationship
-        // site forwards to this sender), so one rendered case covers both ids.
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1",
-                   "ios:ios/DossierMD/Screens/Onboarding.swift:save:createRelationship:1"],
+        // The relationship rides the same POST /members.
+        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
             // Setup records each finished step on the account.
             followingPatches: ["/me": Context.me],
@@ -48,6 +46,18 @@ import SwiftUI
             successLabel: "Log a measurement",
             view: { onboarding($0) }),
     ] }
+
+    /// The record step's Medication type: a real medication, sent by the medication step's own form. Not in
+    /// `specs`, which holds one case per registered sender, and that sender has its own.
+    static var onboardingRecordMedication: Spec {
+        Spec(ids: ["ios/onboarding-record-medication"],
+            group: "people", endpoint: "/supplements", response: supplement,
+            followingPatches: ["/me": Context.me],
+            prepare: [.tap("Next"), .tap("Skip step"), .tap("Medication")],
+            fill: [.text("Medication", "Fixture medicine")], submit: "Add medication",
+            successLabel: "Log a measurement",
+            view: { onboarding($0) })
+    }
 
     private struct ViewModelHost: View {
         @ObservedObject var vm: MainViewModel
@@ -187,7 +197,7 @@ import SwiftUI
             // A resolved episode (the default status) needs how long it lasted before Save.
             prepare: [.tap("Log episode")], fill: [.text("How long (hours)", "2"), .text("Notes (optional)", "Fixture headache · café")], submit: "Save",
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2"],
+        Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
             fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
             view: { c in

@@ -44,6 +44,10 @@ object VaultCodec {
     fun aad(userId: String, familyId: String, dataset: String): ByteArray =
         "offline:$userId:$familyId:$dataset".toByteArray(Charsets.UTF_8)
 
+    /** Whether [blob] was framed by a newer build than one that knows [known]: not damaged, so never
+     *  offered for deletion ([OfflineQueue.discardUnreadable]). */
+    internal fun isNewer(blob: ByteArray, known: Byte): Boolean = blob.isNotEmpty() && blob[0] > known
+
     /** Seal [plaintext] under the vault data key [key], bound to [aad]. Returns `2 || nonce || ct`. */
     fun seal(key: SecretKey, plaintext: ByteArray, aad: ByteArray): ByteArray =
         sealWith(VERSION, key, plaintext, aad)

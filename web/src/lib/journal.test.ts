@@ -215,9 +215,9 @@ describe("journal drafts", () => {
   });
 
   it("keys a draft per person AND per day", () => {
-    expect(draftKey("m1", "2026-08-24")).toBe("journal-draft:m1:2026-08-24");
-    expect(draftKey("m1", "2026-08-24")).not.toBe(draftKey("m2", "2026-08-24"));
-    expect(draftKey("m1", "2026-08-24")).not.toBe(draftKey("m1", "2026-08-25"));
+    expect(draftKey("u1", "m1", "2026-08-24")).toBe("journal-draft:u1:m1:2026-08-24");
+    expect(draftKey("u1", "m1", "2026-08-24")).not.toBe(draftKey("u1", "m2", "2026-08-24"));
+    expect(draftKey("u1", "m1", "2026-08-24")).not.toBe(draftKey("u1", "m1", "2026-08-25"));
   });
 
   it("does not offer an empty or whitespace-only draft", () => {

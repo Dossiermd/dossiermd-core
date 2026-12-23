@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function renderPage(seed?: (client: QueryClient) => void, view?: "strength") {
+function renderPage(seed?: (client: QueryClient) => void, view?: "strength", readings?: object[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["members", "f1"], [{ id: "m1", user_id: "u1", display_name: "Alice" }]);
   for (const day of ["2026-06-20", "2026-06-21", "2026-06-22"]) {
@@ -39,7 +39,7 @@ function renderPage(seed?: (client: QueryClient) => void, view?: "strength") {
   seed?.(client);
   client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], {});
   // The wearables card reads its own account-zone week window, so answer the fetch.
-  vi.spyOn(api, "listMeasurements").mockResolvedValue([{ id: "reading", member_id: "m1", metric_type: "steps", value: 5000, measured_at: "2026-06-22T23:30:00Z", source: "device" }] as never);
+  vi.spyOn(api, "listMeasurements").mockResolvedValue((readings ?? [{ id: "reading", member_id: "m1", metric_type: "steps", value: 5000, measured_at: "2026-06-22T23:30:00Z", source: "device" }]) as never);
   render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><ExercisePage view={view} /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
 }
 
@@ -53,6 +53,18 @@ it("formats the complete last-sync instant while keeping workout civil dates sta
   expect(screen.getByLabelText("Jump to date").getAttribute("aria-description")).toBe("06/22/2026");
 });
 
+it("counts one source per day in the weekly wearable totals", async () => {
+  const row = (id: string, day: string, value: number, extra: object) =>
+    ({ id, member_id: "m1", metric_type: "steps", unit: "steps", value, canonical_value: value, canonical_unit: "steps", canonical_status: "ready", canonical_version: 1, measured_at: `${day}T08:00:00Z`, ...extra });
+  const phone = { source: "health_app", source_app: null };
+  const ring = { source: "device", source_app: "Oura" };
+  renderPage(undefined, undefined, [
+    row("phone-mon", "2026-06-22", 9000, phone), row("ring-mon", "2026-06-22", 8000, ring),
+  ]);
+  fireEvent.click(screen.getByRole("tab", { name: "Cardio" }));
+  expect(await screen.findByText("8,000")).toBeTruthy();
+  expect(screen.queryByText("17,000")).toBeNull();
+});
 
 it("uses the canonical mounted date picker without changing ISO selection or navigation", () => {
   renderPage();

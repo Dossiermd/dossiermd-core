@@ -3,8 +3,8 @@ import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/li
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { RESUME_KEY } from "./onboardingResume";
-import { browserCredentials, BrowserSessionError, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
-import { authResponseRetry, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
+import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
+import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
 import { markOffline, markOnline } from "@/lib/offlineState";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { markUpgradeRequired } from "@/lib/clientUpgrade";
@@ -127,6 +127,7 @@ import type {
   Me,
   UnitUsage,
   Measurement,
+  MeasurementIndex,
   MeasurementDailyResponse,
   MeasurementOutlier,
   MetricBounds,
@@ -247,7 +248,8 @@ export const LOCAL_PHI_CLEARED_EVENT = "dm-local-phi-cleared";
 /** Broadcast on `window` when [clearTokens] ends a session that existed — separate from
  *  [LOCAL_PHI_CLEARED_EVENT], which fires on every PHI clear including a sign-IN. A request-level
  *  rejection clears the tokens but nothing else, so without this the app kept `user` set and
- *  looked signed in while every save failed with "missing bearer token", losing what was typed. */
+ *  looked signed in while every save failed with "missing bearer token", losing what was typed.
+ *  `detail` is true when a workout in progress was among the data just cleared. */
 export const SESSION_ENDED_EVENT = "dm-session-ended";
 
 /** Non-sensitive, process-local identity for the browser session. It advances only when a
@@ -273,7 +275,7 @@ export function sessionIdentity(): number {
 const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, RESUME_KEY, "mm_share_recipients", VAULT_RELOAD_SESSION_KEY, OPAQUE_SESSION_KEY, "mm-active-unit"];
 
 /** The same rule for keys whose SUFFIX varies, matched by prefix: the journal editor's
- *  unsaved-draft rescue writes one `journal-draft:<memberId>:<date>` per person and day
+ *  unsaved-draft rescue writes one `journal-draft:<userId>:<memberId>:<date>` per login, person and day
  *  (`lib/journal.ts` `draftKey`), each holding the diary prose, the mood score, the factor tags
  *  and the linked condition record ids. */
 // `mm-regimen-overlay:` (lib/prefs.ts REGIMEN_OVERLAY_PREFIX) keys carry a person id and a charted
@@ -412,12 +414,14 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   clearPendingUploads();
   // The previous account's measurement display units go too, before the next /me installs its own.
   setUserMeasurementPrefs(null, null);
+  let workoutCleared = false;
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
       const storage = window[name];
       const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(
         (k): k is string => k !== null && (LOCAL_PHI_KEYS.includes(k) || LOCAL_PHI_PREFIXES.some((p) => k.startsWith(p))),
       );
+      workoutCleared ||= keys.includes(WORKOUT_DRAFT_KEY);
       for (const key of keys) { try { storage.removeItem(key); } catch { /* mounted cleanup still runs */ } }
     } catch { /* blocked storage must not bypass mounted cleanup */ }
   }
@@ -425,7 +429,7 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   if ((event as CustomEvent<boolean>).detail) {
     // A sign-in in place keeps an opened link (gift, invite); ending the session drops it.
     dropCapability();
-    window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT, { detail: workoutCleared }));
   }
 }
 window.addEventListener(BROWSER_BOUNDARY_EVENT, clearLocalPHIForSessionBoundary);
@@ -1224,22 +1228,6 @@ function accessSecondsLeft(owner: BrowserOwner): number | null {
  *  session. Refresh first when less than this is left (access lives at most 15 minutes). */
 export const CHANGE_ACCESS_MARGIN_S = 60;
 
-/** Swap the active session when a credential-changing route returns `tokens`. */
-export async function applyCredentialTokens(tokens: unknown): Promise<void> {
-  if (!tokens || typeof tokens !== "object") return;
-  const rec = tokens as Record<string, unknown>;
-  if (rec.transport === "browser" && typeof rec.access_token === "string") {
-    await browserSession.credentialChange(async () => tokens, (t) => t);
-    return;
-  }
-  if (typeof rec.access_token === "string" && rec.access_token) {
-    const snap = browserSession.snapshot();
-    if (snap) {
-      snap.access_token = rec.access_token;
-    }
-  }
-}
-
 /** Renew an access token about to run out before a credential change holds the lock. */
 async function freshAccessForChange(): Promise<void> {
   const owner = currentOwner();
@@ -1253,21 +1241,20 @@ async function freshAccessForChange(): Promise<void> {
   }
 }
 
-/** Enter the credential-change lock on a fresh access token. */
-async function credentialChangeOnFreshAccess<T>(
-  send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>,
-  session?: (result: T) => unknown,
-): Promise<T> {
+/** Send a session-replacing change on a fresh access token. The coordinator settles a lost
+ *  answer: `undefined` means the change was saved and only its answer is gone. */
+async function changeOnFreshAccess<T>(
+  path: string, body: Record<string, unknown>, notSaved: string, session: (result: T) => unknown, timeoutMs?: number,
+): Promise<T | undefined> {
   await freshAccessForChange();
-  return browserSession.credentialChange(send, session);
+  return browserSession.recoverableChange((owner, signal, change_id) => {
+    const opts: RequestOptions = { method: "POST", body: { ...body, change_id }, retry: false, signal, headers: replacementHeaders(owner.epoch) };
+    return timeoutMs === undefined ? request<T>(path, opts) : requestWithin<T>(path, opts, timeoutMs);
+  }, notSaved, session);
 }
 
-/** The same for a password change, whose lost answer the coordinator settles. */
-async function passwordChangeOnFreshAccess(path: string, body: Record<string, unknown>): Promise<void> {
-  await freshAccessForChange();
-  await browserSession.passwordChange((owner, signal, change_id) => request<Schemas["BrowserSessionOut"]>(path, {
-    method: "POST", body: { ...body, change_id }, retry: false, signal, headers: replacementHeaders(owner.epoch),
-  }));
+async function changePasswordOnFreshAccess(path: string, body: Record<string, unknown>): Promise<void> {
+  await changeOnFreshAccess<Schemas["BrowserSessionOut"]>(path, body, PASSWORD_NOT_CHANGED, (r) => r);
 }
 
 /** One budget across the original request, shared refresh, retry and response body. Expiring
@@ -1556,15 +1543,13 @@ export const api = {
       { method: "POST", body, auth: false, read: true },
     ),
   vaultKeys: () => request<Schemas["VaultKeysOut"]>("/auth/vault-keys"),
-  setStrictTno: async (body: Schemas["StrictTnoIn"]) => {
-    const out = await requestWithin<Schemas["StrictTnoOut"]>(
-      "/auth/strict-tno",
-      { method: "POST", body },
-      FORM_WRITE_TIMEOUT_MS,
-    );
-    // The one place a strict-mode answer's replacement session is applied.
-    if (out?.tokens) await applyCredentialTokens(out.tokens);
-    return out;
+  // The strict-mode switch and the proof steps keep the session.
+  setStrictTno: (body: Omit<Schemas["StrictTnoIn"], "opaque_record" | "change_id">) =>
+    requestWithin<Schemas["StrictTnoOut"]>("/auth/strict-tno", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
+  // A new login record replaces it. Resolves once the change is known to be saved, also when its
+  // answer was lost.
+  activateSecretKey: async (body: Schemas["StrictTnoIn"] & { opaque_record: string }): Promise<void> => {
+    await changeOnFreshAccess<Schemas["StrictTnoOut"]>("/auth/strict-tno", body, CHANGE_NOT_SAVED, (r) => r?.tokens, FORM_WRITE_TIMEOUT_MS);
   },
   recoveryEscrowStart: (body: Schemas["RecoveryEscrowStartIn"]) =>
     request<Schemas["RecoveryEscrowStartOut"]>("/auth/recovery-escrow/start", {
@@ -1600,7 +1585,7 @@ export const api = {
     request<Schemas["OpaqueChangePasswordStartOut"]>("/auth/opaque/change-password/start", { method: "POST", body, retry: false, read: true }),
   // Replaces the session like /auth/change-password: published through the ONE credential-change lock.
   opaqueChangePasswordFinish: (body: Schemas["OpaqueChangePasswordFinishIn"]) =>
-    passwordChangeOnFreshAccess("/auth/opaque/change-password/finish", body),
+    changePasswordOnFreshAccess("/auth/opaque/change-password/finish", body),
   opaqueResetStart: (body: Schemas["OpaqueResetStartIn"]) =>
     request<Schemas["OpaqueResetStartOut"]>("/auth/opaque/reset/start", { method: "POST", body, auth: false, retry: false, read: true }),
   opaqueResetFinish: (body: Schemas["OpaqueResetFinishIn"]) =>
@@ -1860,23 +1845,21 @@ export const api = {
   twofaSetup: (body: Schemas["TwoFASetupRequest"]) =>
     requestWithin<{ secret: string; uri: string }>("/auth/2fa/setup", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
   // Enable and disable replace the session: the answer's nested `session` publishes through the
-  // ONE credential-change lock before the envelope (codes, generation) returns. A lost or
-  // session-less answer is outcome-unknown and is never retried. TWIN: Android
-  // DossierMDRepository.twofaEnable ↔ iOS DossierMDRepository.twofaEnable.
+  // ONE credential-change lock before the envelope (codes, generation) returns. The change is
+  // never retried; after a lost answer the next refresh settles it. `null`: it was saved, but
+  // the codes are gone. TWIN: Android DossierMDRepository.twofaEnable ↔ iOS
+  // DossierMDRepository.twofaEnable.
   // The nested session is published, then stripped: nothing else may keep session authority.
-  twofaEnable: async (body: Schemas["TwoFAEnableRequest"]): Promise<Omit<Schemas["TwoFAEnableResponse"], "session">> => {
-    const out = await credentialChangeOnFreshAccess((owner, signal) => requestWithin<Schemas["TwoFAEnableResponse"]>("/auth/2fa/enable", {
-      method: "POST", body, retry: false, signal, headers: replacementHeaders(owner.epoch),
-    }, FORM_WRITE_TIMEOUT_MS), (r) => r.session);
+  twofaEnable: async (body: Schemas["TwoFAEnableRequest"]): Promise<Omit<Schemas["TwoFAEnableResponse"], "session"> | null> => {
+    const out = await changeOnFreshAccess<Schemas["TwoFAEnableResponse"]>("/auth/2fa/enable", body, CHANGE_NOT_SAVED, (r) => r.session, FORM_WRITE_TIMEOUT_MS);
+    if (!out) return null;
     const { session: _published, ...envelope } = out;
     return envelope;
   },
   twofaAcknowledge: (body: Schemas["TwoFARecoveryAcknowledgeRequest"]) =>
     requestWithin<void>("/auth/2fa/recovery/acknowledge", { method: "POST", body, retry: false }, FORM_WRITE_TIMEOUT_MS),
   twofaDisable: async (code: string, proof: Omit<Schemas["TwoFACodeRequest"], "code">) => {
-    await credentialChangeOnFreshAccess((owner, signal) => requestWithin<Schemas["TwoFADisableResponse"] | undefined>("/auth/2fa/disable", {
-      method: "POST", body: { code, ...proof }, retry: false, signal, headers: replacementHeaders(owner.epoch),
-    }, FORM_WRITE_TIMEOUT_MS), (r) => r?.session);
+    await changeOnFreshAccess<Schemas["TwoFADisableResponse"] | undefined>("/auth/2fa/disable", { code, ...proof }, CHANGE_NOT_SAVED, (r) => r?.session, FORM_WRITE_TIMEOUT_MS);
   },
   twofaVerify: (challenge: string, code: string, proof?: Pick<Schemas["TwoFAVerifyRequest"], "preauth_nonce" | "attempt_grant">) =>
     request<TokenPair>("/auth/2fa/verify", {
@@ -1886,7 +1869,7 @@ export const api = {
       read: true,
     }),
   changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) =>
-    passwordChangeOnFreshAccess("/auth/change-password", { current_password, new_password, ...proof }),
+    changePasswordOnFreshAccess("/auth/change-password", { current_password, new_password, ...proof }),
   verifySignup: (email: string, code: string, password: string) =>
     request<RegisterResponse>("/auth/register/verify", {
       method: "POST",
@@ -2551,8 +2534,9 @@ export const api = {
     if (params?.start) q.set("start", params.start);
     if (params?.end) q.set("end", params.end);
     if (params?.limit != null) q.set("limit", String(params.limit));
-    const qs = q.toString();
-    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events${qs ? `?${qs}` : ""}`);
+    // The zone a reminder's time is read in when neither it nor the account names one.
+    q.set("viewer_tz", effectiveTimeZone());
+    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events?${q}`);
   },
   createEvent: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events`, {
@@ -2623,6 +2607,11 @@ export const api = {
     const qs = q.toString();
     return request<Measurement[]>(`/families/${seg(familyId)}/measurements${qs ? `?${qs}` : ""}`);
   },
+  /** What names a person's series over the last 90 days: `complete` says `readings` is the whole
+   *  window, otherwise it holds each series' first and newest readings (and the body readings that
+   *  need review). Never draw a line from, or count, an incomplete one. */
+  getMeasurementIndex: (familyId: string, memberId: string) =>
+    request<MeasurementIndex>(`/families/${seg(familyId)}/measurements/index?member_id=${encodeURIComponent(memberId)}`),
   /** The newest reading of each series, one decrypt per series: a tile's headline, which a
    *  bucket can never supply. */
   listLatestMeasurements: (familyId: string, params: { member_id: string; active_days: number }) =>
@@ -2793,6 +2782,7 @@ export const api = {
       mood: number | null;
       tags: string[];
       record_ids: string[];
+      expected_updated_at: string | null;
     },
     opts?: CreateOptions & { sealAuthorUserId?: string | null; entryId?: string | null },
   ) => {
@@ -3826,7 +3816,8 @@ export const api = {
     fd.append("document_type", input.document_type);
     if (input.document_date) fd.append("document_date", input.document_date);
     if (input.display_name) fd.append("display_name", input.display_name);
-    fd.append("exclude_from_processing", String(input.exclude_from_processing ?? false));
+    // Omitted, the server applies the family's "Private by default".
+    if (input.exclude_from_processing !== undefined) fd.append("exclude_from_processing", String(input.exclude_from_processing));
     if (input.password) fd.append("password", input.password);
     // A .zip is unpacked server-side, so this returns one document per file.
     return request<DocumentMeta[]>(`/families/${seg(familyId)}/documents`, {
@@ -3884,7 +3875,8 @@ export const api = {
     fd.append("name", input.name);
     fd.append("document_type", input.document_type ?? "imaging");
     if (input.collection_date) fd.append("collection_date", input.collection_date);
-    fd.append("exclude_from_processing", String(input.exclude_from_processing ?? false));
+    // Omitted, the server applies the family's "Private by default".
+    if (input.exclude_from_processing !== undefined) fd.append("exclude_from_processing", String(input.exclude_from_processing));
     return request<DocumentCollectionDetail>(`/families/${seg(familyId)}/collections`, {
       method: "POST",
       body: fd,
@@ -4421,7 +4413,7 @@ export const api = {
   ) => {
     // One at a time: two dictated notes for the same day must each see the other's text.
     const actions: Schemas["VoiceApplyRequest"][] = [];
-    const sealedDays = new Map<string, { text: string; entryId: string | null }>();
+    const sealedDays = new Map<string, SealedDay>();
     for (const action of body.actions) {
       actions.push(await sealVoiceJournalAction(familyId, action, opts, sealedDays));
     }
@@ -4457,6 +4449,9 @@ export interface VoiceJournalSeal {
   sealMemberId?: string | null;
 }
 
+/** A day a dictated note is added to: its text so far, and the saved entry it was built on. */
+type SealedDay = { text: string; entryId: string | null; revision: string | null };
+
 /** The calendar day the server files a voice journal action under (`_apply_one`: the confirmed
  *  instant in the request's zone). The sealed prose is bound to that day. */
 function voiceJournalDay(occurredAt: string, tz: string): string {
@@ -4477,7 +4472,7 @@ async function sealVoiceJournalAction(
   familyId: string,
   action: Schemas["VoiceApplyRequest"],
   seal: VoiceJournalSeal | undefined,
-  sealedDays: Map<string, { text: string; entryId: string | null }>,
+  sealedDays: Map<string, SealedDay>,
 ): Promise<Schemas["VoiceApplyRequest"]> {
   if (action.kind !== "journal") return action;
   const spoken = (action.journal_text ?? "").trim();
@@ -4506,7 +4501,7 @@ async function sealVoiceJournalAction(
       .find((entry) => entry.entry_date === day);
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
-    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null };
+    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null, revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
@@ -4515,12 +4510,14 @@ async function sealVoiceJournalAction(
     familyId,
     entryId: before.entryId,
   });
-  sealedDays.set(dayKey, { text: whole, entryId: before.entryId });
+  sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,
     occurred_at: occurredAt,
     tz,
     encrypted_text: sealed,
+    // The sealed text replaces the day's prose, so the server checks it against the entry read here.
+    journal_expected_updated_at: before.revision,
   };
   delete wire.journal_text;
   return wire;

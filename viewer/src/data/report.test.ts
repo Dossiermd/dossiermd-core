@@ -554,6 +554,21 @@ describe("report-scoped measurement summaries", () => {
       .measurement_summaries).toEqual([]);
   });
 
+  it("never stages a child's blood pressure as an adult's", () => {
+    const glucose = clinicalPolicyMetadata(MAYA).resolved_measurement_ranges;
+    const bp = [120, 126, 132, 138, 144].map((value, i) => ({ ...clinicalArchiveRows(MAYA)[i], metric_type: "blood_pressure" as const,
+      unit: "mmHg", value, value2: 84, canonical_value: value, canonical_value2: 84, canonical_unit: "mmHg" }));
+    const report = glucose.report.map((s) => ({ ...s, metric_type: "blood_pressure" as const, unit: "mmHg", policy: { ...s.policy,
+      consensus_bands: {}, resolved_range: { ...s.policy.resolved_range, unit: "mmHg" } } }));
+    const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
+    const share = (birth_year: number) => buildReport({ members: [{ ...maya, birth_date: null, birth_year }], measurements: bp }, {
+      archive: archiveWith({ ...clinicalPolicyMetadata(MAYA), resolved_measurement_ranges: { ...glucose, report } }),
+      memberId: MAYA, sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
+    }).measurement_summaries!.map((s) => s.bp_below_stage1);
+    expect(share(1986)).toEqual([{ numerator: 0, denominator: 5, percentage: 0 }]);
+    expect(share(2018)).toEqual([null]);
+  });
+
   it("summarises the same series separately for two people", () => {
     const meta = clinicalPolicyMetadata(MAYA);
     const theo = clinicalPolicyMetadata(THEO).resolved_measurement_ranges;

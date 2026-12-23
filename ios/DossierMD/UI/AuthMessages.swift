@@ -58,9 +58,14 @@ let EXPORT_ORDERED_NOTICE = "If you didn't expect this, change your password and
 let RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 let RECOVERY_FINISH = "Finish"
 let RECOVERY_REPLACED = "These recovery codes were replaced. Get new recovery codes to see the ones that work."
+let RECOVERY_NOT_SHOWN = "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work."
 let RECOVERY_ACK_RETRY = "We couldn't record that you saved these codes. They still work. Press Finish again."
 let RECOVERY_REISSUE_WARNING = "New codes replace all earlier recovery codes."
 let RECOVERY_GET_NEW = "Get new recovery codes"
+// A factor or Secret Key change whose answer was lost (DossierMDRepository.sendChange).
+let CHANGE_NOT_SAVED = "The change wasn't saved. Check your connection and try again."
+let SECRET_KEY_UNCONFIRMED = "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in."
+let SECRET_KEY_SAVED = "I've saved this key"
 
 let RECOVERY_HOLD_TITLE = "An account recovery is waiting"
 

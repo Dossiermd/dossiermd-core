@@ -2951,6 +2951,16 @@
     "classification": "D"
   },
   {
+    "path": "app/services/measurement_index.py",
+    "function": "measurement_index",
+    "action": "AuditAction.measurement_read",
+    "arguments": {
+      "reason": "f\"read the measurement index ({len(readings)} readings)\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
     "path": "app/services/measurement_summary.py",
     "function": "summarise_series",
     "action": "AuditAction.measurement_read",

@@ -879,8 +879,7 @@ final class QuickLogCaptureTests: XCTestCase {
     }
 
     /// `saveJournalEntry` captures a WHOLE-DAY REPLACE offline. A screen may call it only behind the
-    /// read gate (Android `journalSaveEnabled`): Save needs a successful read of the day,
-    /// or a capture of that day already queued. Without it, an editor that opened blank because the
+    /// read gate (Android `journalSaveEnabled`): Save needs a successful read of the day. Without it, an editor that opened blank because the
     /// read failed captures the user's one new line, and the replay deletes the entry the server held
     /// for that day. Checked against the app sources when the repo is on disk (a simulator run).
     func testTheJournalWrapperIsOnlyUsedBehindTheReadGate() {

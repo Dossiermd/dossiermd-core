@@ -3286,6 +3286,7 @@ async def _enforced_factor_replacement(
     *,
     kind: Literal["twofa_enable", "twofa_disable", "twofa_recovery_reissue"],
     apply: Callable[[User], list[str] | None],
+    change_id: str | None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, list[str] | None, uuid.UUID | None]:
     """Enforce factor change: KMS/password/factor checks ran before any lock. Then this
     tab's context → the account; recheck the caller's session and spend the factor proof
@@ -3303,6 +3304,9 @@ async def _enforced_factor_replacement(
             session, current.user_id, token_version=current.token_version
         )
         await recheck_current_session(session, current)
+        await core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=change_id
+        )
         link_epoch = auth_links.auth_credential_epoch(user)
         await recheck_owner_session(session, current, proof)
         now = datetime.now(UTC)
@@ -3333,7 +3337,14 @@ async def _enforced_factor_replacement(
             else None
         )
         out, _ = await _issue_session(
-            session, request, response, user=user, context=context, device=device
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=change_id,
         )
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
     await _deliver_factor_notice(session, redis, notice_id)
@@ -3405,6 +3416,7 @@ async def twofa_enable(
             proof,
             kind="twofa_enable" if initial else "twofa_recovery_reissue",
             apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response,
@@ -3549,7 +3561,15 @@ async def twofa_disable(
 
     if _enforced():
         out, _, _ = await _enforced_factor_replacement(
-            session, redis, request, response, current, proof, kind="twofa_disable", apply=apply
+            session,
+            redis,
+            request,
+            response,
+            current,
+            proof,
+            kind="twofa_disable",
+            apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response, TwoFADisableResponse(session=out), status_code=status.HTTP_200_OK

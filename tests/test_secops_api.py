@@ -29,7 +29,6 @@ from app.models.secops import SecopsAlert, SecopsBlock, SecopsEvent, SecopsMute
 from app.models.user import User
 from app.services import cost_admission
 from app.services.erasure.cut import new_request
-from app.services.ratelimit import limiter_registry
 from app.services.secops import (
     SignalKind,
     blocks,
@@ -43,6 +42,7 @@ from app.services.secops import (
 from app.services.secops import response as secops_response
 from app.services.secops.constants import ALERT_ENTITY_CLEAR_DAYS
 from app.services.secops.rules import RULE_BY_ID
+from scripts.limiter_policy import limiter_registry
 from tests.account_acceptance import valid_acceptance
 from tests.edition import hosted
 from tests.operator_cases import operator_bearer, password_hash, step_up_receipt, with_step_up

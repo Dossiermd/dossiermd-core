@@ -52,9 +52,9 @@ features](enable-ai-features.md#turn-the-ai-features-off).
 
 ## Database connections
 
-Each API process opens up to 20 database connections (a pool of 10 plus 10 overflow), and the
-worker up to 10. With the default two API processes, that is 50, under PostgreSQL's default limit
-of 100. Each extra API process adds 20. If you raise `DM_API_WORKERS` past four, raise
+Each API process opens up to 21 database connections (a pool of 10, 10 overflow, and one for
+storing files), and the worker up to 11. With the default two API processes, that is 53, under
+PostgreSQL's default limit of 100. Each extra API process adds 21. If you raise `DM_API_WORKERS` past four, raise
 PostgreSQL's `max_connections` too.
 
 ## CPU

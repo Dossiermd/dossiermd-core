@@ -143,6 +143,7 @@ or address.
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
 
 ### Health data
 
@@ -159,6 +160,7 @@ or address.
 | 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) (the stored value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read)) | 2026-10-19 |
 | 0051 | [Reference ranges belong to the person](/adr/0051-reference-ranges-belong-to-the-person) | 2026-11-06 |
 | 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) | 2026-11-17 |
+| 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 
 ### Backup, export and erasure
@@ -271,5 +273,7 @@ or address.
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
+| 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
 | 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |

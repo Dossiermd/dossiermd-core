@@ -11,7 +11,8 @@ Eliminates standing vault unwrap authority in background workers (`malware-scan`
 
 2. **Least-Privilege `VaultBundleTicket` (`doc-parse`, `explain_record`, etc., 30m TTL):**
    Strips `dk_private = None` and `priv_vault_private_seed = None` for every AI/parse/share/RAG
-   worker job (`allow_private=True` is permitted ONLY for `purpose="export"` portable archives).
+   worker job (`allow_private=True` is permitted ONLY for `_PRIVATE_PURPOSES`:
+   portable archives and a change of the family's keys).
    Tickets enforce a strict TTL, bounded retry count (`max_opens=3`), and explicit nonce burn
    on completion (`burn_worker_ticket`) so replayed queue payloads fail closed.
 """
@@ -529,6 +530,13 @@ def open_file_dek_ticket(
     )
 
 
+#: The jobs whose ticket may carry the private slot: an archive holds private entries, and a key
+#: change re-encrypts them (one ticket for the keys in use, one for the new ones).
+KEY_CHANGE_OLD = "key_change_old"
+KEY_CHANGE_NEW = "key_change_new"
+_PRIVATE_PURPOSES = frozenset({"export", KEY_CHANGE_OLD, KEY_CHANGE_NEW})
+
+
 def seal_vault_ticket(
     bundle: VaultKeyBundle,
     *,
@@ -541,10 +549,10 @@ def seal_vault_ticket(
     """Seal a scoped ``VaultKeyBundle`` for a background worker job.
 
     Enforces least-privilege by stripping ``dk_private`` and ``priv_vault_private_seed``
-    unless ``allow_private=True`` AND ``purpose == 'export'``.
+    unless ``allow_private=True`` AND the purpose is in ``_PRIVATE_PURPOSES``.
     """
-    if allow_private and purpose != "export":
-        raise ValueError("allow_private is restricted exclusively to export jobs")
+    if allow_private and purpose not in _PRIVATE_PURPOSES:
+        raise ValueError("allow_private is restricted to exports and key changes")
     ts = int(time.time()) if now is None else now
     expires_at = ts + ttl_seconds
     ticket_id = uuid.uuid4()
@@ -647,8 +655,8 @@ def open_vault_ticket(
         raise WorkerTicketError("vault ticket family mismatch")
     if flags & ~0x07:
         raise WorkerTicketError("unsupported vault ticket flags")
-    if (flags & 0x05) and expected_purpose != "export":
-        raise WorkerTicketError("private keys restricted to export")
+    if (flags & 0x05) and expected_purpose not in _PRIVATE_PURPOSES:
+        raise WorkerTicketError("private keys restricted to exports and key changes")
 
     dk_std: bytearray | None = None
     dk_priv: bytearray | None = None
@@ -787,6 +795,39 @@ async def worker_vault_ticket(
                     purpose,
                     family_id,
                 )
+
+
+async def take_vault_ticket(
+    ticket: str,
+    *,
+    purpose: str,
+    family_id: uuid.UUID,
+    resource_id: uuid.UUID,
+    redis: Any | None,
+    in_process: bool,
+) -> VaultKeyBundle:
+    """Open ``ticket`` and burn it at once, for a job that never runs twice. The caller owns the
+    bundle and zeroizes it. ``redis`` and ``in_process`` are :func:`worker_vault_ticket`'s."""
+    await ensure_opening_key(ticket)
+    tid, exp, bundle = open_vault_ticket(
+        ticket,
+        expected_purpose=purpose,
+        expected_family_id=family_id,
+        expected_resource_id=resource_id,
+        admit=in_process,
+    )
+    try:
+        if in_process:
+            burn_worker_ticket_id(tid, expires_at=exp)
+        else:
+            await consume_ticket_slot_async(
+                redis, tid, ttl=max(1, exp - int(time.time())), now=None
+            )
+            await burn_worker_ticket_id_async(redis, tid, expires_at=exp)
+    except BaseException:
+        bundle.zeroize()
+        raise
+    return bundle
 
 
 # Ephemeral Redis / in-RAM cache for pending scan, deferred-parse, and reindex tickets.

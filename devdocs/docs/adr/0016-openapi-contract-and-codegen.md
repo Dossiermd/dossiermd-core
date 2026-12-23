@@ -59,20 +59,18 @@ We treat `openapi.json` at the repository root as the versioned API contract.
   `web/src/lib/schema.ts`. Some entries in `web/src/lib/types.ts` deliberately narrow the
   generated types (string-literal unions, optional ids for editor state); those are
   reconciled against the new generated file when the backend changes.
-- **The operator console uses the same generated file.** `admin/src/lib/api.gen.ts` is a
-  copy of the web one.
+- **The operator console uses the same generated file.** Its
+  `admin/src/lib/schema.ts` imports the web one.
 - **Android DTOs are hand-written and reconciled by diff.**
-  `scripts/gen_android_models.py` writes `android/generated/ApiModels.generated.kt`, a
-  reference outside the Android source set that is never compiled. The hand-written,
-  Gson-tuned `data/ApiModels.kt` is updated to match.
+  The hand-written, Gson-tuned `data/ApiModels.kt` is updated to match the contract diff, and
+  `scripts/check_android_dtos.py` compares it with `openapi.json`.
 - **iOS DTOs are hand-written Codable structs** that follow the Android names verbatim
   ([ADR-0028](/adr/0028-ios-port-with-naming-parity)).
 
 ## Consequences
 
 - Every backend model change carries a fixed chain of follow-up work: regenerate the
-  contract, the web types, the admin copy and the Android reference, then reconcile the
-  Android and iOS DTOs. It is a lot of steps, and they are binding in the contributor rules.
+  contract and the web types, then reconcile the Android and iOS DTOs. It is a lot of steps, and they are binding in the contributor rules.
 - CI enforces most of the chain. A contract job in the post-merge CI workflow regenerates
   `openapi.json` and fails if the committed file differs, then regenerates the web and admin
   types and fails if those differ. `tests/test_contract.py` checks spec freshness inside the
@@ -81,8 +79,7 @@ We treat `openapi.json` at the repository root as the versioned API contract.
   On Android, `scripts/check_android_dtos.py` fails when a hand-written DTO declares a field
   the contract class no longer has. It does not flag omitted fields or type differences,
   because both are intentional.
-- The Android reference drift check is advisory, and there is no generated reference for
-  iOS. Mobile drift outside the checked cases still depends on review.
+- There is no such check for iOS. Mobile drift outside the checked cases still depends on review.
 - `openapi.json` is large and changes often, so pull requests that touch models carry big
   generated diffs. Reviewers read the contract diff and skim the generated files.
 - The public developer API has its own schema and stability promise, separate from this
@@ -96,10 +93,7 @@ We treat `openapi.json` at the repository root as the versioned API contract.
 - [scripts/export_openapi.py](gh:scripts/export_openapi.py): regenerates it
 - [web/src/lib/api.gen.ts](gh:web/src/lib/api.gen.ts) and
   [web/src/lib/schema.ts](gh:web/src/lib/schema.ts): generated web types
-- [admin/src/lib/api.gen.ts](gh:admin/src/lib/api.gen.ts): the console's copy
-- [scripts/gen_android_models.py](gh:scripts/gen_android_models.py) and
-  [android/generated/ApiModels.generated.kt](gh:android/generated/ApiModels.generated.kt):
-  the Android reference
+- [admin/src/lib/schema.ts](gh:admin/src/lib/schema.ts): the console's import of them
 - [android/app/src/main/java/com/dossiermd/data/ApiModels.kt](gh:android/app/src/main/java/com/dossiermd/data/ApiModels.kt):
   the shipped Android DTOs
 - [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) and

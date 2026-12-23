@@ -8,11 +8,12 @@ import { HubCopy } from "@/lib/hubs";
 import { averageMood, moodInsights, type EntryFactors } from "@/lib/journal";
 import { formatLabValue, resultValue } from "@/lib/labs";
 import type { Grain } from "@/lib/rollup";
-import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
+import { isReminderEvent } from "@/lib/schedule";
 import { fmtDuration, normalizeSleepEntry, sleepDurationMetric, sleepChartData, summarise } from "@/lib/sleep";
 import { adherenceOver, regimenDay, rowSchedule } from "@/lib/supplements";
-import type { EventType, Measurement, SleepEntry } from "@/lib/types";
-import { civilNoonIso, formatClock, formatDate } from "@/lib/utils";
+import type { Measurement, SleepEntry } from "@/lib/types";
+import { eventTimeLabel } from "@/lib/eventActions";
+import { civilNoonIso, formatDate } from "@/lib/utils";
 
 /**
  * Bodies for the glance kinds that reuse the app's existing client twins (sleep,
@@ -239,7 +240,7 @@ export function LabTrendTileBody({ result, memberId, numberLocale }: { result: T
 export function AppointmentsTileBody({ events }: { events: EventRow[] }) {
   useFormatPreferences();
   const upcoming = events
-    .filter((e) => !(REMINDER_EVENT_TYPES as string[]).includes(e.event_type as EventType))
+    .filter((e) => !isReminderEvent(e))
     .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))
     .slice(0, 5);
   if (upcoming.length === 0) return <p className="py-4 text-sm text-muted-foreground">No appointments coming up.</p>;
@@ -249,7 +250,7 @@ export function AppointmentsTileBody({ events }: { events: EventRow[] }) {
         <ListRow
           key={e.id}
           title={e.title}
-          subtitle={[formatDate(e.scheduled_for), e.scheduled_time ? formatClock(e.scheduled_time) : null].filter(Boolean).join(" · ")}
+          subtitle={[formatDate(e.scheduled_for), eventTimeLabel(e)].filter(Boolean).join(" · ")}
         />
       ))}
     </DividedList>

@@ -16,7 +16,7 @@ DossierMD writes several kinds of file for a family's data. This page describes 
 | Encrypted backup | `dossiermd.backup.v2` | ZIP | Encrypted fields and files as ciphertext; operational fields in plain text | `python -m app.cli restore` and the family's recovery phrase |
 | Legacy backup | `dossiermd.backup.v1` | One JSON document | Encrypted fields and files as ciphertext; operational fields in plain text | The same restore command (read only; no longer written) |
 | Portable archive | `dossiermd.archive.v2`, schema version 6 | ZIP | Decrypted data, original files and the offline viewer | `python -m app.cli import-archive`, or the in-app import when enabled |
-| Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The in-app archive import, with the same passphrase |
+| Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) or the in-app archive import, with the same passphrase |
 | Readable export | `dossiermd.export.v1` | One JSON document | Decrypted people, relationships, records and document metadata | `POST /families/{id}/import` |
 | FHIR export | none (a FHIR `Bundle`) | One JSON document | Decrypted people and mapped records | Other health tools |
 
@@ -26,9 +26,9 @@ For diagrams of every entry in a backup and an archive, with its tier, its state
 
 ## Encrypted backup, version 2
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#L706) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#L707) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L599-L617)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L600-L618)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -211,7 +211,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 

@@ -28,6 +28,7 @@ from app import db
 from app.models.document import Document
 from app.models.exercise import WorkoutSession
 from app.models.family import FamilyMember
+from app.services.blob_mutation import run_due_blob_deletes
 from app.services.blobstore import (
     BACKEND_DB,
     BACKEND_FS,
@@ -114,6 +115,16 @@ async def test_fsblobstore_put_get_delete(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_deleting_a_file_removes_what_a_killed_write_left(tmp_path):
+    store = FsBlobStore(str(tmp_path))
+    ref = new_ref(uuid.uuid4())
+    await store.put(ref, b"sealed")
+    (tmp_path / f"{ref}.tmp").write_bytes(b"sea")
+    await store.delete(ref)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+
+
+@pytest.mark.asyncio
 async def test_fsblobstore_rejects_path_traversal(tmp_path):
     store = FsBlobStore(str(tmp_path))
     for bad in ("../escape.bin", "a/../../etc/passwd", "/abs/path.bin", "..\\win.bin"):
@@ -182,13 +193,10 @@ async def test_document_fs_backend_roundtrip(client, tmp_path, monkeypatch):
     assert got.status_code == 200
     assert got.content == DOC_BYTES
 
-    # Deleting the document removes the fs blob (service helper; the API delete path should
-    # call this — tracked as an issue).
-    from app.services.documents import delete_document_blob
-
-    async with db.SessionLocal() as s:
-        doc = await s.get(Document, uuid.UUID(doc_id))
-        await delete_document_blob(doc)
+    # Deleting the document removes the fs blob.
+    gone = await client.delete(f"/families/{unit_id}/documents/{doc_id}", headers=_auth(token))
+    assert gone.status_code == 204
+    await run_due_blob_deletes()
     assert not (tmp_path / ref).exists()
     _ = store  # keep the shared instance referenced
 
@@ -247,6 +255,7 @@ async def test_photo_fs_backend_roundtrip_and_delete(client, tmp_path, monkeypat
     # Delete via the API clears the fs blob (clear_member_photo is in the service we own).
     rm = await client.delete(f"/families/{unit_id}/members/{self_id}/photo", headers=_auth(token))
     assert rm.status_code == 204
+    await run_due_blob_deletes()
     assert not (tmp_path / ref).exists()
 
 
@@ -569,6 +578,7 @@ async def test_fs_delete_removes_files_via_api(client, tmp_path, monkeypatch):
     rm_ws = await client.delete(f"/families/{unit_id}/workout-sessions/{sid}", headers=_auth(token))
     assert rm_ws.status_code == 204
 
+    await run_due_blob_deletes()
     assert not (tmp_path / doc_ref).exists()
     assert not (tmp_path / route_ref).exists()
 
@@ -657,6 +667,7 @@ def test_get_blob_store_selects_s3(monkeypatch):
             return []
 
     monkeypatch.setattr(blobstore, "S3BlobStore", _Stub)
+    monkeypatch.setattr(blobstore, "_s3_store", blobstore._s3_store.__wrapped__)
     s = get_settings()
     monkeypatch.setattr(s, "blob_backend", "s3", raising=False)
     monkeypatch.setattr(s, "blob_s3_bucket", "mybucket", raising=False)

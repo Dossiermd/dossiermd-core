@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.route_policy import OPERATION_POLICIES, OperationKey, missing_budget_controls
-from app.services.ratelimit import limiter_registry
-from scripts.generate_route_policy import load_baseline, load_debt, load_review
+from scripts.generate_route_policy import load_baseline, load_debt, load_review, reviewed_policies
+from scripts.limiter_policy import limiter_registry
+from scripts.route_policy import OperationKey, missing_budget_controls
 
 pytestmark = pytest.mark.security_foundation
 
@@ -66,7 +66,7 @@ REMOVED = frozenset(
 def test_live_cost_debt_is_retired():
     owned = [
         p
-        for p in OPERATION_POLICIES.values()
+        for p in reviewed_policies().values()
         if p.legacy_cost_debt is not None
         and p.legacy_cost_debt.owner_package == "account-admission"
     ]
@@ -77,14 +77,14 @@ def test_every_sealed_owned_operation_is_controlled_or_removed():
     debt = load_debt(DIRECTORY / "route-policy-legacy-debt.json")
     baseline = load_baseline(DIRECTORY / "route-policy-baseline.json")
     assert len(OWNED_OPERATIONS) == 33
-    assert not REMOVED & OPERATION_POLICIES.keys()
+    assert not REMOVED & reviewed_policies().keys()
     assert OWNED_OPERATIONS | REMOVED == {
         k for k, d in debt.items() if d.owner_package == "account-admission"
     }
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
     budgets = limiter_registry(Settings())
     for key in OWNED_OPERATIONS:
-        assert key in OPERATION_POLICIES, key
+        assert key in reviewed_policies(), key
         policy = review[key]
         assert policy.legacy_cost_debt is None, key
         # The sealed baseline moves invitation KDF/copy work from the two
@@ -131,8 +131,8 @@ def test_generator_cannot_retire_debt_by_deleting_an_owned_route():
 
 
 def test_reviewed_owned_operations_have_exact_bounded_bindings():
-    from app.route_policy import validate_policies
     from scripts.generate_route_policy import load_baseline
+    from scripts.route_policy import validate_policies
     from tests.shared_inventory import registered_inventory
 
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
@@ -214,7 +214,7 @@ def test_passkey_decoded_field_evidence_binds_http_denial(ceremony, route):
 
 @pytest.mark.parametrize("handler", ["verify_signup"])
 def test_signup_preparation_has_both_current_kdf_bindings(handler):
-    from app.route_policy import enforcement_matches
+    from scripts.route_policy import enforcement_matches
     from tests.shared_inventory import registered_inventory
 
     endpoint = f"app.api.auth_email.{handler}"

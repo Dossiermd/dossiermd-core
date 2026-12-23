@@ -71,7 +71,9 @@ async def test_conversation_read_locks_before_first_ciphertext_load(db_session, 
     seen = []
 
     def observe(execution):
-        entities = {entry.get("entity") for entry in execution.statement.column_descriptions}
+        entities = {
+            entry.get("entity") for entry in getattr(execution.statement, "column_descriptions", ())
+        }
         if entities & {AssistantThread, AssistantMessage}:
             assert seed.family_id in db_session.info.get("family_crypto_locks", {})
             seen.append(entities)
