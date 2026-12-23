@@ -8,12 +8,13 @@ Five rules run each minute over bounded time windows. ``login_failed`` and
 are not in that index and use a short ``created_at`` window. Group-by results are capped.
 
 An alert writes one ``security_alert`` audit row and, for two rules, mails the account's owner.
-Each run then sends the operator one message: to the secops webhook and ``secops_alert_emails``,
-never to every operator. It carries rule names and counts only; the ``security_alert`` row holds
-the account's id. Cool-down is one alert per rule and key per hour; without Redis nothing is
-suppressed. The hour starts when the alert is attempted, so a failed delivery is counted and
-logged, not retried. The owner's failed-sign-in mail has its own cool-down of a day, because
-anyone who knows an address can keep those failures going.
+The operator then gets one message for each rule that fired: at the secops webhook, in the shape of
+the console's own alerts, and at ``secops_alert_emails``, never at every operator. It carries rule
+names and counts only; the ``security_alert`` row holds the account's id. Cool-down is one alert
+per rule and key per hour; without Redis nothing is suppressed. The hour starts when the alert is
+attempted, so a failed delivery is counted and logged, not retried. The owner's failed-sign-in
+mail has its own cool-down of a day, because anyone who knows an address can keep those failures
+going.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from app.services.audit_sink import single_flight
 from app.services.email import MailIntent, send_email, spawn_email
 from app.services.ratelimit import ClientIdentity, network_bucket
 from app.services.secops import notify
+from app.services.secops.constants import MAIL_ALERTS_LISTED
 from app.services.security_alerts import spawn_credential_alert
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,13 @@ BASELINE_BUCKETS = 144  # ten-minute buckets in the baseline
 # Two minutes, not one: a late cron tick must not miss a refusal. The cool-down absorbs overlap.
 HOLD_WINDOW = datetime.timedelta(minutes=2)
 
+_TITLES = {
+    "account_failures": "Repeated failed sign-ins on one account",
+    "ip_stuffing": "Failed sign-ins on many accounts from one network",
+    "service_failures": "Failed sign-ins far above normal",
+    "reset_spike": "Password resets far above normal",
+    "sensitive_on_new_device": "Security change refused on a new device",
+}
 _OWNER_MAIL: dict[str, Literal["login_failures", "sensitive_on_new_device"]] = {
     "account_failures": "login_failures",
     "sensitive_on_new_device": "sensitive_on_new_device",
@@ -222,22 +231,35 @@ def _failed(what: str, why: str) -> None:
     logger.warning("security alert not delivered: %s %s", what, why)
 
 
-async def _notify_operator(findings: Sequence[Finding]) -> None:
+async def _mail_operator(address: str, text: str) -> None:
+    intent = MailIntent("secops", address, str(uuid4()))
+    outcome = await send_email(intent, subject="DossierMD security alert", text=text)
+    if outcome != "sent":
+        _failed("mail", outcome)
+
+
+async def _notify_operator(rule: str, findings: Sequence[Finding]) -> None:
     settings = get_settings()
-    lines = [f"rule={found.rule} count={found.count}" for found in findings]
+    listed = findings[:MAIL_ALERTS_LISTED]
+    more = len(findings) - len(listed)
+    lines = [f"rule={rule} count={found.count}" for found in listed]
+    if more:
+        lines.append(f"... and {more} more.")
+    text = "\n".join([f"{_TITLES[rule]}. The audit log has the details.", "", *lines])
     for address in settings.secops_alert_emails:
-        spawn_email(
-            send_email(
-                MailIntent("security", address, str(uuid4())),
-                subject="DossierMD security alert",
-                text="\n".join(["DossierMD security alert:", *lines]),
-            ),
-            label="security alert to operator",
-        )
+        spawn_email(_mail_operator(address, text), label="security alert to operator")
     payload = {
         "source": "dossiermd-audit-rules",
         "region": settings.auth_region,
-        "alerts": [{"rule": found.rule, "count": found.count} for found in findings],
+        "count": len(findings),
+        "critical": 0,
+        "high": len(findings),
+        "alerts": [
+            {"severity": "high", "title": _TITLES[rule], "rule": rule, "count": found.count}
+            for found in listed
+        ],
+        "more": more,
+        "console_url": settings.admin_console_origin + "/audit",
     }
     if await notify.try_webhook(payload) is False:
         _failed("webhook", "refused")
@@ -263,6 +285,11 @@ async def _alert(session_factory: Callable[[], Any], redis: Any, finding: Findin
                 if user is not None and user.is_active and not user.is_demo:
                     owner = user
             await session.commit()
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        _failed("alert", type(exc).__name__)
+        return False
+    # Recorded, so the operator hears of it even when the owner's mail cannot be prepared.
+    try:
         if owner is not None and not (
             finding.rule == "account_failures"
             and await _suppressed(
@@ -271,8 +298,7 @@ async def _alert(session_factory: Callable[[], Any], redis: Any, finding: Findin
         ):
             spawn_credential_alert(owner, _OWNER_MAIL[finding.rule])
     except Exception as exc:  # noqa: BLE001 - see the docstring
-        _failed("alert", type(exc).__name__)
-        return False
+        _failed("owner mail", type(exc).__name__)
     return True
 
 
@@ -284,7 +310,7 @@ async def run_audit_rules(
 ) -> int:
     """Run every rule; returns the alerts raised. A failing rule logs and the rest still run."""
     now = now if now is not None else datetime.datetime.now(datetime.UTC)
-    raised: list[Finding] = []
+    fired = 0
     async with single_flight(redis, LOCK_KEY, LOCK_SECONDS) as acquired:
         if not acquired:
             return 0
@@ -297,9 +323,11 @@ async def run_audit_rules(
             except Exception as exc:  # noqa: BLE001 - the cron never raises out of one rule
                 logger.warning("security rule failed: %s %s", name, type(exc).__name__)
                 continue
-            raised += [
+            raised = [
                 finding for finding in findings if await _alert(session_factory, redis, finding)
             ]
-        if raised:
-            await _notify_operator(raised)
-    return len(raised)
+            # After each rule: the cool-downs above are spent, so a restart must not lose them all.
+            if raised:
+                await _notify_operator(name, raised)
+            fired += len(raised)
+    return fired

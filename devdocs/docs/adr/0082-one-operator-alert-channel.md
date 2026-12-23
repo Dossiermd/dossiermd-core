@@ -48,12 +48,15 @@ We moved the rules into the security operations package and gave them its delive
 - They do not consult mutes, closures or alert limits of the console.
 - They post to `DM_SECOPS_WEBHOOK_URL`, signed, and mail the addresses in `DM_SECOPS_ALERT_EMAILS`.
   They do not mail the other operators, who never chose these alerts.
-- A run sends one message with rule names and counts. The account's id stays in the audit log.
+- Each rule that fires sends one message, with rule names and counts. The webhook's message has the
+  fields of the console's own alerts, so one receiver reads both. The account's id stays in the
+  audit log.
 - `DM_SECURITY_ALERT_WEBHOOK_URL` and `DM_SECURITY_ALERT_EMAIL` are gone.
 
 ## Consequences
 
-- An operator sets up one webhook and one list of mailboxes.
+- An operator sets up one webhook and one list of mailboxes. The old settings are ignored, so an
+  installation that used them must set the new ones or it gets no alert outside the audit log.
 - The webhook's receiver must accept the signed JSON format. A Slack-compatible address no longer
   works directly.
 - With security operations on, one attack can be reported twice, by two independent paths.

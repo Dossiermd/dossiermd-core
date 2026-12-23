@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import uuid
@@ -17,6 +18,7 @@ from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.secops import SecopsAlert, SecopsEvent, SecopsMute
 from app.models.user import User
 from app.observability.metrics import METRICS
+from app.services.email import MailResult
 from app.services.secops import audit_rules as detection
 from app.services.secops import jobs, notify
 from tests.account_takeover_support import _register, account
@@ -40,7 +42,11 @@ class Hook:
 
     @property
     def alerts(self) -> list[dict]:
-        return [alert for payload in self.payloads for alert in payload["alerts"]]
+        return [
+            {"rule": alert["rule"], "count": alert["count"]}
+            for payload in self.payloads
+            for alert in payload["alerts"]
+        ]
 
 
 @pytest.fixture
@@ -318,9 +324,59 @@ async def test_with_no_channel_an_alert_is_still_an_audit_row(client):
     assert len(await _alerts()) == 1
 
 
-async def test_one_message_a_run_carries_no_account_address_or_network(
-    client, webhook, mail, monkeypatch
+async def test_the_webhook_message_has_the_shape_of_the_consoles_own_alerts(client, webhook):
+    # One receiver reads both, so every field of notify._payload is here too.
+    await _rows(50, subjects=False)
+    assert await _run() == 1
+    [payload] = webhook.payloads
+    assert set(notify._payload([])) <= set(payload)
+    assert (payload["count"], payload["high"], payload["critical"], payload["more"]) == (1, 1, 0, 0)
+    assert payload["alerts"][0]["severity"] == "high" and payload["alerts"][0]["title"]
+    assert set(detection._TITLES) == set(detection._RULES)
+
+
+async def test_an_interrupted_run_has_already_sent_the_earlier_rules(client, webhook, monkeypatch):
+    # The cool-down is spent, so nothing would send them again for an hour.
+    async def interrupted(*_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setitem(detection._RULES, "reset_spike", interrupted)
+    await _rows(50, subjects=False)
+    with pytest.raises(asyncio.CancelledError):
+        await _run()
+    assert webhook.alerts == [{"rule": "service_failures", "count": 50}]
+
+
+async def test_the_operator_hears_even_when_the_owners_mail_cannot_be_made(
+    client, webhook, monkeypatch
 ):
+    def broken(*_):
+        raise RuntimeError("no mail")
+
+    monkeypatch.setattr(detection, "spawn_credential_alert", broken)
+    await _register(client, EMAIL, "watch-dev-010")
+    before = METRICS.counters.get("security_alert_failed", 0)
+    await _rows(10, actor=await _user_id(), subjects=False)
+    assert await _run() == 1
+    assert webhook.alerts == [{"rule": "account_failures", "count": 10}]
+    assert METRICS.counters.get("security_alert_failed", 0) == before + 1
+
+
+async def test_a_mail_that_did_not_go_out_is_counted(client, monkeypatch):
+    intents = []
+
+    async def refused(intent, **_):
+        intents.append(intent)
+        return MailResult("suppressed")
+
+    monkeypatch.setattr(detection, "send_email", refused)
+    before = METRICS.counters.get("security_alert_failed", 0)
+    await detection._mail_operator("ops@example.org", "text")
+    assert METRICS.counters.get("security_alert_failed", 0) == before + 1
+    assert intents[0].purpose == "secops"  # not the small pool of mail to account owners
+
+
+async def test_messages_carry_no_account_address_or_network(client, webhook, mail, monkeypatch):
     monkeypatch.setattr(get_settings(), "secops_alert_emails", ["ops@example.org"])
     await _register(client, EMAIL, "watch-dev-006")
     await _rows(10, actor=await _user_id(), ip="203.0.113.77", subjects=False)
@@ -328,9 +384,10 @@ async def test_one_message_a_run_carries_no_account_address_or_network(
     await _rows(20, ip="198.51.100.5")
     assert await _run() >= 3
     await mail.flush()
-    assert len(webhook.payloads) == 1
+    rules = [payload["alerts"][0]["rule"] for payload in webhook.payloads]
+    assert len(rules) == len(set(rules)) >= 3  # one message for each rule
     texts = [json.dumps(webhook.payloads), *(m["text"] for m in mail.to("ops@example.org"))]
-    assert len(texts) == 2
+    assert len(texts) == len(rules) + 1
     for text in texts:
         assert "@" not in text and EMAIL.split("@")[0] not in text
         assert await _user_id() not in text

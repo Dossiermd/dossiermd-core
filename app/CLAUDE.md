@@ -3398,8 +3398,8 @@ Two complementary mechanisms, each the right tool for its case:
 - **Detection** (`app/services/secops/audit_rules.py`, ADR-0082): the minute `secops_audit_rules` cron
   runs five rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100),
   whatever `DM_SECOPS_ENABLED` says. `_alert` writes the `security_alert` row and, for two rules,
-  calls `spawn_credential_alert`; `_notify_operator` then sends one message a run through the secops
-  webhook and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
+  calls `spawn_credential_alert`; `_notify_operator` then sends one message per rule through the secops
+  webhook (the fields of `notify._payload`, plus `rule` and `count` per alert) and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
   mutes, closures and caps never reach it: keep it so. `ip_stuffing` groups on
   `ratelimit.network_bucket` (IPv4 /32, IPv6 /64) in Python over at most `STUFFING_ROW_CAP` rows, so
   its `Finding.key` is that opaque bucket; keys never leave the module, and a message holds rule
