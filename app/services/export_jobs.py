@@ -44,7 +44,11 @@ from app.schemas.quota import QUOTA_STATUS
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.services.archive_import import UnsupportedArchive, record_archive_import
+from app.services.archive_import import (
+    ArchiveTooLarge,
+    UnsupportedArchive,
+    record_archive_import,
+)
 from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.cost_admission import family_kdf_engine, thread_work_to_completion
@@ -79,19 +83,23 @@ _SEALED_SUFFIX = ".zip.enc"
 _ZIP_MAGIC = b"PK\x03\x04"
 #: The fixed code (never exception text) on an import whose stored source can no
 #: longer be opened: retired by a change of the family's key, altered in storage, or the key
-#: is gone. The clients read it as "This archive couldn't be read" (``ARCHIVE_INVALID``).
-SOURCE_GONE_ERROR = "archive_invalid"
+#: is gone. The clients ask for the archive to be uploaded again.
+SOURCE_GONE_ERROR = "archive_source_gone"
 #: AES-GCM seals one artifact in one call, which the library limits to this many bytes. A
 #: streaming form for larger exports belongs to the stored-format design.
 MAX_ARTIFACT_BYTES = 2**31 - 1
-#: PostgreSQL holds one value, and one whole row while it is written, below 1 GiB. The spare
-#: 1 MiB covers the seal's few bytes and the row's other columns.
-MAX_DB_ARTIFACT_BYTES = 2**30 - 2**20
+#: ``pg_dump`` reads a row as text, with these bytes in hexadecimal at twice their size, and
+#: PostgreSQL cannot build a text over 1 GiB: one larger value fails the whole database dump.
+#: The spare 1 MiB covers the seal's few bytes and the row's other columns.
+MAX_DB_ARTIFACT_BYTES = 2**29 - 2**20
 
 #: A running job touches its row this often, from whichever process runs it.
 _BEAT_SECONDS = 60
 #: A running job silent for this long has no process behind it (``end_stale_exports``).
 _STALE_AFTER = datetime.timedelta(minutes=15)
+#: arq drops a queued job a day after it was enqueued, so no queue still holds a job that has
+#: been pending for longer. The spare hour covers a job enqueued late.
+_LOST_AFTER = datetime.timedelta(hours=25)
 
 
 def max_artifact_bytes() -> int:
@@ -547,6 +555,10 @@ EXPORT_BUILD_TRIES = 3
 #: User-correctable import failures, each a fixed code the clients turn into fixed copy.
 ARCHIVE_INVALID = "archive_invalid"
 ARCHIVE_UNSUPPORTED = "archive_unsupported"
+ARCHIVE_TOO_LARGE = "archive_too_large"
+#: An archive or backup that was built but is over :func:`max_artifact_bytes`. The direct
+#: download stores nothing, and the fs and s3 stores hold more: the clients point to both.
+EXPORT_TOO_LARGE = "export_too_large"
 #: The capacity refusals ``apply_portable_import`` can raise, stored as their own
 #: quota codes (``app/schemas/quota.py``) so the clients reuse the quota sentences.
 IMPORT_QUOTA_CODES = frozenset(
@@ -556,7 +568,8 @@ IMPORT_QUOTA_CODES = frozenset(
 
 def _import_failure_code(exc: BaseException) -> str:
     """The fixed ``error`` for a failed job, never exception text: a capacity refusal, an
-    unsupported or an unreadable archive each get their own code; anything else is
+    unsupported, an over-size or an unreadable archive and a lost source each get their own
+    code; anything else is
     ``export_failed``. (A key-service refusal is decided at the seam in ``run_export_job``,
     where the drift guard in ``tests/test_kms_callers.py`` looks for it.)"""
     if isinstance(exc, HTTPException):
@@ -569,6 +582,8 @@ def _import_failure_code(exc: BaseException) -> str:
         return "export_failed"
     if isinstance(exc, UnsupportedArchive):
         return ARCHIVE_UNSUPPORTED
+    if isinstance(exc, ArchiveTooLarge):
+        return ARCHIVE_TOO_LARGE
     if isinstance(exc, ImportSourceGone):
         return SOURCE_GONE_ERROR
     # The archive checks raise ValueError (the synchronous import answers 422 for exactly
@@ -887,21 +902,28 @@ async def prune_expired_exports(session: AsyncSession, *, now: datetime.datetime
 async def end_stale_exports(
     session: AsyncSession, *, now: datetime.datetime, redis: Any = None
 ) -> int:
-    """Fail running jobs whose process has gone (no :func:`_sign_of_life`), so that the client
-    stops waiting and the person can start again. An import's source goes with it. A retry the
+    """Fail running jobs whose process has gone (no :func:`_sign_of_life`) and pending jobs the
+    queue has lost (:data:`_LOST_AFTER`), so that the client stops waiting and the person can
+    start again. An import's source goes with it. A retry the
     queue still holds then finds the job ended and does nothing. A row someone holds locked is
     being worked on, so it is left alone. Returns the count."""
     jobs = list(
         await session.scalars(
             select(ExportJob)
-            .where(ExportJob.status == "running", ExportJob.updated_at < now - _STALE_AFTER)
+            .where(
+                or_(
+                    and_(ExportJob.status == "running", ExportJob.updated_at < now - _STALE_AFTER),
+                    and_(ExportJob.status == "pending", ExportJob.created_at < now - _LOST_AFTER),
+                )
+            )
             .order_by(ExportJob.updated_at, ExportJob.id)
             .limit(200)
             .with_for_update(skip_locked=True)
         )
     )
     for job in jobs:
-        logger.warning("export job %s (%s) ended: its process stopped", job.id, job.kind)
+        reason = "its process stopped" if job.status == "running" else "the queue lost it"
+        logger.warning("export job %s (%s) ended: %s", job.id, job.kind, reason)
         job.status = "failed"
         job.error = "export_failed"
         defer_artifact_cleanup(job)
@@ -1159,6 +1181,8 @@ async def _run_download_job(
                     and exc.detail == "feature not available"
                     else KMS_BUSY_CODE
                     if type(exc).__name__ == "KMSBusy"
+                    else EXPORT_TOO_LARGE
+                    if isinstance(exc, ArtifactTooLarge)
                     else "export_failed"
                 )
                 surviving.artifact_ref = None

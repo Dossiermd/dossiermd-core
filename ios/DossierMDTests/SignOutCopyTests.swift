@@ -86,6 +86,9 @@ final class SignOutCopyTests: XCTestCase {
         ] {
             XCTAssertTrue(root.contains(site), "AppRoot.swift lost the confirmed sign-out \(site)")
         }
+        let devices = try source("Screens/SecurityScreen.swift")
+        XCTAssertTrue(devices.contains("unsent = await vm.signOutQueueLine()"), "\"Sign out everywhere\" no longer reads the queue")
+        XCTAssertTrue(devices.contains("if let unsent { message += "), "\"Sign out everywhere\" no longer says what it deletes")
         XCTAssertFalse(
             root.contains("Button(\"Use password instead\") { vm.signInWithPassword() }"),
             "the PIN lock signs out without asking again"

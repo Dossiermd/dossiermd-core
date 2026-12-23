@@ -23,7 +23,8 @@
     "not_received": "We couldn't reach the server, so nothing has changed. Please try again.",
     "not_prepared": "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
     "phrase_ready": "Your family's new recovery phrase is ready. Save it on the Security page.",
-    "offer_action": "Go to Security"
+    "offer_action": "Go to Security",
+    "sign_out": "You haven't saved your family's new recovery phrase yet. Signing out deletes it, and the old one stops working once the keys have changed."
   },
   "failed": {
     "busy": "The server was busy, so nothing has changed. Please try again.",

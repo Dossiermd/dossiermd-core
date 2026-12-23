@@ -474,33 +474,43 @@ async def test_a_phone_cannot_confirm_for_the_web_console(client):
 @pytest.mark.security_foundation
 @pytest.mark.asyncio
 async def test_phone_password_budget_denies_before_the_kdf(client, monkeypatch):
-    """Ten tries in five minutes, at sign-in and at step-up together, whatever the challenge."""
-    from fastapi import HTTPException
-
-    import app.api.admin_auth as admin_auth_api
+    """One budget for sign-in and step-up together, spent before any password work."""
+    from tests.conftest import _functional_stores
 
     admin_id, token = await _signed_in(client, ROOT)
     key, _ = await _pair(client, token, admin_id)
+    store = _functional_stores["invitation"]
+    admitted = store.eval
     asked = []
+    spent = False
 
-    async def exhausted(redis, account):
-        asked.append(account)
-        raise HTTPException(429, "Too many attempts", headers={"Retry-After": "300"})
+    async def counted(script, number, *args):
+        if str(args[0]).startswith("rl:admin-phone-password:"):
+            asked.append(args[0])
+            if spent:
+                return 0
+        return await admitted(script, number, *args)
+
+    monkeypatch.setattr(store, "eval", counted)
 
     async def forbidden(*args, **kwargs):
         raise AssertionError("password work preceded admission")
 
     async with ConsoleBrowser(client, ORIGIN) as browser:
+        assert (await _unlock(browser, key, password=PASSWORD)).status_code == 200
+        assert len(asked) == 1
+        # Opening the app without a password does not touch that budget.
         session = (await _unlock(browser, key)).json()["access_token"]
-        monkeypatch.setattr(admin_auth_api, "admit_operator_phone_password", exhausted)
+        assert len(asked) == 1
+        step_up, _ = await _step_up(browser, session, key, "audit_prune", "instance", PASSWORD)
+        assert step_up.status_code == 200, step_up.text
+        spent = True
         monkeypatch.setattr(admin_factors, "prove_operator_password", forbidden)
         denied, _ = await _step_up(browser, session, key, "audit_prune", "instance", PASSWORD)
         assert denied.status_code == 429
     async with ConsoleBrowser(client, ORIGIN) as browser:
         assert (await _unlock(browser, key, password=PASSWORD)).status_code == 429
-        # Opening the app without a password does not touch that budget.
-        assert (await _unlock(browser, key)).status_code == 200
-    assert asked == [admin_id, admin_id]
+    assert asked == [f"rl:admin-phone-password:admin:{admin_id}"] * 4
 
 
 # --- removing --------------------------------------------------------------------------------

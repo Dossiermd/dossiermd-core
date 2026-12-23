@@ -140,6 +140,7 @@ final class FamilyKeyChangeTests: XCTestCase {
             "done_elsewhere": KeyChangeCopy.DONE_ELSEWHERE, "not_received": KeyChangeCopy.NOT_RECEIVED,
             "not_prepared": KeyChangeCopy.NOT_PREPARED, "phrase_ready": KeyChangeCopy.PHRASE_READY,
             "offer_action": KeyChangeCopy.OFFER_ACTION,
+            "sign_out": KeyChangeCopy.SIGN_OUT,
         ])
         XCTAssertEqual(all["failed"] as? [String: String], KeyChangeCopy.FAILED)
         XCTAssertEqual(KeyChangeCopy.failure("a later server's reason"), KeyChangeCopy.FAILED["failed"])

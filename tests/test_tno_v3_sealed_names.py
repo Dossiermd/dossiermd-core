@@ -171,3 +171,51 @@ async def test_move_out_names_the_new_family_from_the_login(client, *, mail):
     async with _appdb.SessionLocal() as db:
         family = await db.get(Family, uuid.UUID(new_unit))
     assert family is not None and family.name == login_name
+
+
+async def test_a_saved_lab_panel_answers_with_its_name(client):
+    """The answer re-reads the panel through the row the write already put the real names on, so
+    the stored JSON must be unpacked whatever that row holds."""
+    v = await _vault(client, "tno-sealed-panel@example.com")
+    path = f"/families/{v.fid}/lab-panels"
+    created = await v.post(
+        path,
+        {
+            "member_id": str(await _self_id(v)),
+            "panel_type": "lipid",
+            "panel_name": "Lipid panel",
+            "collected_on": "2026-05-01",
+            "results": [{"analyte": "ldl", "value": 4.0, "unit": "mmol/L"}],
+        },
+    )
+    assert (created["panel_name"], created["panel_type"]) == ("Lipid panel", "lipid")
+
+    path = f"{path}/{created['id']}"
+    for change, name in (
+        ({"notes": "Fasting"}, "Lipid panel"),
+        ({"panel_name": "Lipids (repeat)"}, "Lipids (repeat)"),
+        ({"exclude_from_processing": True}, "Lipids (repeat)"),
+    ):
+        reply = await client.patch(path, headers=v.headers("PATCH", path), json=change)
+        assert reply.status_code == 200, reply.text
+        assert (reply.json()["panel_name"], reply.json()["panel_type"]) == (name, "lipid")
+
+
+async def test_an_upload_answers_with_the_name_of_its_file(client):
+    """Running the scan or the parse after the commit reloads the row, whose stored name is only
+    a placeholder."""
+    v = await _vault(client, "tno-sealed-upload@example.com")
+    me = str(await _self_id(v))
+    file = ("Biopsy_Results.txt", b"plain text result", "text/plain")
+
+    path = f"/families/{v.fid}/documents"
+    reply = await client.post(
+        path,
+        headers=v.headers("POST", path),
+        files={"file": file},
+        data={"member_id": me, "document_type": "lab_report", "display_name": "Biopsy"},
+    )
+    assert reply.status_code == 201, reply.text
+    assert [(d["filename"], d["display_name"]) for d in reply.json()] == [
+        ("Biopsy_Results.txt", "Biopsy")
+    ]

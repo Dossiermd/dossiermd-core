@@ -75,6 +75,8 @@ export const KEY_CHANGE_COPY = {
     "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
   phrase_ready: "Your family's new recovery phrase is ready. Save it on the Security page.",
   offer_action: "Go to Security",
+  sign_out:
+    "You haven't saved your family's new recovery phrase yet. Signing out deletes it, and the old one stops working once the keys have changed.",
 } as const;
 
 /** Why an attempt ended without changing anything, by the server's `attempt.error`. */

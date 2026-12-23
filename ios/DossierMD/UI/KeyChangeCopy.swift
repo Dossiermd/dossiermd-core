@@ -29,6 +29,7 @@ enum KeyChangeCopy {
     static let NOT_PREPARED = "We couldn't make the new keys on this device, so nothing has changed. Please try again."
     static let PHRASE_READY = "Your family's new recovery phrase is ready. Save it on the Security page."
     static let OFFER_ACTION = "Go to Security"
+    static let SIGN_OUT = "You haven't saved your family's new recovery phrase yet. Signing out deletes it, and the old one stops working once the keys have changed."
 
     /// Why an attempt ended without changing anything, by the server's `attempt.error`.
     static let FAILED = [
