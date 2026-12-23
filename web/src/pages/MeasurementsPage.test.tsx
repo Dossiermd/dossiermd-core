@@ -569,6 +569,9 @@ it("shows the selected series' own readings when the index is refused", async ()
   expect(await screen.findByRole("img", { name: /^Weight over time\. \d+ points?/ })).toBeTruthy();
   expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("error");
   expect(screen.queryByText("Could not load measurement history")).toBeNull();
+  // The rest of the record is missing, which the page says and can ask for again.
+  expect(screen.getByText(/Other measurements could not be loaded/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
 it("does not chart another series in place of one a refused index could not name", async () => {
@@ -580,20 +583,11 @@ it("does not chart another series in place of one a refused index could not name
   mount(qc, "/measurements/mem_self?metric=other%3AMood");
   expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
   expect(screen.queryByRole("img", { name: /^Weight over time/ })).toBeNull();
-});
-
-it("keeps readings being typed when a refused index answers late", async () => {
-  serve([], { failure: "index" });
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  qc.setQueryData(["members", "fam_demo"], demoMembers);
-  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
-  mount(qc, "/measurements/mem_self");
-  await screen.findByText("Could not load measurement history");
-  fireEvent.click(screen.getByRole("button", { name: "Enter several readings" }));
-  const value = () => within(screen.getByRole("group", { name: "Reading 1" })).getByLabelText("Value") as HTMLInputElement;
-  fireEvent.change(value(), { target: { value: "71" } });
+  // Nor offers to write to it: the late answer would change what the form is about.
+  expect(screen.queryByRole("button", { name: "Enter several readings" })).toBeNull();
   act(() => { qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [reading(1, 1)] }); });
-  expect(value().value).toBe("71");
+  expect(await screen.findByRole("tabpanel", { name: "Mood details" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Enter several readings" })).toBeTruthy();
 });
 
 it("keeps the chart on screen when a refresh of the index is refused", async () => {

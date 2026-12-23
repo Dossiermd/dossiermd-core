@@ -349,13 +349,12 @@ export function MeasurementsPage() {
   });
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
-  // A missing index hides nothing the series that was asked for has read for itself, but a series
-  // it could not name is an error, never another one shown in its place. Counted, because the
-  // next try clears the error and an unread history must not look empty meanwhile.
-  const indexFailed = !measurements.data && measurements.errorUpdateCount > 0
-    && (activeKey !== (metricParam || metric) || (series.length === 0 && !recentQuery.data?.length));
-  // Without an index the series is a fallback, which a late answer would move from under an open form.
-  const pinSeries = measurements.data ? undefined : () => setMetric(activeKey);
+  // Until the index lands, only the series that was asked for is certain: "weight" is a fallback.
+  const seriesKnown = !!measurements.data || activeKey === (metricParam || metric);
+  // Counted, because the next try clears the error and an unread history must not look empty.
+  const indexMissing = !measurements.data && measurements.errorUpdateCount > 0;
+  // It hides nothing the asked-for series has read for itself.
+  const indexFailed = indexMissing && (!seriesKnown || (series.length === 0 && !recentQuery.data?.length));
   const historyFailed = indexFailed || recentQuery.isError || !!chart.error;
   const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexFailed ? measurements.error : null)
     ?? readBudgetErrorMessage(recentQuery.error);
@@ -655,7 +654,7 @@ export function MeasurementsPage() {
           {newestOriginal && !newest && <p>Latest unavailable — Unit needs review — excluded from calculations</p>}
 
           {/* Reference-range summary + inline editor */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm" onClickCapture={pinSeries}>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted-foreground">
               Reference range:{" "}
               <span className="font-medium text-foreground">
@@ -679,7 +678,7 @@ export function MeasurementsPage() {
                   your range
                 </Badge>
               )}
-              {!(eff.low != null && eff.high != null) && member && pageSummary.state.status === "ready" && (
+              {!(eff.low != null && eff.high != null) && member && seriesKnown && pageSummary.state.status === "ready" && (
                 <ChooseRangeButton
                   familyId={activeUnit.id}
                   member={member}
@@ -692,7 +691,7 @@ export function MeasurementsPage() {
                 />
               )}
             </span>
-            {member && (
+            {member && seriesKnown && (
               <WriteGate block>
                 <div className="flex items-center gap-1">
                   <FavoriteMetricButton
@@ -717,9 +716,9 @@ export function MeasurementsPage() {
           </div>
           {/* Back-entry beside the chart, for an empty or sparse history too. Writers only;
               the importer link is offered only where the file importer is switched on. */}
-          {member && (
+          {member && seriesKnown && (
             <WriteGate>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onClickCapture={pinSeries}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <AddMeasurementDialog
                   key={`day-${activeKey}`}
                   familyId={activeUnit.id}
@@ -743,6 +742,14 @@ export function MeasurementsPage() {
             <BodyComposition measurements={all} member={member} growthHref={growthHref} />
           )}
 
+          {indexMissing && !historyFailed && (
+            <LoadError
+              variant="inline"
+              title="Other measurements could not be loaded."
+              onRetry={() => void measurements.refetch()}
+              retrying={measurements.isFetching}
+            />
+          )}
           {historyFailed && historyBudget ? (
             // A read-budget refusal is an answer for this window: say what to change, and keep
             // the window — a retry of the same window would only be refused again.
