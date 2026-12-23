@@ -555,7 +555,7 @@ it("a report's unconfirmed panel comes back with its key when the report is reop
     seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
   let view!: ReturnType<typeof renderFlagHarness>;
   const visit = async () => {
-    view = renderFlagHarness(seeded);
+    view = renderFlagHarness(seeded, { seed: client => client.setQueryData(["usage", "family-a"], { default_private: true }) });
     fireEvent.click(await screen.findByRole("button", {name: "Add results"}));
   };
   await visit();
@@ -569,6 +569,8 @@ it("a report's unconfirmed panel comes back with its key when the report is reop
   // The page read the report again, but the panel already sent is what may be stored.
   expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.4");
   expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Read from the report");
+  // The person left "Keep private" alone, so it still shows what the family's default will store.
+  expect(screen.getByRole("switch", {name: /private/i}).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("button", {name: "Save results"}).matches(":disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", {name: "Retry"}));
   await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(2));
@@ -619,7 +621,7 @@ it("changing whether readings replace sends none of the stored ones again", asyn
   const replace = await screen.findByRole("checkbox", {name: /Replace any existing reading/});
   await waitFor(() => expect(replace.matches(":disabled")).toBe(false));
   fireEvent.click(replace);
-  fireEvent.click(screen.getByRole("button", {name: "Import 2 reading(s)"}));
+  fireEvent.click(screen.getByRole("button", {name: "Import 1 reading(s)"}));
   await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(3));
   expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false});
 });

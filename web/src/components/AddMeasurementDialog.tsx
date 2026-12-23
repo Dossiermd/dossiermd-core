@@ -373,17 +373,14 @@ export function AddMeasurementDialog({
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
       qc, snapshot.owner.familyId, "measurements", async () => {
         const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
-        const send = () => {
-          const fix = corrected.current;
-          return api.createMeasurement(snapshot.owner.familyId,
-            fix?.key === key && fix.from === from ? { ...body, measured_at: fix.to } : body, { idempotencyKey: key });
-        };
+        const fixed = () => (corrected.current?.key === key && corrected.current.from === from ? corrected.current.to : null);
+        const send = () => api.createMeasurement(snapshot.owner.familyId, { ...body, measured_at: fixed() ?? from }, { idempotencyKey: key });
         const created = await send().catch((failure) => {
           // Taken when it was saved, by this device's own clock, which runs fast: the server's
           // clock less the time since then is when it was taken. The refusal stored nothing, so
           // the key is still this reading's.
           const takenNow = Math.abs(Date.parse(from) - capturedAtMs) <= 60_000;
-          if (!refusedAsFuture(failure) || !takenNow || !failure.serverTimeMs || corrected.current?.key === key) throw failure;
+          if (!refusedAsFuture(failure) || !takenNow || !failure.serverTimeMs || fixed()) throw failure;
           const since = Math.max(performance.now() - capturedMonoMs, Date.now() - capturedAtMs);
           corrected.current = { key, from, to: new Date(failure.serverTimeMs - since).toISOString() };
           return send();
@@ -402,7 +399,10 @@ export function AddMeasurementDialog({
         // Keep person, series and unit; clear the reading; advance its instant one minute (never
         // past now) and say so. The host is only notified — it never closes or navigates.
         disposition.current = "close";
-        const next = nextMeasurementTime(Date.parse(body.measured_at!), Date.now(), zone);
+        const taken = Date.parse(body.measured_at!), fix = corrected.current;
+        // How far ahead this device's clock runs, once the server has put a time right.
+        const ahead = fix?.key === snapshot.key ? taken - Date.parse(fix.to) : 0;
+        const next = nextMeasurementTime(taken - ahead, Date.now() - ahead, zone);
         setValue("");
         setValue2("");
         setNotes("");

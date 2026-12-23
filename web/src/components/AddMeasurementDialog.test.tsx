@@ -904,6 +904,14 @@ describe("keep-open single reading", () => {
     expect(keys()[1]).toBe(keys()[0]);
   });
 
+  it("the reading after a corrected one starts from the server's time", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockResolvedValueOnce({ id: "r1" });
+    open({ defaultMetric: "heart_rate" });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14"));
+  });
+
   it("a corrected time whose answer was lost is sent again unchanged", async () => {
     state.createMeasurement.mockRejectedValueOnce(await future()).mockRejectedValueOnce(new TypeError("lost")).mockResolvedValueOnce({ id: "r1" });
     open({ defaultMetric: "heart_rate" });

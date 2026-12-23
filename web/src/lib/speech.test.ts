@@ -402,6 +402,19 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     expect(result.value).toBe("pulse 64");
   });
 
+  it("aWorkerThatDiesWhileLoadingIsReplacedForTheNextClip", async () => {
+    const speech = await loadSpeech();
+    const result = track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.state).toBe("rejected");
+    speech.releaseLocalSpeech();
+    track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWorker.made).toHaveLength(2);
+  });
+
   it("aFailedLoadLeavesNothingToKeepOnClose", async () => {
     const speech = await loadSpeech();
     const result = track(speech.transcribeLocally(clip));

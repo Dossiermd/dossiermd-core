@@ -61,9 +61,13 @@ interface ReviewRow {
   // adjudicate rather than guess. These sort to the top.
   conflict: string | null;
   include: boolean;
+  /** Which suggestion of which document this is, whatever has been edited in the row since. */
+  origin: string;
+  /** Stored by an import that failed on a later row: shown, never sent or edited again. */
+  saved: boolean;
 }
 
-const toRow = (c: ExtractedMeasurement): ReviewRow => ({
+const toRow = (c: ExtractedMeasurement): Omit<ReviewRow, "origin" | "saved"> => ({
   metric_type: c.metric_type,
   value: formatDecimalInput(c.value),
   value2: c.value2 != null ? formatDecimalInput(c.value2) : "",
@@ -84,6 +88,8 @@ const toRow = (c: ExtractedMeasurement): ReviewRow => ({
   // unconfirmed by the deterministic parser, so it must be opted IN, never opted out of.
   include: !c.qualifier && c.source !== "llm",
 });
+
+const originPrefix = (familyId: string, docId: string) => `${familyId}|${docId}|`;
 
 /** Rows the two readers disagreed about first, then unconfirmed second-reader guesses, then
  *  everything else — the reviewer's attention is the scarce resource, so spend it where the
@@ -370,13 +376,24 @@ export function ParseDocumentPage() {
     gcTime: 0,
   });
 
+  // Rows of a fresh read. One stored by an import that failed part-way is still that saved row.
+  const reviewRows = (res: { member_id: string; candidates: ExtractedMeasurement[] }): ReviewRow[] => {
+    const seen = new Map<string, number>();
+    return byNeedsAttention(res.candidates.map((c) => {
+      const reading = JSON.stringify(c), n = seen.get(reading) ?? 0;
+      seen.set(reading, n + 1);
+      const origin = `${originPrefix(familyId!, docId)}${res.member_id}|${n}|${reading}`, saved = savedRows.current.has(origin);
+      const row = toRow(c);
+      return { ...row, origin, saved, include: row.include && !saved };
+    }));
+  };
   // Seed the editable review rows whenever a fresh extraction lands.
   useEffect(() => {
     const res = extractQ.data;
     if (!res || extractQ.isFetching || !currentPreview()) return;
     setMemberId(res.member_id);
     adoptMember(res.member_id);
-    setRows(byNeedsAttention(res.candidates.map(toRow)));
+    setRows(reviewRows(res));
   }, [extractQ.data, extractQ.isFetching, canPreview, adoptMember, scope]);
 
   // Either preview (or the lab action) found no stored text: offer explicit preparation.
@@ -391,11 +408,11 @@ export function ParseDocumentPage() {
   }, [extractQ.error]);
 
   const importingErrorId = useId();
-  // One create key per reading as it would be stored, kept while this page is open: importing again
-  // after a part-way failure, "Refresh suggestions" included, replays the readings that landed
-  // instead of storing them twice. A corrected reading is another one, so it is really sent.
+  // One create key per suggestion (`ReviewRow.origin`) and the ones already stored, kept while this
+  // page is open: importing again after a part-way failure, "Refresh suggestions" included, never
+  // stores a reading twice.
   const rowKeys = useRef(new Map<string, string>());
-  const confirmedRows = useRef(new Set<string>());
+  const savedRows = useRef(new Set<string>());
   const userId = useAuth().user?.id ?? "";
     const writeOwner = { epoch: sessionEpoch(), userId, familyId: familyId ?? "", subjectId: memberId, endpoint: "measurements" };
   const currentWriteOwner = useRef(writeOwner); currentWriteOwner.current = writeOwner;
@@ -459,7 +476,7 @@ export function ParseDocumentPage() {
         if (res.data && !res.error) {
           setMemberId(res.data.member_id);
           adoptMember(res.data.member_id);
-          setRows(byNeedsAttention(res.data.candidates.map(toRow)));
+          setRows(reviewRows(res.data));
         }
       }
       if (fresh) {
@@ -490,23 +507,25 @@ export function ParseDocumentPage() {
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
-const importing = useFormWrite<{ documentId: string; entries: { key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
+const importing = useFormWrite<{ documentId: string; entries: { origin: string; key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
     owner: writeOwner,
     send: async ({ owner, body }) => {
       for (const entry of body.entries) {
-        if (confirmedRows.current.has(entry.key)) continue;
+        if (savedRows.current.has(entry.origin)) continue;
         // Each row re-checks this preview's admission (document, flags, write role) before it is sent.
         assertPreview();
         if (!canEdit) throw new DOMException("Write unavailable", "AbortError");
         await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, entry.payload, { idempotencyKey: entry.key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner));
-        confirmedRows.current.add(entry.key);
+        savedRows.current.add(entry.origin);
+        setRows((prev) => prev && prev.map((r) => (r.origin === entry.origin ? { ...r, saved: true, include: false } : r)));
       }
       return { outcome: "confirmed", result: body.entries.length };
     },
     onAcknowledged: async (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
-      confirmedRows.current.clear();
-      rowKeys.current.clear();
+      const done = originPrefix(snapshot.owner.familyId, snapshot.body.documentId);
+      for (const origin of rowKeys.current.keys()) if (origin.startsWith(done)) rowKeys.current.delete(origin);
+      for (const origin of savedRows.current) if (origin.startsWith(done)) savedRows.current.delete(origin);
       if (!currentPreview() || snapshot.body.documentId !== docId) return;
       // A save reports its own result only: review is never marked automatically.
       toast.success("Imported " + ack.result + " reading(s)"); setRows(null);
@@ -514,30 +533,26 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
   });
   /** A refused reading's key is spent; the ones that landed keep theirs. */
   function startNewImport() {
-    for (const [id, key] of rowKeys.current) if (!confirmedRows.current.has(key)) rowKeys.current.delete(id);
+    for (const origin of rowKeys.current.keys()) if (!savedRows.current.has(origin)) rowKeys.current.delete(origin);
     importing.startNewAfterReview();
   }
   function submitImport() {
     if (!currentPreview() || !canEdit) return;
     const chosen = (rows ?? []).filter((r) => r.include).map(r => ({ r, value: parseNumber(r.value), value2: parseNumber(r.value2) }));
     if (chosen.some(({ r, value, value2 }) => value === null || (metricIsPaired(r.metric_type) && r.value2.trim() && value2 === null))) return;
-    const seen = new Map<string, number>();
-    // Whether to replace is how a reading is stored, not which reading it is.
-    const keyFor = ({ overwrite: _, ...payload }: Parameters<typeof api.createMeasurement>[1]) => {
-      const reading = `${familyId}|${docId}|${JSON.stringify(payload)}`, n = seen.get(reading) ?? 0;
-      seen.set(reading, n + 1);
-      const id = `${n}|${reading}`, key = rowKeys.current.get(id) ?? newIdempotencyKey();
-      rowKeys.current.set(id, key);
+    const keyFor = (origin: string) => {
+      const key = rowKeys.current.get(origin) ?? newIdempotencyKey();
+      rowKeys.current.set(origin, key);
       return key;
     };
-    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({
+    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ origin: r.origin, key: keyFor(r.origin), payload: {
       member_id: memberId, metric_type: r.metric_type, value: value!,
       value2: metricIsPaired(r.metric_type) ? value2 ?? undefined : undefined,
       unit: r.unit.trim() || undefined,
       // Both cleared keeps the existing server-stamped meaning; the frozen body never changes on Retry.
       measured_at: r.measuredOn && r.measuredTime ? zonedIso(r.measuredOn, r.measuredTime) : undefined,
       source: "lab_import" as const, overwrite,
-    })).map((payload) => ({ key: keyFor(payload), payload })) };
+    } })) };
     importing.correct(body); void importing.submit(body);
   }
 
@@ -782,9 +797,10 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                           {r.source === "both" && (
                             <Badge variant="success">Both readers agree</Badge>
                           )}
+                          {r.saved && <Badge variant="success">Saved</Badge>}
                         </div>
                       </div>
-                      <WriteGate block>
+                      {!r.saved && <WriteGate block>
                         <div className="flex shrink-0 items-center gap-1">
                           {/* An explicit two-way choice, not a label-shows-state toggle (a
                               button reading "Approved" looked like "click to approve" but
@@ -833,9 +849,9 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                             <Trash2 className="size-4" />
                           </Button>
                         </div>
-                      </WriteGate>
+                      </WriteGate>}
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-end gap-2 sm:pl-[50px]">
+                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-end gap-2 sm:pl-[50px]">
                       <Field label="Measurement" htmlFor={`m-${i}`}>
                         <Select
                           id={`m-${i}`}
@@ -887,7 +903,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                           onChange={(e) => patch(i, { measuredTime: e.target.value })}
                         />
                       </Field>
-                    </div>
+                    </fieldset>
                     {invalid(r) && r.include && (
                       <p className="mt-1 text-xs text-destructive sm:pl-[50px]">
                         Enter a number to import this.

@@ -458,6 +458,8 @@ export function AddLabPanelDialog({
   useEffect(() => {
     if (panel || typedHere.current || !attempt) return;
     hydrate({ ...attempt.body, results: attempt.body.results.map(({ flag, ...r }) => ({ ...r, report_flag: flag })) });
+    // Left out of the attempt, the flag is the family's "Private by default".
+    setKeepPrivate(attempt.body.exclude_from_processing ?? defaultPrivate ?? false);
     setPrivacyTouched(attempt.body.exclude_from_processing != null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt?.key, scope]);

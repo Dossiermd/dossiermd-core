@@ -455,7 +455,7 @@ describe("ParseDocumentPage import keys", () => {
     await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(2));
     // The lost answer freezes the whole import: Import stays locked and Retry resends it.
     const retry = await screen.findByRole("button", { name: "Retry" });
-    expect((screen.getByRole("button", { name: "Import 3 reading(s)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Import 2 reading(s)" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(retry);
     await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(4));
 
@@ -471,7 +471,7 @@ describe("ParseDocumentPage import keys", () => {
     expect(new Set([keys[0], keys[1], keys[3]]).size).toBe(3);
   });
 
-  it("refreshed suggestions keep the keys of the readings that landed, and only those", async () => {
+  it("readings that landed stay saved after a refresh, and only the others are sent", async () => {
     const candidate = (value: number) => ({
       metric_type: "weight", value, value2: null, unit: "kg", label: "Weight", context: `Weight ${value} kg`,
       measured_at: null, qualifier: null, source: "regex", conflict: null,
@@ -497,17 +497,17 @@ describe("ParseDocumentPage import keys", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Refresh suggestions" })[0]);
     await waitFor(() => expect(state.extractDocument).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Import 3 reading(s)" })).toHaveProperty("disabled", false));
-    // One 70 is stored and not sent again. Corrected, the other is a new reading and really sent.
-    fireEvent.change(screen.getAllByDisplayValue("70")[0], { target: { value: "71" } });
-    fireEvent.click(screen.getByRole("button", { name: "Import 3 reading(s)" }));
-    await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import 1 reading(s)" })).toHaveProperty("disabled", false));
+    // Both 70s are stored: they say so, and can't be edited into another reading.
+    expect(screen.getAllByText("Saved")).toHaveLength(2);
+    expect(screen.getAllByDisplayValue("70").map((input) => input.matches(":disabled"))).toEqual([true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Import 1 reading(s)" }));
+    await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(4));
 
     const sent = state.createMeasurement.mock.calls.map((c) => ({ value: c[1].value, key: c[2].idempotencyKey }));
-    expect(sent.map((s) => s.value)).toEqual([70, 70, 72, 71, 72]);
+    expect(sent.map((s) => s.value)).toEqual([70, 70, 72, 72]);
     expect(new Set(sent.slice(0, 3).map((s) => s.key)).size).toBe(3);
-    expect(sent.slice(0, 3).map((s) => s.key)).not.toContain(sent[3].key);
-    expect(sent[4].key).not.toBe(sent[2].key); // refused: its key is spent
+    expect(sent[3].key).not.toBe(sent[2].key); // refused: its key is spent
   });
 });
 

@@ -302,6 +302,7 @@ export async function transcribeLocally(
     // forever, with no way to reach the server tier.
     const onError = (e: ErrorEvent | Event) => {
       fail(new Error((e as ErrorEvent)?.message || "on-device transcription worker failed"));
+      if (worker === w) stopWorker();
     };
     // A model download that goes quiet never errors either: the worker caches its pipeline as a
     // promise, so a stalled one held this clip — and every later clip, which joined the same
