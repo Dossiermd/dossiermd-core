@@ -280,6 +280,12 @@ async def _revoke_login_keys(
     )
 
 
+def can_own_family(user: User) -> bool:
+    """Whether this login's device could open a new family's keys. Under zero-standing-key
+    custody one without a device key could not, and would own a family nobody can read."""
+    return get_settings().tno_mode != "enforce" or bool(user.pub_user_kem)
+
+
 async def detach_login(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -334,6 +340,7 @@ async def detach_login(
             reprovision
             and user is not None
             and user.is_active
+            and can_own_family(user)
             and not await session.scalar(
                 select(Membership.id).where(Membership.user_id == user_id).limit(1)
             )
@@ -473,6 +480,20 @@ async def create_unit(
                 key, recovery_code = await provision_demo_tno_family_key(
                     session, family.id, owner_user_id=owner.id
                 )
+            elif settings.tno_mode == "enforce":
+                from app.security.rotation import build_tno_family_key
+
+                if not owner.pub_user_kem:
+                    raise RuntimeError("a login without a device key cannot own a family")
+                key, member_key, bundle, recovery_code = await build_tno_family_key(
+                    family.id,
+                    owner_user_id=owner.id,
+                    owner_pub_kem=bytes(owner.pub_user_kem),
+                    recovery_phrase=prepared.phrase if prepared is not None else None,
+                )
+                bundle.zeroize()
+                key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
+                session.add_all([key, member_key])
             else:
                 key, recovery_code = await provision_family_key(
                     session,
