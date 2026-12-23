@@ -176,7 +176,6 @@ async def test_two_hundred_alerts_one_mail_per_recipient_and_none_lost(
     for alert_id in ids:
         row = await stored(factory, alert_id)
         assert row.notify_state == "sent"
-        assert row.notified_severity == "critical"
         assert row.notified_at is not None
     mail = postbox.sent[0]
     assert mail["subject"] == "[DossierMD] 200 security alert(s): 200 critical, 0 high"
@@ -346,7 +345,7 @@ async def test_uncertain_is_shown_and_not_counted_as_notified(factory, postbox):
 
     row = await stored(factory, alert)
     assert row.notify_state == "uncertain"
-    assert row.notified_at is None and row.notified_severity is None
+    assert row.notified_at is None
     assert result.mails == 0
     assert (await notify_row(factory))["last_digest_failed_at"] == NOW.isoformat()
     assert "last_digest_at" not in await notify_row(factory)
@@ -587,7 +586,7 @@ async def test_a_severity_rise_after_a_digest_mails_again(factory, smtp):
 
     assert len(smtp.sent) == 2
     row = await stored(factory, alert)
-    assert row.notify_state == "sent" and row.notified_severity == "critical"
+    assert row.notify_state == "sent"
 
 
 async def test_a_renotify_inside_the_mail_event_ttl_mails_again(factory, smtp):

@@ -741,7 +741,7 @@ _BACKUP_SECRETS = {
 def test_the_image_ships_the_pinned_postgresql_16_client_and_asserts_its_version():
     dockerfile = (_REPO / "Dockerfile").read_text()
     compose = (_REPO / "docker-compose.yml").read_text()
-    pinned = "pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+    pinned = "postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa"
     assert f"FROM {pinned} AS pg16-client" in dockerfile
     assert pinned in compose  # the same image the database runs
     assert "COPY --from=pg16-client /opt/pg16 /opt/pg16" in dockerfile

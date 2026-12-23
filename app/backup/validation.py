@@ -108,7 +108,7 @@ _POLICY_FIELDS = {
     "import_runs": (
         "family_id=families.id member_id=family_members.id format filename status rows created "
         "duplicates skipped truncated rejected_count source_id?=health_data_sources.id "
-        "!requested_by?=users.id expires_at completed_at? staged_ciphertext? errors_ciphertext? id "
+        "!requested_by?=users.id expires_at completed_at? staged_ciphertext? id "
         "created_at updated_at"
     ),
     "measurements": (

@@ -50,7 +50,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
-from app.audit.log import AuditDetails, record_audit
+from app.audit.log import record_audit
 from app.backup.inventory import inventory_zip, iter_decoded_member, read_bounded_json
 from app.backup.limits import BackupLimits, DecodeBudget
 from app.backup.validation import (  # noqa: F401 -- historical import-run helper
@@ -197,12 +197,12 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # no meaning off this install): a restore that brought back a family's readings but not
     # the record of where they came from would leave every auto-created file-import source
     # with arrivals it can't account for. Placed after FamilyMember + HealthDataSource
-    # (member_id / source_id FKs). Both Tier-1 columns are deferred() and MUST be undeferred
+    # (member_id / source_id FKs). The Tier-1 column is deferred() and MUST be undeferred
     # here or _dump_row triggers an implicit load and raises MissingGreenlet under async.
     # `requested_by` is EXCLUDED for the same reason FamilyMember excludes user_id: it links a
     # login account, and no users rows travel in a family backup — dumping it would insert a
     # dangling FK on restore, which Postgres enforces.
-    (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext", "errors_ciphertext")),
+    (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext",)),
     # written_by_user_id links a login account, which no family backup carries.
     (Measurement, frozenset({"written_by_user_id"}), ()),
     # Packed device time-series days — PRIMARY data (unlike the rollup cache below in
@@ -357,9 +357,7 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "user_devices": (
         "Account authentication state; never restored or exported with family health data."
     ),
-    "instance_settings": (
-        "installation settings/authority-repair checkpoints; never portable patient authority"
-    ),
+    "instance_settings": "installation settings; never portable patient authority",
     "erasure_ledger_entries": (
         "Installation-local cache/checkpoint of the external erasure ledger index; "
         "ids and fixed state only. Must never roll back with a database restore."
@@ -993,7 +991,7 @@ async def apply_validated_backup(
             )
         await session.flush()  # The reconstructed key must exist before the boundary.
         # ONE transaction-local cipher for the whole apply — the disconnected
-        # connectors, measurement validation, catalog and private-reminder repairs all reuse
+        # connectors, measurement validation and private reminder titles all reuse
         # it, so a restore makes one remote unwrap whatever its row count (5,401 connectors
         # used to cost 5,401 unwraps, beyond one family's 600-a-minute KMS budget).
         async with open_family_cipher(
@@ -1074,28 +1072,13 @@ async def apply_validated_backup(
                 for target in await session.scalars(stmt):
                     write_measurement_value(restore_cipher, target, mode="restore")
 
-            from app.services.condition_catalog_repair import (
-                mark_catalog_repair_pending,
-                normalise_restored_catalog_batch,
-            )
-
-            catalog_after = None
-            catalog_changed = 0
-            while True:
-                catalog_after, changed = await normalise_restored_catalog_batch(
-                    session, family_id, principal, after=catalog_after, cipher=restore_cipher
-                )
-                catalog_changed += changed
-                if catalog_after is None:
-                    break
-            await mark_catalog_repair_pending(session, family_id)
             await record_audit(
                 session,
                 actor_type=principal.actor_type,
                 actor_id=principal.actor_id,
                 action=AuditAction.backup_restore,
                 family_id=family_id,
-                details=AuditDetails(count=catalog_changed),
+                reason="Restored backup",
             )
             await mark_rollups_stale(session, family_id)
             from app.services.supplement import repair_private_reminder_title_batch

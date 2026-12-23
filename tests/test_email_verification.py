@@ -1289,9 +1289,6 @@ async def test_there_is_no_get_route_that_consumes(client, mail) -> None:
     await client.post("/auth/register", json=_body("get@example.com"))
     await mail.flush()
     token = mail.last_link_token("get@example.com")
-    # The retired URL answers the fixed 410 for every method, consuming nothing.
-    r = await client.get(f"/auth/email/verify-link?token={token}")
-    assert r.status_code == 410
     r = await client.get("/capabilities/verify_email/confirm")
     assert r.status_code == 405
     r = await _verify_link(client, token, {"password": PASSWORD})

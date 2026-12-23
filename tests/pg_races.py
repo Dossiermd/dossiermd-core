@@ -205,7 +205,6 @@ REQUIRED_REPLAY_NODES = frozenset(
                 "invitation",
                 "migration",
                 "packed_bigint",
-                "repair",
             )
         ),
     }

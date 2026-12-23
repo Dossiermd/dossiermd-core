@@ -964,9 +964,9 @@ private fun PersonHealthSections(
     var addRecordOpen by remember(fid, memberId) { mutableStateOf(false) }
     var addAllergyOpen by remember(fid, memberId) { mutableStateOf(false) }
     var editRecord by remember(fid, memberId) { mutableStateOf<RecordOut?>(null) }
-    val recordWrite = rememberCreateFormWrite(repo, fid, "record", failureMessage = ::recordWriteError)
-    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId", failureMessage = ::recordWriteError)
-    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId", failureMessage = ::recordWriteError)
+    val recordWrite = rememberCreateFormWrite(repo, fid, "record")
+    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId")
+    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId")
     val readingDeleteWrite = rememberFormWrite("delete-reading/$fid/$memberId")
     val favoriteWrite = rememberFormWrite(listOf(repo, fid, memberId, "favorite"))
     val labWrite = rememberFormWrite("lab/$fid/$memberId")
@@ -1293,11 +1293,6 @@ private fun PersonHealthSections(
             memberName = memberName,
             busy = recordWrite.busy, error = recordWrite.error,
             existing = rec,
-            onRepairCatalogCode = if (editable) ({
-                recordWrite.run("Couldn't correct the code. Try again.",
-                    write = { repo.repairCatalogRecord(fid, rec.id) },
-                    onSuccess = { editRecord = null; recRefresh++; HubsRefresh.bump(HubRefreshKind.DATA) })
-            }) else null,
             onDismiss = { editRecord = null; recordWrite.clear() },
             onSave = { upd ->
                 recordWrite.run("Couldn't save the record.", write = { repo.api.updateRecord(fid, rec.id, upd.toUpdateBody()) },
