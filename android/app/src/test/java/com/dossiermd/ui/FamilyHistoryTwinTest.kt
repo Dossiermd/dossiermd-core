@@ -69,6 +69,12 @@ class FamilyHistoryTwinTest {
         val items = listOf(item(null), item("E10"), item("E11"), item(null))
         assertEquals(listOf(0, 1, 2, 0), conditionGroups(items, acrossPeople = true))
         assertEquals(listOf(0, 0), conditionGroups(items.take(2), acrossPeople = true))
+        // A code from another system is just as unclear, whatever the order.
+        val snomed = listOf(conditionKey("Diabetes", "snomed", "73211009"))
+        val (e10, e11) = item("E10") to item("E11")
+        for (order in listOf(listOf(e10, snomed, e11), listOf(e10, e11, snomed), listOf(snomed, e10, e11)))
+            assertEquals(listOf(0, 1, 2), conditionGroups(order, acrossPeople = true))
+        assertEquals(listOf(0, 0), conditionGroups(listOf(e10, snomed), acrossPeople = true))
     }
 
     @Test fun mergesExposuresOnTheSharedVectors() = cases("merge").forEach { case ->

@@ -46,8 +46,8 @@ internal fun sameCondition(a: ConditionKey, b: ConditionKey): Boolean {
  * code apart whatever the order, and two different codes in one system never share a group. An item is the keys of one
  * record, or of records already merged. TWIN: web `lib/conditionIdentity.ts` <-> iOS
  * `UI/ConditionIdentity.swift`, pinned on `condition_groups` in `tests/fixtures/family_history_v1.json`.
- * Android only: `acrossPeople` groups several people's conditions, where a title that fits more than one
- * coded group stays out of them all, so nobody is counted under a code not recorded for them.
+ * Android only: `acrossPeople` groups several people's conditions, where a title that fits two
+ * conflicting codes stays out of both, so nobody is counted under a code not recorded for them.
  */
 internal fun conditionGroups(items: List<List<ConditionKey>>, acrossPeople: Boolean = false): List<Int> {
     fun conflicts(a: ConditionKey, b: ConditionKey) =
@@ -63,18 +63,19 @@ internal fun conditionGroups(items: List<List<ConditionKey>>, acrossPeople: Bool
         }
         if (part != null) part += i else byCode += mutableListOf(i)
     }
+    fun conflicts(p: List<Int>, q: List<Int>) = p.any { a -> items[a].any { x -> q.any { b -> items[b].any { conflicts(x, it) } } } }
+    fun fits(p: List<Int>, q: List<Int>) =
+        !conflicts(p, q) && p.any { a -> items[a].any { x -> q.any { b -> items[b].any { sameCondition(x, it) } } } }
     val groups = mutableListOf<MutableList<Int>>()
+    val unclear = mutableListOf<MutableList<Int>>() // fits two codes that rule each other out
     for (part in byCode + uncoded.map { listOf(it) }) {
-        val keys = part.flatMap { items[it] }
-        val matches = groups.filter { g ->
-            val held = g.flatMap { items[it] }
-            keys.any { key -> held.any { sameCondition(key, it) } } && keys.none { key -> held.any { conflicts(key, it) } }
-        }
-        fun isCoded(g: List<Int>) = g.any { i -> items[i].any { it.code != null } }
-        val group = if (acrossPeople && matches.count(::isCoded) > 1) matches.find { !isCoded(it) } else matches.firstOrNull()
-        if (group != null) group += part else groups += part.toMutableList()
+        val rivals = if (acrossPeople) byCode.filter { it !== part && fits(part, it) } else emptyList()
+        val isUnclear = rivals.any { a -> rivals.any { conflicts(a, it) } }
+        val into = if (isUnclear) unclear else groups
+        val group = if (isUnclear && part in byCode) null else into.find { fits(part, it) && !(isUnclear && it.any(coded::contains)) }
+        if (group != null) group += part else into += part.toMutableList()
     }
-    return items.indices.map { i -> groups.first { i in it }.min() }
+    return items.indices.map { i -> (groups + unclear).first { i in it }.min() }
 }
 
 /** Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`. */
