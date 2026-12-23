@@ -163,7 +163,7 @@ function FilingForm({
     },
     onError: (e) => {
       // The setting may have been turned on meanwhile: show it, so the next try can go through.
-      void qc.prefetchQuery({ queryKey: ["usage", familyId], queryFn: () => api.unitUsage(familyId) });
+      void qc.prefetchQuery({ queryKey: ["usage", familyId], queryFn: () => api.unitUsage(familyId), staleTime: 0 });
       if (e instanceof ApiError && e.status === 422 && e.message === "password_incorrect") {
         setPasswordError("Incorrect password — please try again.");
       } else {

@@ -121,7 +121,7 @@ function renderInbox(
 ) {
   const user = who.user ?? demoMe;
   const unit = who.unit ?? demoUnit;
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } }); // the app's own
   if (who.cachedUsage) qc.setQueryData(["usage", unit.id], who.cachedUsage);
   const view = render(
     <QueryClientProvider client={qc}>
@@ -479,7 +479,7 @@ describe("Inbox failures keep the house semantics", () => {
   it("shows the family's setting after a refusal, when it was turned on meanwhile", async () => {
     api.listInbox.mockResolvedValue([item({})]);
     api.getInboxItem.mockResolvedValue(item({}));
-    renderInbox("/inbox/item-1");
+    renderInbox("/inbox/item-1", { cachedUsage: { default_private: false } });
     const file = await screen.findByRole("button", { name: "File" }) as HTMLButtonElement;
     await waitFor(() => expect(file.disabled).toBe(false));
     api.unitUsage.mockResolvedValue({ default_private: true });
