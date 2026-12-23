@@ -75,7 +75,9 @@ def decrypt_payload(cipher: FamilyCipher, hub: Hub) -> HubPayload:
 async def member_in_family(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> FamilyMember:
-    return await get_member(session, family_id, member_id)
+    # The name is not needed here, and reading a sealed one leaves an audit row that the
+    # family locks refuse to start over.
+    return await get_member(session, family_id, member_id, named=False)
 
 
 @dataclass(frozen=True)
