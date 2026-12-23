@@ -2621,7 +2621,8 @@ async def test_strava_adoption_db_failure_holds_cursor_and_retry_adopts(client, 
 class _LockAcrossIo:
     """Tracks which sessions hold the family crypto lock (taken, and not yet ended by a commit
     or rollback) and records every stand-in vendor call made while one still does. SQLite runs
-    the lock as a no-op, so this proves the ORDER."""
+    the lock as a no-op, so this proves the ORDER; the PostgreSQL twin proves the schedule
+    (tests/test_pg_sleep_locks.py)."""
 
     def __init__(self, monkeypatch, *modules):
         from sqlalchemy.ext.asyncio import AsyncSession

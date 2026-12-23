@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from contextvars import ContextVar
-from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -16,14 +14,12 @@ from app.api import connections, links
 from app.deps import CurrentUser
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.member_link import LinkStatus, MemberLink
-from app.models.record import MedicalRecord
 from app.models.share import SharedRecord, ShareStatus
 from app.models.user import User
 from app.schemas import MemberLinkConfirm
 from app.security.principal import Principal
 from app.services import connection_authority as authority
-from app.services.sharing import share_record
-from tests.test_links import _auth, _connect, _ctx
+from tests.bridge_helpers import linked_pair
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race, pytest.mark.asyncio]
 operation = ContextVar("bridge_race_operation", default=None)
@@ -37,47 +33,6 @@ def proof_is_not_under_test(monkeypatch):
         return None
 
     monkeypatch.setattr(connections, "require_sharing_auth", admitted)
-
-
-async def linked_pair(client):
-    """Two connected families, a confirmed link and one record shared across it."""
-    a, af, am = await _ctx(client, f"pair-a-{uuid.uuid4().hex}@example.com")
-    b, bf, bm = await _ctx(client, f"pair-b-{uuid.uuid4().hex}@example.com")
-    cid = await _connect(client, a, af, b, bf)
-    proposed = await client.post(
-        f"/connections/{cid}/links",
-        headers=_auth(a),
-        json={"member_id": am, "suggested_member_id": bm},
-    )
-    assert proposed.status_code == 201, proposed.text
-    lid = proposed.json()["id"]
-    confirmed = await client.post(f"/links/{lid}/confirm", headers=_auth(b), json={"member_id": bm})
-    assert confirmed.status_code == 200, confirmed.text
-    rec = await client.post(
-        f"/families/{af}/records",
-        headers=_auth(a),
-        json={"member_id": am, "record_type": "condition", "title": "Synthetic condition"},
-    )
-    assert rec.status_code == 201, rec.text
-    async with db.SessionLocal() as session:
-        shared = await share_record(
-            session,
-            record=await session.get(MedicalRecord, uuid.UUID(rec.json()["id"])),
-            recipient_family_id=uuid.UUID(bf),
-            principal=Principal.worker("bridge-fixture"),
-            shared_by_user_id=(
-                await session.get(UnitConnection, uuid.UUID(cid))
-            ).requested_by_user_id,
-        )
-        await session.commit()
-        return SimpleNamespace(
-            connection_id=uuid.UUID(cid),
-            link_id=uuid.UUID(lid),
-            share_id=shared.id,
-            b=b,
-            af=uuid.UUID(af),
-            bf=uuid.UUID(bf),
-        )
 
 
 @pytest.mark.parametrize("action", ["accept", "confirm"])
