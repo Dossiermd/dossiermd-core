@@ -67,7 +67,9 @@ import XCTest
                 """, gate: gate)
             }
             let body: String
-            if path.hasSuffix("/members") { body = #"[{"id":"mem-1","display_name":"Maya","is_self":true},{"id":"mem-2","display_name":"Sam"}]"# }
+            // A 401 first renews the sign-in; only a second 401 is a refusal of this record.
+            if path.hasSuffix("/auth/refresh") { body = #"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}"# }
+            else if path.hasSuffix("/members") { body = #"[{"id":"mem-1","display_name":"Maya","is_self":true},{"id":"mem-2","display_name":"Sam"}]"# }
             else if path.hasSuffix("/events") { body = events ?? """
                 [{"id":"e1","member_id":"mem-1","supplement_id":"m1","event_type":"supplement","title":"\(kind == "medication" ? "Medication" : "Supplement") reminder","scheduled_for":"2026-09-07","status":"scheduled"},{"id":"public","member_id":"mem-1","event_type":"measurement","title":"Public control","scheduled_for":"2026-09-07","status":"scheduled"}]
                 """ }

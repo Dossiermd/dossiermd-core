@@ -14,6 +14,8 @@ import UIKit
     private let invalid = ["1,234,567", "1.234,5", "1,234.5", "1 234", "1\u{00a0}234", "1\u{202f}234", "1'234",
         "6,,2", "6..2", "1e3", "1E-7", "0x10", "NaN", "Infinity", "+", ",", "−6", "６.２"]
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset(); tokens = TokenStore(); OfflineState.shared.markOnline()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
@@ -109,7 +111,7 @@ import UIKit
                 if raw == valid[0].0 { try await reject(host, label, "Save", "sleep-entries") }
                 let before = count("sleep-entries")
                 try await host.paste(raw, into: host.field(label)); try await host.activate("Save")
-                try await host.waitFor { self.count("sleep-entries") == before + 1 }
+                try await host.waitFor { self.count("sleep-entries") == before + 1 && host.presentedController == nil }
                 let saved = try body("sleep-entries")
                 XCTAssertEqual(saved["duration_min"] as? Double, label == "Hours" ? expected * 60 : label == "Minutes" ? expected : 480)
                 if label == "Time to fall asleep (min)" { XCTAssertEqual(saved["latency_min"] as? Double, expected) }
@@ -128,6 +130,7 @@ import UIKit
                 let body = request.url!.path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true}]"# : request.httpMethod == "PATCH" ? fixture : request.url!.path.hasSuffix("/sleep-entries") ? "[" + fixture + "]" : "[]"
                 return .init(status: 200, contentType: "application/json", body: body)
             }
+            CreateSubmitStore.shared.clearAll() // the refused night is kept for review, and would open the next form locked
             let host = DecimalFormHost(SleepScreen(repo: repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Save"); try await host.activate("Edit night")
@@ -143,6 +146,8 @@ import UIKit
             XCTAssertEqual(try body("sleep-entries/night", "PATCH")["duration_min"] as? Double, duration)
             // A sleep edit PATCHes only edited fields: the untouched latency is preserved by omission.
             XCTAssertNil(try body("sleep-entries/night", "PATCH")["latency_min"])
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close()
         }
     }
@@ -197,7 +202,7 @@ import UIKit
                 let entry = try XCTUnwrap(captured)
                 saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(entry.bodyJson.utf8)) as? [String: Any])
             } else {
-                try await host.waitFor { self.count("sleep-entries") == before + 1 }
+                try await host.waitFor { self.count("sleep-entries") == before + 1 && host.presentedController == nil }
                 saved = try body("sleep-entries")
             }
             XCTAssertEqual(saved["duration_min"] as? Double, 1440)
@@ -217,7 +222,7 @@ import UIKit
             if raw == valid[0].0 { try await reject(host, "Volume (ml)", "Log", "newborn-logs") }
             let before = count("newborn-logs")
             try await host.paste(raw, into: host.field("Volume (ml)")); try await host.activate("Log")
-            try await host.waitFor { self.count("newborn-logs") == before + 1 }
+            try await host.waitFor { self.count("newborn-logs") == before + 1 && host.presentedController == nil }
             XCTAssertEqual(try body("newborn-logs")["volume_ml"] as? Double, expected)
             XCTAssertEqual(try body("newborn-logs")["kind"] as? String, kind)
             host.close()
@@ -233,7 +238,7 @@ import UIKit
             if raw == valid[0].0 { try await reject(host, "How long (hours)", "Save", "episodes") }
             let before = count("episodes")
             try await host.paste(raw, into: host.field("How long (hours)")); try await host.activate("Save")
-            try await host.waitFor { self.count("episodes") == before + 1 }
+            try await host.waitFor { self.count("episodes") == before + 1 && host.presentedController == nil }
             let saved = try body("episodes")
             let start = try XCTUnwrap(saved["started_at"] as? String), end = try XCTUnwrap(saved["ended_at"] as? String)
             XCTAssertEqual(measuredMillis(end) - measuredMillis(start), Int64(expected * 60) * 60_000)
@@ -273,6 +278,7 @@ import UIKit
                 let body = request.url!.path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true}]"# : request.httpMethod == "PATCH" ? fixture : request.url!.path.hasSuffix("/sleep-entries") ? "[" + fixture + "]" : "[]"
                 return .init(status: 200, contentType: "application/json", body: body)
             }
+            CreateSubmitStore.shared.clearAll() // the refused night is kept for review, and would open the next form locked
             let host = DecimalFormHost(SleepScreen(repo: repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Save"); try await host.activate("Edit night")
@@ -287,6 +293,8 @@ import UIKit
             // A sleep edit PATCHes only edited fields: untouched bed and wake instants are preserved by omission.
             XCTAssertNil(saved["sleep_start"]); XCTAssertNil(saved["sleep_end"])
             XCTAssertEqual(saved["latency_min"] as? Double, 6.2); XCTAssertNil(saved["duration_min"])
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close()
         } }
     }
@@ -321,6 +329,8 @@ import UIKit
             let saved = try JSONDecoder().decode(EpisodeCreate.self, from: Data(entry.bodyJson.utf8))
             XCTAssertEqual(saved.started_at, original.started_at); XCTAssertEqual(saved.ended_at, original.ended_at)
             XCTAssertEqual(saved.notes, original.notes)
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close(); try await queue.remove(entry.idempotencyKey)
         } }
     }
