@@ -153,6 +153,15 @@ internal fun unsentEntriesWarning(queued: Int?): String? = when {
     else -> "$queued entries saved on this device have not been sent yet. Signing out deletes them."
 }
 
+/** The same line when the sign-out holds the entries for this person's next sign-in instead
+ *  ([MainViewModel.signOutUnreachable]). TWIN: iOS UI/SignOutCopy.swift `signOutKeptCopy`. */
+internal fun unsentEntriesKept(queued: Int?): String? = when {
+    queued == null -> "Some entries saved on this device may not have been sent yet. They stay here, encrypted, for when you sign in again."
+    queued <= 0 -> null
+    queued == 1 -> "1 entry saved on this device has not been sent yet. It stays here, encrypted, and is sent when you sign in again."
+    else -> "$queued entries saved on this device have not been sent yet. They stay here, encrypted, and are sent when you sign in again."
+}
+
 /** Shown while the queue's first read is still out ([QueuedWriteCount.read] false): not a warning
  *  — nothing is known yet — and replaced by the counted copy the moment the read lands. */
 internal const val SIGN_OUT_QUEUE_CHECKING = "Checking for entries not sent yet…"
@@ -163,10 +172,12 @@ internal const val SIGN_OUT_QUEUE_CHECKING = "Checking for entries not sent yet�
  *  screens' password confirm, [SignOutConfirmDialog], "Sign out everywhere" and the change-email
  *  dialog. */
 @Composable
-internal fun SignOutQueueNote(queued: QueuedWriteCount, style: TextStyle = LocalTextStyle.current) {
+internal fun SignOutQueueNote(queued: QueuedWriteCount, style: TextStyle = LocalTextStyle.current, keepsEntries: Boolean = false) {
     if (FamilyKeyChange.pending != null) Text(KeyChangeCopy.SIGN_OUT, color = MaterialTheme.colorScheme.error, style = style)
     if (!queued.read) {
         Text(SIGN_OUT_QUEUE_CHECKING, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+    } else if (keepsEntries) {
+        unsentEntriesKept(queued.count.takeUnless { queued.cannotOpen })?.let { Text(it, style = style) }
     } else {
         // Unreadable entries are waiting, and a sign-out deletes them: its own line (TWIN: iOS).
         val warning = if (queued.cannotOpen) com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_SIGN_OUT else unsentEntriesWarning(queued.count)
@@ -226,19 +237,21 @@ private fun PasswordSignInConfirmation(vm: MainViewModel, lockName: String, onDi
  *
  * Shown ONLY when something would be lost — with an empty queue the ordinary sign-out stays one
  * tap, which is why this returns the decision to the caller rather than always interposing.
+ * [keepsEntries]: this sign-out holds them for the same person's next sign-in.
  */
 @Composable
-internal fun SignOutConfirmDialog(vm: MainViewModel, queued: QueuedWriteCount, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun SignOutConfirmDialog(vm: MainViewModel, queued: QueuedWriteCount, onDismiss: () -> Unit,
+    keepsEntries: Boolean = false, onConfirm: () -> Unit) {
     FormDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sign out?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Signing out deletes the offline copy on this device. Your data stays safe " +
-                        "on the server — but you'll need a connection to sign back in.",
+                    (if (keepsEntries) "" else "Signing out deletes the offline copy on this device. ") +
+                        "Your data stays safe on the server — but you'll need a connection to sign back in.",
                 )
-                SignOutQueueNote(queued)
+                SignOutQueueNote(queued, keepsEntries = keepsEntries)
             }
         },
         confirmButton = {

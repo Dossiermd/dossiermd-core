@@ -47,7 +47,7 @@ struct AppRoot: View {
                             onSignOut: { unreachableSignOut = true },
                             onReauthenticate: vm.refreshSignInRequired ? { vm.reauthenticate() } : nil
                         )
-                        .signOutConfirm($unreachableSignOut) { vm.signInWithPassword() }
+                        .signOutConfirm($unreachableSignOut, keepsEntries: { vm.repo.keepsEntriesWhenAbandoned() }) { vm.signOutUnreachable() }
                     } else {
                         CenteredLoader()
                     }
@@ -323,15 +323,19 @@ struct UnreachableScreen: View {
 struct SignOutConfirm: ViewModifier {
     @EnvironmentObject var vm: MainViewModel
     @Binding var asked: Bool
+    /// This sign-out holds the entries for the same person's next sign-in.
+    let keepsEntries: () -> Bool
     let signOut: () -> Void
     @State private var copy: String?
+    @State private var kept = false
 
     func body(content: Content) -> some View {
         content
             .task(id: asked) {
                 guard asked else { return }
                 // A queue that cannot be opened is not an empty one: the sign-out still asks.
-                let line = await vm.signOutQueueLine()
+                kept = keepsEntries()
+                let line = await vm.signOutQueueLine(kept: kept)
                 // A screen that went away meanwhile signs nobody out, now or when it comes back.
                 let abandoned = Task.isCancelled
                 asked = false
@@ -347,7 +351,7 @@ struct SignOutConfirm: ViewModifier {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    "Signing out deletes the offline copy on this device. Your data stays safe on " +
+                    (kept ? "" : "Signing out deletes the offline copy on this device. ") + "Your data stays safe on " +
                     "the server — but you'll need a connection to sign back in.\n\n" + (copy ?? "")
                 )
             }
@@ -356,8 +360,9 @@ struct SignOutConfirm: ViewModifier {
 
 extension View {
     /// Setting [asked] runs a voluntary sign-out through ``SignOutConfirm``.
-    func signOutConfirm(_ asked: Binding<Bool>, signOut: @escaping () -> Void) -> some View {
-        modifier(SignOutConfirm(asked: asked, signOut: signOut))
+    func signOutConfirm(_ asked: Binding<Bool>, keepsEntries: @escaping () -> Bool = { false },
+                        signOut: @escaping () -> Void) -> some View {
+        modifier(SignOutConfirm(asked: asked, keepsEntries: keepsEntries, signOut: signOut))
     }
 }
 

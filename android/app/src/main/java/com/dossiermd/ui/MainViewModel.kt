@@ -54,6 +54,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -352,6 +353,7 @@ class MainViewModel(
         dateStyle = DateFormatPrefs.context.dateStyle
         timeStyle = DateFormatPrefs.context.timeStyle
         auth = AuthState.LoggedIn(session)
+        repo.endClaim()
         val generation = repo.tokens.displayGeneration()
         val revision = repo.tokens.reserveFormatRevision(generation)
         viewModelScope.launch { if (!sessionEnding) repo.persistDisplayPrefs(session.me, generation, revision) }
@@ -545,6 +547,10 @@ class MainViewModel(
     // The cold start's [restore] (or a Retry's) while it runs. A sign-in round waits for it
     // ([startSignIn]). Declared above `init`, which assigns it. TWIN: iOS `restoreTask`.
     private var restoreJob: Job? = null
+
+    /** The unlock in progress, its session read included: a sign-in ends it first ([startSignIn]).
+     *  TWIN: iOS App/MainViewModel.swift `unlockTask`. */
+    private var unlockJob: Job? = null
     private var recoveryEpoch = 0L
     private var recoveryJob: Job? = null
     private var recoverySnapshotJob: Job? = null
@@ -1639,6 +1645,7 @@ class MainViewModel(
 
     private fun onUnlocked(authedCipher: javax.crypto.Cipher, blob: String, attempt: Long, proof: com.dossiermd.data.TokenStore.UnlockProof): Job =
         viewModelScope.launch {
+            unlockJob = coroutineContext[Job]
             if (!unlockLifecycle.isCurrent(attempt)) return@launch
             // A v2 blob also gives back its data key, which TokenStore holds so every rotation
             // while unlocked re-seals the blob with no prompt.
@@ -1689,6 +1696,7 @@ class MainViewModel(
                 onSuccess = { authed ->
                     viewModelScope.launch {
                         if (!unlockLifecycle.isCurrent(attempt)) return@launch
+                        unlockJob = coroutineContext[Job]
                         val owner = repo.tokens.refreshOwner() ?: return@launch
                         val r = repo.tokens.credentialsToSeal(owner) ?: return@launch
                         val sealed = runCatching {
@@ -1990,6 +1998,7 @@ class MainViewModel(
         val attempt = unlockLifecycle.epoch
         pinError = null
         viewModelScope.launch {
+            unlockJob = coroutineContext[Job]
             if (!unlockLifecycle.isCurrent(attempt)) return@launch
             val proof = runCatching { repo.tokens.beginUnlock() }.getOrNull()
             val realBlob = proof?.payload
@@ -2021,7 +2030,8 @@ class MainViewModel(
             attempts.reset()
             when (result) {
                 PinLock.Result.WRONG -> Unit
-                PinLock.Result.DURESS -> {
+                // Never cut short: a decoy that was only half cleared would show the real account.
+                PinLock.Result.DURESS -> withContext(NonCancellable) {
                     clearLeaveRecovery()
                     unlockLifecycle.lock()
                     sessionEnding = true
@@ -2231,22 +2241,29 @@ class MainViewModel(
     }
 
     /** From the lock screen's "Use password" — drop the armed lock and show login. */
-    fun signInWithPassword() {
+    fun signInWithPassword() = leaveToLogin { repo.clearLocalSession() }
+
+    /** "Sign out" on the screen for a server that can't be reached. Entries this sign-in took back
+     *  from a hold were never opened, so they are held again for the same person. The rest is
+     *  deleted, as at any sign-out. TWIN: iOS App/MainViewModel.swift `signOutUnreachable`. */
+    fun signOutUnreachable() = leaveToLogin { repo.abandonSignIn() }
+
+    private fun leaveToLogin(clear: suspend () -> Unit) {
         clearLeaveRecovery()
         unlockLifecycle.lock()
         sessionEnding = true
         beginReminderTeardown()
         stopRecovery()
-        viewModelScope.launch { fallbackToLogin() }
+        viewModelScope.launch { fallbackToLogin(clear) }
     }
 
-    private suspend fun fallbackToLogin() {
+    private suspend fun fallbackToLogin(clear: suspend () -> Unit = { repo.clearLocalSession() }) {
         clearLeaveRecovery()
         unlockLifecycle.lock()
         sessionEnding = true
         beginReminderTeardown()
         stopRecovery()
-        runCatching { repo.clearLocalSession() }
+        runCatching { clear() }
         finishLoggedOutState()
     }
 
@@ -2600,12 +2617,14 @@ class MainViewModel(
         signupFinishing = true
         val cleanup = signInCleanup
         val restoring = restoreJob
+        val unlock = unlockJob
         viewModelScope.launch {
             try {
                 // As in [startSignIn]: neither an abandoned round's clear nor a cold start may
                 // still be deciding what the device holds.
                 cleanup?.join()
                 restoring?.join()
+                unlock?.cancelAndJoin()
                 val outcome = repo.finishSignup(step, emailCode)
                 if (signupPending === step) signupPending = null
                 signupDone = outcome
@@ -2687,6 +2706,7 @@ class MainViewModel(
         loginError = null
         val cleanup = signInCleanup
         val restoring = restoreJob
+        val unlock = unlockJob
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 // An abandoned round's session must be gone before this one reads what it holds:
@@ -2700,6 +2720,8 @@ class MainViewModel(
                 // cleared them and, the claim having landed, wiped the held queue. TWIN: iOS
                 // App/MainViewModel.swift `startSignIn`.
                 restoring?.join()
+                // An unlock left behind by "Use password" or a refused session gives way to the round.
+                unlock?.cancelAndJoin()
                 round(repo.tokens.accessToken())
             } finally {
                 // A cancelled round has already given the form back: never clear a newer one's flag.

@@ -179,6 +179,46 @@ class PasswordChangeLostAnswerTest {
         assertNothingLost()
     }
 
+    /** The app lock drops the session from memory while the change is on the wire, so its answer can't
+     *  be stored. The refresh after the unlock settles it, whichever lands first and whether or not the
+     *  change went through. */
+    @Test fun aLockWhileTheAnswerIsOnItsWayLosesNothing() {
+        start()
+        for (committed in listOf(true, false)) for (unlockFirst in listOf(true, false)) {
+            val name = "committed=$committed unlockFirst=$unlockFirst"
+            changes.clear(); refreshes.clear()
+            runBlocking { NativeRefreshFixtures.armPinSession(tokens, NativeRefreshFixtures.pair()) }
+            val arrived = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            onChange = { arrived.countDown(); release.await(10, TimeUnit.SECONDS); if (committed) issued() else lost() }
+            onRefresh = {
+                if (!committed) answer(8) else if (it.changeId() == changes.last().changeId()) issued() else revoked()
+            }
+            runBlocking {
+                val changing = async(Dispatchers.IO) { change() }
+                assertTrue(name, arrived.await(10, TimeUnit.SECONDS))
+                tokens.clearMemory()
+                if (unlockFirst) NativeRefreshFixtures.unlockPinSession(tokens)
+                release.countDown()
+                changing.await()
+                if (!unlockFirst) {
+                    assertTrue("$name: asked while locked", refreshes.isEmpty())
+                    NativeRefreshFixtures.unlockPinSession(tokens)
+                }
+                if (tokens.pendingChange() != null) {
+                    assertEquals(name, DossierMDRepository.RefreshOutcome.OK, repo.refreshAccess(20_000))
+                }
+            }
+            // OkHttp may send a request again after a dropped connection: always the same change.
+            assertEquals(name, 1, changes.map { it.changeId() }.distinct().size)
+            assertEquals(name, changes.last().changeId(), refreshes.last().changeId())
+            assertEquals(name, if (committed) NativeRefreshFixtures.OTHER_SID else NativeRefreshFixtures.SID,
+                tokens.refreshOwner()?.sessionId)
+            assertNull(name, tokens.pendingChange())
+            assertNothingLost()
+        }
+    }
+
     /** A refresh during the change goes without the ID (asking would rule the change out), and its
      *  refusal says nothing: the change may have gone through. */
     @Test fun aRefreshDuringTheChangeNeverAsksAndNeverSignsOut() {
