@@ -1,14 +1,10 @@
 package com.dossiermd.ui
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performClick as composePerformClick
 import androidx.compose.ui.test.performScrollTo as composePerformScrollTo
-import androidx.compose.ui.unit.toSize
 
 /** How long an action waits for its node, in real time. */
 private const val ACTION_WAIT_MS = 10_000L
@@ -16,20 +12,20 @@ private const val ACTION_WAIT_MS = 10_000L
 /**
  * The tap every test uses instead of Compose's own `performClick`.
  *
- * Compose taps the middle of the node whatever is there. A button a request still holds disabled, or one
- * that a late answer has just pushed off the screen, swallows the tap without a word, and the test fails
- * later on something else: the cause of most random Android failures. This one waits until the node is
- * there and enabled, brings its middle on screen, and says so when that never happens.
+ * Compose taps the middle of the node's visible part, whatever is there. A button a request still holds
+ * disabled, or one that a late answer has just pushed out of a scrolling list, swallows the tap without a word, and
+ * the test fails later on something else: the cause of most random Android failures. This one waits until
+ * the node is there and enabled, scrolls to it when it is hidden, and says so when that never happens.
  *
  * In this package it wins over the star import `androidx.compose.ui.test.*`; `ComposeRuleVersionTest` refuses
  * an explicit import of Compose's. Use [tapEvenIfDisabled] to prove that a locked button does nothing.
  */
 fun SemanticsNodeInteraction.performClick(): SemanticsNodeInteraction {
     val node = awaitNode("be enabled") { SemanticsProperties.Disabled !in it.config }
-    if (!node.middleIsOnScreen()) {
+    if (node.isCutOff()) {
         val scroll = runCatching { composePerformScrollTo() }
-        if (!fetchSemanticsNode().middleIsOnScreen()) {
-            throw AssertionError("The middle of the node is off the screen, so a tap would miss it", scroll.exceptionOrNull())
+        if (fetchSemanticsNode().isCutOff()) {
+            throw AssertionError("No part of the node is showing, so a tap would miss it", scroll.exceptionOrNull())
         }
     }
     return composePerformClick()
@@ -44,12 +40,8 @@ fun SemanticsNodeInteraction.performScrollTo(): SemanticsNodeInteraction {
 /** A tap on a button that is expected to be locked: it must do nothing. */
 fun SemanticsNodeInteraction.tapEvenIfDisabled(): SemanticsNodeInteraction = composePerformClick()
 
-private fun SemanticsNode.middleIsOnScreen(): Boolean {
-    val middle = positionInRoot + Offset(size.width / 2f, size.height / 2f)
-    // The bounds are cut by a scrolling parent, but not by the edge of the window.
-    val window = layoutInfo.coordinates.findRootCoordinates().size.toSize()
-    return middle in boundsInRoot && middle in Rect(Offset.Zero, window)
-}
+/** A parent that scrolls or clips hides all of it. A tap past the edge of the window still lands in a test. */
+private fun SemanticsNode.isCutOff() = boundsInRoot.isEmpty
 
 private fun SemanticsNodeInteraction.awaitNode(goal: String, ready: (SemanticsNode) -> Boolean): SemanticsNode {
     val deadline = System.nanoTime() + ACTION_WAIT_MS * 1_000_000

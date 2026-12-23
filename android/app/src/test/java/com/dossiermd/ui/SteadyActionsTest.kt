@@ -1,9 +1,11 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -12,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -68,7 +71,9 @@ class SteadyActionsTest {
     }
 
     @Test fun aTapOnAButtonNothingCanScrollToFails() {
-        compose.setContent { Button({ taps++ }, Modifier.offset(y = 3_000.dp)) { Text("Save") } }
+        compose.setContent {
+            Box(Modifier.size(100.dp).clipToBounds()) { Button({ taps++ }, Modifier.offset(y = 3_000.dp)) { Text("Save") } }
+        }
         assertThrows(AssertionError::class.java) { compose.onNodeWithText("Save").performClick() }
         assertEquals(0, taps)
     }
