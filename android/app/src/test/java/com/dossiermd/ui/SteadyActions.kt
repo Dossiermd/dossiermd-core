@@ -45,9 +45,9 @@ fun SemanticsNodeInteraction.tapEvenIfDisabled(): SemanticsNodeInteraction {
 }
 
 private fun SemanticsNodeInteraction.bringOnScreen(): SemanticsNodeInteraction {
-    if (fetchSemanticsNode().isCutOff() && canScroll()) composePerformScrollTo()
-    if (fetchSemanticsNode().isCutOff()) {
-        throw AssertionError("No part of the node is showing, so a tap would miss it. If the test stopped the clock, use scrollIntoViewWithFrames")
+    awaitNode("showing, so a tap would miss it (use scrollIntoViewWithFrames when the clock is stopped)") {
+        if (it.isCutOff() && canScroll()) composePerformScrollTo()
+        !fetchSemanticsNode().isCutOff()
     }
     return this
 }
@@ -69,11 +69,11 @@ private fun SemanticsNodeInteraction.awaitNode(state: String, ready: (SemanticsN
     while (true) {
         ShadowLooper.idleMainLooper()
         Snapshot.sendApplyNotifications()
-        val found = runCatching { transientLayoutAs(null) { fetchSemanticsNode() } }
-        found.getOrNull()?.takeIf(ready)?.let { return it }
+        val found = runCatching { transientLayoutAs(null) { fetchSemanticsNode().takeIf(ready) } }
+        found.getOrNull()?.let { return it }
         found.exceptionOrNull()?.let { if (it !is AssertionError) throw it }
         if (System.nanoTime() > deadline) {
-            throw AssertionError("The node was not $state within $ACTION_WAIT_MS ms", found.exceptionOrNull())
+            throw AssertionError("After $ACTION_WAIT_MS ms the node was not $state", found.exceptionOrNull())
         }
         Thread.sleep(10)
     }
