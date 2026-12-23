@@ -1332,7 +1332,8 @@ private fun DayEditorCard(
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
-    val keepPrivate = chosenPrivacy ?: storedPrivacy ?: defaultPrivate ?: true
+    // While a save has no confirmed answer the editor shows what that save sent.
+    val keepPrivate = write.sentPrivacy ?: chosenPrivacy ?: storedPrivacy ?: defaultPrivate ?: true
     val privacyReady = chosenPrivacy != null || storedPrivacy != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
 

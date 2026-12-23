@@ -1286,8 +1286,12 @@ private struct DayEditorCard: View {
     // the day as stored or reviewed, then the family default (private while unknown), so no
     // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
     @State private var chosenPrivacy: Bool?
+    /// While a save has no confirmed answer the editor shows what that save sent.
     private var keepPrivate: Bool {
-        chosenPrivacy ?? storedPrivacy ?? defaultPrivate ?? true
+        if submit.editsLocked, let sent = try? submit.snapshot?.decoded(CycleLogCreate.self) {
+            return sent.exclude_from_processing ?? false
+        }
+        return chosenPrivacy ?? storedPrivacy ?? defaultPrivate ?? true
     }
     /// The privacy already recorded: the reviewed capture's own choice, else the saved day's. Nil on
     /// a new day, which follows the family's "Private by default".

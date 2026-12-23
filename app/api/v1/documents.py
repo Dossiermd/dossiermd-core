@@ -153,7 +153,9 @@ async def upload_document(
     member_id: uuid.UUID = Form(...),
     document_type: DocumentType = Form(DocumentType.other),
     document_date: datetime.date | None = Form(None),
-    exclude_from_processing: bool = Form(False),
+    exclude_from_processing: bool | None = Form(
+        None, description="Keep private. Omitted: the family's 'Private by default' setting."
+    ),
     password: str | None = Form(None),
     caller: ApiCaller = Depends(require_scope("documents:write")),
     session: AsyncSession = Depends(get_session),

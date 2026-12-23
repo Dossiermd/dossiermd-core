@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.dossiermd.data.TreatmentCycleOut
@@ -143,6 +144,20 @@ class TreatmentActionRetryTest {
     @Test fun aNewTreatmentIsPrivateWhileTheFamilyDefaultIsUnknown() = Assert.assertTrue(createdPrivacy(null, shown = true)!!.asBoolean)
     @Test fun anOffNobodyChoseIsLeftToTheServer() = Assert.assertNull(createdPrivacy(false, shown = false))
     @Test fun anOffThePersonChoseIsSent() = Assert.assertFalse(createdPrivacy(true, shown = true, choose = false)!!.asBoolean)
+
+    @Test fun anUnconfirmedSaveShowsWhatItSentWhateverTheSettingBecomes() {
+        api.onMethod(base, "POST", """{"detail":"down"}""", 500)
+        val session = mutableStateOf(testSession().copy(usage = UsageOut(default_private = false)))
+        val repo = api.repository()
+        compose.renderScreen { TreatmentScreen(repo, session.value, LocalDate.of(2026, 9, 6)) }
+        compose.awaitText("Hide cycle schedule")
+        compose.onNodeWithText("Add treatment", substring = false).performClick()
+        compose.onNode(hasText("Regimen") and hasSetTextAction()).performTextReplacement("FOLFOX")
+        compose.onNode(hasText("Add treatment", substring = false) and hasAnyAncestor(isDialog())).performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.runOnIdle { session.value = session.value.copy(usage = UsageOut(default_private = true)) }
+        compose.onNodeWithContentDescription("Keep private").performScrollTo().assertIsOff()
+    }
 
     @Test fun failedCreateRetainsNameAndOnlyRetriesOnce() {
         api.onMethod(base, "POST", "{}", 503)

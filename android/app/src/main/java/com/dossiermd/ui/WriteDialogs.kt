@@ -894,7 +894,9 @@ internal fun AddRecordDialog(
                                     code_display = if (retainCode) existing?.code_display else if (matchedCode != null) matched?.label else null,
                                     // The typed onset pair, never the reserved keys echoed back in details.
                                     details = withoutOnsetKeys(details),
-                                    exclude_from_processing = keepPrivate,
+                                    // On a new record an "off" nobody chose is left out: the server
+                                    // applies the family's setting as it is at save time.
+                                    exclude_from_processing = keepPrivate.takeIf { existing != null || it == true || privacyTouched },
                                     onset_age_years = onset?.first,
                                     onset_age_precision = onset?.second,
                                     coding = existing?.let { effectiveCoding.wire },

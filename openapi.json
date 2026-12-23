@@ -101247,9 +101247,16 @@
                 "default": "other"
               },
               "exclude_from_processing": {
-                "default": false,
-                "title": "Exclude From Processing",
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Keep private. Omitted: the family's 'Private by default' setting.",
+                "title": "Exclude From Processing"
               },
               "file": {
                 "contentMediaType": "application/octet-stream",

@@ -64,7 +64,7 @@ class CycleImportReadFailureTest {
 
     /** What `GET /cycle-logs` does: null answers with [existing]. */
     @Volatile private var readFailure: Throwable? = null
-    private val existing = listOf(
+    @Volatile private var existing = listOf(
         CycleLogOut(
             id = "c1", member_id = "mem-1", logged_on = "",
             symptoms = listOf("cramps"), mood = "low", notes = "Took the day off",
@@ -158,6 +158,13 @@ class CycleImportReadFailureTest {
         assertEquals("low", day.mood)
         assertEquals("Took the day off", day.notes)
         assertTrue("the whole-day replace made a private day shareable again", day.exclude_from_processing == true)
+    }
+
+    /** A day nothing was logged on carries no choice: the server applies "Private by default". */
+    @Test fun aNewImportedDayLeavesKeepPrivateToTheServer() {
+        existing = emptyList()
+        import()
+        org.junit.Assert.assertNull(written.single().exclude_from_processing)
     }
 
     private fun httpError(code: Int) = HttpException(

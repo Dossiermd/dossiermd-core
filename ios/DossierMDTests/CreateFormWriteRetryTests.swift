@@ -233,8 +233,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 site.lossAfterCommit(); try await site.submit(); site.assertFieldsLocked()
                 let first = try XCTUnwrap(site.wire().first)
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: first.body) as? [String: Any])
-                if let privacy { XCTAssertEqual(body["exclude_from_processing"] as? Bool, privacy) }
-                else { XCTAssertNil(body["exclude_from_processing"]) }
+                // An untouched "off" is left to the server, which applies the default as it is by then.
+                XCTAssertEqual(body["exclude_from_processing"] as? Bool, privacy == true ? true : nil)
                 site.changeLiveContext(); try await site.retry()
                 XCTAssertEqual(site.wire(), [first, first]); XCTAssertEqual(site.savedCount(), 1)
             }) { window, repo in

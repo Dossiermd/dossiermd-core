@@ -631,11 +631,7 @@ private fun CycleDialog(
     // out-of-date answer can't make it shared. TWIN: web CycleDialog / iOS CycleDialog.
     var chosenPrivacy by remember(memory) { memory?.state("keepPrivate") { existing?.exclude_from_processing } ?: mutableStateOf(existing?.exclude_from_processing) }
     // While a save has no confirmed answer the form shows what that save sent.
-    val sent = createWrite?.takeIf { it.editsLocked }?.snapshot
-    val sentPrivacy = remember(sent) {
-        sent?.let { com.google.gson.Gson().fromJson(it.bodyJson, TreatmentCycleCreate::class.java).exclude_from_processing == true }
-    }
-    val keepPrivate = sentPrivacy ?: chosenPrivacy ?: defaultPrivate ?: true
+    val keepPrivate = createWrite?.sentPrivacy ?: chosenPrivacy ?: defaultPrivate ?: true
     val valid = regimen.trim().isNotBlank() && startedOn.isNotBlank() &&
         (cycleLength.toIntOrNull() ?: 0) >= 1
 

@@ -77,8 +77,8 @@
     },
     {
       "method": "post", "path": "/documents", "scope": "documents:write", "group": "documents",
-      "operation_sha256": "e77d19eadf8bf198d7b79c7c356d5d3ac6ab7c04d84b91b81decc40d7bc2958f",
-      "notes": ["Multipart upload uses the app's scan, quota, zip and extraction pipeline; returns an array because an archive may create multiple documents.", "Protected files need the password form field. A missing or incorrect password returns 422 with message password_required or password_incorrect."],
+      "operation_sha256": "7c2843ba89627df190c29401a8a5507e7cef4010c00e269f7003604d3135c017",
+      "notes": ["Multipart upload uses the app's scan, quota, zip and extraction pipeline; returns an array because an archive may create multiple documents.", "Without exclude_from_processing the document follows the family's Private by default setting. A private document cannot be read back through this API.", "Protected files need the password form field. A missing or incorrect password returns 422 with message password_required or password_incorrect."],
       "curl": "curl -X POST -H \"Authorization: Bearer dmk_...\" -F \"file=@report.pdf\" -F \"member_id=<id>\" -F \"document_type=lab_report\" https://dossiermd.example.com/api/v1/documents"
     },
     {
