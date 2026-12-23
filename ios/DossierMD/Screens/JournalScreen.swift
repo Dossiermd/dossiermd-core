@@ -573,7 +573,7 @@ private struct JournalDayEditor: View {
             if phase != .active { flushDraft() }
             else { Task { await lookAgain() } }
         }
-        .onChange(of: !editor.dirty && !locked) { _, free in if free { Task { await lookAgain() } } }
+        .onChange(of: !editor.dirty && journalSubmit.snapshot == nil) { _, free in if free { Task { await lookAgain() } } }
         .onDisappear { flushDraft() }
         .retainsCreateSubmit(owner: journalOwner)
     }
@@ -733,12 +733,13 @@ private struct JournalDayEditor: View {
         draftReady = true
     }
 
-    /// Words that did not open may open now, or be lost for good. Never replaces words on screen.
+    /// Words that did not open may open now, or be lost for good. Never replaces words on screen, nor a
+    /// save that is not settled.
     private func lookAgain() async {
         guard draftReady, unreadable.contains(where: { !$0.damaged }) else { return }
         let now = openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
         guard draftReady else { return }
-        if unreadable.contains(where: { old in !now.contains { $0.day == old.day } }) && !editor.dirty && !locked {
+        if unreadable.contains(where: { old in !now.contains { $0.day == old.day } }) && !editor.dirty && journalSubmit.snapshot == nil {
             editor.seed(JournalDraft(), nil)
             draftReady = false
             draftRound += 1
@@ -767,7 +768,7 @@ private struct JournalDayEditor: View {
         if openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable.contains(draft) { return false }
         // They may open again: read them, unless that would replace words on screen.
         unreadable = unreadable.map { $0 == draft ? UnreadableJournalDraft(day: draft.day, damaged: false) : $0 }
-        if !editor.dirty && !locked {
+        if !editor.dirty && journalSubmit.snapshot == nil {
             editor.seed(JournalDraft(), nil)
             draftReady = false
             draftRound += 1
