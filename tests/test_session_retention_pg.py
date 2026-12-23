@@ -1,7 +1,7 @@
 """Expiry proofs and bounded retention; PostgreSQL owns all lock claims."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -17,7 +17,7 @@ from app.models import (
 )
 from app.services import sessions as core
 from tests.pg_races import is_account_row_lock
-from tests.session_cases import harness_policy, request_id, session_case
+from tests.session_cases import harness_policy, point_policy_at_case, request_id, session_case
 
 pytestmark = pytest.mark.pg
 
@@ -311,6 +311,66 @@ async def test_pruning_honors_batch_and_caller_rollback(pg_race):
         assert await c.prune(at=c.now, batch=2) == 0
 
 
+async def _run_prune_job(pg_race, monkeypatch):
+    from app import db
+    from app.worker.main import prune_sessions_job
+
+    monkeypatch.setattr(db, "SessionLocal", pg_race.observer)
+    point_policy_at_case(monkeypatch)
+    return await prune_sessions_job({})
+
+
+async def test_the_worker_deletes_long_ended_sessions_and_keeps_live_ones(pg_race, monkeypatch):
+    async with (
+        session_case(pg_race, transport="browser") as ended,
+        session_case(pg_race, transport="browser") as live,
+    ):
+        now = datetime.now(UTC)
+        async with pg_race.observer() as session:
+            for case, expires in ((ended, now - timedelta(days=31)), (live, now + timedelta(1))):
+                await session.execute(
+                    update(AuthSession)
+                    .where(AuthSession.id == case.initial.session_id)
+                    .values(
+                        created_at=now - timedelta(days=100),
+                        idle_expires_at=expires,
+                        absolute_expires_at=expires,
+                    )
+                )
+            await session.commit()
+        await _run_prune_job(pg_race, monkeypatch)
+        assert await ended.read_session() is None
+        assert await live.read_session() is not None
+
+
+async def test_the_worker_prune_stops_at_its_batch_bound(pg_race, monkeypatch):
+    from app.worker import main as worker
+
+    monkeypatch.setattr(worker, "SESSION_PRUNE_BATCH", 2)
+    monkeypatch.setattr(worker, "SESSION_PRUNE_MAX_BATCHES", 2)
+    async with session_case(pg_race) as c:
+        async with pg_race.observer() as session:
+            session.add_all(
+                [
+                    TotpUsedStep(
+                        user_id=c.user_id,
+                        factor_id="c" * 64,
+                        timestep=n,
+                        consumed_at=datetime.now(UTC) - timedelta(minutes=11),
+                    )
+                    for n in range(5)
+                ]
+            )
+            await session.commit()
+        assert await _run_prune_job(pg_race, monkeypatch) == 4
+
+
+def test_the_worker_schedules_the_session_prune():
+    from app.worker.main import WorkerSettings
+
+    assert "cron:prune_sessions_job" in {job.name for job in WorkerSettings.cron_jobs}
+
+
 RETENTION_CASES = [
     test_years_offline_expiry_proof_is_not_pruned,
     test_external_restore_epoch_invalidates_recovered_chain,
@@ -323,8 +383,6 @@ RETENTION_CASES = [
 async def _drain_retained_sessions(pg_race):
     """``prune`` is global and this lane's database keeps every earlier test's chains: drain them
     first so the counts below are this case's own."""
-    from datetime import UTC, datetime
-
     policy = harness_policy("user")
     later = datetime(2026, 10, 18, 12, tzinfo=UTC) + timedelta(days=3650)
     async with pg_race.observer() as session:
