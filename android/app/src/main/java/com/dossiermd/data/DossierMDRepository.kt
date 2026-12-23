@@ -2533,7 +2533,10 @@ class DossierMDRepository(
                 queue.sendMutex.lock()
                 try {
                     if (offline || !current()) return@launch
-                    val pending = queue.snapshot().firstOrNull { it.idempotencyKey == idempotencyKey } ?: return@launch
+                    val pending = queue.snapshot().firstOrNull { it.idempotencyKey == idempotencyKey } ?: run {
+                        synced.set(true) // The replay drain held the lease and sent it first.
+                        return@launch
+                    }
                     pending.failureStatus?.let { status ->
                         refusal = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
                             (pending.failureBody ?: "").toResponseBody("application/json".toMediaType())))
@@ -2618,12 +2621,13 @@ class DossierMDRepository(
                 throw it
             }
         }
-        // A widget tap rebuilds its tile from the server, so it must know the write arrived. A refusal
-        // is not thrown: the entry is kept for review and the sender has already said so.
+        // A widget tap rebuilds its tile from the server, so it must know the write arrived, and a
+        // refused dose must not be counted as taken. The refused entry itself stays, for review.
         if (awaitSync && !offline) {
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { sendOutcome.await() }
             if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
             if (synced.get()) return QuickLogOutcome.SYNCED
+            refusal?.let { throw it }
         }
         return if (offline) QuickLogOutcome.SAVED_OFFLINE else QuickLogOutcome.CAPTURED
     }
@@ -2641,7 +2645,7 @@ class DossierMDRepository(
      *  [confirmOffline] stays true for headless/unadopted callers. The canonical reading editor
      *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
      *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry.
-     *  [awaitSync] waits, up to the write deadline, and answers SYNCED once the server has it. */
+     *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws its refusal. */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,
