@@ -30,7 +30,8 @@ class LogEarlierDoseDayTest {
         api.stop()
     }
 
-    @Test fun anEarlierDoseIsFiledOnItsSchedulesOwnDay() {
+    /** The item's detail sheet, for a schedule one day ahead of the account. */
+    private fun openItem() {
         ActivePerson.memberId = null
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")
         api.on("$base/supplements", """[{"id":"s1","member_id":"mem-1","kind":"medication","active":true,"name":"Sertraline","dose":50,"dose_unit":"mg","frequency":"daily","target_per_day":1,"started_on":"2026-01-01","schedule":{"pattern":"daily","every":1,"weekdays":[],"anchor_date":"2026-01-01","slots":[{"time":"08:00"}],"remind":false,"tz":"Pacific/Kiritimati"}}]""")
@@ -43,6 +44,19 @@ class LogEarlierDoseDayTest {
         compose.awaitText("Sertraline 50 mg")
         compose.onNode(hasContentDescription("Sertraline 50 mg", substring = true) and hasClickAction()).performScrollTo().performClick()
         compose.awaitText("Earlier…")
+    }
+
+    @Test fun theDoseHistoryRunsToTheSchedulesOwnDay() {
+        openItem()
+        val end = LocalDate.now(ZoneId.of("Pacific/Kiritimati")).toString()
+        compose.onNodeWithText("Every logged dose, by day").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            api.requestUrls.any { "supplement-intakes" in it && "supplement_id=s1" in it && "end=$end" in it }
+        }
+    }
+
+    @Test fun anEarlierDoseIsFiledOnItsSchedulesOwnDay() {
+        openItem()
         compose.onNodeWithText("Earlier…").performClick()
         compose.awaitText("Log earlier dose")
         compose.onNode(hasText("Log", substring = false) and hasAnyAncestor(isDialog())).performClick()

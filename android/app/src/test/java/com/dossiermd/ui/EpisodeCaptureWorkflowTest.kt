@@ -274,9 +274,15 @@ class EpisodeCaptureWorkflowTest {
         val (start, end) = episodeWindow("2026-10-25", "01:30", 2.0, zone)
         Assert.assertEquals("2026-10-25T01:30+01:00", start)
         Assert.assertEquals("2026-10-25T02:30Z", end)
-        // A dose change's midday, far on both sides of UTC.
-        Assert.assertEquals("2026-09-07T12:00+12:00", episodeWindow("2026-09-07", "12:00", null, ZoneId.of("Pacific/Auckland")).first)
-        Assert.assertEquals("2026-09-07T12:00-10:00", episodeWindow("2026-09-07", "12:00", null, ZoneId.of("Pacific/Honolulu")).first)
+    }
+
+    @Test fun aDoseChangeIsStampedAtMiddayOrNowWhenMiddayIsStillToCome() {
+        val auckland = ZoneId.of("Pacific/Auckland")
+        fun start(now: String, zone: ZoneId = auckland) = doseChangeStart("2026-12-07", java.time.Instant.parse(now), zone)
+        Assert.assertEquals("2026-12-07T12:00+13:00", start("2026-12-20T00:00:00Z"))
+        Assert.assertEquals("2026-12-07T12:00-10:00", start("2026-12-20T00:00:00Z", ZoneId.of("Pacific/Honolulu")))
+        Assert.assertEquals("2026-12-07T09:30+13:00", start("2026-12-06T20:30:00Z"))
+        Assert.assertEquals("2026-12-07T12:00+13:00", start("2026-12-07T01:00:00Z"))
     }
 
     @Test fun aQueuedWriteRendersAsTheRowTheSyncedListWouldBuild() {

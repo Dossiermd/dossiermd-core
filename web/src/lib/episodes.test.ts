@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { pearson } from "./analytics";
 import { setUserTimeZone } from "./utils";
 import {
+  doseChangeStart,
   EPISODE_KINDS,
   type EpisodeItem,
   episodeDay,
@@ -182,6 +183,16 @@ describe("episodeWindow", () => {
     });
     expect(episodeWindow("2026-09-07", "09:15", null, "Europe/London").ended).toBeNull();
     expect(episodeWindow("2026-09-07", "09:15", 0, "Europe/London").ended).toBeNull();
+  });
+
+  it("stamps a dose change at midday, or now when midday is still to come", () => {
+    setUserTimeZone("Pacific/Auckland");
+    const start = (now: string) => doseChangeStart("2026-12-07", new Date(now));
+    expect(start("2026-12-20T00:00:00Z")).toBe("2026-12-06T23:00:00.000Z");
+    expect(start("2026-12-06T20:30:00Z")).toBe("2026-12-06T20:30:00.000Z");
+    expect(start("2026-12-07T01:00:00Z")).toBe("2026-12-06T23:00:00.000Z");
+    setUserTimeZone("Pacific/Honolulu");
+    expect(start("2026-12-20T00:00:00Z")).toBe("2026-12-07T22:00:00.000Z");
   });
 
   it("means noon in the account zone without a clock time", () => {

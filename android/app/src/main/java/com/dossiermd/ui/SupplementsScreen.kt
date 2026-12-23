@@ -1368,7 +1368,8 @@ private fun RegimenContent(
             editable = editable,
             supplement = s,
             personName = memberList.find { it.id == s.member_id }?.display_name ?: "Someone",
-            today = day,
+            // The item's own day, which can be ahead of the account's: a dose filed on it shows.
+            today = java.time.LocalDate.parse(scheduleDayOf(s, day.toString())),
             onAuthorizationError = onAuthorizationError,
             onDismiss = { historyTarget = null },
             onChanged = { refresh++ },
@@ -4099,11 +4100,11 @@ private fun MedChangeCard(
             onSave = { notes, date ->
                 // Queued like every other episode write: a dose change
                 // is exactly the note you make away from a desk. `started_at` goes through
-                // episodeWindow so the instant is the user's own midday, not a fixed 09:00 UTC —
+                // doseChangeStart so the instant is the user's own midday, not a fixed 09:00 UTC —
                 // the naive-local-as-UTC bug the episodes screen fixed.
                 val change = EpisodeCreate(
                     member_id = memberId,
-                    started_at = episodeWindow(date, "12:00", null).first,
+                    started_at = doseChangeStart(date),
                     kind = "dose_change",
                     notes = notes,
                 )

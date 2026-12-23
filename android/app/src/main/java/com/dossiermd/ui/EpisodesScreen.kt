@@ -164,6 +164,19 @@ internal fun episodeWindow(
     return iso(start) to end?.let { iso(it) }
 }
 
+/** When a dose change on [date] is stamped: midday in the account's zone, so the marker stays on the
+ *  day picked, or now while today's midday is still to come. TWIN: web and iOS `doseChangeStart`. */
+internal fun doseChangeStart(
+    date: String,
+    now: java.time.Instant = java.time.Instant.now(),
+    zone: java.time.ZoneId = displayZone(),
+): String {
+    val noon = episodeWindow(date, "12:00", null, zone).first
+    val local = now.atZone(zone)
+    val early = date == local.toLocalDate().toString() && now.isBefore(java.time.OffsetDateTime.parse(noon).toInstant())
+    return if (early) local.toOffsetDateTime().withNano(0).toString() else noon
+}
+
 /** A captured-but-unsent episode rendered as the row the synced list would build for it, so it
  *  appears in place with its own start time (`id` is [QueuedWrite.id] — never a server id). */
 internal fun queuedEpisodeOut(queued: QueuedWrite<EpisodeCreate>): EpisodeOut = EpisodeOut(

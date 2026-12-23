@@ -1453,7 +1453,8 @@ private struct MedChangeCard: View {
                 onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner, row: changeRow) } } },
                 onSave: { notes, date in
                     guard !write.editsLocked else { return }
-                    guard let body = doseChangeEpisode(memberId: memberId, date: date, notes: notes) else { return }
+                    guard let started = doseChangeStart(date) else { return }
+                    let body = EpisodeCreate(member_id: memberId, started_at: started, kind: "dose_change", notes: notes)
                     do { sendChange(try formWriteSnapshot(body, owner: owner, submit: write)) }
                     catch { submitStore[owner, row: changeRow].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
                 }
@@ -1485,13 +1486,6 @@ private struct MedChangeCard: View {
             }
         }
     } }
-}
-
-/// A dose change is stamped at midday in the account's zone, so the marker stays on the day picked.
-/// TWIN: Android and web `episodeWindow(date, "12:00", …)`.
-func doseChangeEpisode(memberId: String, date: String, notes: String) -> EpisodeCreate? {
-    guard let started = episodeWindow(date: date, time: "12:00", hours: nil)?.started else { return nil }
-    return EpisodeCreate(member_id: memberId, started_at: started, kind: "dose_change", notes: notes)
 }
 
 /// Log-a-dose-change form. TWIN: web `DoseChangeDialog` in components/MedChangeCard.tsx.

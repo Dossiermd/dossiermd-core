@@ -394,6 +394,17 @@ def _measurement_spec(metric: str) -> tuple[MetricType, str | None]:
     return MetricType(metric), None
 
 
+def day_bounds(
+    start: datetime.date, end: datetime.date, zone: datetime.tzinfo
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """The UTC instants ``zone``'s days ``[start, end]`` cover: inclusive start, exclusive end."""
+    first, after = (
+        datetime.datetime.combine(day, datetime.time.min, tzinfo=zone).astimezone(datetime.UTC)
+        for day in (start, end + datetime.timedelta(days=1))
+    )
+    return first, after
+
+
 async def compute_triggers(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -404,12 +415,17 @@ async def compute_triggers(
     start: datetime.date,
     end: datetime.date,
     exclude_private: bool = False,
+    zone: datetime.tzinfo = datetime.UTC,
 ) -> dict:
     """Assemble a person's attacks + daily exposures over ``[start, end]`` through the given
     (already-open, audited) cipher, then run :func:`analyze_pack`. Mirrors
-    ``hereditary.compute_hereditary_risk``: the caller owns the crypto boundary + its audit."""
-    start_dt = datetime.datetime.combine(start, datetime.time.min, tzinfo=datetime.UTC)
-    end_dt = datetime.datetime.combine(end, datetime.time.max, tzinfo=datetime.UTC)
+    ``hereditary.compute_hereditary_risk``: the caller owns the crypto boundary + its audit.
+    ``zone`` is the reader's: ``start``/``end`` are its days, and an attack or a reading counts on
+    its date there, the calendar that nights, check-ins and cycle days are logged on."""
+    start_dt, end_dt = day_bounds(start, end, zone)
+
+    def _day(at: datetime.datetime) -> datetime.date:
+        return (at if at.tzinfo else at.replace(tzinfo=datetime.UTC)).astimezone(zone).date()
 
     # Attacks — Episodes of the pack's symptom kinds. For an interrupted-time-series pack
     # (med-change) these are *change events*, and we also keep the most-recent one's label.
@@ -421,7 +437,7 @@ async def compute_triggers(
                 Episode.family_id == family_id,
                 Episode.member_id == member_id,
                 Episode.started_at >= start_dt,
-                Episode.started_at <= end_dt,
+                Episode.started_at < end_dt,
             )
         )
     ).scalars()
@@ -430,7 +446,7 @@ async def compute_triggers(
             cipher.decrypt_str(ep.payload_ciphertext, context=ep.aad_context("payload_ciphertext"))
         )
         if data.get("kind") in pack.symptom_kinds:
-            day = ep.started_at.date()
+            day = _day(ep.started_at)
             attacks.add(day)
             if latest_change is None or day > latest_change[0]:
                 latest_change = (day, data.get("notes") or None)
@@ -481,9 +497,7 @@ async def compute_triggers(
             metric_type=mtype,
             custom_metric=custom,
             start=start_dt,
-            end=datetime.datetime.combine(
-                end + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
-            ),
+            end=end_dt,
         )
         cumulative = is_cumulative_metric(mtype, custom)
         buckets: dict[datetime.date, list[float]] = {}
@@ -496,9 +510,9 @@ async def compute_triggers(
         values = {id(m): p.value for m, p in projected if p is not None}
         usable = [m for m, p in projected if p is not None]
         if cumulative:
-            usable = counted_in_day_total(usable, lambda m: m.measured_at.date())
+            usable = counted_in_day_total(usable, lambda m: _day(m.measured_at))
         for m in usable:
-            buckets.setdefault(m.measured_at.date(), []).append(values[id(m)])
+            buckets.setdefault(_day(m.measured_at), []).append(values[id(m)])
         series[f.key] = {
             day: sum(vs) if cumulative else sum(vs) / len(vs) for day, vs in buckets.items()
         }

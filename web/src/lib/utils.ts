@@ -157,8 +157,8 @@ export function userMeasurementPrefs(): { system: "metric" | "imperial" | null; 
 
 /** Today as an ISO date (YYYY-MM-DD) in the user's timezone (else device-local). Using UTC
  *  here would roll the date over near midnight in non-UTC zones — a latent off-by-one. */
-export function today(): string {
-  const day = displayParts(Date.now(), context)!;
+export function today(at: Date = new Date()): string {
+  const day = displayParts(at.getTime(), context)!;
   return `${pad(day.year, 4)}-${pad(day.month)}-${pad(day.day)}`;
 }
 

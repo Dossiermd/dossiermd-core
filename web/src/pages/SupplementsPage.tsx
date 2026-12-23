@@ -984,7 +984,8 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     return () => { live.current = false; window.removeEventListener(SESSION_ENDED_EVENT, retire); };
   }, []);
   const current = () => live.current && epoch.current === sessionEpoch();
-  const today = todayIso();
+  // The day a dose taken now is filed on, which can be ahead of the account's.
+  const today = quickDoseDay(supplement, new Date().toISOString(), todayIso());
   const rangeStart = range.preset === "custom" && range.start && range.end
     ? [range.start, range.end].sort()[0]
     : rangeDays(range) != null ? addDays(today, -rangeDays(range)!) : undefined;

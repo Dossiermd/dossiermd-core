@@ -1723,7 +1723,12 @@ async def assemble_report(
                 # to learn which attack kinds they log, then run each condition pack whose symptom
                 # kinds intersect — including locked packs, so the clinician sees "N more attacks
                 # to unlock". The engine (compute_triggers) owns the same open cipher.
-                end = today
+                zone = ZoneInfo(
+                    measurement_tz
+                    if measurement_tz and is_valid_timezone(measurement_tz)
+                    else "UTC"
+                )
+                end = as_of.astimezone(zone).date()
                 start = end - datetime.timedelta(days=180)
                 kinds: set[str] = set()
                 for ep in (
@@ -1758,6 +1763,7 @@ async def assemble_report(
                         start=start,
                         end=end,
                         exclude_private=True,
+                        zone=zone,
                     )
                     triggers.append(
                         ReportTriggerPack(

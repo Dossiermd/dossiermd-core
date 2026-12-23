@@ -1,5 +1,5 @@
 import { alignByDay, pearson } from "@/lib/analytics";
-import { getUserTimeZone, zonedIso } from "@/lib/utils";
+import { getUserTimeZone, today, zonedIso } from "@/lib/utils";
 
 // Shared episode/flare helpers. TWIN: keep in lockstep with Android `ui/EpisodesScreen.kt`
 // and iOS `Screens/EpisodesScreen.swift` (EPISODE_KINDS + episodeKindLabel + episodeDay).
@@ -16,6 +16,14 @@ export function episodeWindow(date: string, time: string, hours: number | null, 
     ? new Date(Date.parse(started) + Math.trunc(hours * 60) * 60_000).toISOString()
     : null;
   return { started, ended };
+}
+
+/** When a dose change on `date` is stamped: midday in the account's zone, so the marker stays on the
+ *  day picked, or now while today's midday is still to come. TWIN: Android and iOS
+ *  `doseChangeStart`. */
+export function doseChangeStart(date: string, now: Date = new Date()): string {
+  const noon = episodeWindow(date, "12:00", null).started;
+  return date === today(now) && now.getTime() < Date.parse(noon) ? now.toISOString() : noon;
 }
 
 export interface EpisodeItem {

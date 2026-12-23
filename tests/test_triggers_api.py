@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -363,6 +364,96 @@ async def test_measurement_features_include_final_microsecond_only(client, monke
                 end=datetime.date(2026, 10, 16),
             )
     assert result["glucose"] == {datetime.date(2026, 10, 16): pytest.approx(5.8)}
+
+
+@pytest.mark.asyncio
+async def test_events_and_readings_count_on_the_accounts_day(client, monkeypatch):
+    """At UTC+13 local noon is still the previous UTC day: a dose change stamped at midday must be
+    analysed on the day it was logged for, with that day's readings beside it."""
+    from app.api import triggers as api_triggers
+    from app.models.measurement import Measurement, MetricType
+    from app.security.boundary import open_family_cipher
+    from app.services import triggers
+    from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
+
+    token, fid, member_id = await _ctx(client, "trigger-zone@example.com")
+    day = datetime.date(2026, 12, 7)
+    noon = datetime.datetime(2026, 12, 6, 23, tzinfo=datetime.UTC)
+    async with db.SessionLocal() as s:
+        # Midday on the 7th in Auckland, and the first moment of the 8th there.
+        for at in (noon, datetime.datetime(2026, 12, 7, 11, tzinfo=datetime.UTC)):
+            await create_episode(
+                s,
+                family_id=fid,
+                member_id=member_id,
+                started_at=at,
+                ended_at=None,
+                kind="dose_change",
+                notes="",
+                principal=_P,
+            )
+        async with open_family_cipher(s, fid, _P, reason="seed") as cipher:
+            m = Measurement(
+                family_id=fid,
+                member_id=member_id,
+                metric_type=MetricType.blood_glucose,
+                unit="mmol/L",
+                measured_at=noon,
+                value_ciphertext=b"",
+            )
+            s.add(m)
+            await s.flush()
+            m.value_ciphertext = cipher.encrypt_str(
+                '{"value": 5.8, "value2": null}', context=m.aad_context("value_ciphertext")
+            )
+        await s.commit()
+
+    pack = ConditionPack(
+        "test",
+        "test",
+        ("dose_change",),
+        (),
+        (
+            Feature(
+                "glucose", "Glucose", SRC_MEASUREMENT, "continuous", "high", metric="blood_glucose"
+            ),
+        ),
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            triggers, "analyze_pack", lambda pack, attacks, series, window: {"a": attacks, **series}
+        )
+        async with db.SessionLocal() as s:
+            async with open_family_cipher(s, fid, _P, reason="test") as cipher:
+                result = await triggers.compute_triggers(
+                    s,
+                    fid,
+                    member_id,
+                    cipher,
+                    pack,
+                    start=day,
+                    end=day,
+                    zone=ZoneInfo("Pacific/Auckland"),
+                )
+    assert set(result["a"]) == {day}
+    assert result["glucose"] == {day: pytest.approx(5.8)}
+
+    # The endpoint reads on the account's clock.
+    seen = {}
+
+    async def capture(*args, **kwargs):
+        seen.update(kwargs)
+        return await triggers.compute_triggers(*args, **kwargs)
+
+    monkeypatch.setattr(api_triggers, "compute_triggers", capture)
+    patched = await client.patch("/me", json={"timezone": "Pacific/Auckland"}, headers=_auth(token))
+    assert patched.status_code == 200
+    response = await client.get(
+        f"/families/{fid}/members/{member_id}/trigger-analysis?pack=med_change",
+        headers=_auth(token),
+    )
+    assert response.status_code == 200
+    assert seen["zone"] == ZoneInfo("Pacific/Auckland")
 
 
 @pytest.mark.asyncio

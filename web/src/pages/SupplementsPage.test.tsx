@@ -212,6 +212,16 @@ describe("Earlier dose account formatting", () => {
       { taken_on: "2026-06-22", taken_at: "2026-06-21T16:15:00.000Z" }, expect.any(Object)));
   });
 
+  it("reads the dose history up to the schedule's own day", async () => {
+    vi.setSystemTime(new Date("2026-06-22T14:00:00Z"));
+    // Still the 22nd in Kathmandu, already the 23rd in Auckland.
+    renderPage({ supplements: [{ ...demoSupplements[0], started_on: "2026-01-01",
+      schedule: doseSchedule.defaultSchedule("Pacific/Auckland") }] });
+    await screen.findByRole("button", { name: "Earlier…" });
+    await waitFor(() => expect(api.listSupplementIntakes).toHaveBeenCalledWith("fam_demo",
+      expect.objectContaining({ supplement_id: demoSupplements[0].id, end: "2026-06-23" })));
+  });
+
   it("sends a refused one-tap dose again at the time it was tapped", async () => {
     vi.setSystemTime(new Date("2026-06-22T08:00:00Z"));
     const log = vi.spyOn(api, "logSupplement").mockRejectedValue(new ApiError(422, "Check the fictional dose", undefined, true));

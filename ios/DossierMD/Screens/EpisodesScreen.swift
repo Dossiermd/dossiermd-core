@@ -518,6 +518,16 @@ func episodeWindow(date: String, time: String, hours: Double?, zone: TimeZone = 
     return (iso.string(from: start), ended)
 }
 
+/// When a dose change on `date` is stamped: midday in the account's zone, so the marker stays on the
+/// day picked, or now while today's midday is still to come. TWIN: web and Android `doseChangeStart`.
+func doseChangeStart(_ date: String, now: Date = Date(), zone: TimeZone = displayZone()) -> String? {
+    let iso = ISO8601DateFormatter()
+    iso.timeZone = zone
+    guard let noon = episodeWindow(date: date, time: "12:00", hours: nil, zone: zone)?.started,
+          let midday = iso.date(from: noon) else { return nil }
+    return date == isoDate(now, in: zone) && now < midday ? iso.string(from: now) : noon
+}
+
 private struct AddEpisodeDialog: View {
     var initial: EpisodeCreate? = nil
     let write: CreateSubmit

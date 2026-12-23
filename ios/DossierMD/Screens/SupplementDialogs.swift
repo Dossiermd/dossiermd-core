@@ -1590,7 +1590,8 @@ struct SupplementHistoryDialog: View {
             }
     }
 
-    private var todayStr: String { today() }
+    /// The item's own day, which can be ahead of the account's: a dose filed on it shows here.
+    private var todayStr: String { scheduleDayOf(supplement, today()) }
 
     // The regimen's active window: don't count days before it started (or after it ended) as
     // missed. Fall back to the earliest logged intake, else today, so a supplement with no
@@ -1602,10 +1603,10 @@ struct SupplementHistoryDialog: View {
     }
 
     // Window start from the shared picker; "all" falls back to the regimen start.
-    private var windowStartIso: String { rangeBounds(range).start ?? effStart }
+    private var windowStartIso: String { rangeBounds(range, today: todayStr).start ?? effStart }
 
-    private var requestStart: String { rangeBounds(range).start ?? supplement.started_on ?? "1900-01-01" }
-    private var requestEnd: String { rangeBounds(range).end }
+    private var requestStart: String { rangeBounds(range, today: todayStr).start ?? supplement.started_on ?? "1900-01-01" }
+    private var requestEnd: String { rangeBounds(range, today: todayStr).end }
 
     private var windowLen: Int { max(daysBetweenIso(windowStartIso, todayStr) + 1, 1) }
 
