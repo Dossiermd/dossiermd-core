@@ -39,6 +39,7 @@ struct WorkoutDraftData: Codable, Hashable {
     var day: String
     var live: Bool = false
     var startedAtMs: Int64 = 0
+    var finishedAtMs: Int64? = nil
     var title: String = ""
     var activity: String = "strength_training"
     var notes: String = ""

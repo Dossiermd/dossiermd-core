@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
@@ -74,7 +77,6 @@ class WorkoutCaptureWorkflowTest {
         runBlocking {
             Assert.assertTrue(repo.offlineQueue()!!.snapshot().isEmpty())
             Assert.assertEquals("capture-stable-key-0001", WorkoutDraftStore.load(context)?.submissionKey)
-            Assert.assertNotNull(WorkoutDraftStore.load(context)?.submissionBody)
         }
     }
     @Test fun aWorkoutCorrectedAfterADiskFailureIsSavedAsCorrected() {
@@ -98,14 +100,80 @@ class WorkoutCaptureWorkflowTest {
         render(draft.copy(live = true, startedAtMs = System.currentTimeMillis() - 3_600_000)) { saved++ }
         compose.onNodeWithText("Finish", substring = false).performClick()
         compose.awaitText("Could not save on this device. Your details are still here.")
-        fun endedAt(body: String?) = Gson().fromJson(body, WorkoutSessionCreate::class.java).ended_at
-        val finished = endedAt(runBlocking { WorkoutDraftStore.load(context)?.submissionBody })
-        Assert.assertNotNull(finished)
+        val finished = finishedEnd()
         blocker.deleteRecursively()
         Thread.sleep(50)
         compose.onNodeWithText("Finish", substring = false).performClick()
         compose.waitUntil(10_000) { saved == 1 }
-        runBlocking { Assert.assertEquals(finished, endedAt(OfflineQueue(tmp.root, { key }, "user-1").snapshot().single().bodyJson)) }
+        Assert.assertEquals(finished, endedAt(queued().single().bodyJson))
+    }
+    private fun endedAt(body: String) = Gson().fromJson(body, WorkoutSessionCreate::class.java).ended_at
+    private fun finishedEnd() = java.time.Instant.ofEpochMilli(runBlocking { WorkoutDraftStore.load(context) }!!.finishedAtMs!!).toString()
+    private fun queued() = runBlocking { OfflineQueue(tmp.root, { key }, "user-1").snapshot() }
+    /** The Exercise screen's part: "Resume later" closes the editor, and the draft opens it again. */
+    private fun renderReopenable(draft: WorkoutDraftData, onSaved: () -> Unit): () -> Unit {
+        var shown by mutableStateOf<WorkoutDraftData?>(draft)
+        compose.renderScreen {
+            shown?.let { WorkoutEditorDialog(repo, FAMILY_ID, "mem-1", it.day, null, emptyList(), live = it.live, initialDraft = it,
+                onDismiss = { shown = null }, onSaved = onSaved) }
+        }
+        compose.awaitText(if (draft.live) "Workout in progress" else "Log a workout")
+        return {
+            compose.onNodeWithContentDescription("Close the workout editor").performClick()
+            compose.awaitText("Resume later")
+            compose.onNodeWithText("Resume later").performClick()
+            compose.waitUntil(10_000) { shown == null }
+            compose.runOnIdle { shown = runBlocking { WorkoutDraftStore.load(context) } }
+            compose.awaitText(if (draft.live) "Workout in progress" else "Log a workout")
+        }
+    }
+    @Test fun aCorrectionAfterADiskFailureSurvivesResumeLater() {
+        val blocker = File(tmp.root, "user-1/queue.bin.tmp").apply { mkdirs() }
+        var saved = 0
+        val reopen = renderReopenable(draft.copy(live = true, startedAtMs = System.currentTimeMillis() - 3_600_000)) { saved++ }
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.awaitText("Could not save on this device. Your details are still here.")
+        val finished = finishedEnd()
+        blocker.deleteRecursively()
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        reopen()
+        Assert.assertEquals(0, compose.countOf("Retry captured workout"))
+        compose.awaitText("Corrected strength")
+        Thread.sleep(50)
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        val captured = queued().single()
+        Assert.assertEquals("capture-stable-key-0001", captured.idempotencyKey)
+        Assert.assertEquals("Corrected strength", Gson().fromJson(captured.bodyJson, WorkoutSessionCreate::class.java).title)
+        Assert.assertEquals(finished, endedAt(captured.bodyJson))
+    }
+    @Test fun aCorrectionAfterADiskFailureIsKeptInTheDraftAsItIsTyped() {
+        File(tmp.root, "user-1/queue.bin.tmp").mkdirs()
+        render()
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.awaitText("Could not save on this device. Your details are still here.")
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        compose.waitUntil(10_000) { runBlocking { WorkoutDraftStore.load(context) }?.title == "Corrected strength" }
+        Assert.assertNull(runBlocking { WorkoutDraftStore.load(context) }?.submissionBody)
+    }
+    @Test fun aLiveWorkoutCorrectedAfterARefusalKeepsWhenItWasFinished() {
+        OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)
+        var saved = 0
+        val reopen = renderReopenable(draft.copy(live = true, startedAtMs = System.currentTimeMillis() - 3_600_000)) { saved++ }
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.awaitText("Done")
+        compose.onNodeWithText("Done", substring = false).performClick()
+        compose.awaitText("Workout was not accepted (422). Your draft is still here.")
+        val finished = finishedEnd()
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        reopen()
+        OfflineState.markOffline(1L)
+        Thread.sleep(50)
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        val captured = queued().single()
+        Assert.assertEquals("Corrected strength", Gson().fromJson(captured.bodyJson, WorkoutSessionCreate::class.java).title)
+        Assert.assertEquals(finished, endedAt(captured.bodyJson))
     }
     @Test fun rejectedInitialPostRetainsEditableDraftAndDoesNotQueue() {
         OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)

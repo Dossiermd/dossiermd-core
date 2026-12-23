@@ -442,6 +442,42 @@ it("does not save the clock when the computer slept with the summary open", () =
   expect(screen.getByText("The clock ran for 9h 40m. How long was the workout?")).toBeTruthy();
 });
 
+function resumeYogaAfter(minutes: number) {
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + minutes * 60_000);
+  editor({ live: true, draft });
+}
+
+it("a live workout corrected after a refusal keeps when it was first finished", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockRejectedValue(new ApiError(422, "Check value", undefined, true));
+  resumeYogaAfter(40);
+  const finished = new Date().toISOString();
+  fireEvent.click(button("Finish workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(loadWorkoutDraft()?.finishedAtMs).toBe(Date.parse(finished)));
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + 9 * 3600_000);
+  editor({ live: true, draft });
+  replace("Class name", "Flow");
+  save.mockResolvedValue({} as never);
+  fireEvent.click(button("Finish workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][1]).toMatchObject({ title: "Flow", ended_at: finished });
+});
+
+it("a live workout whose first save got no answer ends when it is finished again", async () => {
+  vi.spyOn(api, "logWorkout").mockRejectedValue(new NetworkError());
+  resumeYogaAfter(40);
+  fireEvent.click(button("Finish workout"));
+  fireEvent.click(button("Done"));
+  await screen.findByRole("button", { name: "Retry" });
+  expect(loadWorkoutDraft()!.finishedAtMs).toBeNull();
+});
+
 it("protects a live workout that only has its clock, and resumes it", () => {
   editor({ live: true, initialActivity: "yoga" });
   const draft = loadWorkoutDraft()!;

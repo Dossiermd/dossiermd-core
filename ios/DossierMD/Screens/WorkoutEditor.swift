@@ -271,6 +271,8 @@ struct AddWorkoutDialog: View {
     @State private var favs: [FavouriteExercise] = []
     // Live session: stamp the start and tick an elapsed clock shown in the title.
     @State private var startedAtMs: Int64
+    /// When a live workout was first finished: a save that has to be repeated keeps that end.
+    @State private var finishedAtMs: Int64?
     @State private var nowMs: Int64
     // Rest timer: WALL-CLOCK end (0 = idle), so backgrounding never loses time.
     // Remaining is derived from `now` on each tick.
@@ -389,6 +391,7 @@ struct AddWorkoutDialog: View {
         }
         let nowMs = currentMillisW()
         _startedAtMs = State(initialValue: (initialDraft?.startedAtMs).flatMap { $0 > 0 ? $0 : nil } ?? nowMs)
+        _finishedAtMs = State(initialValue: initialDraft?.finishedAtMs)
         _nowMs = State(initialValue: nowMs)
 
         var m: [String: [WorkoutSetDto]] = [:]
@@ -411,12 +414,9 @@ struct AddWorkoutDialog: View {
     private static func existingDuration(_ s: WorkoutSessionOut?) -> String {
         s.map { sessionDurationInputW($0.started_at, $0.ended_at, $0.duration_min, $0.source) } ?? ""
     }
-    private func clockSeconds(_ atMs: Int64) -> Int64 { max((atMs - startedAtMs) / 1000, 0) }
-    /// A live clock that ran on is not the workout's length, so the summary asks for the real one —
-    /// unless the workout was captured before the clock ran on, when Retry resends exactly that.
-    private func askRealLength(_ atMs: Int64) -> Bool {
-        live && clockSeconds(atMs) > liveClockCheckSeconds && (submissionBody == nil || !durationInput.isBlank)
-    }
+    private func clockSeconds(_ atMs: Int64) -> Int64 { max(((finishedAtMs ?? atMs) - startedAtMs) / 1000, 0) }
+    /// A live clock that ran on is not the workout's length, so the summary asks for the real one.
+    private func askRealLength(_ atMs: Int64) -> Bool { live && clockSeconds(atMs) > liveClockCheckSeconds }
     private func openSummary() {
         focusHost?.open(summarySheet, from: finishAnchor.target, route: focusRoute, parent: editorPresentation)
         summaryOpen = true
@@ -485,6 +485,7 @@ struct AddWorkoutDialog: View {
             day: day,
             live: live,
             startedAtMs: live ? startedAtMs : 0,
+            finishedAtMs: finishedAtMs,
             title: title,
             activity: activity,
             notes: notes,
@@ -575,7 +576,7 @@ struct AddWorkoutDialog: View {
                             .presentationHeading()
                             .accessibilityIdentifier("presentation-heading")
                         if live {
-                            Text(clock(nowMs - startedAtMs))
+                            Text(clock(clockSeconds(nowMs) * 1000))
                                 .font(.subheadline).monospacedDigit()
                                 .foregroundStyle(Color.brandMutedFg)
                         }
@@ -705,7 +706,7 @@ struct AddWorkoutDialog: View {
             let summaryWeek = startOfWeekW(today())
             WorkoutFinishSummary(
                 live: live,
-                elapsedSec: live ? max((nowMs - startedAtMs) / 1000, 0) : nil,
+                elapsedSec: live ? clockSeconds(nowMs) : nil,
                 durationInput: editedSeconds.map { formatMmSsW($0) } ?? durationInput,
                 realLength: askRealLength(nowMs) ? Binding(
                     get: { durationInput },
@@ -1034,7 +1035,7 @@ struct AddWorkoutDialog: View {
 
     private func buildBody() -> WorkoutSessionCreate {
         let durationTyped = durationInput != openedDuration
-        let now = currentMillisW()
+        let now = finishedAtMs ?? currentMillisW()
         var liveEnd = now
         if clockSeconds(now) > liveClockCheckSeconds, let seconds = liveWorkoutSeconds(clockSeconds(now), durationInput) {
             liveEnd = startedAtMs + seconds * 1000
@@ -1115,6 +1116,7 @@ struct AddWorkoutDialog: View {
         }
         // An unresolved attempt is resent exactly as it was frozen (same key, same bytes).
         if let sent = sessionSubmit.snapshot, sessionSubmit.canRetry { sendSession(sent); return }
+        if live && finishedAtMs == nil { finishedAtMs = atMs }
         let body = buildBody()
         busy = true
         saveError = nil
@@ -1122,15 +1124,7 @@ struct AddWorkoutDialog: View {
             do {
                 guard await captureStillCurrent() else { throw CancellationError() }
                 draftSuppressed = true
-                if let finished = submissionBody {
-                    // A refusal that unlocked the editor is answered with what it shows now, but the
-                    // workout still ended when it was first finished.
-                    if sessionSubmit.snapshot != nil && !sessionSubmit.editsLocked {
-                        var corrected = body
-                        corrected.ended_at = try JSONDecoder().decode(WorkoutSessionCreate.self, from: Data(finished.utf8)).ended_at
-                        submissionBody = String(data: try JSONEncoder().encode(corrected), encoding: .utf8)
-                    }
-                } else { submissionBody = String(data: try JSONEncoder().encode(body), encoding: .utf8) }
+                if submissionBody == nil { submissionBody = String(data: try JSONEncoder().encode(body), encoding: .utf8) }
                 // Await the draft/key hand-off before sending: a crash/reopen cannot mint a new key.
                 guard let submissionBody, let json = WorkoutDraftStore.toJson(draftData()) else { throw CocoaError(.fileWriteUnknown) }
                 try WorkoutDraftStore.save(json, generation: phiGeneration)
@@ -1171,12 +1165,16 @@ struct AddWorkoutDialog: View {
                     WorkoutDraftStore.clearCapture(submissionKey)
                 }
                 onSaved()
-            } else if result.error is LocalWriteRefusal {
-                submissionBody = nil
-                draftSuppressed = false
-                if let json = WorkoutDraftStore.toJson(draftData()) { try? WorkoutDraftStore.save(json, generation: phiGeneration) }
             } else {
-                summaryOpen = false
+                let refused = result.error is LocalWriteRefusal
+                if refused || !sessionSubmit.editsLocked {
+                    // Nothing was stored and the fields are the person's again: the draft and the next
+                    // save hold what the editor shows, never the first body.
+                    submissionBody = nil
+                    draftSuppressed = false
+                    if let json = WorkoutDraftStore.toJson(draftData()) { try? WorkoutDraftStore.save(json, generation: phiGeneration) }
+                }
+                if !refused { summaryOpen = false }
             }
         }
     }
