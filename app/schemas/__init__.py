@@ -2162,7 +2162,7 @@ class ConnectionRevokeOut(ConnectionOut):
     relationships_not_kept: int = Field(
         description="Family links that keeping the other unit's people had to leave out, between "
         "people who are still in the tree: someone in the link stays through another connected "
-        "unit, or the link contradicts the unit's own. 0 when nobody was asked to be kept."
+        "unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept."
     )
 
 

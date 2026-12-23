@@ -293,6 +293,60 @@ async def test_a_weaker_version_of_a_link_that_stays_is_not_stored(client):
     assert await _edges(a) == set()  # Carl's household still shows the blood link
 
 
+@pytest.mark.parametrize("mine", [True, False])
+async def test_a_link_left_in_a_weaker_version_is_reported(client, mine):
+    """Bob records the uncle as the cousin's blood parent. What stays, my own record or
+    Carl's, calls him adoptive."""
+    tag = f"weaker-{mine}".lower()
+    a, b, c = [await _family(client, f"{tag}-{n}") for n in "abc"]
+    async with db.SessionLocal() as s:
+        keeper = a if mine else c
+        uncle, cousin = [await _person(s, keeper, n) for n in ("Uncle", "Cousin")]
+        uncle_b, cousin_b = [await _person(s, b, n) for n in ("Uncle", "Cousin")]
+        _edge(s, keeper, uncle, cousin, biological=False)
+        _edge(s, b, uncle_b, cousin_b)
+        ab = await _link(s, a, a.me, b, b.me)
+        if mine:
+            _confirm(s, ab, a, uncle, b, uncle_b)
+            _confirm(s, ab, a, cousin, b, cousin_b)
+        else:
+            # Carl's records join Bob's only through mine, so Bob's version really goes.
+            ac = await _link(s, a, a.me, c, c.me)
+            uncle_a = await _person(s, a, "Uncle")
+            _confirm(s, ab, a, uncle_a, b, uncle_b)
+            _confirm(s, ac, a, uncle_a, c, uncle)
+            cousin_a = await _person(s, a, "Cousin")
+            _confirm(s, ab, a, cousin_a, b, cousin_b)
+            _confirm(s, ac, a, cousin_a, c, cousin)
+        await s.commit()
+    r = await _keep(client, a, ab)
+    # With both people mine and no record of my own, Bob's version is simply stored.
+    assert r.json()["relationships_not_kept"] == (1 if mine else 0)
+    async with db.SessionLocal() as s:
+        [rel] = await s.scalars(
+            select(MemberRelationship).where(MemberRelationship.family_id == a.id)
+        )
+    assert rel.biological is not mine
+
+
+async def test_someone_their_family_is_deleting_is_not_copied(client):
+    a, b = [await _family(client, f"erasing-{n}") for n in "ab"]
+    async with db.SessionLocal() as s:
+        for name in ("Going", "Staying"):
+            person = await _person(s, b, name)
+            _edge(s, b, b.me, person)
+            if name == "Going":
+                (await s.get(FamilyMember, person)).erasure_requested_at = datetime.datetime.now(
+                    datetime.UTC
+                )
+        conn = await _link(s, a, a.me, b, b.me)
+        await s.commit()
+    r = await _keep(client, a, conn)
+    assert r.status_code == 200 and r.json()["relationships_not_kept"] == 0
+    names = {m.display_name for m in (await _people(a)).values()}
+    assert "Staying" in names and "Going" not in names
+
+
 async def test_a_link_to_someone_who_leaves_the_tree_is_not_reported(client):
     """Dan's household reaches mine only through Bob's; its people go and are not copied."""
     a, b, d = [await _family(client, f"gone-{n}") for n in "abd"]

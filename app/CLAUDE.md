@@ -723,7 +723,7 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   household first and skips anyone the caller's tree still shows without that connection.
   A link between someone copied and someone skipped can't be stored (both ends must be in one
   family), so `ConnectionRevokeOut.relationships_not_kept` counts it, with the links the
-  caller's own tree contradicts, and every client says so (`linksNotKeptMessage`). It counts
+  caller's own tree contradicts or holds in a weaker version, and every client says so (`linksNotKeptMessage`). It counts
   only links between people the caller was shown.
 - **Frontend member-linking (built):** the Connections page shows a "Linked
   people" panel per accepted connection (`ConnectionLinks`): you propose one of

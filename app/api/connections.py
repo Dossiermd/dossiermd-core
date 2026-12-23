@@ -483,7 +483,9 @@ async def _preserve_other_unit_members(
             (
                 m
                 for mid, m in tree.members.items()
-                if tree.logical_of[mid] == logical and m.family_id == other_family
+                if tree.logical_of[mid] == logical
+                and m.family_id == other_family
+                and m.erasure_requested_at is None  # they asked for this person to be deleted
             ),
             None,
         )
@@ -564,8 +566,8 @@ async def _preserve_other_unit_members(
             continue
         a, b = (logical_to_member.get(end) for end in ends)
         if not a or not b:
-            # Lost only if both people are still in the tree and nothing relates them any more.
-            if key not in stays and still_shown.union(logical_to_member).issuperset(ends):
+            # Lost, whole or down to a weaker version, only if both people are still in the tree.
+            if still_shown.union(logical_to_member).issuperset(ends):
                 lost.add(key)
             continue
         if a == b:
@@ -578,7 +580,9 @@ async def _preserve_other_unit_members(
             half=edge.half,
             biological=edge.biological,
         )
-        if edge_key(rel) not in known:
+        if edge_key(rel) in known:
+            lost.add(key)  # stronger than my own version, which stays
+        else:
             offered.append(rel)
     kept, contradicted = edges_that_fit(offered, EdgeGuard(mine))
     session.add_all(kept)
