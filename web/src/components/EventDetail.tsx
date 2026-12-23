@@ -106,7 +106,7 @@ type Outcome = "completed" | "cancelled" | "missed";
 // retried answer the NEXT occurrence's resolve as a replay (nothing logged, "Marked attended").
 //   event id → the key of a resolve not yet confirmed, and the occurrence its first attempt was
 //   made on;
-const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome }>();
+const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome; uncertain?: boolean }>();
 //   `event id|occurrence` → the key that a confirmed resolve of that occurrence used.
 const resolvedOccurrenceKeys = new Map<string, string>();
 window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => { pendingResolveKeys.clear(); resolvedOccurrenceKeys.clear(); });
@@ -169,7 +169,19 @@ export async function resolveEventKeyed(
     }
     key = pending.key; frozenStatus = pending.status; day = pending.day;
   }
-  const next = await api.resolveEvent(familyId, event.id, frozenStatus, day, { idempotencyKey: key });
+  const attempt = pendingResolveKeys.get(scope);
+  let next: CalendarEvent;
+  try {
+    next = await api.resolveEvent(familyId, event.id, frozenStatus, day, { idempotencyKey: key });
+  } catch (error) {
+    // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
+    // After an answer that was lost, the first outcome stays: it may have been recorded.
+    if (attempt?.key === key) {
+      if (!(error instanceof ApiError && error.isApiResponse && (error.status === 422 || error.status === 428))) attempt.uncertain = true;
+      else if (!attempt.uncertain) pendingResolveKeys.delete(scope);
+    }
+    throw error;
+  }
   const pending = pendingResolveKeys.get(scope);
   if (pending?.key === key) {
     pendingResolveKeys.delete(scope);

@@ -666,7 +666,10 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
                 ) { Text(if (write.busy) "Saving…" else "Finish & save") }
             }
             // An unresolved session cannot be dropped and re-timed; only a review starts a new one.
-            if (write.snapshot == null) TextButton(onClick = { startedAt = null; count = 0 }) { Text("Cancel") }
+            // One that was refused is saved nowhere, so it can be.
+            if (!locked) TextButton(onClick = { write.clear(); startedAt = null; count = 0 }) {
+                Text(if (pending == null) "Cancel" else "Discard session")
+            }
         }
         FormActionMessage(write.error, onRetry = write.replayAction,
             failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
@@ -704,6 +707,7 @@ private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> L
                     ) { startedAt = null }
                 }) { Text(if (write.busy) "Saving…" else "Stop") }
             }
+            if (pending != null && !locked) TextButton(onClick = { write.clear(); startedAt = null }) { Text("Discard") }
         }
         FormActionMessage(write.error, onRetry = write.replayAction,
             failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)

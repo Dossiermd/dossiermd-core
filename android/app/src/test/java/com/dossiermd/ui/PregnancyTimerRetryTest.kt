@@ -33,6 +33,19 @@ class PregnancyTimerRetryTest {
     @Test fun contractionFailureKeepsStoppedIntervalForRetry() = exerciseTimer(false)
     @Test fun aRefusedKickSessionIsSentAgainAsItWasStopped() = exerciseTimer(true, refused = true)
     @Test fun aRefusedContractionIsSentAgainAsItWasStopped() = exerciseTimer(false, refused = true)
+    @Test fun aRefusedKickSessionCanBeDiscarded() {
+        api.onMethod("$base/pregnancy-logs", "POST", """{"detail":"Check the fictional session"}""", 422)
+        val repo=api.repository()
+        compose.renderScreen(heightDp=900) { PregnancyScreen(repo,testSession(),currentDay="2026-08-30",nowMillis={clock}) }
+        compose.awaitText("Start & count first kick")
+        compose.onNodeWithText("Start & count first kick").performScrollTo().performClick()
+        compose.onNodeWithText("Finish & save").performScrollTo().performClick()
+        compose.awaitText("Check the fictional session")
+        compose.onNodeWithText("Discard session").performScrollTo().performClick()
+        compose.awaitText("Start & count first kick")
+        compose.onNodeWithText("Retry",substring=false).assertDoesNotExist()
+        compose.onNodeWithText("Check the fictional session").assertDoesNotExist()
+    }
     private fun exerciseTimer(kick: Boolean, refused: Boolean = false) {
         if(refused) api.onMethod("$base/pregnancy-logs", "POST", """{"detail":"Check the fictional session"}""", 422)
         val repo=api.repository()

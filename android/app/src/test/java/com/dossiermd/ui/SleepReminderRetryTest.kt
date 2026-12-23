@@ -53,6 +53,22 @@ class SleepReminderRetryTest {
         compose.awaitText("Remind me to log sleep")
     }
 
+    @Test fun aRefusedReminderCanBeChangedAndSetAgainUnderTheSameKey() {
+        api.onMethod(events, "POST", """{"detail":"Check the fictional schedule"}""", 422)
+        open()
+        compose.onNodeWithText("Set reminder", substring = false).performScrollTo().performClick()
+        compose.awaitText("Check the fictional schedule")
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+        compose.onNode(hasText("Specific days", substring = false) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitText("Mon")
+        compose.onNode(hasText("Mon", substring = false) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Set reminder", substring = false).performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { api.createKeys(events).size == 2 }
+        val bodies = api.requestBodies.filter { it.first == "POST" && it.second == events }.map { it.third }
+        Assert.assertTrue(bodies[1].contains("\"recurrence_weekdays\":\"0\""))
+        Assert.assertEquals(1, api.createKeys(events).distinct().size)
+    }
+
     @Test fun failedCreateKeepsExactWeekdayScheduleForRetryAtDoubleText() {
         api.onMethod(events, "POST", "{}", 503)
         open(2f)

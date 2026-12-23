@@ -684,6 +684,7 @@ function KickCounter({
             <Button
               variant="ghost"
               onClick={() => {
+                save.clear();
                 setStartedAt(null);
                 setCount(0);
               }}
