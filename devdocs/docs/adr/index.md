@@ -90,7 +90,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0078-standard-postgres-image)) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0011 | [Native mobile apps instead of a cross-platform toolkit](/adr/0011-native-mobile-apps) | 2026-06-29 |
 | 0012 | [Progressive disclosure over one shared core](/adr/0012-progressive-disclosure-one-core) | 2026-06-29 |
@@ -197,7 +197,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0078-standard-postgres-image)) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0004 | [Per-family data keys wrapped by a master key](/adr/0004-per-family-envelope-encryption) | 2026-06-29 |
 | 0005 | [Keys are held by the server, not end to end](/adr/0005-server-held-keys-not-end-to-end) | 2026-06-29 |
