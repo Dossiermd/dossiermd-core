@@ -81,3 +81,13 @@ def test_the_cache_warmer_resolves_what_the_tests_and_the_report_need() -> None:
         runs = "\n".join(step.get("run", "") for step in WORKFLOW["jobs"][job]["steps"])
         assert task in runs, f"android.yml's {job} job no longer runs {task}"
         assert task in resolved, f"cache-warm.yml does not resolve {task}"
+
+
+def test_every_gradle_job_takes_the_extension_tree() -> None:
+    """The operator app compiles the tree's pages, so a change here that breaks them fails the lane."""
+    for name, job in WORKFLOW["jobs"].items():
+        runs = [step.get("run", "") for step in job["steps"]]
+        gradle = [index for index, run in enumerate(runs) if "./gradlew" in run]
+        if gradle:
+            load = runs.index("python3 scripts/load_extension_env.py")
+            assert load < gradle[0], name

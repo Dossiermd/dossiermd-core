@@ -40,9 +40,12 @@ val hasReleaseSigning =
         !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()
 
 // The pages that an extension adds (ADR-0063): the folder that -Pdm.operatorExtension names, with
-// `main` and `test` in it, or the empty registry in src/stub.
+// `main` and `test` in it, or the empty registry in src/stub. CI names the checkout's extension tree
+// (scripts/load_extension_env.py), which may have such a folder.
 val operatorExtension = (project.findProperty("dm.operatorExtension") as String?)?.takeIf { it.isNotBlank() }
     ?.let { rootProject.file(it) }
+    ?: providers.environmentVariable("DM_EXTENSION_DIR").orNull?.takeIf { it.isNotBlank() }
+        ?.let { rootProject.file("../$it/operator") }?.takeIf { it.isDirectory }
 operatorExtension?.let { require(it.resolve("main").isDirectory) { "No operator extension at $it" } }
 
 // The design system and the JSON reader are the patient app's own files, compiled here as they are.

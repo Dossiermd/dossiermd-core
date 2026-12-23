@@ -116,7 +116,8 @@ minute, and each unlock is a new sign-in.
 An extension can add pages, Security tabs and Data sources cards to the app, as it can to the web
 console. The app is built with the empty
 [`EXTENSION`](gh:android/operator/src/stub/java/com/dossiermd/operator/Stub.kt#EXTENSION) unless the
-Gradle property `dm.operatorExtension` names a folder with another one
+Gradle property `dm.operatorExtension` names a folder with another one. CI takes the `operator` folder
+of the checkout's extension tree, if there is one
 ([ADR-0063](/adr/0063-public-core-in-two-repositories)).
 
 ### Feature flags
