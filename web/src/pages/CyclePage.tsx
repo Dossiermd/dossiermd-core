@@ -12,6 +12,7 @@ import { useId, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { MeasurementChart } from "@/components/MeasurementChart";
+import { PollReadError } from "@/components/PollReadError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,8 +36,8 @@ import { FormError } from "@/components/ui/form-error";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
-import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
+import { useCycleOptions } from "@/lib/useCycleOptions";
 import { useDoIntent } from "@/lib/intent";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { useMemberRoute } from "@/lib/memberRoute";
@@ -56,6 +57,7 @@ import {
   analyzeCycles,
   bbtSeries,
   classifyDay,
+  cycleOptionsFor,
   COMMON_MOODS,
   COMMON_SYMPTOMS,
   daysBetween,
@@ -175,50 +177,18 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     queryFn: () => api.listCycle(familyId!, activeMember, intimacyOnly),
     enabled: !!familyId && !!activeMember,
   });
-  // An active pregnancy suspends period/fertile predictions; the expected lengths (Tier-0)
-  // seed predictions before enough cycles are logged to measure the real averages.
-  const pregnanciesQ = useQuery({
-    queryKey: ["pregnancies", familyId, activeMember],
-    queryFn: ({ signal }) => historyWindow((page) => api.listPregnancies(familyId!, activeMember, page), signal),
-    select: (history) => history.items,
-    enabled: !intimacyOnly && !!familyId && !!activeMember,
-  });
-  const prefQ = useQuery({
-    queryKey: ["cycle-preference", familyId, activeMember],
-    queryFn: () => api.getCyclePreference(familyId!, activeMember),
-    enabled: !intimacyOnly && !!familyId && !!activeMember,
-  });
-  const isPregnant = (pregnanciesQ.data ?? []).some((p) => p.active);
+  // An active pregnancy or a recent birth suspends predictions, ovulation-suppressing
+  // contraception removes the fertile window, and the expected lengths seed the first cycles.
+  const cycle = useCycleOptions(familyId, activeMember, !intimacyOnly);
+  const isPregnant =
+    cycle.pregnancies.state === "known" && cycle.pregnancies.value.some((p) => p.active);
   const logs = useMemo(() => logsQ.data ?? [], [logsQ.data]);
   const logByDay = useMemo(() => new Map(logs.map((l) => [l.logged_on, l])), [logs]);
-  // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles have
-  // not restarted — predicting from the pre-pregnancy period start would be most of a year
-  // stale. `analyzeCycles` lifts the suspension itself once a later period appears.
-  const endedOn = useMemo(() => {
-    const ended = (pregnanciesQ.data ?? [])
-      .filter((p) => !p.active && p.ended_on)
-      .map((p) => p.ended_on as string)
-      .sort();
-    return ended[ended.length - 1] ?? null;
-  }, [pregnanciesQ.data]);
+  // No answer from both reads, no phase and no prediction: the calendar keeps the logged days.
+  const options = cycle.options.state === "known" ? cycle.options.value : undefined;
   const stats = useMemo(
-    () =>
-      analyzeCycles(logs, undefined, {
-        pregnant: isPregnant,
-        postpartum: !isPregnant && endedOn !== null,
-        postpartumSince: endedOn,
-        suppressesOvulation: prefQ.data?.suppresses_ovulation ?? false,
-        expectedCycleLength: prefQ.data?.expected_cycle_length ?? null,
-        expectedPeriodLength: prefQ.data?.expected_period_length ?? null,
-      }),
-    [
-      logs,
-      isPregnant,
-      endedOn,
-      prefQ.data?.suppresses_ovulation,
-      prefQ.data?.expected_cycle_length,
-      prefQ.data?.expected_period_length,
-    ],
+    () => analyzeCycles(options ? logs : [], undefined, options),
+    [logs, options],
   );
   const patterns = useMemo(() => symptomPhasePatterns(logs, stats), [logs, stats]);
   // BBT points mapped into the shared chart's Measurement shape (shows the biphasic shift).
@@ -618,11 +588,22 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
           {/* Status ring + insights + BBT. With no data yet, the same layout is filled with
               dummy values, blurred, behind a "log your first day" prompt. */}
           {(() => {
+            // Sample data makes no claim about anyone, but it is only for someone with nothing to
+            // show, and until the pregnancies are known we can't tell who that is.
+            const real = hasData || isPregnant;
+            const gate = real ? cycle.options : cycle.pregnancies;
+            if (!real && gate.state !== "known") {
+              return <CycleStatusUnknown logs={logs} cycle={cycle} />;
+            }
             const top = (
               <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))]">
-                <CurrentStatus stats={displayStats} />
+                {gate.state === "known" ? (
+                  <CurrentStatus stats={displayStats} />
+                ) : (
+                  <CycleStatusUnknown logs={logs} cycle={cycle} />
+                )}
                 <div className="flex flex-col gap-4">
-                  <CycleInsights stats={displayStats} />
+                  {gate.state === "known" && <CycleInsights stats={displayStats} />}
                   {displayBbt.length >= 2 && (
                     <SectionCard
                       label="Basal body temperature"
@@ -683,7 +664,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                 </div>
               </div>
             );
-            if (hasData || isPregnant) return top;
+            if (real) return top;
             // A male member has no cycle to market: a quiet empty state, not the upsell.
             const person = members.data?.find((m) => m.id === activeMember);
             if (person?.sex === "male") {
@@ -1332,6 +1313,40 @@ function PhasePatterns({ patterns }: { patterns: SymptomPattern[] }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** In place of the status card while the pregnancies or cycle settings aren't known.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`, same copy. */
+function CycleStatusUnknown({
+  logs,
+  cycle,
+}: {
+  logs: CycleLog[];
+  cycle: ReturnType<typeof useCycleOptions>;
+}) {
+  useFormatPreferences();
+  if (cycle.options.state !== "unavailable") return <Spinner />;
+  // The day count needs no settings. It does need the pregnancies: there is no cycle day during
+  // one, or after it until a period.
+  const dayOnly =
+    cycle.pregnancies.state === "known"
+      ? analyzeCycles(logs, undefined, cycleOptionsFor(cycle.pregnancies.value, null))
+      : null;
+  return (
+    <SectionCard className="space-y-2">
+      {dayOnly?.currentCycleDay != null && dayOnly.lastPeriodStart && (
+        <p className="text-sm text-muted-foreground">
+          Day {dayOnly.currentCycleDay}. Your last logged period started{" "}
+          {formatDate(dayOnly.lastPeriodStart)}.
+        </p>
+      )}
+      <PollReadError
+        message="Your pregnancies or cycle settings could not be loaded, so the current phase and next-period prediction are not shown."
+        onRetry={cycle.retry}
+        checking={cycle.checking}
+      />
+    </SectionCard>
   );
 }
 

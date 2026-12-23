@@ -1273,7 +1273,7 @@ interface ApiService {
         // also drops the recipient's access to anything you shared with them.
         @Query("mode") mode: String = "remove",
         @Query("revoke_shares") revokeShares: Boolean = false,
-    ): ConnectionOut
+    ): ConnectionRevokeOut
 
     // Member-linking across an accepted connection.
     @GET("connections/{connectionId}/links")
@@ -1481,6 +1481,7 @@ interface ApiService {
     @POST("me/mcp/tokens")
     suspend fun createMcpToken(
         @Body body: McpTokenCreate,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): McpTokenCreatedOut
 

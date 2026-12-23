@@ -150,6 +150,7 @@ async def test_boundary_does_not_read_body_or_restart_stream(access_capture, str
     assert starts[0]["status"] == (202 if streaming else 500)
     reference = dict(starts[0]["headers"])[b"x-request-id"].decode()
     assert UUID(reference).version == 4
+    assert scope["state"].pop("started_at").tzinfo is not None
     assert scope["state"] == {"other": 7, "request_id": reference}
     assert reference in access_capture.text
     assert SENTINEL not in access_capture.text

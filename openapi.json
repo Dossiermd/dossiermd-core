@@ -7065,6 +7065,65 @@
         "title": "ConnectionOut",
         "type": "object"
       },
+      "ConnectionRevokeOut": {
+        "description": "A connection just ended, with what keeping the other unit's people could not keep.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "other_family_id": {
+            "format": "uuid",
+            "title": "Other Family Id",
+            "type": "string"
+          },
+          "other_family_name": {
+            "title": "Other Family Name",
+            "type": "string"
+          },
+          "relationship_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Label"
+          },
+          "relationships_not_kept": {
+            "description": "Family links that keeping the other unit's people had to leave out, between people who are still in the tree: someone in the link stays through another connected unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept.",
+            "title": "Relationships Not Kept",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "direction",
+          "other_family_id",
+          "other_family_name",
+          "relationship_label",
+          "created_at",
+          "relationships_not_kept"
+        ],
+        "title": "ConnectionRevokeOut",
+        "type": "object"
+      },
       "ConnectionStatus": {
         "enum": [
           "pending",
@@ -67761,7 +67820,7 @@
     },
     "/connections/{connection_id}/revoke": {
       "post": {
-        "description": "Either side may revoke a pending or accepted connection.\n\n``mode='preserve'`` keeps the other family's people as managed members in your\nown tree before severing (so you don't lose the family history); ``'remove'``\njust disconnects. ``revoke_shares`` (independent of ``mode``) additionally takes back\nevery record YOUR unit shared with the other unit; records they shared with you stay\nuntil their owner revokes them.\n\nEmergency access always ends: every break-glass grant between the two units is switched\noff, pending requests are cancelled and already-released emergency report links are\nrevoked \u2014 in both directions.",
+        "description": "Either side may revoke a pending or accepted connection.\n\n``mode='preserve'`` keeps the other family's people as managed members in your\nown tree before severing (so you don't lose the family history); ``'remove'``\njust disconnects. ``relationships_not_kept`` counts the family links that could not be\nkept with them. ``revoke_shares`` (independent of ``mode``) additionally takes back\nevery record YOUR unit shared with the other unit; records they shared with you stay\nuntil their owner revokes them.\n\nEmergency access always ends: every break-glass grant between the two units is switched\noff, pending requests are cancelled and already-released emergency report links are\nrevoked \u2014 in both directions.",
         "operationId": "revoke_connection_connections__connection_id__revoke_post",
         "parameters": [
           {
@@ -67837,7 +67896,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectionOut"
+                  "$ref": "#/components/schemas/ConnectionRevokeOut"
                 }
               }
             },
@@ -97622,6 +97681,24 @@
         "description": "Mint a connector token (``dmc_\u2026``) for a local assistant. Shown once.",
         "operationId": "create_mcp_token_me_mcp_tokens_post",
         "parameters": [
+          {
+            "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+              "title": "Idempotency-Key"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

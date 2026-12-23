@@ -32,6 +32,7 @@ from app.models.connection import (
     UnitConnection,
 )
 from app.models.family import Family, FamilyMember
+from app.models.quota import PERSON_CREATION_DAILY_LIMIT
 from app.models.relationship import MemberRelationship
 from app.models.schedule import Notification
 from app.realtime import publish_change
@@ -41,9 +42,12 @@ from app.schemas import (
     ConnectionCodeStatus,
     ConnectionCreate,
     ConnectionOut,
+    ConnectionRevokeOut,
 )
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import SHARING_RESPONSES
+from app.security.boundary import open_public_family_cipher
+from app.security.tno_metadata import is_tno_v3_family
 from app.services.breakglass import sever_emergency_access
 from app.services.connection_authority import (
     lock_connection_families,
@@ -61,7 +65,11 @@ from app.services.connection_codes import (
     resolve_connection_code,
     revoke_connection_code,
 )
-from app.services.family_tree import assemble_connected_tree, own_person, visible_logical_ids
+from app.services.family_tree import (
+    assemble_connected_tree,
+    own_person,
+    visible_logical_ids,
+)
 from app.services.integration_authority import family_actor_allowed
 from app.services.life_dates import drop_impossible_life_dates
 from app.services.quota import admit_person_creation, admit_quota
@@ -69,7 +77,7 @@ from app.services.ratelimit import connection_admit
 from app.services.recent_auth import require_sharing_auth
 from app.services.retry_errors import AUTH_RESPONSES
 from app.services.sharing import revoke_outgoing_shares
-from app.services.tree import EdgeGuard, edge_key, edges_that_fit
+from app.services.tree import EdgeGuard, edge_key, edge_strength, edges_that_fit
 
 router = APIRouter(tags=["connections"])
 
@@ -413,16 +421,22 @@ async def _preserve_other_unit_members(
     other_family: uuid.UUID,
     connection_id: uuid.UUID,
     actor_user_id: uuid.UUID,
-) -> int:
+) -> tuple[int, int]:
     """Before disconnecting, copy the other unit's people who appear in MY combined
     tree (and the genetic edges among them) into MY unit as **managed** members, so
     the family tree/history survives. Copies only Tier-0 data (names/demographics/
     relationships, with their half/adoptive flags) about people my unit could already
     see; the other unit's encrypted health data I was never shared stays inaccessible.
-    Returns the count.
 
     Someone my tree still shows without this connection (through another linked family) is
-    not copied: they would appear twice.
+    not copied: they would appear twice. A relationship of theirs that only this connection
+    showed can't be kept then, because both ends must be in my unit.
+
+    Names: my own family's custody decides how a copy's name is stored, sealed to its public
+    vault key when names are device-held. The other family's device-held names can't be read
+    here, so those copies get a stand-in name to change.
+
+    Returns how many people were copied and how many relationships were lost.
     """
     root = await own_person(session, perspective, actor_user_id) or (
         (  # an admin with no person of their own here
@@ -436,7 +450,7 @@ async def _preserve_other_unit_members(
         .first()
     )
     if root is None:
-        return 0
+        return 0, 0
     tree = await assemble_connected_tree(session, perspective, root.id, load_first=other_family)
     after = await assemble_connected_tree(
         session, perspective, root.id, without_connection=connection_id
@@ -459,7 +473,8 @@ async def _preserve_other_unit_members(
     # allowance) before anything changes, so a refusal leaves the connection, its links,
     # shares and emergency access exactly as they were; "remove" stays available.
     to_copy: list[tuple[uuid.UUID, FamilyMember]] = []
-    for logical in visible_logical_ids(tree):
+    visible = visible_logical_ids(tree)
+    for logical in visible:
         if logical in logical_to_member:
             continue  # already represented in my unit
         if logical in still_shown:
@@ -468,7 +483,9 @@ async def _preserve_other_unit_members(
             (
                 m
                 for mid, m in tree.members.items()
-                if tree.logical_of[mid] == logical and m.family_id == other_family
+                if tree.logical_of[mid] == logical
+                and m.family_id == other_family
+                and m.erasure_requested_at is None  # they asked for this person to be deleted
             ),
             None,
         )
@@ -476,10 +493,18 @@ async def _preserve_other_unit_members(
             continue  # only in some third unit — not this disconnect's to preserve
         to_copy.append((logical, rep))
     await admit_quota(session, perspective, members=len(to_copy))
-    await admit_person_creation(session, actor_user_id=actor_user_id, incoming=len(to_copy))
+    # A household larger than the daily allowance takes a whole unused day of it, so it can be
+    # kept and one login still can't multiply people by reconnecting.
+    await admit_person_creation(
+        session,
+        actor_user_id=actor_user_id,
+        incoming=min(len(to_copy), PERSON_CREATION_DAILY_LIMIT),
+    )
 
-    copied = 0
+    stand_in = f"Relative from {tree.units.get(other_family, '')}"[:200]
+    sealed = bool(to_copy) and await is_tno_v3_family(session, perspective)
     for logical, rep in to_copy:
+        name = rep.display_name or stand_in
         dates = {
             "birth_year": rep.birth_year,
             "birth_date": None,
@@ -490,19 +515,40 @@ async def _preserve_other_unit_members(
         drop_impossible_life_dates(dates)
         copy = FamilyMember(
             family_id=perspective,
-            display_name=rep.display_name,
+            display_name="" if sealed else name,
             sex=rep.sex,
             **dates,
         )
         session.add(copy)
         await session.flush()
+        if sealed:
+            # One batch for the whole household: it belongs to no single person.
+            async with open_public_family_cipher(session, perspective) as cipher:
+                copy.display_name_ciphertext = cipher.encrypt_str(
+                    name, context=copy.aad_context("display_name_ciphertext")
+                )
         logical_to_member[logical] = copy.id
-        copied += 1
 
-    if copied == 0:
-        return 0
-    # Recreate the edges among the now-all-local people. My own edge wins; where the other
-    # households disagree, the strongest edge wins, as in the tree shown.
+    # Recreate the edges that go with the connection among the now-all-local people. My own
+    # edge wins; where the other households disagree, the strongest edge wins, as in the tree
+    # shown. One of my people counts as my own record of them: another household's record that
+    # was joined to it only through this connection is someone else from now on.
+    mine_after = {
+        after.logical_of[m.id] for m in after.members.values() if m.family_id == perspective
+    }
+    after_to_tree = {
+        logical: tree.logical_of[mid]
+        for mid, logical in after.logical_of.items()
+        if logical in shown_after
+        and mid in tree.logical_of
+        and (logical in mine_after or tree.logical_of[mid] not in logical_to_member)
+    }
+    stays: dict[Any, tuple[bool, bool]] = {}  # what still shows -> its strongest version
+    for edge in after.relationships:
+        a, b = (after_to_tree.get(end) for end in (edge.from_member_id, edge.to_member_id))
+        if a and b:
+            key = edge_key(edge._replace(from_member_id=a, to_member_id=b))
+            stays[key] = max(stays.get(key, (False, False)), edge_strength(edge))
     mine = list(
         (
             await session.execute(
@@ -512,10 +558,19 @@ async def _preserve_other_unit_members(
     )
     known = {edge_key(r) for r in mine}
     offered = []
+    lost = set()
     for edge in tree.relationships:
-        a = logical_to_member.get(edge.from_member_id)
-        b = logical_to_member.get(edge.to_member_id)
-        if not a or not b or a == b:
+        ends = (edge.from_member_id, edge.to_member_id)
+        key = edge_key(edge)
+        if not visible.issuperset(ends) or (key in stays and edge_strength(edge) <= stays[key]):
+            continue
+        a, b = (logical_to_member.get(end) for end in ends)
+        if not a or not b:
+            # Lost, whole or down to a weaker version, only if both people are still in the tree.
+            if still_shown.union(logical_to_member).issuperset(ends):
+                lost.add(key)
+            continue
+        if a == b:
             continue
         rel = MemberRelationship(
             family_id=perspective,
@@ -525,15 +580,18 @@ async def _preserve_other_unit_members(
             half=edge.half,
             biological=edge.biological,
         )
-        if edge_key(rel) not in known:
+        if edge_key(rel) in known:
+            lost.add(key)  # stronger than my own version, which stays
+        else:
             offered.append(rel)
-    session.add_all(edges_that_fit(offered, EdgeGuard(mine))[0])
-    return copied
+    kept, contradicted = edges_that_fit(offered, EdgeGuard(mine))
+    session.add_all(kept)
+    return len(to_copy), len(lost) + contradicted
 
 
 @router.post(
     "/connections/{connection_id}/revoke",
-    response_model=ConnectionOut,
+    response_model=ConnectionRevokeOut,
     responses=quota_responses("member_limit_reached", "person_creation_limit", conflicts=(409,)),
 )
 async def revoke_connection(
@@ -563,12 +621,13 @@ async def revoke_connection(
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> ConnectionOut:
+) -> ConnectionRevokeOut:
     """Either side may revoke a pending or accepted connection.
 
     ``mode='preserve'`` keeps the other family's people as managed members in your
     own tree before severing (so you don't lose the family history); ``'remove'``
-    just disconnects. ``revoke_shares`` (independent of ``mode``) additionally takes back
+    just disconnects. ``relationships_not_kept`` counts the family links that could not be
+    kept with them. ``revoke_shares`` (independent of ``mode``) additionally takes back
     every record YOUR unit shared with the other unit; records they shared with you stay
     until their owner revokes them.
 
@@ -601,9 +660,9 @@ async def revoke_connection(
     # never accepted shared nothing, so revoking it only cancels it: copying here would keep
     # people who reach this tree through some third unit, not through this connection.
     preserve = mode == "preserve" and conn.status == ConnectionStatus.accepted
-    preserved = 0
+    preserved = not_kept = 0
     if preserve:
-        preserved = await _preserve_other_unit_members(
+        preserved, not_kept = await _preserve_other_unit_members(
             session,
             perspective=perspective,
             other_family=conn.other_family(perspective),
@@ -651,6 +710,7 @@ async def revoke_connection(
         reason=reason,
     )
     view = await _view(session, conn, perspective)
+    revoked = ConnectionRevokeOut(**view.model_dump(), relationships_not_kept=not_kept)
     await session.commit()
     await _publish_both(redis, conn)
     # After commit, unconditionally: a disconnect changes BOTH units' links, members (severed
@@ -660,4 +720,6 @@ async def revoke_connection(
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         for resource in ("links", "members", "tree", "notifications", "shares", "break-glass"):
             await publish_change(redis, fid, resource)
-    return view
+    if preserve:
+        await publish_change(redis, perspective, "relationships")
+    return revoked
