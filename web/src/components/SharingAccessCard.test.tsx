@@ -95,7 +95,9 @@ beforeEach(() => {
   permissions.canManage = true;
   permissions.canEdit = true;
   vi.spyOn(api, "listConnections").mockResolvedValue([connection("accepted")]);
-  vi.spyOn(api, "revokeConnection").mockResolvedValue({ id: "c1", status: "revoked" } as Connection);
+  vi.spyOn(api, "revokeConnection").mockResolvedValue({
+    id: "c1", status: "revoked", relationships_not_kept: 0,
+  } as Awaited<ReturnType<typeof api.revokeConnection>>);
   vi.spyOn(api, "revokeRecordShare").mockResolvedValue(undefined);
 });
 

@@ -2156,6 +2156,16 @@ class ConnectionOut(BaseModel):
     created_at: datetime.datetime
 
 
+class ConnectionRevokeOut(ConnectionOut):
+    """A connection just ended, with what keeping the other unit's people could not keep."""
+
+    relationships_not_kept: int = Field(
+        description="Family links that keeping the other unit's people had to leave out, between "
+        "people who are still in the tree: someone in the link stays through another connected "
+        "unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept."
+    )
+
+
 class MemberLinkPropose(BaseModel):
     member_id: uuid.UUID = Field(
         description="One of YOUR unit's members, to be linked to a person in the connected unit."

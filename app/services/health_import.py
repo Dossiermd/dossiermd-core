@@ -95,6 +95,13 @@ _CUSTOM_ALIASES: dict[str, str] = {
 }
 
 
+def day_stamp(day: datetime.date) -> datetime.datetime:
+    """When a figure for a whole day is stored: 10:00 UTC, which falls on that same calendar day
+    everywhere from UTC-10 (Hawaii) to UTC+13:59 (New Zealand, Tonga). No instant suits every
+    zone, and one that followed the account's zone would import a day twice after a move."""
+    return datetime.datetime.combine(day, datetime.time(10), tzinfo=datetime.UTC)
+
+
 def _norm(s: str) -> str:
     return " ".join(s.strip().lower().replace("_", " ").split())
 
@@ -887,7 +894,7 @@ def _flush_steps(budget: HealthBudget) -> None:
                 total,
                 None,
                 "steps",
-                datetime.datetime.combine(day, datetime.time(12), tzinfo=datetime.UTC),
+                day_stamp(day),
                 None,
                 None,
             )

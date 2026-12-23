@@ -242,19 +242,22 @@ private fun CreateTokenControl(repo: DossierMDRepository, session: Session, endp
     var expiresIn by remember { mutableStateOf("90d") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // One key per open form: a retry after a lost answer replaces the token nobody saw.
+    var createKey by remember { mutableStateOf(newCreateKey()) }
     var visible by remember { mutableStateOf(true) }
     DisposableEffect(token) { onDispose { visible = false; token.clear() } }
-    fun reset() { token.clear(); name = ""; access = "read"; expiresIn = "90d"; error = null; busy = false }
+    fun reset() { token.clear(); name = ""; access = "read"; expiresIn = "90d"; error = null; busy = false; createKey = newCreateKey() }
     fun create() {
         val trimmed = name.trim()
         if (busy || trimmed.isEmpty()) return
         if (OfflineState.shortCircuit) { error = OFFLINE_WRITE_MESSAGE; return }
         val op = token.begin(owner)
         busy = true; error = null
+        val key = createKey
         val body = McpTokenCreate(family_id = fid, name = trimmed, scope = if (canWrite) access else "read", expires_in = expiresIn)
         scope.launch {
             try {
-                val result = sharing.runSharing { stepUp -> repo.api.createMcpToken(body, stepUp) }
+                val result = sharing.runSharing { stepUp -> repo.api.createMcpToken(body, key, stepUp) }
                 if (visible) token.publish(owner, op, result.token)
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
