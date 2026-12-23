@@ -178,7 +178,7 @@ describe("ImportPreviewCard", () => {
     });
     render(<ImportPreviewCard {...baseProps} preview={preview} />);
 
-    expect(screen.getByText("Refused as implausible")).toBeTruthy();
+    expect(screen.getByText("Refused")).toBeTruthy();
     expect(screen.getByText(/Units tidied:/)).toBeTruthy();
     expect(screen.getByText(/Kilogrammes → kg/)).toBeTruthy();
     expect(screen.getByText(/implausible weight/)).toBeTruthy();

@@ -186,8 +186,9 @@ struct ImportPreviewDialog: View {
                     }
                     ForEach(warnings.indices, id: \.self) { MutedText(warnings[$0]) }
                     if !preview.rejected.isEmpty {
-                        Text("Refused as implausible").font(.subheadline)
-                        ForEach(preview.rejected, id: \.reason) { r in
+                        Text("Refused").font(.subheadline)
+                        ForEach(preview.rejected.indices, id: \.self) { index in
+                            let r = preview.rejected[index]
                             MutedText(
                                 [r.metric, r.value.map { "\($0)" }, r.unit,
                                  r.measured_at.map { fmtDate($0) }, r.reason]

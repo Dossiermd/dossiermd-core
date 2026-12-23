@@ -457,7 +457,11 @@ async def test_a_file_import_leaves_out_what_unreadable_data_may_hold(
     preview = await _upload(rclient, token, unit, member, data)
     assert preview.status_code in (200, 201), preview.text
     preview = preview.json()
-    assert (preview["staged"], preview["duplicates"], preview["warnings"]) == (3, 2, [warning])
+    assert (preview["staged"], preview["duplicates"], preview["warnings"]) == (3, 0, [warning])
+    assert {r["reason"] for r in preview["rejected"]} == {
+        "a stored reading from this time can't be read"
+    }
+    assert len(preview["rejected"]) == 2
     done = await _commit(rclient, token, unit, preview["run_id"])
     assert done.status_code in (200, 201), done.text
     chunks, times = await _all_stored(unit)
@@ -470,6 +474,41 @@ async def test_a_file_import_leaves_out_what_unreadable_data_may_hold(
     assert again.status_code in (200, 201), again.text
     assert again.json()["created"] == 0
     assert again.json()["errors"][-2:] == ["skipped 3 reading(s) already imported", warning]
+
+
+async def test_only_the_unreadable_sealed_series_is_left_out_of_an_import(client, monkeypatch):
+    """A blind index still names its series; the placeholder of a keyless pull may be any."""
+    from app.security.boundary import open_family_cipher
+    from app.security.grant_context import with_vault_bundle
+    from app.services.measurement_import import existing_reading_keys, plan_import
+
+    reg, integration_id = await _oura(client, monkeypatch, "damaged-sealed-import@example.com")
+    await _pull(integration_id, [_named("recovery", 80.0, T1)], _bundle(reg))
+    await _pull(integration_id, [_named("sleep", 80.0, T2)], None)
+    rows = await _tno_rows(reg["family_id"])
+    for row in rows:
+        await _damage(row.id)
+    samples = [_named(name, 50.0, t) for t in (T1, T2) for name in ("recovery", "strain")]
+    family_id = reg["family_id"]
+    async with db.SessionLocal() as session:
+        with with_vault_bundle(_bundle(reg)):
+            async with open_family_cipher(
+                session, family_id, Principal.worker("test"), reason="test"
+            ) as cipher:
+                existing, unreadable = await existing_reading_keys(
+                    session,
+                    family_id=family_id,
+                    member_id=rows[0].member_id,
+                    cipher=cipher,
+                    start=T1,
+                    end=T2,
+                )
+                plan = plan_import(samples, existing=existing, max_rows=9, unreadable=unreadable)
+    assert [(r.metric, r.measured_at) for r in plan.rejected] == [
+        ("recovery", T1),
+        ("recovery", T2),
+        ("strain", T2),
+    ]
 
 
 async def test_a_paused_rebuild_is_tried_again_after_a_week(rclient, monkeypatch):  # noqa: F811

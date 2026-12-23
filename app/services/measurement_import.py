@@ -12,7 +12,7 @@ import datetime
 import json
 import math
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from typing import Literal, cast
 
 from fastapi import HTTPException
@@ -42,7 +42,6 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import is_blinded
 from app.services.health_import import FORMAT_LABELS, ImportedSample, count_failed_rows
 from app.services.import_issues import (
     MAX_IMPORT_ISSUES,
@@ -60,6 +59,7 @@ from app.services.measurement import (
     MeasurementDraft,
     MeasurementReadTooLarge,
     MeasurementValue,
+    _custom_metric_tokens,
     create_measurements_bulk,
     read_series,
 )
@@ -114,33 +114,40 @@ class ImportDedupWindowTooLarge(RuntimeError):
     Callers roll back and answer 422 ``import_dedup_window_too_large``."""
 
 
-@dataclass
 class UnreadableStored:
-    """Stored data in a file's window that can't be read, by its plain columns: per metric and UTC
-    day, the times it covers and its series (None: any custom name, as only the data tells)."""
+    """Stored data in a file's window that can't be read, found by its plain columns."""
 
-    spans: dict[
-        tuple[MetricType, datetime.date],
-        list[tuple[datetime.datetime, datetime.datetime, bool, str | None]],
-    ] = field(default_factory=dict)
-
-    def add(self, item: MeasurementChunk | Measurement | ChunkReading) -> None:
-        first, last = (
-            (item.start_at, item.end_at)
-            if isinstance(item, MeasurementChunk)
-            else (item.measured_at, item.measured_at)
-        )
-        start, end = minute_key(first), minute_key(last)
-        self.spans.setdefault((item.metric_type, start.date()), []).append(
-            (start, end, is_blinded(item.custom_metric), item.custom_metric)
-        )
+    def __init__(
+        self, cipher: FamilyCipher, items: list[MeasurementChunk | Measurement | ChunkReading]
+    ) -> None:
+        self._cipher = cipher
+        self._names: dict[str | None, list[str | None]] = {None: [None]}
+        self._rows: set[DedupKey] = set()
+        self._days: dict[
+            tuple[MetricType, datetime.date],
+            list[tuple[datetime.datetime, datetime.datetime, str | None]],
+        ] = {}
+        for item in items:
+            if isinstance(item, MeasurementChunk):
+                start, end = minute_key(item.start_at), minute_key(item.end_at)
+                self._days.setdefault((item.metric_type, start.date()), []).append(
+                    (start, end, item.custom_metric)
+                )
+            else:
+                self._rows.add(reading_key(item.metric_type, item.custom_metric, item.measured_at))
 
     def may_hold(self, sample: ImportedSample) -> bool:
+        """Whether some of it is at this reading's minute, in a series that may be this one."""
+        if not self._rows and not self._days:
+            return False
+        name = sample.custom_metric
+        if name is not None and name not in self._names:
+            self._names[name] = list(_custom_metric_tokens(self._cipher, name))
+        names = self._names[name]
         at = minute_key(sample.measured_at)
-        return any(
-            start <= at <= end
-            and (sample.custom_metric is not None if sealed else sample.custom_metric == name)
-            for start, end, sealed, name in self.spans.get((sample.metric_type, at.date()), ())
+        return any((sample.metric_type, stored, at) in self._rows for stored in names) or any(
+            start <= at <= end and stored in names
+            for start, end, stored in self._days.get((sample.metric_type, at.date()), ())
         )
 
 
@@ -188,12 +195,9 @@ async def existing_reading_keys(
         raise ImportDedupWindowTooLarge() from exc
     if series.exploded_truncated:
         raise ImportDedupWindowTooLarge()
-    held = UnreadableStored()
-    for item in unreadable:
-        held.add(item)
     return (
         {reading_key(m.metric_type, m.custom_metric, m.measured_at) for m, _ in series.items},
-        held,
+        UnreadableStored(cipher, unreadable),
     )
 
 
@@ -238,7 +242,7 @@ class ImportPlan:
     normalised_units: dict[str, str]
     span_start: datetime.datetime | None
     span_end: datetime.datetime | None
-    # Of ``duplicates``: left out because stored data that can't be read may hold them.
+    # Of ``rejected``: left out because stored data that can't be read may hold them.
     unreadable: int = 0
 
     @property
@@ -305,8 +309,16 @@ def plan_import(
             considered_at.append(s.measured_at)
             continue
         if unreadable is not None and unreadable.may_hold(s):
-            duplicates += 1
             in_doubt += 1
+            rejected.append(
+                ImportRejection(
+                    metric=s.custom_metric or s.metric_type.value,
+                    value=s.value if math.isfinite(s.value) else None,
+                    unit=s.unit,
+                    measured_at=s.measured_at,
+                    reason="a stored reading from this time can't be read",
+                )
+            )
             considered_at.append(s.measured_at)
             continue
         checked = normalise_and_validate_sample(s)
@@ -630,7 +642,7 @@ async def stage_import(
     validate_family_cipher(session, family_id, cipher)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     existing: set[DedupKey] = set()
-    unreadable = UnreadableStored()
+    unreadable: UnreadableStored | None = None
     if samples:
         existing, unreadable = await existing_reading_keys(
             session,
@@ -652,14 +664,12 @@ async def stage_import(
             f"only the first {limits.max_import_rows} new readings will be imported "
             f"({plan.truncated} more are ready for a second import)",
         )
-    if plan.duplicates > plan.unreadable:
-        warnings.append(
-            f"{plan.duplicates - plan.unreadable} reading(s) are already in this person's history"
-        )
+    if plan.duplicates:
+        warnings.append(f"{plan.duplicates} reading(s) are already in this person's history")
     if plan.unreadable:
         warnings.append(unreadable_warning(plan.unreadable))
-    if plan.rejected:
-        warnings.append(f"refused {len(plan.rejected)} implausible reading(s)")
+    if len(plan.rejected) > plan.unreadable:
+        warnings.append(f"refused {len(plan.rejected) - plan.unreadable} implausible reading(s)")
 
     if parse_limit_reached:
         from app.services.parser_limits import STOP_WARNING, TAIL_WARNING
@@ -834,7 +844,7 @@ async def _commit_locked_import(
     )
 
     existing: set[DedupKey] = set()
-    unreadable = UnreadableStored()
+    unreadable: UnreadableStored | None = None
     if samples:
         existing, unreadable = await existing_reading_keys(
             session,
@@ -849,11 +859,14 @@ async def _commit_locked_import(
         session, family_id=family_id, member_id=run.member_id, format=run.format
     )
     drafts: list[MeasurementDraft] = []
-    late_duplicates = 0
+    late_duplicates = late_unreadable = 0
     for s in samples:
         key = reading_key(s.metric_type, s.custom_metric, s.measured_at)
-        if key in existing or unreadable.may_hold(s):
+        if key in existing:
             late_duplicates += 1
+            continue
+        if unreadable is not None and unreadable.may_hold(s):
+            late_unreadable += 1
             continue
         existing.add(key)
         drafts.append(
@@ -888,6 +901,7 @@ async def _commit_locked_import(
 
     run.created = len(rows)
     run.duplicates += late_duplicates
+    run.rejected_count += late_unreadable
     run.source_id = source.id
     run.status = "completed"
     run.completed_at = now

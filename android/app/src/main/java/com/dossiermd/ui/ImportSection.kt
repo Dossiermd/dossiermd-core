@@ -328,7 +328,7 @@ fun ImportPreviewDialog(
                 importPreviewWarnings(preview).forEach { MutedText(it) }
                 if (preview.rejected.isNotEmpty()) {
                     Text(
-                        "Refused as implausible",
+                        "Refused",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     preview.rejected.forEach { r ->

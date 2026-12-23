@@ -2708,12 +2708,12 @@ async def import_measurements(
             raise _import_dedup_refusal() from None
     if truncated:
         summary.append(f"only the first {MAX_IMPORT_ROWS} readings were imported")
-    if duplicates > in_doubt:
-        summary.append(f"skipped {duplicates - in_doubt} reading(s) already imported")
+    if duplicates:
+        summary.append(f"skipped {duplicates} reading(s) already imported")
     if in_doubt:
         summary.append(unreadable_warning(in_doubt))
-    if rejected:
-        summary.append(f"refused {len(rejected)} implausible reading(s)")
+    if len(rejected) > in_doubt:
+        summary.append(f"refused {len(rejected) - in_doubt} implausible reading(s)")
     created = len(rows)
     mirrored = await mirror_measurements_bulk(
         session,
