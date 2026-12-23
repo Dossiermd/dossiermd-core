@@ -373,6 +373,8 @@ class JournalConflictTest {
         assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
         // Words that open are never discarded either.
         assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
+        // Typing before today's entry lands would ask which of the two to keep.
+        holds("Half a thought")
         // Coming back to the app reads them again, but never over typed words: they wait for a free form.
         type("Something else")
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }

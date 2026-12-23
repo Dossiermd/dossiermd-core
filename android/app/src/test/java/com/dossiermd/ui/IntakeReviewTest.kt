@@ -183,7 +183,7 @@ class IntakeReviewTest {
         try {
             openDetail(api) { reviewed++ }
             compose.onNodeWithText("Approve").performClick()
-            compose.onNodeWithText("Approve").performClick()
+            compose.onNodeWithText("Approve").tapEvenIfDisabled()
             compose.awaitUiWithFrames { reviewed == 1 }
             assertEquals(1, api.requests.count { it == "POST $list/sub-1/apply" })
         } finally { api.stop() }
