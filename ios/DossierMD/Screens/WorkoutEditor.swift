@@ -1122,8 +1122,15 @@ struct AddWorkoutDialog: View {
             do {
                 guard await captureStillCurrent() else { throw CancellationError() }
                 draftSuppressed = true
-                // A refusal that unlocked the editor is answered with what it shows now.
-                if submissionBody == nil || (sessionSubmit.snapshot != nil && !sessionSubmit.editsLocked) { submissionBody = String(data: try JSONEncoder().encode(body), encoding: .utf8) }
+                if let finished = submissionBody {
+                    // A refusal that unlocked the editor is answered with what it shows now, but the
+                    // workout still ended when it was first finished.
+                    if sessionSubmit.snapshot != nil && !sessionSubmit.editsLocked {
+                        var corrected = body
+                        corrected.ended_at = try JSONDecoder().decode(WorkoutSessionCreate.self, from: Data(finished.utf8)).ended_at
+                        submissionBody = String(data: try JSONEncoder().encode(corrected), encoding: .utf8)
+                    }
+                } else { submissionBody = String(data: try JSONEncoder().encode(body), encoding: .utf8) }
                 // Await the draft/key hand-off before sending: a crash/reopen cannot mint a new key.
                 guard let submissionBody, let json = WorkoutDraftStore.toJson(draftData()) else { throw CocoaError(.fileWriteUnknown) }
                 try WorkoutDraftStore.save(json, generation: phiGeneration)
