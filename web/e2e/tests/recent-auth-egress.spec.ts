@@ -65,7 +65,7 @@ test("recent_auth_dialog_focus_and_announcements", async ({ page, request }) => 
   page.on("request", sent => { if (sent.method() === "GET" && new URL(sent.url()).pathname.endsWith("/archive")) artifacts++; });
   const trigger = page.getByRole("button", { name: "Download my archive" });
   await trigger.click();
-  await expect(prompt(page)).toHaveAccessibleDescription("Enter your password or use a passkey to download your data.");
+  await expect(prompt(page)).toHaveAccessibleDescription("Before you download your data, we check it's really you.");
   await expect(prompt(page).getByLabel("Current password", { exact: true })).toBeFocused();
   for (let i = 0; i < 8; i++) {
     await page.keyboard.press("Tab");
@@ -108,7 +108,7 @@ for (const mode of ["light", "dark"] as const) test(`recent_auth_actions_reflow_
   await expect(prompt(page).getByLabel("Authenticator or recovery code")).toBeVisible();
   await confirm(page, "incorrect synthetic password", totp(secret));
   await expect(prompt(page).locator('[aria-live="polite"]')).toHaveText(failed);
-  for (const name of ["Show password", "Confirm", "Use a passkey", "Cancel", "Close"]) await contained(prompt(page).getByRole("button", { name, exact: true }), prompt(page));
+  for (const name of ["Show password", "Confirm", "Cancel", "Close"]) await contained(prompt(page).getByRole("button", { name, exact: true }), prompt(page));
   await prompt(page).getByRole("button", { name: "Cancel", exact: true }).click();
 });
 

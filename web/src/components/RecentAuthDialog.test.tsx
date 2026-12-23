@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import axe from "axe-core";
 import { RecentAuthDialog } from "./RecentAuthDialog";
+import { AuthContext } from "@/providers/AuthProvider";
 import { RECENT_AUTH_CANCELLED, RECENT_AUTH_FAILED, RECENT_AUTH_REQUIRED } from "@/lib/recentAuth";
 afterEach(cleanup);
 function Harness({ factor = true, error = null, busy = false }: {
@@ -45,4 +46,11 @@ it("keeps entered password and factor when admission refuses and clears them on 
   view.rerender(<RecentAuthDialog {...props} open={false} />);
   view.rerender(<RecentAuthDialog {...props} />);
   expect(screen.getByLabelText("Current password")).toHaveProperty("value", "");
+});
+
+it("tells a password manager which account it is for", () => {
+  render(<AuthContext.Provider value={{ user: { email: "alex@example.test" } } as never}>
+    <RecentAuthDialog open factorRequired={false} busy={false} error={null} onPassword={vi.fn()} onPasskey={vi.fn()} onCancel={vi.fn()} />
+  </AuthContext.Provider>);
+  expect(document.querySelector('input[autocomplete="username"]')).toHaveProperty("value", "alex@example.test");
 });

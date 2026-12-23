@@ -30,7 +30,7 @@ function renderCard() {
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.mocked(api.getCloseAccountPreview).mockReset().mockResolvedValue({ erase: [{ family_id: "solo", name: "Personal family", members: 1, records: 0, documents: 0 }], shared: [{ family_id: demoUnit.id, name: demoUnit.name, is_last_owner: false, candidates: [{ user_id: "u2", display_name: "Robin" }] }] });
-  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.leaveFamily).mockReset().mockResolvedValue({ request_id: "r1", copy_family_id: "f2", recovery_code: "quasar nimbus falcon" });
   vi.mocked(api.getErasureRequest).mockReset().mockResolvedValue({ id: "r1", scope: "person", status: "accepted", accepted_at: "2026-10-04T12:00:00Z", completed_at: null });
 });

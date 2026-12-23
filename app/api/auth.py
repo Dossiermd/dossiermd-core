@@ -231,6 +231,7 @@ from app.services.moveout import (
 )
 from app.services.passkeys import (
     VerifiedStepUpPasskey,
+    has_passkey,
     passkey_is_only_factor,
     revoke_all_passkeys,
 )
@@ -2923,7 +2924,10 @@ async def refresh(
 
 @router.get("/2fa/status", response_model=TwoFAStatus)
 async def twofa_status(
-    request: Request, current: CurrentUser = Depends(get_current_user), redis=Depends(get_redis)
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
 ) -> TwoFAStatus:
     await admit_request(redis, request, "security_read", current=current)
     user = current.user
@@ -2937,6 +2941,7 @@ async def twofa_status(
         recovery_codes_remaining=len(json.loads(user.totp_recovery or "[]"))
         if user.totp_enabled
         else 0,
+        has_passkey=await has_passkey(session, user.id),
     )
 
 

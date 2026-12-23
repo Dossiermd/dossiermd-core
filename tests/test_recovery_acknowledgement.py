@@ -10,6 +10,7 @@ from sqlalchemy import select
 import app.db as db
 from app.models.user import User
 from app.security import totp
+from tests.account_takeover_support import add_passkey
 from tests.session_cases import forget_used_codes
 from tests.test_devices import PASSWORD, _auth, _register
 
@@ -67,6 +68,7 @@ async def test_old_generation_cannot_acknowledge_replacements(client, monkeypatc
         "enabled": True,
         "recovery_acknowledged": False,
         "recovery_codes_remaining": 10,
+        "has_passkey": False,
     }
     before = await snapshot()
     from app.api import auth
@@ -107,6 +109,7 @@ async def test_old_generation_cannot_acknowledge_replacements(client, monkeypatc
         "enabled": True,
         "recovery_acknowledged": False,
         "recovery_codes_remaining": 10,
+        "has_passkey": False,
     }
 
 
@@ -182,6 +185,7 @@ async def test_recovery_signin_consumes_once_and_disable_clears_metadata(client)
         "enabled": False,
         "recovery_acknowledged": False,
         "recovery_codes_remaining": 0,
+        "has_passkey": False,
     }
     response = await client.post(
         PATH,
@@ -277,3 +281,10 @@ async def test_primary_factor_challenge_does_not_stamp_until_completion(client):
     row = (await client.get("/me/devices", headers=headers)).json()[0]
     assert row["created_at"] == before["created_at"]
     assert (row["os_name"], row["browser_name"]) == ("Linux", "Firefox")
+
+
+async def test_status_says_whether_the_account_has_a_passkey(client):
+    _, headers, _, _ = await enrolled(client)
+    assert (await client.get("/auth/2fa/status", headers=headers)).json()["has_passkey"] is False
+    await add_passkey("ack@example.com")
+    assert (await client.get("/auth/2fa/status", headers=headers)).json()["has_passkey"] is True
