@@ -499,16 +499,21 @@ fun JournalScreen(
      *  save that is not settled: nothing would fill the form again. */
     suspend fun lookAgain() {
         if (memberId == null || !draftReady || unreadable.all { it.damaged }) return
-        if (!editor.dirty && journalWrite.snapshot == null) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++; return }
         val now = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
-        // A day that opens by now stays listed, so nothing writes over it before it is shown.
-        unreadable = unreadable.map { old -> now.firstOrNull { it.day == old.day && it.damaged } ?: old }
+        if (unreadable.any { old -> now.none { it.day == old.day } } && !editor.dirty && journalWrite.snapshot == null) {
+            editor.seed(JournalDraft(), null); draftReady = false; draftRound++
+        } else {
+            // A day that opens by now stays listed until it can be shown, so nothing writes over it.
+            unreadable = unreadable.map { old -> now.firstOrNull { it.day == old.day && it.damaged } ?: old }
+        }
     }
-    // On return to the app, and when the queue changes: the shell's notice may have discarded a dead key.
+    // On return to the app, once the form is free, and when the queue changes: the shell's notice may
+    // have discarded a dead key.
     var starts by remember { mutableStateOf(0) }
     val queue = remember(repo) { repo.offlineQueue() }
     val queueRevision by remember(queue) { queue?.revision ?: kotlinx.coroutines.flow.MutableStateFlow(0L) }.collectAsState()
-    LaunchedEffect(editor, starts, queueRevision) { lookAgain() }
+    val free = !editor.dirty && journalWrite.snapshot == null
+    LaunchedEffect(editor, starts, queueRevision, free) { lookAgain() }
     // Leaving the screen or the app inside that half second still keeps the last words.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle) {

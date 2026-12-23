@@ -573,6 +573,7 @@ private struct JournalDayEditor: View {
             if phase != .active { flushDraft() }
             else { Task { await lookAgain() } }
         }
+        .onChange(of: !editor.dirty && !locked) { _, free in if free { Task { await lookAgain() } } }
         .onDisappear { flushDraft() }
         .retainsCreateSubmit(owner: journalOwner)
     }
@@ -735,15 +736,16 @@ private struct JournalDayEditor: View {
     /// Words that did not open may open now, or be lost for good. Never replaces words on screen.
     private func lookAgain() async {
         guard draftReady, unreadable.contains(where: { !$0.damaged }) else { return }
-        if !editor.dirty && !locked {
+        let now = openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
+        guard draftReady else { return }
+        if unreadable.contains(where: { old in !now.contains { $0.day == old.day } }) && !editor.dirty && !locked {
             editor.seed(JournalDraft(), nil)
             draftReady = false
             draftRound += 1
-            return
+        } else {
+            // A day that opens by now stays listed until it can be shown, so nothing writes over it.
+            unreadable = unreadable.map { old in now.first { $0.day == old.day && $0.damaged } ?? old }
         }
-        let now = openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
-        // A day that opens by now stays listed, so nothing writes over it before it is shown.
-        unreadable = unreadable.map { old in now.first { $0.day == old.day && $0.damaged } ?? old }
     }
 
     private func flushDraft() {

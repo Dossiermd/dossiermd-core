@@ -370,9 +370,14 @@ class JournalConflictTest {
         assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
         // Words that open are never discarded either.
         assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
-        // Coming back to the app reads them again.
+        // Coming back to the app reads them again, but never over typed words: they wait for a free form.
+        type("Something else")
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        holds("Something else")
+        compose.onNodeWithText(UnreadableDraftCopy.line(fmtDate(older), damaged = false)).assertExists()
+        type("Half a thought")
         compose.awaitText("Entry for ${fmtDate(older)}")
         holds("Half a thought")
         compose.awaitText(JournalConflictCopy.RESTORED)
@@ -439,6 +444,7 @@ class JournalConflictTest {
         VaultCustody.storeJournalKey("user-1", ByteArray(32) { 8 })
         assertEquals(listOf(UnreadableJournalDraft(day, true)), unreadable())
         assertTrue(discard())
+        assertTrue("words already gone are discarded", discard())
         assertEquals(emptyList<UnreadableJournalDraft>(), unreadable())
     }
 
