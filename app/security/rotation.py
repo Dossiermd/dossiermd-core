@@ -1,6 +1,6 @@
 """Key-lifecycle operations: KMS master-key rewrap-all, and per-family DEK rotation.
 
-Two distinct, deliberately-separated jobs (see ``SECURITY.md`` — the ``key_version``
+Three distinct, deliberately-separated jobs (see ``SECURITY.md`` — the ``key_version``
 column anticipated exactly this):
 
 * **Master-key rewrap** (:func:`rewrap_all`) — rotate the *KMS master key* that wraps
@@ -18,7 +18,11 @@ column anticipated exactly this):
   happens in the caller's single transaction, so a failure rolls the whole thing back and
   the family stays fully readable under its old DEK.
 
-Both re-encryptions go through the audited crypto boundary for the read side. The AAD of
+* **Family key change** (:func:`rotate_tno_family_keys`) — the same for a family whose keys
+  are held on its members' devices: an owner's device makes the new keys, and the server
+  re-encrypts while it holds both sets.
+
+The re-encryptions go through the audited crypto boundary for the read side. The AAD of
 every encrypted field is bound to that row's own id (``record:<id>`` etc.), which is
 stable across a rotation — so re-encryption is purely decrypt-old / encrypt-new with the
 same context.
@@ -28,9 +32,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
+import secrets
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -39,7 +45,7 @@ from typing import Any
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import delete, null, or_, select, update
+from sqlalchemy import delete, func, null, or_, select, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,16 +56,17 @@ from app.models.api_key import PersonalAccessToken
 from app.models.assessment import Assessment
 from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.audit import ActorType, AuditAction, AuditLog
-from app.models.breakglass import BreakGlassGrant
+from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.care_provider import CareProvider
 from app.models.checkin import DailyCheckin
+from app.models.connection import UnitConnection
 from app.models.cycle import CycleLog
 from app.models.document import Document
 from app.models.dose import DoseLog
 from app.models.embedding import DocumentChunk, RecordChunk
 from app.models.episode import Episode
 from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
-from app.models.family import FamilyMember
+from app.models.family import FamilyMember, Invitation, Membership
 from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
 from app.models.genetics import GeneticVariant
 from app.models.hub import Hub
@@ -72,14 +79,16 @@ from app.models.integration import Integration
 from app.models.journal import JournalEntry
 from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory
-from app.models.mcp_connector import McpToken
+from app.models.mcp_connector import McpGrant, McpToken
 from app.models.measurement import Measurement, MeasurementChunk, MeasurementDailyRollup
 from app.models.metric_range import MetricRange
 from app.models.newborn import NewbornLog
 from app.models.nutrition import FoodEntry, MealPhoto
+from app.models.outward import OutwardSource
 from app.models.pregnancy import Pregnancy, PregnancyLog
 from app.models.record import MedicalRecord
 from app.models.record_explanation import RecordExplanation
+from app.models.report import ReportSchedule
 from app.models.schedule import CalendarEvent
 from app.models.share import SharedRecord
 from app.models.sleep import SleepEntry
@@ -91,6 +100,7 @@ from app.security import recovery
 from app.security.boundary import (
     CURRENT_KEY_VERSION,
     CUSTODY_TNO_V3,
+    _fold_vault_batches_with_cipher,
     compute_pub_vault_mac,
     invalidate_family_ciphers,
     open_family_cipher,
@@ -104,8 +114,6 @@ from app.security.envelope import (
     FamilyCipher,
     PrivateSlotUnavailableError,
     _CipherLease,
-    decrypt_with_file_dek,
-    encrypt_with_file_dek,
     generate_dek,
     wrap_key_to_xwing,
 )
@@ -121,8 +129,9 @@ from app.security.locks import (
 )
 from app.security.opaque import wrap_recovery_v4
 from app.security.principal import Principal
+from app.security.tno_metadata import BLIND_PREFIX, blind_if_strict, is_blinded
 from app.security.vault_grant import VaultKeyBundle
-from app.security.xwing import XWING_PK_LEN, xwing_keygen_derand
+from app.security.xwing import XWING_CT_LEN, xwing_keygen_derand
 from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
@@ -136,6 +145,12 @@ _REENCRYPT_BATCH = 200
 # so deleting old ciphertext before commit would lose data on a rollback). Drain with
 # purge_rotation_blobs(session).
 _STALE_BLOB_REFS_KEY = "rotation_stale_blob_refs"
+
+
+# The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
+# bundle under a recovery phrase (version, salt, nonce, tag).
+_MEMBER_WRAP_LEN = XWING_CT_LEN + 12 + 128 + 16
+_RECOVERY_WRAP_LEN = 1 + 16 + 12 + 128 + 16
 
 
 def _family_aad(family_id: uuid.UUID) -> bytes:
@@ -166,6 +181,49 @@ class _Field:
     ref_col: str | None = None
 
 
+@dataclass(frozen=True)
+class _BlindName:
+    """A blind-index column (``h1:`` token) and the field of the same row holding its name.
+
+    The token is an HMAC keyed from the family's standard key, so a new key needs a new token,
+    computed from the name while the field is open for re-encryption."""
+
+    attr: str
+    domain: str
+    source: str  # the _Field.attr whose plaintext carries the name
+    read: Callable[[bytes], str | None]
+
+
+def _json_name(key: str) -> Callable[[bytes], str | None]:
+    def read(plaintext: bytes) -> str | None:
+        try:
+            doc = json.loads(plaintext)
+        except ValueError:
+            return None
+        value = doc.get(key) if isinstance(doc, dict) else None
+        return value if isinstance(value, str) and value else None
+
+    return read
+
+
+def _event_name(key: str) -> Callable[[bytes], str | None]:
+    def read(plaintext: bytes) -> str | None:
+        from app.services.schedule import TNO_EVENT_META_PREFIX
+
+        prefix = TNO_EVENT_META_PREFIX.encode()
+        if not plaintext.startswith(prefix):
+            return None
+        return _json_name(key)(plaintext[len(prefix) :])
+
+    return read
+
+
+def _chunk_name(plaintext: bytes) -> str | None:
+    from app.services.measurement_codec import unpack_samples
+
+    return unpack_samples(plaintext)[0].custom_metric
+
+
 def _family_scope(model: Any, fid: uuid.UUID) -> Any:
     return model.family_id == fid
 
@@ -179,6 +237,7 @@ class EncryptedModel:
     # Where-clause builder scoping the model's rows to a family. Defaults to a direct
     # ``family_id`` match; child models (no family_id of their own) scope via a parent.
     scope: Callable[[Any, uuid.UUID], Any] = field(default=_family_scope)
+    names: tuple[_BlindName, ...] = ()
 
 
 def _workout_exercise_scope(model: Any, fid: uuid.UUID) -> Any:
@@ -222,22 +281,39 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
         (
             _Field("value_ciphertext", "measurement"),
             _Field("notes_ciphertext", "measurement"),
-            _Field("canonical_value_ciphertext", "measurement_canonical"),
+        ),
+        names=(
+            _BlindName(
+                "custom_metric", "custom_metric", "value_ciphertext", _json_name("custom_metric")
+            ),
         ),
     ),
     EncryptedModel(MeasurementDailyRollup, (_Field("payload_ciphertext", "measurement_rollup"),)),
     # Packed device time-series days — PRIMARY data (raw rows deleted after packing),
     # never a droppable cache: must re-encrypt on rotation like any Tier-1 field.
-    EncryptedModel(MeasurementChunk, (_Field("payload_ciphertext", "measurement_chunk"),)),
+    EncryptedModel(
+        MeasurementChunk,
+        (_Field("payload_ciphertext", "measurement_chunk"),),
+        names=(_BlindName("custom_metric", "custom_metric", "payload_ciphertext", _chunk_name),),
+    ),
     EncryptedModel(
         MeasurementAnnotation,
         (
             _Field("note_ciphertext", "measurement_annotation"),
             _Field("custom_metric_ciphertext", "measurement_annotation"),
         ),
+        names=(
+            _BlindName("custom_metric", "custom_metric", "custom_metric_ciphertext", bytes.decode),
+        ),
     ),
     # A custom series name on a tno_v3 vault (the column beside it holds the blind index).
-    EncryptedModel(MetricRange, (_Field("custom_metric_ciphertext", "metric_range"),)),
+    EncryptedModel(
+        MetricRange,
+        (_Field("custom_metric_ciphertext", "metric_range"),),
+        names=(
+            _BlindName("custom_metric", "custom_metric", "custom_metric_ciphertext", bytes.decode),
+        ),
+    ),
     # A staged import preview and its raw-value-bearing parser messages. Both AAD-bound to
     # `import_run:<id>` (ImportRun.aad_context), so rotation is a plain decrypt-old/
     # encrypt-new. A completed run's staged payload is b"" and is skipped by the
@@ -257,6 +333,12 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
             _Field("title_ciphertext", "event"),
             _Field("notes_ciphertext", "event"),
             _Field("location_ciphertext", "event"),
+        ),
+        names=(
+            _BlindName("custom_metric", "custom_metric", "title_ciphertext", _event_name("cm")),
+            _BlindName(
+                "questionnaire_key", "questionnaire_key", "title_ciphertext", _event_name("qk")
+            ),
         ),
     ),
     EncryptedModel(
@@ -285,8 +367,17 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
             _Field("lab_name_ciphertext", "labpanel"),
             _Field("notes_ciphertext", "labpanel"),
         ),
+        names=(
+            _BlindName(
+                "panel_type", "panel_type", "panel_name_ciphertext", _json_name("panel_type")
+            ),
+        ),
     ),
-    EncryptedModel(LabResult, (_Field("data_ciphertext", "labresult"),)),
+    EncryptedModel(
+        LabResult,
+        (_Field("data_ciphertext", "labresult"),),
+        names=(_BlindName("analyte", "analyte", "data_ciphertext", _json_name("analyte")),),
+    ),
     EncryptedModel(Supplement, (_Field("payload_ciphertext", "supplement"),)),
     EncryptedModel(SupplementIntake, (_Field("dose_ciphertext", "supplement_intake"),)),
     EncryptedModel(
@@ -333,9 +424,28 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     EncryptedModel(DailyCheckin, (_Field("payload_ciphertext", "daily_checkin"),)),
     EncryptedModel(Hub, (_Field("payload_ciphertext", "hub"),)),
     EncryptedModel(StandTest, (_Field("payload_ciphertext", "stand_test"),)),
-    EncryptedModel(Assessment, (_Field("payload_ciphertext", "assessment"),)),
+    EncryptedModel(
+        Assessment,
+        (_Field("payload_ciphertext", "assessment"),),
+        names=(
+            _BlindName(
+                "questionnaire_key",
+                "questionnaire_key",
+                "payload_ciphertext",
+                _json_name("questionnaire_key"),
+            ),
+        ),
+    ),
     EncryptedModel(IntakeSubmission, (_Field("answers_ciphertext", "intake_submission"),)),
-    EncryptedModel(Immunization, (_Field("payload_ciphertext", "immunization"),)),
+    EncryptedModel(
+        Immunization,
+        (_Field("payload_ciphertext", "immunization"),),
+        names=(
+            _BlindName(
+                "vaccine_code", "vaccine_code", "payload_ciphertext", _json_name("vaccine_code")
+            ),
+        ),
+    ),
     EncryptedModel(Pregnancy, (_Field("notes_ciphertext", "pregnancy"),)),
     EncryptedModel(PregnancyLog, (_Field("payload_ciphertext", "pregnancy_log"),)),
     EncryptedModel(Integration, (_Field("credentials_ciphertext", "integration"),)),
@@ -395,6 +505,15 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
 #    to master-key rotation (rewrap_all_totp_secrets), not DEK rotation.
 
 
+# Every blind-index column: the ones named by their own row (above), then the ones that hold a
+# token only.
+BLIND_COLUMNS: tuple[tuple[Any, str, str], ...] = (
+    *((spec.model, name.attr, name.domain) for spec in ENCRYPTED_MODELS for name in spec.names),
+    (MeasurementDailyRollup, "custom_metric", "custom_metric"),
+    (OutwardSource, "custom_metric", "custom_metric"),
+)
+
+
 def encrypted_models() -> tuple[EncryptedModel, ...]:
     """The registry of models re-encrypted on a per-family DEK rotation (maintenance
     seam + what the regression test checks against the models' declared columns)."""
@@ -427,6 +546,64 @@ async def _streamed(session: AsyncSession, statement: Any) -> AsyncIterator[Any]
         await rows.close()
 
 
+class _BlindTokens:
+    """The family's blind-index tokens, old to new, learned while its rows are re-encrypted."""
+
+    def __init__(self, old: FamilyCipher, new: FamilyCipher) -> None:
+        self._new = new
+        self._moved: dict[tuple[str, str], str] = {}
+        # An event that names a questionnaire only by its token is read against the catalogue
+        # (``schedule.decrypt_event``), so the catalogue's tokens are known up front.
+        from app.services.questionnaire_catalog import CATALOG
+
+        for key in CATALOG:
+            self.move("questionnaire_key", blind_if_strict(old, "questionnaire_key", key), key)
+
+    def move(self, domain: str, token: str, name: str) -> str:
+        moved = blind_if_strict(self._new, domain, name)
+        self._moved[domain, token] = moved
+        return moved
+
+    async def finish(self, session: AsyncSession, family_id: uuid.UUID, existing: set[str]) -> None:
+        """Move every token still under the old key: rows that hold a token but not its name.
+
+        A token nobody can name would never match a lookup again. The rollup cache is rebuilt and
+        a manifest entry matches on the metric alone, so those let go of it. A reminder gets a
+        random token: with none, any custom reading would count as its own. A health row stops
+        the rotation instead."""
+        for model, attr, domain in BLIND_COLUMNS:
+            if model.__tablename__ not in existing:
+                continue
+            column = getattr(model, attr)
+            current = {new for (d, _), new in self._moved.items() if d == domain}
+            held = set(
+                await session.scalars(
+                    select(column)
+                    .where(model.family_id == family_id, column.startswith(BLIND_PREFIX))
+                    .distinct()
+                )
+            )
+            for token in held - current:
+                moved = self._moved.get((domain, token))
+                rows = (model.family_id == family_id, column == token)
+                if moved is not None:
+                    await session.execute(update(model).where(*rows).values({attr: moved}))
+                elif model is MeasurementDailyRollup:
+                    from app.services.measurement import mark_rollups_stale
+
+                    await session.execute(delete(model).where(*rows))
+                    await mark_rollups_stale(session, family_id)
+                elif model is OutwardSource:
+                    await session.execute(update(model).where(*rows).values({attr: None}))
+                elif model is CalendarEvent:
+                    unnamed = f"{BLIND_PREFIX}{secrets.token_hex(16)}"
+                    await session.execute(update(model).where(*rows).values({attr: unnamed}))
+                else:
+                    raise RuntimeError(
+                        f"{model.__tablename__}.{attr} holds an index token with no readable name"
+                    )
+
+
 async def _reencrypt_model(
     session: AsyncSession,
     spec: EncryptedModel,
@@ -436,6 +613,7 @@ async def _reencrypt_model(
     *,
     stale_refs: list[str],
     new_refs: list[str],
+    tokens: _BlindTokens | None = None,
 ) -> int:
     """Re-encrypt one model's ciphertext columns old→new. Reads via a column select
     (never touches deferred attributes on a loaded instance, which would trigger a
@@ -458,6 +636,8 @@ async def _reencrypt_model(
     # column's place is held by NULL and filled per row below.
     select_cols: list[Any] = [spec.model.id]
     column_attrs: Any = sa_inspect(spec.model).column_attrs
+    if spec.model is Integration:
+        from app.services.oauth_health import is_kms_credential
     deferred_cols: list[tuple[int, Any]] = []
     plan: list[tuple[_Field, int, int | None, int | None]] = []
     idx = 1
@@ -482,6 +662,8 @@ async def _reencrypt_model(
             select_cols.append(getattr(spec.model, f.ref_col))
             idx += 1
         plan.append((f, attr_idx, backend_idx, ref_idx))
+    names = [(name, idx + at) for at, name in enumerate(spec.names)] if tokens else []
+    select_cols.extend(getattr(spec.model, name.attr) for name, _ in names)
 
     changed = 0
     async with _streamed(
@@ -490,69 +672,37 @@ async def _reencrypt_model(
         async for streamed in rows:
             row = list(streamed)
             rid = row[0]
-            if deferred_cols:
+            # A TNO v3 document's file is encrypted under its own File_DEK, not the family DEK:
+            # like a share's CEK, only the key's wrap changes and the file stays as it is.
+            doc_wrapped_fdek = (
+                row[wrapped_file_dek_idx] if wrapped_file_dek_idx is not None else None
+            )
+            wanted = [
+                (at, column)
+                for at, column in deferred_cols
+                if not (doc_wrapped_fdek and column.key == "content_ciphertext")
+            ]
+            if wanted:
                 large = await session.execute(
-                    select(*(column for _, column in deferred_cols)).where(select_cols[0] == rid)
+                    select(*(column for _, column in wanted)).where(select_cols[0] == rid)
                 )
                 values_now = large.one_or_none()
                 if values_now is None:
                     continue  # deleted since the cursor opened: nothing left to re-encrypt
-                for (at, _), value in zip(deferred_cols, values_now, strict=True):
+                for (at, _), value in zip(wanted, values_now, strict=True):
                     row[at] = value
             values: dict[str, Any] = {}
-            # TNO v3 documents encrypt content under a per-document File_DEK (wrapped in
-            # Document.wrapped_file_dek) rather than directly under the family DEK.
-            doc_wrapped_fdek = (
-                row[wrapped_file_dek_idx] if wrapped_file_dek_idx is not None else None
-            )
-            old_file_dek: bytes | None = None
-            fresh_file_dek: bytes | None = None
-            if doc_wrapped_fdek:
-                old_file_dek = old.unwrap_file_dek(doc_wrapped_fdek, doc_id=rid)
-                fresh_file_dek = generate_dek()
             for f, attr_idx, backend_idx, ref_idx in plan:
                 aad = field_aad(f.aad_prefix, rid, f.attr)
-                if spec.model is Document and f.attr == "wrapped_file_dek" and fresh_file_dek:
-                    assert doc_wrapped_fdek is not None  # noqa: S101
+                if doc_wrapped_fdek and f.attr == "content_ciphertext":
+                    continue
+                if doc_wrapped_fdek and f.attr == "wrapped_file_dek":
                     values[f.attr] = new.wrap_file_dek(
-                        fresh_file_dek,
+                        old.unwrap_file_dek(doc_wrapped_fdek, doc_id=rid),
                         doc_id=rid,
                         private=_is_private_slot(doc_wrapped_fdek),
                     )
                     changed += 1
-                    continue
-                if spec.model is Document and f.attr == "content_ciphertext" and old_file_dek:
-                    assert fresh_file_dek is not None  # noqa: S101
-                    if backend_idx is not None and row[backend_idx] != BACKEND_DB:
-                        old_ref = row[ref_idx]
-                        if not old_ref:
-                            continue
-                        raw_ct = await store.get(old_ref)
-                        plaintext = decrypt_with_file_dek(
-                            old_file_dek, raw_ct, family_id=str(family_id), doc_id=rid
-                        )
-                        fresh_ref = new_ref(family_id)
-                        await store.put(
-                            fresh_ref,
-                            encrypt_with_file_dek(
-                                fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
-                            ),
-                        )
-                        new_refs.append(fresh_ref)
-                        stale_refs.append(old_ref)
-                        values[f.ref_col] = fresh_ref
-                        changed += 1
-                    else:
-                        blob = row[attr_idx]
-                        if not blob:
-                            continue
-                        plaintext = decrypt_with_file_dek(
-                            old_file_dek, blob, family_id=str(family_id), doc_id=rid
-                        )
-                        values[f.attr] = encrypt_with_file_dek(
-                            fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
-                        )
-                        changed += 1
                     continue
                 if backend_idx is not None and row[backend_idx] != BACKEND_DB:
                     old_ref = row[ref_idx]
@@ -573,12 +723,19 @@ async def _reencrypt_model(
                     blob = row[attr_idx]
                     if not blob:  # None or b"" — nothing to re-encrypt
                         continue
+                    if spec.model is Integration and is_kms_credential(blob):
+                        continue  # a connector's own operational key, not the family's
+                    plaintext = old.decrypt(blob, context=aad)
                     values[f.attr] = new.encrypt(
-                        old.decrypt(blob, context=aad),
-                        context=aad,
-                        private=_is_private_slot(blob),
+                        plaintext, context=aad, private=_is_private_slot(blob)
                     )
                     changed += 1
+                    for name, at in names:
+                        if tokens is None or name.source != f.attr or not is_blinded(row[at]):
+                            continue
+                        plain_name = name.read(plaintext)
+                        if plain_name:
+                            values[name.attr] = tokens.move(name.domain, row[at], plain_name)
             if values:
                 await session.execute(
                     update(spec.model).where(spec.model.id == rid).values(**values)
@@ -963,53 +1120,231 @@ def _coerce_uuid(value: uuid.UUID | str | None) -> uuid.UUID | None:
         return None
 
 
+def _new_key_signer(sign_pub: bytes) -> Callable[[bytes, bytes, str], None]:
+    key = Ed25519PublicKey.from_public_bytes(sign_pub)
+
+    def check(signature: bytes, message: bytes, what: str) -> None:
+        try:
+            key.verify(signature, message)
+        except InvalidSignature as exc:
+            raise ValueError(f"invalid {what}") from exc
+
+    return check
+
+
+async def _key_holders(session: AsyncSession, family_id: uuid.UUID, epoch: int) -> set[uuid.UUID]:
+    """The current members who can open the family's keys now: exactly these get the new ones."""
+    from app.services.password_reset_hold import wrap_is_usable
+
+    rows = await session.execute(
+        select(User, FamilyMemberKey)
+        .join(Membership, Membership.user_id == User.id)
+        .join(
+            FamilyMemberKey,
+            (FamilyMemberKey.user_id == User.id)
+            & (FamilyMemberKey.family_id == Membership.family_id),
+        )
+        .where(
+            Membership.family_id == family_id,
+            FamilyMemberKey.key_epoch == epoch,
+            User.pub_user_kem.is_not(None),
+            User.is_active.is_(True),
+        )
+    )
+    return {user.id for user, wrap in rows if wrap_is_usable(user, wrap)}
+
+
+async def _pause_sealed_schedules(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """A sealed schedule's key is wrapped under the family key: its prepared copy goes and it
+    waits for a new password made on a device."""
+    from app.services.outward import retire_schedule_runs
+    from app.services.report_schedule import RESEAL_REQUIRED_STATUS
+
+    schedules = await session.scalars(
+        select(ReportSchedule)
+        .where(
+            ReportSchedule.family_id == family_id,
+            ReportSchedule.wrapped_schedule_key.is_not(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for schedule in schedules.all():
+        await retire_schedule_runs(session, schedule, reason="family keys changed")
+        if schedule.active:
+            schedule.last_status = RESEAL_REQUIRED_STATUS
+        schedule.active = False
+        schedule.kdf_salt = None
+        schedule.kdf_params = None
+        schedule.auth_verifier = None
+        schedule.wrapped_schedule_key = None
+
+
+async def _renew_emergency_access(
+    session: AsyncSession, family_id: uuid.UUID, old: FamilyCipher, new: FamilyCipher
+) -> None:
+    """Ask for new emergency keys on every grant the old family keys could help open.
+
+    A grant this family gave keeps its sealed approval (moved to the new key), which lets its
+    creator's device make the new keys without asking. A grant this family receives was sealed to
+    its old vault key: the giving family confirms the new safety code first. No request can be
+    released in between, so waiting ones are cancelled. The recovery service hears of it with the
+    grant's next request: its veto cannot be undone, and this transaction may still roll back."""
+    from app.security import outward_seal as seal
+    from app.services.breakglass import (
+        clear_emergency_keys,
+        is_sealed_grant,
+        retire_grant_requests,
+        retire_grant_snapshot,
+    )
+
+    connections = select(UnitConnection.id).where(
+        or_(
+            UnitConnection.requester_family_id == family_id,
+            UnitConnection.addressee_family_id == family_id,
+        )
+    )
+    grants = await session.scalars(
+        select(BreakGlassGrant)
+        .where(
+            or_(
+                BreakGlassGrant.family_id == family_id,
+                BreakGlassGrant.connection_id.in_(connections),
+            )
+        )
+        .order_by(BreakGlassGrant.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+    def moved(value: bytes, aad: bytes) -> bytes:
+        private = seal.wrapped_value_slot(value) == seal.SLOT_PRIVATE
+        old_key, new_key = (old._dk_private, new._dk_private) if private else (old._dek, new._dek)
+        assert old_key is not None and new_key is not None  # noqa: S101
+        slot, secret = seal.unwrap_under_family_key(bytes(old_key), value=value, aad=aad)
+        return seal.wrap_under_family_key(bytes(new_key), slot=slot, secret=secret, aad=aad)
+
+    for grant in grants.all():
+        pending = await session.scalar(
+            select(BreakGlassRequest.id)
+            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "pending")
+            .limit(1)
+        )
+        if pending is not None:
+            await retire_grant_requests(session, grant.id, reason="family keys changed", veto=False)
+        if not is_sealed_grant(grant):
+            clear_emergency_keys(grant)
+            continue
+        await retire_grant_snapshot(session, grant, reason="family keys changed")
+        grant.epoch_released = True
+        if grant.family_id != family_id:
+            grant.wrapped_share_a = None  # sealed to the vault key that is going away
+            continue
+        try:
+            assert grant.wrapped_emergency_key is not None  # noqa: S101 — is_sealed_grant
+            grant.wrapped_emergency_key = moved(
+                grant.wrapped_emergency_key, seal.emergency_key_aad(grant.id, grant.key_epoch)
+            )
+            if grant.sealed_approval is not None:
+                grant.sealed_approval = moved(
+                    grant.sealed_approval, seal.approval_aad(family_id, grant.id)
+                )
+        except (seal.EnvelopeError, InvalidTag):
+            # The server never opened these before, so a device may have stored anything. The
+            # grant asks for new keys either way.
+            clear_emergency_keys(grant)
+
+
+async def _end_old_key_copies(
+    session: AsyncSession, family_id: uuid.UUID, existing: set[str], now: datetime
+) -> None:
+    """End every token and invitation that carries a copy of the replaced keys. A write-only
+    API token carries none and keeps working."""
+    if PersonalAccessToken.__tablename__ in existing:
+        await session.execute(
+            update(PersonalAccessToken)
+            .where(
+                PersonalAccessToken.family_id == family_id,
+                PersonalAccessToken.wrapped_dk_standard.is_not(None),
+            )
+            .values(
+                revoked_at=func.coalesce(PersonalAccessToken.revoked_at, now),
+                wrapped_dk_standard=None,
+            )
+        )
+    if McpToken.__tablename__ in existing:
+        for model in (McpToken, McpGrant):
+            await session.execute(
+                update(model)
+                .where(model.family_id == family_id, model.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+        await session.execute(
+            update(McpToken).where(McpToken.family_id == family_id).values(wrapped_dk_standard=None)
+        )
+    await session.execute(
+        update(Invitation)
+        .where(
+            Invitation.family_id == family_id,
+            Invitation.status == "pending",
+            Invitation.wrapped_graduation_bundle.is_not(None),
+        )
+        .values(status="revoked")
+    )
+    await session.execute(
+        update(Invitation)
+        .where(Invitation.family_id == family_id)
+        .values(wrapped_graduation_bundle=None)
+    )
+
+
 async def rotate_tno_family_keys(
     session: AsyncSession,
     family_id: uuid.UUID,
     *,
-    new_dk_standard: bytes,
-    new_dk_private: bytes,
-    new_pub_vault: bytes,
+    new_keys: VaultKeyBundle,
     new_pub_vault_sig: bytes,
-    new_pub_vault_private: bytes,
     new_pub_vault_private_sig: bytes,
-    member_wraps: Sequence[Mapping[str, Any]],
-    recovery_wrapped_dek: bytes | None = None,
-    recovery_kdf_salt: bytes | None = None,
-    actor_id: str | None = None,
-    pat_rewraps: Mapping[uuid.UUID, bytes] | None = None,
-    mcp_rewraps: Mapping[uuid.UUID, bytes] | None = None,
+    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes]],
+    recovery_wrapped: bytes,
+    actor_id: uuid.UUID,
+    recovery_escrow: bytes | None = None,
 ) -> int:
-    """Rotate a ``tno_v3`` family's vault keys to ``key_epoch + 1``.
+    """Replace a ``tno_v3`` family's keys with ``new_keys``, made on ``actor_id``'s device for
+    ``key_epoch + 1``, and return the new epoch.
 
-    Re-encrypts every Tier-1/2 field from the currently unlocked grant bundle to
-    ``new_dk_standard`` / ``new_dk_private`` (preserving ``SLOT_STANDARD`` vs
-    ``SLOT_PRIVATE``), re-wraps or invalidates active PAT/MCP wraps, invalidates all
-    ``BreakGlassGrant`` bundles and ``recovery_hsm_wrapped``, deletes superseded
-    ``VaultBatch`` rows, and replaces ``FamilyMemberKey`` rows at the new epoch.
+    Every row is re-encrypted from the bound old bundle in the caller's transaction, slot by slot:
+    the encrypted fields, the blind indexes, both sides' share keys. What cannot move ends or
+    waits for a device: read tokens and AI assistants, graduation invitations, stored exports,
+    sealed report schedules, emergency keys in both directions.
 
-    **Not wired and not safe to wire as it stands.** No endpoint, CLI command or job calls
-    this, and it must not be reached until it also recomputes every blind-index column
-    (``h1:`` tokens such as ``Measurement.custom_metric``, ``LabResult.analyte``,
-    ``LabPanel.panel_type``, ``Immunization.vaccine_code``, the questionnaire keys): those
-    are HMACs keyed from ``dk_standard``, so after a rotation every lookup by name would
-    silently match nothing.
+    A file, like a share, keeps its own key and only that key's wrap moves: somebody with the old
+    family keys, an older copy of the database and the file store itself could still open it.
 
-    Returns the new ``key_epoch``. Caller owns the transaction and MUST call
-    :func:`purge_rotation_blobs` after commit.
+    ``member_wraps`` maps each member who can open the family's keys now, and nobody else, to
+    ``(wrapped bundle, signature)``. ``recovery_wrapped`` is the new recovery phrase's wrap;
+    ``recovery_escrow`` the new 72-hour copy, without which the family has none.
+
+    **Not wired yet**: no endpoint, CLI command or job calls this. The caller owns the
+    transaction, checks that the actor is an owner, and after commit calls
+    :func:`purge_rotation_blobs` and purges the family's recovery holds.
     """
-    if len(new_dk_standard) != 32:
-        raise ValueError("new_dk_standard must be 32 bytes")
-    if len(new_dk_private) != 32:
-        raise ValueError("new_dk_private must be 32 bytes")
-    if len(new_pub_vault) != XWING_PK_LEN:
-        raise ValueError("new_pub_vault must be a 1,216-byte X-Wing public key")
-    if len(new_pub_vault_private) != XWING_PK_LEN:
-        raise ValueError("new_pub_vault_private must be a 1,216-byte X-Wing public key")
-    if len(new_pub_vault_sig) != 64:
-        raise ValueError("new_pub_vault_sig must be a 64-byte Ed25519 signature")
-    if len(new_pub_vault_private_sig) != 64:
-        raise ValueError("new_pub_vault_private_sig must be a 64-byte Ed25519 signature")
+    if (
+        new_keys.dk_private is None
+        or new_keys.priv_vault_seed is None
+        or new_keys.priv_vault_private_seed is None
+    ):
+        raise ValueError("new_keys must hold the full key bundle")
+    if new_keys.family_id != family_id:
+        raise ValueError("new_keys belong to another family")
+    if len(recovery_wrapped) != _RECOVERY_WRAP_LEN:
+        raise ValueError("recovery_wrapped must be a v4 recovery wrap")
+    new_pubs: list[bytes] = []
+    for seed in (new_keys.priv_vault_seed, new_keys.priv_vault_private_seed):
+        pair = xwing_keygen_derand(bytes(seed))
+        new_pubs.append(pair.public_key)
+        pair.zeroize()
+    new_pub_vault, new_pub_vault_private = new_pubs
 
     try:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -1032,34 +1367,34 @@ async def rotate_tno_family_keys(
         raise LookupError(f"no encryption key provisioned for family {family_id}")
     if key_row.custody_mode != CUSTODY_TNO_V3:
         raise RuntimeError("rotate_tno_family_keys is only valid for tno_v3 families")
+    if recovery_escrow is not None and key_row.strict_tno:
+        raise ValueError("a family in strict mode keeps no 72-hour recovery copy")
 
     old_epoch = key_row.key_epoch
     new_epoch = old_epoch + 1
     old_version = key_row.key_version or 1
     new_version = old_version + 1
+    if new_keys.key_epoch != new_epoch:
+        raise ValueError(f"new_keys must be for key epoch {new_epoch}")
 
-    actor_uuid = _coerce_uuid(actor_id)
-    if actor_uuid is not None:
-        actor_sign_pub = await session.scalar(
-            select(User.pub_user_sign).where(User.id == actor_uuid)
-        )
-        if actor_sign_pub:
-            sign_pk = Ed25519PublicKey.from_public_bytes(bytes(actor_sign_pub))
-            try:
-                sign_pk.verify(
-                    new_pub_vault_sig,
-                    f"dm-pv-sig-v3|{family_id}|{new_epoch}|1|".encode("ascii") + new_pub_vault,
-                )
-            except InvalidSignature as exc:
-                raise ValueError("invalid new_pub_vault_sig") from exc
-            try:
-                sign_pk.verify(
-                    new_pub_vault_private_sig,
-                    f"dm-pv-sig-v3|{family_id}|{new_epoch}|2|".encode("ascii")
-                    + new_pub_vault_private,
-                )
-            except InvalidSignature as exc:
-                raise ValueError("invalid new_pub_vault_private_sig") from exc
+    sign_pub = await session.scalar(select(User.pub_user_sign).where(User.id == actor_id))
+    if not sign_pub:
+        raise ValueError("the actor has no signing key")
+    check = _new_key_signer(bytes(sign_pub))
+    pv_prefix = f"dm-pv-sig-v3|{family_id}|{new_epoch}|".encode("ascii")
+    check(new_pub_vault_sig, pv_prefix + b"1|" + new_pub_vault, "new_pub_vault_sig")
+    check(
+        new_pub_vault_private_sig,
+        pv_prefix + b"2|" + new_pub_vault_private,
+        "new_pub_vault_private_sig",
+    )
+    if set(member_wraps) != await _key_holders(session, family_id, old_epoch):
+        raise ValueError("member_wraps must cover exactly the members who hold the family's keys")
+    for user_id, (wrapped_vk, signature) in member_wraps.items():
+        if len(wrapped_vk) != _MEMBER_WRAP_LEN:
+            raise ValueError("member_wraps holds a malformed key copy")
+        aad = f"fmk:v3:{family_id}:{user_id}:{new_epoch}".encode("ascii")
+        check(signature, b"dm-fmk-sig-v3|" + aad + b"|" + wrapped_vk, "member key signature")
 
     pv_mac = await compute_pub_vault_mac(
         family_id, key_epoch=new_epoch, slot=SLOT_STANDARD, pub_vault=new_pub_vault
@@ -1068,12 +1403,12 @@ async def rotate_tno_family_keys(
         family_id, key_epoch=new_epoch, slot=SLOT_PRIVATE, pub_vault=new_pub_vault_private
     )
 
-    principal = Principal.user(actor_id) if actor_id else Principal.system("tno-rotation")
+    principal = Principal.user(str(actor_id))
     existing = await _existing_tables(session)
     new_cipher = FamilyCipher(
         family_id=str(family_id),
-        _dek=bytearray(new_dk_standard),
-        _dk_private=bytearray(new_dk_private),
+        _dek=bytearray(new_keys.dk_standard),
+        _dk_private=bytearray(new_keys.dk_private),
         key_epoch=new_epoch,
         key_version=new_version,
         strict_versioned=True,
@@ -1102,6 +1437,16 @@ async def rotate_tno_family_keys(
                     raise PrivateSlotUnavailableError(
                         "full vault unlock (DK_Standard + DK_Private) is required for TNO rotation"
                     )
+                # Rows still sealed one-way open only with the old vault seeds. Any left behind
+                # would be lost with them, so all of them move under the family key first.
+                await _fold_vault_batches_with_cipher(session, family_id, old_cipher)
+                if await session.scalar(
+                    select(VaultBatch.id).where(VaultBatch.family_id == family_id).limit(1)
+                ):
+                    raise RuntimeError(
+                        f"family {family_id} has incoming entries that cannot be opened"
+                    )
+                tokens = _BlindTokens(old_cipher, new_cipher)
                 for spec in ENCRYPTED_MODELS:
                     if spec.model.__tablename__ not in existing:
                         continue
@@ -1113,131 +1458,72 @@ async def rotate_tno_family_keys(
                         new_cipher,
                         stale_refs=stale_refs,
                         new_refs=new_refs,
+                        tokens=tokens,
                     )
+                await tokens.finish(session, family_id, existing)
                 fields_reencrypted += await _rewrap_shared_ceks(
                     session, family_id, old_cipher, new_cipher
                 )
                 chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
+                stale_refs.extend(await _retire_export_artifacts(session, family_id))
+                await _pause_sealed_schedules(session, family_id)
+                await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
+
+            now = datetime.now(UTC)
+            await _end_old_key_copies(session, family_id, existing, now)
+
+            await session.execute(
+                delete(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id)
+            )
+            session.add_all(
+                FamilyMemberKey(
+                    family_id=family_id,
+                    user_id=user_id,
+                    key_epoch=new_epoch,
+                    wrapped_vk=wrapped_vk,
+                    signer_user_id=actor_id,
+                    signature=signature,
+                )
+                for user_id, (wrapped_vk, signature) in member_wraps.items()
+            )
+
+            key_row.key_epoch = new_epoch
+            key_row.key_version = new_version
+            # Commitments name one epoch: the rotation holds the new keys, so it records theirs
+            # and the family is never without them after a rotation.
+            key_row.kc_std = commit_standard(new_keys.dk_standard, family_id, new_epoch)
+            key_row.kc_priv = commit_private(new_keys.dk_private, family_id, new_epoch)
+            key_row.pub_vault = new_pub_vault
+            key_row.pub_vault_sig = new_pub_vault_sig + pv_mac
+            key_row.pub_vault_private = new_pub_vault_private
+            key_row.pub_vault_private_sig = new_pub_vault_private_sig + pvp_mac
+            key_row.recovery_hsm_wrapped = recovery_escrow
+            key_row.recovery_escrow_owner_id = actor_id if recovery_escrow is not None else None
+            key_row.recovery_escrow_stale = False
+            # The device that made the new phrase shows it to the actor, as a reissue does.
+            key_row.recovery_salt = None
+            key_row.recovery_wrapped_dek = recovery_wrapped
+            key_row.recovery_holder_user_id = actor_id
+            key_row.recovery_phrase_disclosed = False
+
+            await session.flush()
+            invalidate_family_ciphers(session, family_id)
+            await record_audit(
+                session,
+                actor_type=principal.actor_type,
+                actor_id=principal.actor_id,
+                action=AuditAction.key_rewrap_recovery,
+                family_id=family_id,
+                reason=(
+                    f"tno family keys rotated: {fields_reencrypted} fields re-encrypted, "
+                    f"{chunks_dropped} RAG chunks dropped, "
+                    f"key_epoch {old_epoch}->{new_epoch}"
+                ),
+            )
         except BaseException:
             await _delete_blob_refs(new_refs)
             raise
-
         session.info.setdefault(_STALE_BLOB_REFS_KEY, []).extend(stale_refs)
-
-        now = datetime.now(UTC)
-
-        # Re-wrap active PAT tokens if the caller supplied re-wraps; otherwise revoke/wipe
-        # any token holding a wrap of the retired DK_Standard (write-only PATs keep working
-        # via the new Pub_Vault).
-        if PersonalAccessToken.__tablename__ in existing:
-            pat_rows = (
-                await session.execute(
-                    select(PersonalAccessToken).where(
-                        PersonalAccessToken.family_id == family_id,
-                        PersonalAccessToken.revoked_at.is_(None),
-                        PersonalAccessToken.wrapped_dk_standard.isnot(None),
-                    )
-                )
-            ).scalars()
-            for pat in pat_rows:
-                if pat_rewraps and pat.id in pat_rewraps:
-                    pat.wrapped_dk_standard = pat_rewraps[pat.id]
-                else:
-                    pat.wrapped_dk_standard = None
-                    pat.revoked_at = now
-
-        # Same for active MCP tokens.
-        if McpToken.__tablename__ in existing:
-            mcp_rows = (
-                await session.execute(
-                    select(McpToken).where(
-                        McpToken.family_id == family_id,
-                        McpToken.revoked_at.is_(None),
-                        McpToken.wrapped_dk_standard.isnot(None),
-                    )
-                )
-            ).scalars()
-            for tok in mcp_rows:
-                if mcp_rewraps and tok.id in mcp_rewraps:
-                    tok.wrapped_dk_standard = mcp_rewraps[tok.id]
-                else:
-                    tok.wrapped_dk_standard = None
-                    tok.revoked_at = now
-
-        # Invalidate all BreakGlassGrant bundles (they wrapped the retired epoch).
-        if BreakGlassGrant.__tablename__ in existing:
-            await session.execute(
-                update(BreakGlassGrant)
-                .where(BreakGlassGrant.family_id == family_id)
-                .values(
-                    active=False,
-                    wrapped_share_a=None,
-                    wrapped_share_b=None,
-                    wrapped_vault_bundle=None,
-                )
-            )
-
-        # Delete superseded Envelope v3 ingest batches (every 0x03 row was just folded into
-        # Envelope v2.1 at new_epoch).
-        if VaultBatch.__tablename__ in existing:
-            await session.execute(delete(VaultBatch).where(VaultBatch.family_id == family_id))
-
-        # Replace FamilyMemberKey rows for remaining members at new_epoch.
-        await session.execute(delete(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id))
-        for wrap in member_wraps:
-            uid = _coerce_uuid(wrap["user_id"])
-            if uid is None:
-                raise ValueError("member_wraps entry missing valid user_id")
-            wrapped_vk = wrap["wrapped_vk"]
-            if not isinstance(wrapped_vk, (bytes, bytearray)) or not wrapped_vk:
-                raise ValueError("member_wraps entry missing wrapped_vk bytes")
-            signer_uid = _coerce_uuid(wrap.get("signer_user_id", actor_uuid))
-            sig = wrap.get("signature", b"")
-            if not isinstance(sig, (bytes, bytearray)):
-                raise ValueError("member_wraps signature must be bytes")
-            session.add(
-                FamilyMemberKey(
-                    family_id=family_id,
-                    user_id=uid,
-                    key_epoch=new_epoch,
-                    wrapped_vk=bytes(wrapped_vk),
-                    signer_user_id=signer_uid,
-                    signature=bytes(sig),
-                )
-            )
-
-        key_row.key_epoch = new_epoch
-        key_row.key_version = new_version
-        # Commitments name one epoch: the rotation holds the new keys, so it records theirs
-        # and the family is never without them after a rotation.
-        key_row.kc_std = commit_standard(new_dk_standard, family_id, new_epoch)
-        key_row.kc_priv = commit_private(new_dk_private, family_id, new_epoch)
-        key_row.pub_vault = new_pub_vault
-        key_row.pub_vault_sig = new_pub_vault_sig + pv_mac
-        key_row.pub_vault_private = new_pub_vault_private
-        key_row.pub_vault_private_sig = new_pub_vault_private_sig + pvp_mac
-        key_row.recovery_hsm_wrapped = None
-        if recovery_wrapped_dek is not None:
-            key_row.recovery_wrapped_dek = recovery_wrapped_dek
-            key_row.recovery_salt = recovery_kdf_salt
-        else:
-            key_row.recovery_wrapped_dek = None
-            key_row.recovery_salt = None
-
-        await session.flush()
-        invalidate_family_ciphers(session, family_id)
-        await record_audit(
-            session,
-            actor_type=principal.actor_type,
-            actor_id=principal.actor_id,
-            action=AuditAction.key_rewrap_recovery,
-            family_id=family_id,
-            reason=(
-                f"tno family keys rotated: {fields_reencrypted} fields re-encrypted, "
-                f"{chunks_dropped} RAG chunks dropped, "
-                f"key_epoch {old_epoch}->{new_epoch}"
-            ),
-        )
         return new_epoch
     finally:
         new_cipher.close()
@@ -1257,9 +1543,9 @@ async def flag_active_tno_window_for_rotation(
     bundles, and 72h recovery-hsm escrow, and record a ``rotation_required`` audit row (the
     operator never holds ``dk_standard``).
 
-    Nothing acts on that audit row yet: no client or server path rotates a ``tno_v3``
-    family's keys (``rotate_tno_family_keys`` is not wired to any route or command), so the
-    family keeps its keys and devices that hold them keep working (tracked as an issue).
+    Nothing acts on that audit row yet: ``rotate_tno_family_keys`` is not wired to any route or
+    command, so the family keeps its keys and devices that hold them keep working (tracked as
+    an issue).
     """
     existing = await _existing_tables(session)
     rows = (

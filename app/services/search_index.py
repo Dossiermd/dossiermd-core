@@ -31,6 +31,7 @@ from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -271,17 +272,24 @@ async def get_family_index(
     ttl = settings.search_cache_ttl_seconds
     key = str(family_id)
 
-    idx = _cache.get(key)
-    if idx is not None and time.monotonic() - idx.built <= ttl:
+    def cached() -> FamilySearchIndex | None:
+        idx = _cache.get(key)
+        if idx is None or time.monotonic() - idx.built > ttl:
+            return None
+        try:
+            opened = idx.unseal(family_id)
+        except InvalidTag:  # sealed before the family changed its keys: build it again
+            return None
         _cache.move_to_end(key)
-        return idx.unseal(family_id)
+        return opened
+
+    if (warm := cached()) is not None:
+        return warm
 
     lock = _build_locks.setdefault(key, asyncio.Lock())
     async with lock:
-        idx = _cache.get(key)  # double-check: another coroutine may have built it
-        if idx is not None and time.monotonic() - idx.built <= ttl:
-            _cache.move_to_end(key)
-            return idx.unseal(family_id)
+        if (warm := cached()) is not None:  # double-check: another coroutine may have built it
+            return warm
         gen = _gen.get(key, 0)
         async with _semaphore():  # global concurrency cap on cold builds
             # Admission waits carry no family lock; the build owns a short read transaction.

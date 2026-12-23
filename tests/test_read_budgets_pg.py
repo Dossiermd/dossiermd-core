@@ -71,6 +71,14 @@ async def test_catalogue_cancellation_leaves_the_pool_usable(pg_race):
         assert await c.session.scalar(text("SELECT 1")) == 1
 
 
+async def test_exercise_search_ranks_the_best_match_first(pg_race):
+    from tests.exercise_search_cases import assert_exercise_search_ranking
+
+    async with pg_race.participant("searcher") as a:
+        await assert_exercise_search_ranking(a.session)
+        await a.session.rollback()
+
+
 async def _family_with_member(session):
     from app.models.family import Family, FamilyMember
 
