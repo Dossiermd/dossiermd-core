@@ -371,6 +371,9 @@ final class FocusHandoffTests: XCTestCase {
             .appendingPathComponent("DossierMD/Screens/TreeScreen.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("focusHost?.open(addSheet, from: launcher?.target, route: focusRoute)"))
         XCTAssertTrue(source.contains("focusHost?.dismissed(addSheet)"))
+        // A save must leave the sheet's host mounted until onDismiss, or focus never returns.
+        XCTAssertTrue(source.contains("if addFinished { addFinished = false; addMembers = nil }"))
+        XCTAssertTrue(source.contains(".routeFocusFallback()"))
     }
 
     func testAGateExpiresTheRoutedLaunch() {
