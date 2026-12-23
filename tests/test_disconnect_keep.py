@@ -62,6 +62,19 @@ def _edge(session, fam, frm, to, kind=P, **flags) -> None:
     )
 
 
+def _confirm(session, conn_id, a, a_person, b, b_person) -> None:
+    session.add(
+        MemberLink(
+            connection_id=conn_id,
+            a_family_id=a.id,
+            a_member_id=a_person,
+            b_family_id=b.id,
+            b_member_id=b_person,
+            status=LinkStatus.confirmed,
+        )
+    )
+
+
 async def _link(session, a, a_person, b, b_person) -> uuid.UUID:
     conn = UnitConnection(
         requester_family_id=a.id,
@@ -71,17 +84,7 @@ async def _link(session, a, a_person, b, b_person) -> uuid.UUID:
     )
     session.add(conn)
     await session.flush()
-    session.add(
-        MemberLink(
-            connection_id=conn.id,
-            a_family_id=a.id,
-            a_member_id=a_person,
-            b_family_id=b.id,
-            b_member_id=b_person,
-            proposed_by_user_id=a.user,
-            status=LinkStatus.confirmed,
-        )
-    )
+    _confirm(session, conn.id, a, a_person, b, b_person)
     return conn.id
 
 
@@ -228,17 +231,7 @@ async def test_a_link_between_my_own_people_only_they_recorded_is_kept(client):
         aunt_b = await _person(s, b, "Aunt")
         _edge(s, b, b.me, aunt_b, S)
         conn = await _link(s, a, a.me, b, b.me)
-        s.add(
-            MemberLink(
-                connection_id=conn,
-                a_family_id=a.id,
-                a_member_id=aunt,
-                b_family_id=b.id,
-                b_member_id=aunt_b,
-                proposed_by_user_id=a.user,
-                status=LinkStatus.confirmed,
-            )
-        )
+        _confirm(s, conn, a, aunt, b, aunt_b)
         await s.commit()
     r = await _keep(client, a, conn)
     assert r.json()["relationships_not_kept"] == 0
@@ -257,19 +250,62 @@ async def test_a_link_that_contradicts_mine_is_reported(client):
         _edge(s, a, dad, a.me)
         _edge(s, b, b.me, dad_b, S)
         conn = await _link(s, a, a.me, b, b.me)
-        s.add(
-            MemberLink(
-                connection_id=conn,
-                a_family_id=a.id,
-                a_member_id=dad,
-                b_family_id=b.id,
-                b_member_id=dad_b,
-                proposed_by_user_id=a.user,
-                status=LinkStatus.confirmed,
-            )
-        )
+        _confirm(s, conn, a, dad, b, dad_b)
         await s.commit()
     assert (await _keep(client, a, conn)).json()["relationships_not_kept"] == 1
+
+
+async def test_two_of_my_people_joined_to_the_others_only_through_the_ended_link(client):
+    """Carl alone records my Dad and Aunt as siblings, and only Bob's household joins his
+    records of them to mine. Carl's household stays connected through someone else."""
+    a, b, c = [await _family(client, f"joined-{n}") for n in "abc"]
+    async with db.SessionLocal() as s:
+        dad, aunt = [await _person(s, a, n) for n in ("Dad", "Aunt")]
+        dad_b, aunt_b = [await _person(s, b, n) for n in ("Dad", "Aunt")]
+        dad_c, aunt_c = [await _person(s, c, n) for n in ("Dad", "Aunt")]
+        _edge(s, a, dad, a.me)
+        _edge(s, c, dad_c, aunt_c, S)
+        ab = await _link(s, a, dad, b, dad_b)
+        _confirm(s, ab, a, aunt, b, aunt_b)
+        bc = await _link(s, b, dad_b, c, dad_c)
+        _confirm(s, bc, b, aunt_b, c, aunt_c)
+        await _link(s, a, a.me, c, c.me)
+        await s.commit()
+    r = await _keep(client, a, ab)
+    assert r.json()["relationships_not_kept"] == 0
+    assert {("Dad", "Aunt"), ("Aunt", "Dad")} & await _edges(a)
+
+
+async def test_a_weaker_version_of_a_link_that_stays_is_not_stored(client):
+    a, b, c = [await _family(client, f"weak-{n}") for n in "abc"]
+    async with db.SessionLocal() as s:
+        dad = await _person(s, a, "Dad")
+        for other, blood in ((b, False), (c, True)):
+            theirs = await _person(s, other, "Dad")
+            _edge(s, other, theirs, other.me, biological=blood)
+            conn = await _link(s, a, a.me, other, other.me)
+            _confirm(s, conn, a, dad, other, theirs)
+            if other is b:
+                ab = conn
+        await s.commit()
+    r = await _keep(client, a, ab)
+    assert r.json()["relationships_not_kept"] == 0
+    assert await _edges(a) == set()  # Carl's household still shows the blood link
+
+
+async def test_a_link_to_someone_who_leaves_the_tree_is_not_reported(client):
+    """Dan's household reaches mine only through Bob's; its people go and are not copied."""
+    a, b, d = [await _family(client, f"gone-{n}") for n in "abd"]
+    async with db.SessionLocal() as s:
+        dad = await _person(s, a, "Dad")
+        _edge(s, a, dad, a.me)
+        ab = await _link(s, a, dad, b, b.me)
+        await _link(s, b, b.me, d, d.me)
+        _edge(s, d, d.me, await _person(s, d, "Half sibling"))
+        await s.commit()
+    r = await _keep(client, a, ab)
+    assert r.json()["relationships_not_kept"] == 0
+    assert "Half sibling" not in {m.display_name for m in (await _people(a)).values()}
 
 
 async def test_a_plain_disconnect_reports_nothing(client):

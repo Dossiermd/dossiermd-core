@@ -689,7 +689,7 @@ func keptNamesNote(_ family: String) -> String {
 /// Nil when every family link came along.
 func linksNotKeptMessage(_ count: Int) -> String? {
     count > 0
-        ? "\(count) family \(count == 1 ? "link" : "links") couldn't be kept. Check how the people you kept are related."
+        ? "\(count) family \(count == 1 ? "link" : "links") couldn't be kept. Check how the people in your tree are related."
         : nil
 }
 

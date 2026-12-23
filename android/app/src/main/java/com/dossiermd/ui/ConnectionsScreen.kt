@@ -713,7 +713,7 @@ internal fun keptNamesNote(family: String): String =
 /** Null when every family link came along. */
 internal fun linksNotKeptMessage(count: Int): String? =
     if (count > 0) {
-        "$count family ${if (count == 1) "link" else "links"} couldn't be kept. Check how the people you kept are related."
+        "$count family ${if (count == 1) "link" else "links"} couldn't be kept. Check how the people in your tree are related."
     } else null
 
 /** That message on the page a disconnect was made from. */

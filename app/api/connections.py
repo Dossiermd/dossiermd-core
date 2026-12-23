@@ -66,7 +66,6 @@ from app.services.connection_codes import (
     revoke_connection_code,
 )
 from app.services.family_tree import (
-    RelEdge,
     assemble_connected_tree,
     own_person,
     visible_logical_ids,
@@ -430,8 +429,8 @@ async def _preserve_other_unit_members(
     see; the other unit's encrypted health data I was never shared stays inaccessible.
 
     Someone my tree still shows without this connection (through another linked family) is
-    not copied: they would appear twice. A relationship only this connection showed between
-    them and one of my people can't be kept then, because both ends must be in my unit.
+    not copied: they would appear twice. A relationship of theirs that only this connection
+    showed can't be kept then, because both ends must be in my unit.
 
     Names: my own family's custody decides how a copy's name is stored, sealed to its public
     vault key when names are device-held. The other family's device-held names can't be read
@@ -530,23 +529,24 @@ async def _preserve_other_unit_members(
 
     # Recreate the edges that go with the connection among the now-all-local people. My own
     # edge wins; where the other households disagree, the strongest edge wins, as in the tree
-    # shown.
+    # shown. One of my people counts as my own record of them: another household's record that
+    # was joined to it only through this connection is someone else from now on.
+    mine_after = {
+        after.logical_of[m.id] for m in after.members.values() if m.family_id == perspective
+    }
     after_to_tree = {
         logical: tree.logical_of[mid]
         for mid, logical in after.logical_of.items()
-        if logical in shown_after and mid in tree.logical_of
+        if logical in shown_after
+        and mid in tree.logical_of
+        and (logical in mine_after or tree.logical_of[mid] not in logical_to_member)
     }
-
-    def says(a: uuid.UUID, b: uuid.UUID, edge: RelEdge) -> Any:
-        rel = edge._replace(from_member_id=a, to_member_id=b)
-        return edge_key(rel), edge_strength(rel)
-
-    stays = {
-        says(after_to_tree[e.from_member_id], after_to_tree[e.to_member_id], e)
-        for e in after.relationships
-        if e.from_member_id in after_to_tree and e.to_member_id in after_to_tree
-    }
-    stays_somehow = {key for key, _ in stays}
+    stays: dict[Any, tuple[bool, bool]] = {}  # what still shows -> its strongest version
+    for edge in after.relationships:
+        a, b = (after_to_tree.get(end) for end in (edge.from_member_id, edge.to_member_id))
+        if a and b:
+            key = edge_key(edge._replace(from_member_id=a, to_member_id=b))
+            stays[key] = max(stays.get(key, (False, False)), edge_strength(edge))
     mine = list(
         (
             await session.execute(
@@ -559,12 +559,13 @@ async def _preserve_other_unit_members(
     lost = set()
     for edge in tree.relationships:
         ends = (edge.from_member_id, edge.to_member_id)
-        key, strength = says(*ends, edge)
-        if (key, strength) in stays or not visible.issuperset(ends):
+        key = edge_key(edge)
+        if not visible.issuperset(ends) or (key in stays and edge_strength(edge) <= stays[key]):
             continue
         a, b = (logical_to_member.get(end) for end in ends)
         if not a or not b:
-            if (a or b) and key not in stays_somehow and still_shown.intersection(ends):
+            # Lost only if both people are still in the tree and nothing relates them any more.
+            if key not in stays and still_shown.union(logical_to_member).issuperset(ends):
                 lost.add(key)
             continue
         if a == b:

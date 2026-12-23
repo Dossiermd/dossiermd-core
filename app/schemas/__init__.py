@@ -2160,9 +2160,9 @@ class ConnectionRevokeOut(ConnectionOut):
     """A connection just ended, with what keeping the other unit's people could not keep."""
 
     relationships_not_kept: int = Field(
-        description="Family links that keeping the other unit's people had to leave out: one "
-        "end stays in the tree through another connected unit, or the link contradicts the "
-        "unit's own. 0 when nobody was kept."
+        description="Family links that keeping the other unit's people had to leave out, between "
+        "people who are still in the tree: someone in the link stays through another connected "
+        "unit, or the link contradicts the unit's own. 0 when nobody was asked to be kept."
     )
 
 

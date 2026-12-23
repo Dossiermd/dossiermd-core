@@ -122,7 +122,7 @@ describe("DisconnectDialog", () => {
       expect(toast.warning).toHaveBeenCalledWith(
         "Disconnected — Smith family's people kept in your tree",
         expect.objectContaining({
-          description: "2 family links couldn't be kept. Check how the people you kept are related.",
+          description: "2 family links couldn't be kept. Check how the people in your tree are related.",
         }),
       ),
     );

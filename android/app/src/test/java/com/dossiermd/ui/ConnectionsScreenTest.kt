@@ -481,8 +481,8 @@ class ConnectionsScreenTest {
     // Same literals: web disconnect.test.ts ↔ iOS ConnectionScopeTests.swift.
     @Test fun theCopyForAKeptFamilyMatchesTheOtherClients() {
         Assert.assertNull(linksNotKeptMessage(0))
-        Assert.assertEquals("1 family link couldn't be kept. Check how the people you kept are related.", linksNotKeptMessage(1))
-        Assert.assertEquals("3 family links couldn't be kept. Check how the people you kept are related.", linksNotKeptMessage(3))
+        Assert.assertEquals("1 family link couldn't be kept. Check how the people in your tree are related.", linksNotKeptMessage(1))
+        Assert.assertEquals("3 family links couldn't be kept. Check how the people in your tree are related.", linksNotKeptMessage(3))
         Assert.assertEquals(
             "A name we can't read becomes \"Relative from Smith family\" until you change it.",
             keptNamesNote("Smith family"),
