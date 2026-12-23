@@ -12,6 +12,7 @@ import {
   TwoFactorCard,
   ZeroKnowledgeCustodyCard,
 } from "@/components/SecurityCards";
+import { WriteGate } from "@/components/WriteGate";
 
 /**
  * Security — the one home for account protection: password, two-factor, passkeys and the
@@ -23,17 +24,25 @@ export function SecurityPage() {
     <div className="mx-auto max-w-[1000px]">
       <PageHeader title="Security" />
       <ResetHoldBanner />
-      <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
-        <EmailCard />
-        <PasswordCard />
-        <TwoFactorCard />
-        <PasskeysCard />
-        <DevicesCard />
-        <SecurityActivityCard />
-        <RecoveryPhraseCard />
-        <FamilyKeyChangeCard />
-        <EncryptionKeysCard />
-        <ZeroKnowledgeCustodyCard />
+      {/* Two fixed stacks, not rows: the cards differ too much in height to share a row, and a card
+          never changes column when a form in it opens. */}
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <WriteGate anyRole block className="min-w-0">
+          <div className="min-w-0 space-y-4">
+            <EmailCard />
+            <PasswordCard />
+            <TwoFactorCard />
+            <PasskeysCard />
+          </div>
+        </WriteGate>
+        <div className="min-w-0 space-y-4">
+          <DevicesCard />
+          <SecurityActivityCard />
+          <RecoveryPhraseCard />
+          <FamilyKeyChangeCard />
+          <EncryptionKeysCard />
+          <ZeroKnowledgeCustodyCard />
+        </div>
       </div>
     </div>
   );

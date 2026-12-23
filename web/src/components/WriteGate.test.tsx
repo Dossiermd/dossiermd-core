@@ -56,6 +56,22 @@ describe("WriteGate", () => {
     );
   });
 
+  it("keeps an own-account control for a read-only viewer, and still gates the demo", () => {
+    state.canEdit = false;
+    state.isDemo = false;
+    const control = (
+      <WriteGate anyRole>
+        <button>Sign out everywhere</button>
+      </WriteGate>
+    );
+    const { container, rerender } = render(control);
+    expect(screen.getByRole("button")).toBeTruthy();
+    expect(container.querySelector("[aria-disabled]")).toBeNull();
+    state.isDemo = true;
+    rerender(<div>{control}</div>);
+    expect(container.querySelector('[aria-disabled="true"]')).not.toBeNull();
+  });
+
   it("merges className onto the demo wrapper (layout where the child is a flex item)", () => {
     state.canEdit = false;
     state.isDemo = true;

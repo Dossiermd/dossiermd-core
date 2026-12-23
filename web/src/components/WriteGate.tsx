@@ -18,6 +18,7 @@ export function WriteGate({
   fallback,
   className,
   block = false,
+  anyRole = false,
 }: {
   children: ReactNode;
   fallback?: ReactNode;
@@ -30,6 +31,9 @@ export function WriteGate({
    * own layout — the default inline-flex wrapper (right for buttons) would collapse block
    * children into a shrunk inline row (the demo-mode spacing bug). */
   block?: boolean;
+  /** Set when the control acts on the person's own sign-in rather than family data: every role
+   * keeps it, and only the shared demo account is gated. */
+  anyRole?: boolean;
 }) {
   const { canEdit } = useUnitRole();
   const { user } = useAuth();
@@ -61,5 +65,5 @@ export function WriteGate({
       </span>
     );
   }
-  return canEdit ? <>{children}</> : <>{fallback ?? null}</>;
+  return canEdit || anyRole ? <>{children}</> : <>{fallback ?? null}</>;
 }
