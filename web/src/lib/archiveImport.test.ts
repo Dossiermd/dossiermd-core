@@ -20,7 +20,7 @@ describe("importLeftOut", () => {
 
   it("names changed schedules and duplicate reminders", () => {
     expect(importLeftOut({ schedule_zones_dropped: 1 })).toBe(
-      "1 medication or supplement schedule lost its time zone. Check its reminder times.",
+      "1 medication or supplement schedule had an unknown time zone. Check its reminder times.",
     );
     expect(importLeftOut({ schedules_unreadable: 1 })).toBe(
       "1 medication or supplement schedule couldn't be read. Set its times and reminders again.",
@@ -35,7 +35,7 @@ describe("importLeftOut", () => {
         duplicate_reminders_off: 2,
       }),
     ).toBe(
-      "2 medication or supplement schedules lost their time zone. Check their reminder times. 2 medication or supplement schedules couldn't be read. Set their times and reminders again. Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
+      "2 medication or supplement schedules had an unknown time zone. Check their reminder times. 2 medication or supplement schedules couldn't be read. Set their times and reminders again. Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
     );
   });
 

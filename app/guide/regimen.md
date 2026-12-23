@@ -239,7 +239,7 @@ through the portable archive** (`app/export/portable.py` build + import; re-encr
 under the target key) carrying the effective `schedule` (an archive without one falls back to
 `legacy_schedule`, as a live row without one does); reminder events aren't exported — the import
 re-arms them from the schedule for every ACTIVE `remind` item (`days_before=0`). Import reads a
-schedule through `archived_schedule`, never `effective_schedule`: an unknown `tz` is dropped alone, and
+schedule through `archived_schedule`, never `effective_schedule`: an unknown `tz` is dropped alone (a reminding item takes the importer's account zone), and
 `custom` never reaches `legacy_schedule`. An import always copies the whole person, so an item whose
 exact reminder that person already gets (`_existing_reminders`: same id, or name and exact birth
 date) is stored with `remind` off; a move-out copy keeps its reminders. The counts

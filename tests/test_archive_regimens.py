@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import uuid
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as _appdb
+from app.models.family import FamilyMember
 from app.models.schedule import CalendarEvent
 from app.models.supplement import Supplement
 from tests.test_supply_api import _create
@@ -68,7 +72,7 @@ async def test_archive_schedule_loses_only_an_unknown_zone(client):
     assert (counts["schedule_zones_dropped"], counts["schedules_unreadable"]) == (1, 0)
     (supp,), events = await _rows(unit)
     kept = supp.schedule
-    assert (kept["pattern"], kept["weekdays"], kept["tz"]) == ("weekdays", [0, 2, 4], None)
+    assert (kept["pattern"], kept["weekdays"], kept["tz"]) == ("weekdays", [0, 2, 4], "UTC")
     assert (kept["slots"], kept["remind"]) == (SCHEDULE["slots"], True)
     assert supp.frequency == "custom"
     assert sorted(e.scheduled_time for e in events) == ["08:00", "21:00"]
@@ -124,13 +128,57 @@ async def test_a_person_from_another_family_matches_on_name_and_birth_date(clien
 
 
 @pytest.mark.asyncio
+async def test_a_daily_reminder_added_on_another_day_is_still_the_same(client):
+    token, unit, _, archive = await _exported(
+        client, "daily@example.com", schedule=SCHEDULE | {"pattern": "daily"}
+    )
+
+    def earlier(row):
+        row["started_on"] = row["schedule"]["anchor_date"] = "2020-01-01"
+
+    counts = await _imported_counts(client, token, unit, _rewrite_supplements(archive, earlier))
+    assert counts["duplicate_reminders_off"] == 1
+    assert len((await _rows(unit))[1]) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["being erased", "reminds days ahead"])
+async def test_a_reminder_that_will_not_come_does_not_silence_the_copy(client, case):
+    token, unit, me, archive = await _exported(client, "gone@example.com")
+    async with _appdb.SessionLocal() as s:
+        if case == "being erased":
+            person = await s.get(FamilyMember, uuid.UUID(me))
+            person.erasure_requested_at = dt.datetime.now(dt.UTC)
+        else:
+            await s.execute(update(CalendarEvent).values(reminder_days_before=2))
+        await s.commit()
+    counts = await _imported_counts(client, token, unit, archive)
+    assert counts["duplicate_reminders_off"] == 0
+    assert len((await _rows(unit))[1]) == 4
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_zone_becomes_the_importers_own(client):
+    *_, archive = await _exported(client, "travel@example.com")
+    archive = _rewrite_supplements(archive, lambda row: row["schedule"].update(tz="Mars/Olympus"))
+    token, unit, _, _ = await _register(client, "travel2@example.com")
+    resp = await client.patch("/me", json={"timezone": "Asia/Tokyo"}, headers=_auth(token))
+    assert resp.status_code == 200, resp.text
+    await _imported_counts(client, token, unit, archive)
+    (supp,), events = await _rows(unit)
+    assert supp.schedule["tz"] == "Asia/Tokyo"
+    assert {e.timezone for e in events} == {"Asia/Tokyo"}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "edit",
     [
         lambda row: row["schedule"]["slots"][0].update(time="09:00"),
         lambda row: row.update(name="Ibandronate"),
         lambda row: row.update(exclude_from_processing=not row["exclude_from_processing"]),
-        lambda row: row.update(started_on="2020-01-01"),
+        lambda row: row.update(started_on="2999-01-01"),
+        lambda row: row["schedule"].update(tz="America/New_York"),
     ],
 )
 async def test_a_reminder_that_differs_is_kept(client, edit):

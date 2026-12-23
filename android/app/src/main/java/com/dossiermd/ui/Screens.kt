@@ -1384,7 +1384,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
 
 /** What an archive import changed, or null when nothing was: impossible dates (a future birth, a
  *  death before birth) and relationships that contradict the family tree are left out, a schedule
- *  can lose its time zone or be unreadable, and a copy's duplicate reminders stay off.
+ *  can have an unknown time zone or be unreadable, and a copy's duplicate reminders stay off.
  *  TWIN: web `lib/archiveImport.ts` ↔ iOS `Screens/DataExportScreen.swift` `importLeftOut`. */
 internal fun importLeftOut(counts: Map<String, Int>): String? {
     val dates = counts["life_dates_skipped"] ?: 0
@@ -1402,8 +1402,8 @@ internal fun importLeftOut(counts: Map<String, Int>): String? {
     val sentences = buildList {
         if (parts.isNotEmpty()) add("Left out ${parts.joinToString(" and ")}.")
         if (zones > 0) add(
-            if (zones == 1) "1 medication or supplement schedule lost its time zone. Check its reminder times."
-            else "$zones medication or supplement schedules lost their time zone. Check their reminder times.",
+            if (zones == 1) "1 medication or supplement schedule had an unknown time zone. Check its reminder times."
+            else "$zones medication or supplement schedules had an unknown time zone. Check their reminder times.",
         )
         if (unreadable > 0) add(
             if (unreadable == 1) "1 medication or supplement schedule couldn't be read. Set its times and reminders again."

@@ -1,7 +1,7 @@
 /**
  * What an archive import changed, or null when nothing was: impossible dates (a future birth, a
  * death before birth) and relationships that contradict the family tree are left out, a schedule
- * can lose its time zone or be unreadable, and a copy's duplicate reminders stay off.
+ * can have an unknown time zone or be unreadable, and a copy's duplicate reminders stay off.
  * TWIN: Android `ui/Screens.kt` ↔ iOS `Screens/DataExportScreen.swift` `importLeftOut`.
  */
 export function importLeftOut(counts: Record<string, number>): string | null {
@@ -22,8 +22,8 @@ export function importLeftOut(counts: Record<string, number>): string | null {
   if (zones > 0)
     sentences.push(
       zones === 1
-        ? "1 medication or supplement schedule lost its time zone. Check its reminder times."
-        : `${zones} medication or supplement schedules lost their time zone. Check their reminder times.`,
+        ? "1 medication or supplement schedule had an unknown time zone. Check its reminder times."
+        : `${zones} medication or supplement schedules had an unknown time zone. Check their reminder times.`,
     );
   if (unreadable > 0)
     sentences.push(

@@ -134,7 +134,12 @@ from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
-from app.services.dose_schedule import archived_schedule, derived_frequency, effective_schedule
+from app.services.dose_schedule import (
+    archived_schedule,
+    derived_frequency,
+    effective_schedule,
+    reminder_event_specs,
+)
 from app.services.feature_flags import (
     PolicyAction,
     PolicyActor,
@@ -186,6 +191,7 @@ from app.services.supplement import (
     _current_span,
     _is_clock_time,
     _reminder_start,
+    _with_reminder_zone,
     decrypt_payload,
     normalize_regimen_name,
     set_reminders,
@@ -3527,16 +3533,19 @@ _SCHEDULE_LOSS_COUNTS = {
 }
 
 
-def _reminder_key(supp: Supplement, schedule: DoseSchedule, name: str) -> tuple[Any, ...]:
+def _reminder_key(
+    supp: Supplement, schedule: DoseSchedule, name: str, today: datetime.date
+) -> tuple[Any, ...]:
     """Two of one person's items with the same key nudge at the same moments, for the same
     thing, until the same day, with the same privacy."""
     return (
         supp.kind,
         normalize_regimen_name(name),
         bool(supp.exclude_from_processing),
-        supp.started_on,
         supp.ended_on if supp.is_course else None,
-        schedule.model_dump_json(),
+        schedule.tz,
+        # What fires from here on: an anchor or start day that changes nothing doesn't count.
+        *reminder_event_specs(schedule, _reminder_start(schedule, supp.started_on, today)),
     )
 
 
@@ -3546,6 +3555,7 @@ async def _existing_reminders(
     family_id: uuid.UUID,
     members: list[dict[str, Any]],
     id_map: dict[str, uuid.UUID],
+    today: datetime.date,
 ) -> dict[str, set[tuple[Any, ...]]]:
     """Archived person id -> the reminders that person already gets in this family. An import
     always adds a new copy of each person, so without this every nudge would come twice. The
@@ -3554,7 +3564,9 @@ async def _existing_reminders(
     created = set(id_map.values())
     people: dict[uuid.UUID, list[str]] = {}
     for person in await session.scalars(
-        select(FamilyMember).where(FamilyMember.family_id == family_id)
+        select(FamilyMember).where(
+            FamilyMember.family_id == family_id, FamilyMember.erasure_requested_at.is_(None)
+        )
     ):
         if person.id in created:
             continue
@@ -3577,6 +3589,7 @@ async def _existing_reminders(
         CalendarEvent.family_id == family_id,
         CalendarEvent.supplement_id.is_not(None),
         CalendarEvent.status == EventStatus.scheduled,
+        CalendarEvent.reminder_days_before == 0,  # as the import arms its own
     )
     for supp in await session.scalars(
         select(Supplement).where(
@@ -3595,7 +3608,7 @@ async def _existing_reminders(
             if cipher._dk_private is None:
                 continue  # a locked private item can't be compared, so both keep reminding
             raise
-        key = _reminder_key(supp, schedule, payload.get("name", ""))
+        key = _reminder_key(supp, schedule, payload.get("name", ""), today)
         for archived_id in people[supp.member_id]:
             out.setdefault(archived_id, set()).add(key)
     return out
@@ -4432,11 +4445,14 @@ async def apply_portable_import(
         # events aren't exported; the supplements + intakes are what carry the history, and
         # the reminders are re-created from each schedule once the rows exist (below).
         today = datetime.date.today()
+        account_zone = (await principal_zone(session, principal)).key
         # A move-out's copy replaces the original, so it keeps every reminder.
         reminded = (
             {}
             if relocation
-            else await _existing_reminders(session, cipher, target_family_id, members, id_map)
+            else await _existing_reminders(
+                session, cipher, target_family_id, members, id_map, today
+            )
         )
         rearm: list[tuple[Supplement, DoseSchedule, str]] = []
         # (item, its ledger, the export snapshot's on-hand quantity, its unit) for the supply
@@ -4486,11 +4502,15 @@ async def apply_portable_import(
             )
             if lost is not None:
                 counts[_SCHEDULE_LOSS_COUNTS[lost]] += 1
+            if lost == "zone_dropped":
+                # Without a zone its reminders would all come at the start of the UTC day.
+                schedule = _with_reminder_zone(schedule, account_zone)
             name = sup.get("name", "Supplement")
             if (
                 supplement.active
                 and schedule.remind
-                and _reminder_key(supplement, schedule, name) in reminded.get(sup["member_id"], ())
+                and _reminder_key(supplement, schedule, name, today)
+                in reminded.get(sup["member_id"], ())
             ):
                 schedule = schedule.model_copy(update={"remind": False})
                 counts["duplicate_reminders_off"] += 1
