@@ -1093,9 +1093,7 @@ describe("Keep private while the family's default loads", () => {
     await waitFor(() => expect(add().disabled).toBe(false));
 
     // A later read (a reconnect) answers "not private": the person has already seen it on.
-    state.unitUsage.mockResolvedValue({ default_private: false });
-    await act(async () => { await client.refetchQueries({ queryKey: ["usage", "family-1"] }); });
-    expect(client.getQueryData(["usage", "family-1"])).toEqual({ default_private: false });
+    await act(async () => { client.setQueryData(["usage", "family-1"], { default_private: false }); });
     expect(isOn()).toBe(true);
     expect(toggle().disabled).toBe(false);
     // The person can still turn it off.

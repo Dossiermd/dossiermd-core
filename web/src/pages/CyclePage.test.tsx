@@ -139,6 +139,7 @@ describe("CyclePage account reminder clocks", () => {
 // DECIMAL_FORM_CASE D21.bbt
 it.each([["c", "36,2", 36.2], ["f", "97,2", (97.2 - 32) * 5 / 9]] as const)("BBT %s commaAndDotReachTheRealSave and malformedNonblankBlocksTheRealSave", async (unit, raw, expected) => {
   setUserTempUnit(unit);
+  vi.mocked(api.unitUsage).mockResolvedValue({} as never);
   const save = vi.spyOn(api, "logCycle").mockResolvedValue({} as never);
   const client = new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();

@@ -443,6 +443,30 @@ describe("Keep private while the family's default loads", () => {
     expect(await sentPrivacy(dialog)).toBe(true);
   });
 
+  it("a cancelled shared read never passes off the old cached answer as new", async () => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    const qc = newClient();
+    qc.setQueryData(["usage", "family-1"], { default_private: false });
+    open(qc);
+    await settle();
+    // Settings does this before it saves a family preference.
+    await act(async () => { await qc.cancelQueries({ queryKey: ["usage", "family-1"] }); });
+    expect([isOn(), uploadButton().disabled]).toEqual([true, true]);
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    expect(isOn()).toBe(true);
+  });
+
+  it("turns on when the family turns the setting on while the form is open", async () => {
+    const qc = newClient();
+    open(qc);
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    expect(isOn()).toBe(false);
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    await waitFor(() => expect(isOn()).toBe(true));
+  });
+
   it("leaves an untouched off to the server", async () => {
     const dialog = open();
     await waitFor(() => expect(uploadButton().disabled).toBe(false));
