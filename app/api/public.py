@@ -332,6 +332,8 @@ async def intake_meta_action(session: AsyncSession, redis: Any, link: IntakeLink
         link.family_id,
         link.member_id,
         detail="This link has expired or is unavailable.",
+        # Nobody here holds a device-keyed family's key: its sealed name reads "this person".
+        named=False,
     )
     if family is None:
         raise link_unavailable()

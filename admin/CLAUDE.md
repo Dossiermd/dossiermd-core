@@ -8,9 +8,8 @@ web/Android/iOS apps, and the patient parity rule does not apply here — admin 
 is "the console stays in sync with the admin API". Backend realm + endpoint detail:
 `app/CLAUDE.md` → "Architecture: admin console & feature flags".
 
-- `src/lib/api.gen.ts` is the same generated contract as web — refresh it after ANY
-  backend model/endpoint change (`cp web/src/lib/api.gen.ts admin/src/lib/api.gen.ts`,
-  or `npm run gen:api` in `admin/`), per the root CLAUDE.md codegen rule.
+- Server types come from `src/lib/schema.ts`, which reads the web app's generated
+  `web/src/lib/api.gen.ts` (types only, so nothing of the web app is bundled).
 - Pages: Feature flags (CRUD + allow/deny targeting; `integration_*` keys are filtered
   out — the Integrations page is their one home), Integrations, Data sources
   (food/code/DSLD ingestion + AI-assistant settings), Email in (counts, times and fixed codes only,

@@ -3973,9 +3973,8 @@ you change one of those defaults, change the migration in the same unit of work.
     ↔ Android `HIDEABLE_FEATURES` in `ui/AppRoot.kt` — keys must match the nav `flag` keys; keep them
     in sync when adding a gateable page.
 - **Admin surface**: the `admin/` app's Feature flags page (CRUD + a targeting
-  editor for allow/deny users/families/countries). `admin/src/lib/api.gen.ts` is the
-  same generated contract as web (`Schemas[...]`); regenerate it alongside the web
-  one after any backend change.
+  editor for allow/deny users/families/countries). Its server types
+  (`Schemas[...]`) are the web app's generated file, `web/src/lib/api.gen.ts`.
 
 When you add a new gateable feature: add its key to `KNOWN_FLAGS`, gate the nav +
 route on **both** clients, and (optionally) `require_flag` the backend endpoint.
