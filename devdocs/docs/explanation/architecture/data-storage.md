@@ -214,8 +214,8 @@ flowchart LR
 ```
 
 - **`measurements`** holds one row per reading. Who, which metric, the unit, the source and the
-  timestamp are Tier 0; the value and notes are ciphertext. Canonical values in a standard unit
-  are stored beside the original ([ADR-0045](/adr/0045-canonical-measurement-values)).
+  timestamp are Tier 0; the value and notes are ciphertext. Values in a standard unit are
+  derived when a reading is read ([ADR-0077](/adr/0077-canonical-values-are-derived-on-read)).
 - **`measurement_chunks`** packs a closed UTC day of one device series into one compressed,
   encrypted row. Chunks are primary data: after packing, the raw rows are deleted. Compaction is
   controlled by `DM_MEASUREMENT_COMPACTION` (`off`, `shadow` or `on`) and is off by default

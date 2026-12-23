@@ -30,6 +30,7 @@ from app.services.measurement_import import (
     stage_import,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 
 
 def test_shared_normaliser_keeps_file_import_unit_and_plausibility_behavior():
@@ -691,18 +692,8 @@ async def test_staged_csv_retains_trimmed_provenance_through_commit(client):
         ) as cipher:
             assert result.created == 1
             row = await session.scalar(select(Measurement).where(Measurement.family_id == family))
-            assert (
-                row.unit == "lb"
-                and row.original_unit == "lbs"
-                and row.canonical_status == "ready"
-                and row.canonical_version == 1
-            )
-            pair = json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            )
+            assert row.unit == "lb" and row.original_unit == "lbs"
+            pair = derived_pair(cipher, row)
             assert pair == {"value": pytest.approx(45.359237), "value2": None}
 
 

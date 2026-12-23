@@ -13,6 +13,7 @@ from app.security.principal import Principal
 from app.services.connector_ingest import ensure_pull_source, persist_pulled_samples
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.measurement_helpers import derived_pair
 from tests.quota_cases import legacy_create_unit
 from tests.test_oauth_sync import _auth, _creator_user_id, _make_integration, _register
 
@@ -203,7 +204,6 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
         ("steps", 9034, "count"),
         ("resting_heart_rate", 58, "count/min"),
     }
-    import json
 
     from app.security.boundary import open_family_cipher
 
@@ -214,13 +214,7 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
             ):
-                assert row.canonical_status == "ready" and row.canonical_version == 1
-                cv = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                cv = derived_pair(cipher, row)
                 assert cv["value"] == (9034 if row.metric_type == MetricType.steps else 58)
 
 

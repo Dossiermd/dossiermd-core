@@ -44,11 +44,11 @@ COST = {
     "supplements": (9, 20, 32614),
     "lab panels": (9, 80, 6494),
     "audit log": (5, 0, 1207),
-    "latest readings": (26, 8, 3439),
+    "latest readings": (26, 4, 3007),
     "daily readings": (16, 266, 39067),
-    "this fortnight's summary": (20, 3192, 534959),
-    "last fortnight's summary": (20, 3192, 535066),
-    "one person's readings": (12, 2688, 384084),
+    "this fortnight's summary": (20, 1596, 362590),
+    "last fortnight's summary": (20, 1596, 362699),
+    "one person's readings": (12, 1344, 238932),
 }
 
 APP = str(Path(app.__file__).parent)

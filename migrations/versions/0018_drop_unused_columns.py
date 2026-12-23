@@ -8,7 +8,7 @@ returns. The exercise search reads the whole catalogue, so its trigram index ans
 from its own catalogue, so this also works on an image that no longer ships pgvector.
 
 Revision ID: 0018_drop_unused_columns
-Revises: 0015_mcp_grant_per_sign_in
+Revises: 0016_one_stored_reading_value
 Create Date: 2026-12-22
 """
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0018_drop_unused_columns"
-down_revision = "0015_mcp_grant_per_sign_in"
+down_revision = "0016_one_stored_reading_value"
 branch_labels = None
 depends_on = None
 
