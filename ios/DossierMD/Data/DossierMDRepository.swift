@@ -2302,7 +2302,7 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
-    /// nothing deleted, unless they can still never be opened. TWIN: Android DossierMDRepository.discardJournalDraft.
+    /// nothing deleted, when they open or may open later. TWIN: Android DossierMDRepository.discardJournalDraft.
     func discardJournalDraft(_ userId: String, _ familyId: String, _ memberId: String, _ day: String) async -> Bool {
         guard let vault else { return false }
         let publication = withSweepState { vaultPublication }
@@ -2313,6 +2313,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 publication.publish {
                     guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId else { return }
                     switch vault.open(userId, familyId, dataset) {
+                    case .absent: gone = true; return
                     case .cannotOpen(damaged: true): break
                     case .opened(let json):
                         guard let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)), draft.neverOpens(userId, day) else { return }

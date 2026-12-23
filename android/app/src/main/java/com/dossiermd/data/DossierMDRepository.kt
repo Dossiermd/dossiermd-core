@@ -1806,7 +1806,7 @@ class DossierMDRepository(
     }.getOrNull()
 
     /** Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
-     *  nothing deleted, unless they can still never be opened. TWIN: iOS DossierMDRepository.discardJournalDraft. */
+     *  nothing deleted, when they open or may open later. TWIN: iOS DossierMDRepository.discardJournalDraft. */
     internal suspend fun discardJournalDraft(userId: String, familyId: String, memberId: String, day: String): Boolean {
         val v = vault ?: return false
         val publication = synchronized(vaultSweepLock) { vaultPublication }
@@ -1816,12 +1816,12 @@ class DossierMDRepository(
             publication.publish {
                 if (v.activeScope() != (userId to familyId)) return@publish
                 val damaged = when (val found = v.open(userId, familyId, dataset)) {
-                    com.dossiermd.data.offline.SavedFile.Absent -> false
+                    com.dossiermd.data.offline.SavedFile.Absent -> { gone = true; return@publish }
                     is com.dossiermd.data.offline.SavedFile.CannotOpen -> found.damaged
                     is com.dossiermd.data.offline.SavedFile.Opened -> storedJournalDraft(found.json)?.neverOpens(userId, day) == true
                 }
                 if (!damaged) return@publish
-                v.remove(userId, familyId, dataset)
+                runCatching { v.remove(userId, familyId, dataset) } // the file goes first; what counts is whether it is gone
                 gone = !v.hasSnapshot(userId, familyId, dataset)
             }
             gone
