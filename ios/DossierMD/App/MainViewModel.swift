@@ -2462,7 +2462,6 @@ final class MainViewModel: ObservableObject {
         stopRecovery()
         cancelTwofa()
         repo.tokens.clear()
-        repo.wipeOfflineVault()
         ApiEnvironment.store(env, customBaseUrl: customBaseUrl)
         apiEnv = ApiEnvironment.current()
         ownServerHost = ApiEnvironment.ownServerHost()
