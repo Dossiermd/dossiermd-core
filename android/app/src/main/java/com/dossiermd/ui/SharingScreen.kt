@@ -154,7 +154,7 @@ fun SharingScreen(
     val familyId = session.activeFamilyId
     val manageable = canManage(session)
     val callbacks = SharingCallbacks(onOpenPerson, onOpenHelp, onOpenSecurity, vm)
-    key(repo, repo.tokens.refreshOwner()?.generation, session.me.id, familyId, session.role, manageable) {
+    key(repo, sessionGeneration(repo), session.me.id, familyId, session.role, manageable) {
         SharingAuthorizationOwner(repo, session, manageable, onBack, callbacks)
     }
 }

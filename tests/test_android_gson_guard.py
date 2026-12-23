@@ -1,4 +1,4 @@
-"""Guard `scripts/check_kotlin_sources.py` check 5: shipped Kotlin uses the app's one Gson."""
+"""Guard `scripts/check_kotlin_sources.py` check 6: shipped Kotlin uses the app's one Gson."""
 
 from __future__ import annotations
 

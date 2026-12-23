@@ -38,11 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.browser_sessions import browser_logout, browser_refresh, patient_refresh_guard
 from app.api.erasure_errors import shared_choice_http_error
-from app.api.legacy_capabilities import (
-    RETIRED_RESPONSES,
-    legacy_link_retired_error,
-    reject_legacy_body_authority,
-)
+from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired_error
 from app.audit.log import audit_subject_key, record_audit
 from app.config import get_settings
 from app.db import get_session
@@ -1773,8 +1769,7 @@ CapabilityHandle = Annotated[
 
 
 async def invitation_offer_input(redis: Any, *, handle: str | None) -> caps.OfferReference | None:
-    """The offer authority: an opened OFFER handle (the raw body token is retired, and
-    ``reject_legacy_body_authority`` refuses it before this runs). An unavailable handle is None."""
+    """The offer authority: an opened OFFER handle. An unavailable handle is None."""
     if handle is None:
         raise HTTPException(422, _INVITATION_REQUIRED)
     try:
@@ -1882,8 +1877,7 @@ async def _start_invite_registration(
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description=_INVITE_SENT,
-    responses={**_INVITE_PASSWORD_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=_INVITE_PASSWORD_RESPONSES,
 )
 async def register_and_accept(
     req: RegisterAndAcceptRequest,
@@ -1902,8 +1896,7 @@ async def register_and_accept(
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description=_INVITE_SENT,
-    responses={**_INVITE_PASSWORD_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=_INVITE_PASSWORD_RESPONSES,
 )
 async def register_and_graduate(
     req: RegisterAndGraduateRequest,
@@ -1921,7 +1914,7 @@ async def register_and_graduate(
 @dataclass(frozen=True)
 class InviteProofInput:
     """One inbox proof: a body code, or the link hash of an internally resolved proof handle.
-    Never a caller-supplied hash (the raw body link proof is retired)."""
+    Never a caller-supplied hash."""
 
     challenge_id: uuid.UUID
     code: str | None = field(default=None, repr=False)
@@ -1952,8 +1945,7 @@ async def invitation_proof_inputs(
 ) -> tuple[caps.OfferReference, InviteProofInput | None]:
     """Completion inputs. An offer handle keeps the body's challenge and its emailed code; a
     proof handle supplies both, so the body must not add a code and a ``challenge_id`` hint
-    must match. None means no proof was sent (a 409). The raw body offer
-    and link proof are retired (refused by ``reject_legacy_body_authority``)."""
+    must match. None means no proof was sent (a 409)."""
     if handle is None:
         raise HTTPException(422, _INVITATION_REQUIRED)
     try:
@@ -2227,9 +2219,8 @@ async def _invitation_kdf[T](
             code: {**SESSION_ERROR_RESPONSES.get(code, SESSION_ERROR_RESPONSES[400]), **declaration}
             for code, declaration in _INVITE_PASSWORD_RESPONSES.items()
         },
-        **RETIRED_RESPONSES,
     },
-    dependencies=[Depends(reject_legacy_body_authority), Depends(patient_issuer_guard)],
+    dependencies=[Depends(patient_issuer_guard)],
     response_description="Invitation completed after inbox proof",
 )
 async def verify_invitation(
@@ -2686,8 +2677,7 @@ async def signin_owner_context(
 @router.post(
     "/signin-link/exchange",
     response_model=AttemptGrantOut,
-    responses={400: {"description": "Sign-in proof unavailable."}, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses={400: {"description": "Sign-in proof unavailable."}},
 )
 async def signin_link_exchange(
     req: SigninLinkExchangeRequest,
@@ -3296,6 +3286,7 @@ async def _enforced_factor_replacement(
     *,
     kind: Literal["twofa_enable", "twofa_disable", "twofa_recovery_reissue"],
     apply: Callable[[User], list[str] | None],
+    change_id: str | None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, list[str] | None, uuid.UUID | None]:
     """Enforce factor change: KMS/password/factor checks ran before any lock. Then this
     tab's context → the account; recheck the caller's session and spend the factor proof
@@ -3313,6 +3304,9 @@ async def _enforced_factor_replacement(
             session, current.user_id, token_version=current.token_version
         )
         await recheck_current_session(session, current)
+        await core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=change_id
+        )
         link_epoch = auth_links.auth_credential_epoch(user)
         await recheck_owner_session(session, current, proof)
         now = datetime.now(UTC)
@@ -3343,7 +3337,14 @@ async def _enforced_factor_replacement(
             else None
         )
         out, _ = await _issue_session(
-            session, request, response, user=user, context=context, device=device
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=change_id,
         )
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
     await _deliver_factor_notice(session, redis, notice_id)
@@ -3415,6 +3416,7 @@ async def twofa_enable(
             proof,
             kind="twofa_enable" if initial else "twofa_recovery_reissue",
             apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response,
@@ -3559,7 +3561,15 @@ async def twofa_disable(
 
     if _enforced():
         out, _, _ = await _enforced_factor_replacement(
-            session, redis, request, response, current, proof, kind="twofa_disable", apply=apply
+            session,
+            redis,
+            request,
+            response,
+            current,
+            proof,
+            kind="twofa_disable",
+            apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response, TwoFADisableResponse(session=out), status_code=status.HTTP_200_OK

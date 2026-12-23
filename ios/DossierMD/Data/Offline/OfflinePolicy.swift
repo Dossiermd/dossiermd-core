@@ -4,6 +4,10 @@ import Foundation
 /// An ordinary URLError (including failed refresh after a 401) cannot establish non-dispatch.
 struct KnownOfflineError: Error {}
 
+/// DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
+/// Still "unreachable" to `OfflinePolicy.isTransportFailure`. TWIN: Android `SavedCopyUnreadableException`.
+struct SavedCopyUnreadableError: Error {}
+
 /// Thrown by `ApiService` in place of DossierMD's JSON 426 `client_upgrade_required` (exactly
 /// `isClientUpgradeRequired`; any other 426 stays an ordinary `ApiError`). It counts as a transport
 /// failure on purpose, so every caller treats the request as "could not ask"
@@ -141,7 +145,7 @@ enum OfflinePolicy {
     /// Also ``ClientUpgradeRequiredError`` (ADR-0062): DossierMD's 426 `client_upgrade_required`
     /// is about this build, never about the request, so it reads as "could not ask".
     static func isTransportFailure(_ error: Error?) -> Bool {
-        if error is KnownOfflineError || error is ClientUpgradeRequiredError { return true }
+        if error is KnownOfflineError || error is ClientUpgradeRequiredError || error is SavedCopyUnreadableError { return true }
         guard let url = error as? URLError else { return false }
         return url.code != .cancelled
     }

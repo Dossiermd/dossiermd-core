@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeout
 @Composable
 internal fun rememberSigninCodeState(repo: DossierMDRepository, scopeKey: Any? = null): SigninCodeState {
     val boundary by repo.tokens.sessionBoundary.collectAsState()
-    val state = remember(repo, scopeKey, boundary) { SigninCodeState(repo.tokens::sessionOwnerGeneration) }
+    val state = remember(repo, scopeKey, boundary) { SigninCodeState(repo.tokens::sessionOwnerGeneration, login = { repo.tokens.formEpoch.value }) }
     DisposableEffect(state) { onDispose { state.clear() } }
     return state
 }

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 import secrets
@@ -309,16 +310,13 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
             _BlindName("custom_metric", "custom_metric", "custom_metric_ciphertext", bytes.decode),
         ),
     ),
-    # A staged import preview and its raw-value-bearing parser messages. Both AAD-bound to
+    # A staged import preview, AAD-bound to
     # `import_run:<id>` (ImportRun.aad_context), so rotation is a plain decrypt-old/
     # encrypt-new. A completed run's staged payload is b"" and is skipped by the
     # `if not blob: continue` guard in _reencrypt_model.
     EncryptedModel(
         ImportRun,
-        (
-            _Field("staged_ciphertext", "import_run"),
-            _Field("errors_ciphertext", "import_run"),
-        ),
+        (_Field("staged_ciphertext", "import_run"),),
     ),
     EncryptedModel(SocialHistory, (_Field("payload_ciphertext", "social_history"),)),
     EncryptedModel(JournalEntry, (_Field("payload_ciphertext", "journal_entry"),)),
@@ -517,7 +515,7 @@ def encrypted_models() -> tuple[EncryptedModel, ...]:
 
 async def _existing_tables(session: AsyncSession) -> set[str]:
     """Table names present in the connected DB — so rotation skips a model whose table
-    isn't there (a test harness without pgvector, or a not-yet-migrated rollup table)
+    isn't there (a test harness, or a not-yet-migrated rollup table)
     instead of poisoning the transaction with a 'no such table' error."""
 
     def _names(sync_session: Any) -> set[str]:
@@ -812,7 +810,7 @@ async def _rewrap_shared_ceks(
 async def _drop_rag_chunks(session: AsyncSession, family_id: uuid.UUID, existing: set[str]) -> int:
     """Delete the family's RAG vector rows (derived cache, encrypted under the OLD DEK).
     They would otherwise fail to decrypt under the new key; a ``reindex`` rebuilds them.
-    No-op where the pgvector tables aren't present (e.g. the SQLite test harness)."""
+    No-op where the chunk tables aren't present (e.g. the SQLite test harness)."""
     dropped = 0
     for model in (RecordChunk, DocumentChunk):
         if model.__tablename__ in existing:
@@ -919,7 +917,7 @@ async def rotate_family_dek(
             ) as old_cipher:
                 for spec in ENCRYPTED_MODELS:
                     if spec.model.__tablename__ not in existing:
-                        continue  # unmigrated table / no pgvector
+                        continue  # unmigrated table
                     fields_reencrypted += await _reencrypt_model(
                         session,
                         spec,
@@ -1090,7 +1088,7 @@ def _new_key_signer(sign_pub: bytes) -> Callable[[bytes, bytes, str], None]:
         try:
             key.verify(signature, message)
         except InvalidSignature as exc:
-            raise ValueError(f"invalid {what}") from exc
+            raise KeyChangeRefused("invalid", f"invalid {what}") from exc
 
     return check
 
@@ -1261,6 +1259,84 @@ async def _end_old_key_copies(
     )
 
 
+class KeyChangeRefused(ValueError):
+    """What the device sent does not fit the family as it is now. ``code`` is a fixed word."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+async def check_tno_key_change(
+    session: AsyncSession,
+    key_row: FamilyKey,
+    *,
+    new_keys: VaultKeyBundle,
+    new_pub_vault_sig: bytes,
+    new_pub_vault_private_sig: bytes,
+    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes, bytes]],
+    recovery_wrapped: bytes,
+    actor_id: uuid.UUID,
+    recovery_escrow: bytes | None = None,
+) -> tuple[bytes, bytes]:
+    """Refuse a key change that does not fit the family as it is now, else return the two new
+    vault public keys. The caller holds the family lock and has read ``key_row`` under it."""
+    family_id = key_row.family_id
+    if (
+        new_keys.dk_private is None
+        or new_keys.priv_vault_seed is None
+        or new_keys.priv_vault_private_seed is None
+    ):
+        raise KeyChangeRefused("invalid", "new_keys must hold the full key bundle")
+    if new_keys.family_id != family_id:
+        raise KeyChangeRefused("invalid", "new_keys belong to another family")
+    if len(recovery_wrapped) != _RECOVERY_WRAP_LEN:
+        raise KeyChangeRefused("invalid", "recovery_wrapped must be a v4 recovery wrap")
+    if recovery_escrow is not None and key_row.strict_tno:
+        raise KeyChangeRefused("invalid", "a family in strict mode keeps no 72-hour recovery copy")
+    new_epoch = key_row.key_epoch + 1
+    if new_keys.key_epoch != new_epoch:
+        raise KeyChangeRefused("keys_changed", f"new_keys must be for key epoch {new_epoch}")
+
+    new_pubs: list[bytes] = []
+    for seed in (new_keys.priv_vault_seed, new_keys.priv_vault_private_seed):
+        pair = xwing_keygen_derand(bytes(seed))
+        new_pubs.append(pair.public_key)
+        pair.zeroize()
+    new_pub_vault, new_pub_vault_private = new_pubs
+
+    sign_pub = await session.scalar(select(User.pub_user_sign).where(User.id == actor_id))
+    if not sign_pub:
+        raise KeyChangeRefused("invalid", "the actor has no signing key")
+    check = _new_key_signer(bytes(sign_pub))
+    pv_prefix = f"dm-pv-sig-v3|{family_id}|{new_epoch}|".encode("ascii")
+    check(new_pub_vault_sig, pv_prefix + b"1|" + new_pub_vault, "new_pub_vault_sig")
+    check(
+        new_pub_vault_private_sig,
+        pv_prefix + b"2|" + new_pub_vault_private,
+        "new_pub_vault_private_sig",
+    )
+    if set(member_wraps) != await _key_holders(session, family_id, key_row.key_epoch):
+        raise KeyChangeRefused(
+            "members_changed",
+            "member_wraps must cover exactly the members who hold the family's keys",
+        )
+    # A member who reset their password since has a new key: a copy sealed to the old one would
+    # lock them out.
+    kems = await session.execute(
+        select(User.id, User.pub_user_kem).where(User.id.in_(member_wraps))
+    )
+    for user_id, kem in kems:
+        if member_wraps[user_id][0] != hashlib.sha256(kem).digest():
+            raise KeyChangeRefused("members_changed", "a member's public key has changed")
+    for user_id, (_, wrapped_vk, signature) in member_wraps.items():
+        if len(wrapped_vk) != _MEMBER_WRAP_LEN:
+            raise KeyChangeRefused("invalid", "member_wraps holds a malformed key copy")
+        aad = f"fmk:v3:{family_id}:{user_id}:{new_epoch}".encode("ascii")
+        check(signature, b"dm-fmk-sig-v3|" + aad + b"|" + wrapped_vk, "member key signature")
+    return new_pub_vault, new_pub_vault_private
+
+
 async def rotate_tno_family_keys(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -1268,7 +1344,7 @@ async def rotate_tno_family_keys(
     new_keys: VaultKeyBundle,
     new_pub_vault_sig: bytes,
     new_pub_vault_private_sig: bytes,
-    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes]],
+    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes, bytes]],
     recovery_wrapped: bytes,
     actor_id: uuid.UUID,
     recovery_escrow: bytes | None = None,
@@ -1285,30 +1361,14 @@ async def rotate_tno_family_keys(
     family keys, an older copy of the database and the file store itself could still open it.
 
     ``member_wraps`` maps each member who can open the family's keys now, and nobody else, to
-    ``(wrapped bundle, signature)``. ``recovery_wrapped`` is the new recovery phrase's wrap;
-    ``recovery_escrow`` the new 72-hour copy, without which the family has none.
+    ``(SHA-256 of the public key it is sealed to, wrapped bundle, signature)``.
+    ``recovery_wrapped`` is the new recovery phrase's wrap; ``recovery_escrow`` the new 72-hour
+    copy, without which the family has none.
 
-    **Not wired yet**: no endpoint, CLI command or job calls this. The caller owns the
-    transaction, checks that the actor is an owner, and after commit calls
-    :func:`purge_rotation_blobs` and purges the family's recovery holds.
+    ``app/services/key_change.py`` is the one caller. It owns the transaction, checks that the
+    actor is an owner, and after the commit purges the family's recovery holds; the worker
+    deletes the files left under the old keys, or the ones written here if it does not commit.
     """
-    if (
-        new_keys.dk_private is None
-        or new_keys.priv_vault_seed is None
-        or new_keys.priv_vault_private_seed is None
-    ):
-        raise ValueError("new_keys must hold the full key bundle")
-    if new_keys.family_id != family_id:
-        raise ValueError("new_keys belong to another family")
-    if len(recovery_wrapped) != _RECOVERY_WRAP_LEN:
-        raise ValueError("recovery_wrapped must be a v4 recovery wrap")
-    new_pubs: list[bytes] = []
-    for seed in (new_keys.priv_vault_seed, new_keys.priv_vault_private_seed):
-        pair = xwing_keygen_derand(bytes(seed))
-        new_pubs.append(pair.public_key)
-        pair.zeroize()
-    new_pub_vault, new_pub_vault_private = new_pubs
-
     try:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
     except DBAPIError as exc:
@@ -1330,34 +1390,24 @@ async def rotate_tno_family_keys(
         raise LookupError(f"no encryption key provisioned for family {family_id}")
     if key_row.custody_mode != CUSTODY_TNO_V3:
         raise RuntimeError("rotate_tno_family_keys is only valid for tno_v3 families")
-    if recovery_escrow is not None and key_row.strict_tno:
-        raise ValueError("a family in strict mode keeps no 72-hour recovery copy")
+    new_pub_vault, new_pub_vault_private = await check_tno_key_change(
+        session,
+        key_row,
+        new_keys=new_keys,
+        new_pub_vault_sig=new_pub_vault_sig,
+        new_pub_vault_private_sig=new_pub_vault_private_sig,
+        member_wraps=member_wraps,
+        recovery_wrapped=recovery_wrapped,
+        actor_id=actor_id,
+        recovery_escrow=recovery_escrow,
+    )
+    # Checked above; the type is optional.
+    assert new_keys.dk_private is not None  # noqa: S101
 
     old_epoch = key_row.key_epoch
     new_epoch = old_epoch + 1
     old_version = key_row.key_version or 1
     new_version = old_version + 1
-    if new_keys.key_epoch != new_epoch:
-        raise ValueError(f"new_keys must be for key epoch {new_epoch}")
-
-    sign_pub = await session.scalar(select(User.pub_user_sign).where(User.id == actor_id))
-    if not sign_pub:
-        raise ValueError("the actor has no signing key")
-    check = _new_key_signer(bytes(sign_pub))
-    pv_prefix = f"dm-pv-sig-v3|{family_id}|{new_epoch}|".encode("ascii")
-    check(new_pub_vault_sig, pv_prefix + b"1|" + new_pub_vault, "new_pub_vault_sig")
-    check(
-        new_pub_vault_private_sig,
-        pv_prefix + b"2|" + new_pub_vault_private,
-        "new_pub_vault_private_sig",
-    )
-    if set(member_wraps) != await _key_holders(session, family_id, old_epoch):
-        raise ValueError("member_wraps must cover exactly the members who hold the family's keys")
-    for user_id, (wrapped_vk, signature) in member_wraps.items():
-        if len(wrapped_vk) != _MEMBER_WRAP_LEN:
-            raise ValueError("member_wraps holds a malformed key copy")
-        aad = f"fmk:v3:{family_id}:{user_id}:{new_epoch}".encode("ascii")
-        check(signature, b"dm-fmk-sig-v3|" + aad + b"|" + wrapped_vk, "member key signature")
 
     pv_mac = await compute_pub_vault_mac(
         family_id, key_epoch=new_epoch, slot=SLOT_STANDARD, pub_vault=new_pub_vault
@@ -1403,7 +1453,10 @@ async def rotate_tno_family_keys(
             if await session.scalar(
                 select(VaultBatch.id).where(VaultBatch.family_id == family_id).limit(1)
             ):
-                raise RuntimeError(f"family {family_id} has incoming entries that cannot be opened")
+                raise KeyChangeRefused(
+                    "entries_unreadable",
+                    f"family {family_id} has incoming entries that cannot be opened",
+                )
             tokens = _BlindTokens(old_cipher, new_cipher)
             for spec in ENCRYPTED_MODELS:
                 if spec.model.__tablename__ not in existing:
@@ -1438,7 +1491,7 @@ async def rotate_tno_family_keys(
                 signer_user_id=actor_id,
                 signature=signature,
             )
-            for user_id, (wrapped_vk, signature) in member_wraps.items()
+            for user_id, (_, wrapped_vk, signature) in member_wraps.items()
         )
 
         key_row.key_epoch = new_epoch
@@ -1459,6 +1512,7 @@ async def rotate_tno_family_keys(
         key_row.recovery_wrapped_dek = recovery_wrapped
         key_row.recovery_holder_user_id = actor_id
         key_row.recovery_phrase_disclosed = False
+        key_row.rotation_recommended_at = None
 
         await session.flush()
         invalidate_family_ciphers(session, family_id)
@@ -1493,9 +1547,8 @@ async def flag_active_tno_window_for_rotation(
     bundles, and 72h recovery-hsm escrow, and record a ``rotation_required`` audit row (the
     operator never holds ``dk_standard``).
 
-    Nothing acts on that audit row yet: ``rotate_tno_family_keys`` is not wired to any route or
-    command, so the family keeps its keys and devices that hold them keep working (tracked as
-    an issue).
+    The family keeps its keys, and devices that hold them keep working, until one of its owners
+    changes them (``app/services/key_change.py``): setting ``rotation_recommended_at`` offers it.
     """
     existing = await _existing_tables(session)
     rows = (
@@ -1548,7 +1601,9 @@ async def flag_active_tno_window_for_rotation(
                 )
             )
         await session.execute(
-            update(FamilyKey).where(FamilyKey.family_id == fid).values(recovery_hsm_wrapped=None)
+            update(FamilyKey)
+            .where(FamilyKey.family_id == fid)
+            .values(recovery_hsm_wrapped=None, rotation_recommended_at=now)
         )
         await record_audit(
             session,

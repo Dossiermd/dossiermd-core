@@ -102,6 +102,7 @@ apply(from = rootProject.file("licences/verify.gradle"))
 android {
     sourceSets.getByName("main").kotlin.directories.add("../licences/src/main/java")
     sourceSets.getByName("test").resources.srcDir("../../tests/fixtures")
+    sourceSets.getByName("test").kotlin.directories.add("../testShared/java")
     namespace = "com.dossiermd"
     compileSdk {
         version = release(37)
@@ -191,11 +192,7 @@ android {
                 // Goldens are pixel comparisons, so the JVM's default zone is an INPUT to them:
                 // every frame that renders a clock through `displayZone()`/`fmtTime` was otherwise
                 // recorded in whichever zone its author's machine happened to be in, and verified
-                // in CI's. A one-hour difference is 0.025-0.111% of a 412x900 frame, well under
-                // Roborazzi's 1% threshold, so the suite stayed green while the committed image
-                // showed the wrong time - and the committed set is already internally inconsistent
-                // (import-list-redesign-dark.png recorded on UTC, devices-list-redesign*.png on
-                // BST). Pin it so a golden means the same thing on every machine.
+                // in CI's. Pin it so a golden means the same thing on every machine.
                 // Offline Robolectric: the runtimes come from the root :robolectricJars task.
                 it.dependsOn(":robolectricJars")
                 it.systemProperty("robolectric.offline", "true")
@@ -398,9 +395,10 @@ tasks.named("preBuild") { dependsOn(returnDestinationFixture) }
 tasks.matching { it.name.contains("UnitTest") && it.name.contains("JavaRes") }
     .configureEach { dependsOn(returnDestinationFixture) }
 
-// Canonical TNO server-key pins (shared/tno-pins.json) embedded into APK assets and JVM unit-test resources.
+// Canonical TNO server-key pins (shared/tno-pins.json) and the page that opens a protected archive
+// (shared/dossiermd-unlock.html), embedded into APK assets and JVM unit-test resources.
 val tnoPinsFixture by tasks.registering(Sync::class) {
-    from(rootProject.file("../shared")) { include("tno-pins.json") }
+    from(rootProject.file("../shared")) { include("tno-pins.json", "dossiermd-unlock.html") }
     into(layout.buildDirectory.dir("generated/tno-pins"))
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tno-pins").get().asFile)

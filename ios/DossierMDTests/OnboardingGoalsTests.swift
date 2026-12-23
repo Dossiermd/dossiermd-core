@@ -25,7 +25,10 @@ final class OnboardingGoalsTests: XCTestCase {
             canManage: try XCTUnwrap(o["canManage"] as? Bool),
             soloMembers: try XCTUnwrap(o["soloMembers"] as? Bool),
             soloUsers: try XCTUnwrap(o["soloUsers"] as? Bool),
-            emailInEnabled: try XCTUnwrap(o["emailInEnabled"] as? Bool))
+            emailInEnabled: try XCTUnwrap(o["emailInEnabled"] as? Bool),
+            medicationsEnabled: try XCTUnwrap(o["medicationsEnabled"] as? Bool),
+            labsEnabled: try XCTUnwrap(o["labsEnabled"] as? Bool),
+            documentsEnabled: try XCTUnwrap(o["documentsEnabled"] as? Bool))
     }
 
     func testIdsCopyAndFollowUpTableMatchTheFixture() throws {

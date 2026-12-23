@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.DevLog
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
-import com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE
 import com.dossiermd.data.offline.QueueOpen
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.theme.Tone
@@ -222,6 +221,10 @@ object OfflineState {
         }
     }
 
+    /** Mounted screens read again at an unlock: they were still behind the lock, so what they show can
+     *  be hours old. It stays on screen until the answer lands, and offline until the return online. */
+    fun refreshAfterUnlock() { if (!offline) recoveryVersion++ }
+
     /**
      * The user asked again — let the reissued calls through the short-circuit.
      *
@@ -330,17 +333,26 @@ fun rememberQueuedWriteCount(queue: OfflineQueue?): QueuedWriteCount {
         // keeps the last known count (null if none), and the sign-out confirms either way.
         val opened = readQueueOrKeep<QueueOpen?>(queue, current = null, default = QueueOpen.Empty) { it.open() }
         value = when (opened) {
-            is QueueOpen.Entries -> QueuedWriteCount(read = true, count = opened.entries.size)
-            QueueOpen.Empty -> QueuedWriteCount(read = true, count = 0)
-            QueueOpen.CannotOpen -> QueuedWriteCount(read = true, count = value.count, cannotOpen = true)
+            // An entry this build cannot read has not been sent either, and a sign-out deletes it.
+            is QueueOpen.Entries -> QueuedWriteCount(read = true, count = opened.entries.size + opened.unreadable.size)
+            QueueOpen.Empty, QueueOpen.KeyDamaged -> QueuedWriteCount(read = true, count = 0)
+            is QueueOpen.CannotOpen -> QueuedWriteCount(read = true, count = value.count, cannotOpen = true)
             null -> QueuedWriteCount(read = true, count = value.count)
         }
     }
     return count
 }
 
-/** The offline banner's view of the queue: rows that WILL send, and rows the server refused. */
-data class QueuedWrites(val waiting: Int = 0, val needsReview: Int = 0, val locallyParked: Int = 0, val cannotOpen: Boolean = false)
+/** The offline banner's view of the queue: rows that WILL send, and rows the server refused; for
+ *  [UnreadableQueueNotice], the rows this build cannot read and what can be discarded. */
+data class QueuedWrites(
+    val waiting: Int = 0,
+    val needsReview: Int = 0,
+    val locallyParked: Int = 0,
+    val cannotOpen: Boolean = false,
+    val unreadable: List<com.dossiermd.data.offline.UnreadableEntry> = emptyList(),
+    val damage: com.dossiermd.data.offline.QueueDamage? = null,
+)
 
 /** Split by [OfflineQueue.PendingWrite.willReplay] — the queue's own rule, never re-derived here. */
 internal fun queuedWrites(entries: List<OfflineQueue.PendingWrite>): QueuedWrites {
@@ -365,9 +377,13 @@ fun rememberQueuedWrites(queue: OfflineQueue?): QueuedWrites {
     val writes by produceState(QueuedWrites(), queue, revision) {
         value = readQueueOrKeep(queue, current = value, default = QueuedWrites()) {
             when (val opened = it.open()) {
-                is QueueOpen.Entries -> queuedWrites(opened.entries)
+                is QueueOpen.Entries -> queuedWrites(opened.entries).copy(
+                    unreadable = opened.unreadable,
+                    damage = if (opened.unreadable.isEmpty()) null else com.dossiermd.data.offline.QueueDamage.ENTRIES,
+                )
                 QueueOpen.Empty -> QueuedWrites()
-                QueueOpen.CannotOpen -> QueuedWrites(cannotOpen = true)
+                QueueOpen.KeyDamaged -> QueuedWrites(damage = com.dossiermd.data.offline.QueueDamage.KEY_ONLY)
+                is QueueOpen.CannotOpen -> QueuedWrites(cannotOpen = true, damage = opened.damage)
             }
         }
     }
@@ -390,13 +406,13 @@ fun ShellOfflineBanner(queue: OfflineQueue?, retrying: Boolean, onRetry: () -> U
     }
     val writes = rememberQueuedWrites(queue)
     OfflineBanner(
-        queueCannotOpen = writes.cannotOpen,
         queuedCount = writes.waiting,
         needsReviewCount = writes.needsReview,
         locallyParkedCount = writes.locallyParked,
         retrying = retrying,
         onRetry = onRetry,
     )
+    UnreadableQueueNotice(queue, writes)
 }
 
 /** The strip shown instead of [OfflineBanner] while the offline copy is viewed behind "Update
@@ -447,22 +463,8 @@ fun OfflineBanner(
     locallyParkedCount: Int = 0,
     retrying: Boolean = false,
     onRetry: (() -> Unit)? = null,
-    queueCannotOpen: Boolean = false,
 ) {
-    if (!OfflineState.offline) {
-        // Online, the strip renders nothing, except to say that entries are kept but unreadable.
-        if (queueCannotOpen) {
-            Surface(color = toneTint(Tone.OCHRE)) {
-                Text(
-                    QUEUE_CANNOT_OPEN_MESSAGE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                )
-            }
-        }
-        return
-    }
+    if (!OfflineState.offline) return
     val waiting = when {
         queuedCount == 1 -> "1 entry waiting to sync"
         queuedCount > 1 -> "$queuedCount entries waiting to sync"
@@ -491,13 +493,6 @@ fun OfflineBanner(
                 if (queuedCount > 0) {
                     Text(
                         "They are saved on this device and will send themselves when you are back on.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (queueCannotOpen) {
-                    Text(
-                        QUEUE_CANNOT_OPEN_MESSAGE,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

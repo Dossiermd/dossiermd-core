@@ -40,11 +40,9 @@ capacity (`ocr_burst`, used by `documents.vision_read`), an `ErasureParticipant`
 effects, the two-family bridge sweep and its table names, the login sweep, and handlers for outbox
 side-effect kinds), retention rules merged into `RETENTION_RULES` (a rule may carry `clock_expr`),
 tables left out of the encrypted backup and the portable archive, openers for mailed-link
-capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404)
-and the handlers it mounts under /capabilities (`capability_adapters`, bound to the anonymous global
-gate in `ratelimit._capability_bindings`), and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: limiter definitions
-merged at the end of `ratelimit.limiter_registry` (`limiters`), the security-monitoring database
-decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
+capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404),
+and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: the
+security-monitoring database decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
 ask `extensions.decoys()`; none means no decoy row and no decoy match. Its `table` is the only place
 the decoy table is named: the DB sensors watch it and the regional backup's `pg_dump` leaves its
 rows out, and the core names no decoy table, model or migration) and agent triage
@@ -63,13 +61,17 @@ by name. The stand-in `tests/fixtures/sample_extension/` uses every extension po
 configuration name it in `DM_EXTENSIONS`; run the suite with `DM_EXTENSIONS=` (empty) for the core
 alone. The source-scanning gates (`test_audit_callsites.py`, `test_form_write_inventory.py`,
 `test_security_foundation_workflow.py`, `test_export_recent_auth.py`, `test_mcp_realm_guard.py`)
-read every extension's sources as well as `app/`. An extension route's reviewed policy is
-generated into the extension (`Extension.operation_policies`; the generator writes each row beside
-its handler), and its limiters come from `Extension.limiters`, so no file under `app/` names an
-extension package. Each extension also keeps its own review, sealed baseline, debt ledger and
-snapshot in `route_policy_review/` beside its `route_policy.py`; the generator merges them, and the
-core's files describe only core routes. Run the check with `DM_EXTENSIONS` empty and with the
-hosted extension: both must pass.
+read every extension's sources as well as `app/`. The reviewed route policy lives once, in
+`tests/snapshots/route-policy-review.json`: the types and checks are in `scripts/route_policy.py`,
+the tests load the review through `scripts/generate_route_policy.py`, and none of it ships in the
+server. `route-policy.json` beside it is the generated inventory: how each route is registered
+(order, middleware, dependencies, direct calls, cost evidence). An extension keeps the review,
+sealed baseline, debt ledger and inventory of its own routes in `route_policy_review/` in its
+package, so no file under `app/` names an extension package and the core's files describe only core
+routes. The reviewed limiters are in `scripts/limiter_policy.py`; an extension's own are in its
+`limiter_policy` module (`limiters(settings)`, and `CAPABILITY_ADAPTERS` for the handlers it mounts
+under /capabilities). Run the check with
+`DM_EXTENSIONS` empty and with the hosted extension: both must pass.
 
 **The public demo is in the hosted extension.** The core reaches it through four extension points:
 `demo_enabled()` (the demo-family key check in `app/security/boundary.py`), `demo_user_resolver()`
@@ -557,7 +559,7 @@ Two distinct kinds of "together":
     so a failed send never strands the invitee; every use still needs a pending `status`, so a
     cancel stops both. The `AcceptInvitePage` previews the
     invite via the public
-    `GET /invitations/lookup?token=` (whose `family_id` identifies the family for join invites
+    `POST /capabilities/invite/preview` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
     that will send a pending connection request and person suggestion, so the page discloses
     the separate confirmations before sharing) then either
@@ -566,7 +568,7 @@ Two distinct kinds of "together":
     recipient-chosen ceremony password, completes `/auth/invitations/verify` before any
     login, claim, session or handover phrase is created. A join creates no separate personal
     family. Existing accounts sign in normally, request fresh invite-bound inbox proof at
-    `/invitations/accept/start`, then submit it to `/invitations/accept`; a graduation to an
+    `/invitations/accept/start`, then submit it to `/capabilities/invite/accept`; a graduation to an
     existing account requires a different invited address. Accept logic remains shared in
     `app/services/invitations.py` (`apply_acceptance`). Claiming a person (accept, claim-self) goes through
     `journal.claim_journal_for`, and minting an invite for a person whose journal a
@@ -866,8 +868,7 @@ departure retains the conversation; dependencies and completeness have no age-ba
 
 Threads, messages and both dependency tables are explicitly excluded from encrypted
 backups, JSON/FHIR exports, portable archives and the viewer; originals and authorized
-journals keep their existing export paths. Repair state (`authority_repair_assistant_v1`
-in `instance_settings`) is installation-local retained state, never portable authority.
+journals keep their existing export paths.
 No conversation archive dataset exists.
 
 ## Architecture: erasure & retention
@@ -1177,7 +1178,7 @@ row-deleting loop in an endpoint or CLI.
   `find_family_erasure` (an absence counts only when verification is current).
   `read_mirror`/`missing_from_db` are offline legacy tools only. Unfinished reapply
   requests still refuse production startup and warn elsewhere. `DM_BACKUP_MAX_DAYS=35`
-  binds all operator backup kinds (infra enforces expiry). The post-commit mirror
+  binds all operator backup kinds (`app/backup/regional.py` expires its own sets). The post-commit mirror
   window remains an open gap, tracked as an issue. Portable import
   still mints new ids; user-downloaded copies and sent emails cannot be recalled.
 - **Restore/replay fence** (`restore.py`, `app/models/restore_replay.py`, `app/db.py RestoreGuardedSession`, `app/api/restore_gate.py`):
@@ -1239,11 +1240,7 @@ row-deleting loop in an endpoint or CLI.
   erasure until the window ends. Manual mutations remain closed pending genuine operator MFA; scheduled
   prune retains attributable security request/batch/result evidence. Audit resources
   are UUID/null, reasons fixed templates and evidence bounded UUIDs. All operator
-  roles receive generic actor labels and safe legacy projection. The shared
-  `audit_repair.py` service atomically commits at most 500 row normalizations and its
-  `instance_settings` checkpoint, preserving identity/timestamps/classes. Worker/CLI
-  use at most ten batches per invocation; indexed cursor-free rediscovery catches
-  late/restored legacy rows even after completion.
+  roles receive generic actor labels and safe legacy projection.
 - **Operator tools**: `app.cli erase --scope family|person|login`
   (`--family` / `--member` / `--email`, fixed non-personal `--reason`) calls
   the same cut/sweep. Admin "Stuck erasures" includes requests and side effects
@@ -1567,7 +1564,9 @@ history. The packed rows are then deleted; recent data always stays as editable 
 chunks for `GET /measurements`, the trigger engine, and the physician report (the latter two
 inject their already-open cipher — one unwrap preserved); on an exact-timestamp collision the
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
-are chunk-aware — the rollup always equals the merged view). Exploded readings carry
+are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
+read is never summed without it: the write goes ahead, the day's buckets are dropped and the
+family's cache is marked stale, while the rebuild still stops there). Exploded readings carry
 **synthetic resolvable ids** (chunk-id prefix + sample index): `PATCH`/`DELETE
 /measurements/{id}` fall back to chunk rewrite (delete = new chunk without the sample; edit =
 extract to an ordinary row), so per-reading affordances and GDPR erasure keep working with
@@ -1587,6 +1586,16 @@ over measurements, go through `read_series` or it silently misses compacted hist
 plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twin
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
+
+**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+`app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
+tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
+first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
+reading left out of calculations, so the picker, the latest figures, the person card's list and the body
+composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
+`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
+compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
 
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
@@ -1678,9 +1687,10 @@ stay; the snapshot is an overview. **Web reads a dense person's tiles without de
 headline, since a bucket has no reading identity, timestamp or systolic/diastolic pair. A daily total's
 headline comes from the one-day policy summary's `daily_totals.total` (the account day, never a UTC bucket):
 it reads "—" until that lands and says the total is unavailable if it fails, while a raw tile keeps its own
-sum only when no summary answers. An unbuilt, rebuilding or truncated cache, mixed units (including a custom
-series on two scales, which `/measurements/daily` splits into ordinary rows), a failed read, or a
-window holding at most `RAW_PROMOTE_MAX_READINGS` keeps the raw 90-day read. A dense tile's line is therefore
+sum only when no summary answers. A window holding at most
+`RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
+rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
+buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
 one daily mean per day. Android and iOS still read raw (tracked as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
@@ -2077,15 +2087,7 @@ coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly 
 documents/labs/events follow the same shape (tracked as an issue); managed
 duplicates (a non-login person tracked in two units) aren't `user_id`-linked so
 aren't mirrored. Unknown and restored connector actors require authenticated reconnect;
-workers never infer an actor. An integration with a NULL actor is disabled by the actor repair and needs an authenticated reconnect.
-The bridge and assistant-provenance repairs keep their own checkpoints. These are installation-local authority repairs, not restored consent.
-`repair-authority --phase actors|bridges|assistant --batch-size 1..500` and the repair-only worker
-commit bounded keyset batches and checkpoints together; API/ordinary worker startup stays
-closed until all THREE markers are complete (actors, bridges, assistant). Legacy bridges without independently matched
-endpoint acceptance/confirmation evidence are revoked, with recipient wraps and emergency
-capabilities removed; already independent copies remain. The assistant phase repairs legacy
-thread provenance conservatively; unproven history remains unavailable. `instance_settings` repair
-markers are installation state, excluded from patient backup/archive.
+workers never infer an actor.
 
 ## Architecture: treatment cycles (chemo / biologics / infusions)
 
@@ -2393,7 +2395,8 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a copy in another family that was edited or is read-only) is counted in
+stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
@@ -2421,10 +2424,9 @@ finite, positive, ≤1440 and no greater than a valid recorded span. Latency is 
 the span, never subtracted from an asleep total. Unchanged historical fields survive note
 edits; imported inconsistencies remain visible and are excluded from calculations.
 
-**Legacy reads are conservative before repair.** `sleep_payload_for_read` preserves an
+**Legacy reads are conservative.** `sleep_payload_for_read` preserves an
 unqualified old total in `legacy_duration_min`, with unknown basis and null asleep time.
-The bounded, audited `sleep_semantics_v1` repair uses the existing family crypto lock and
-instance-local checkpoint; source labels alone never establish asleep provenance.
+Source labels alone never establish asleep provenance.
 
 Client statistics use `web/src/lib/sleep.ts` ↔ Android `ui/SleepScreen.kt` ↔ iOS
 `Screens/SleepScreen.swift`. Asleep means, debt, readiness and short-night factors use only
@@ -2434,7 +2436,7 @@ quality/latency/awakenings remain independent. `holisticSleepQuality` carries co
 There is no `/sleep/summary` or rollup path. Physician reports use the same eligibility core,
 keep separate averages/counts before their recent-table cap, and share assembly across live,
 print and public links. Offline reports use the client reducer. Tests: `tests/test_sleep.py`,
-`tests/test_report_builder.py`, sleep-repair/portability suites and native twin vectors.
+`tests/test_report_builder.py`, portability suites and native twin vectors.
 
 ## Architecture: quotas & medical taxonomy
 
@@ -3121,10 +3123,8 @@ starts on the first dose day ≥ today in that zone and never before `started_on
 armed), and is titled `Take {name}` for non-private items, or `Medication reminder` /
 `Supplement reminder` for private items. A rename or privacy flip retitles existing events,
 including history. Direct calendar edits and recurring-event writes also use the current
-regimen's canonical title under the family crypto lock. Worker startup and the hourly :12
-cron enqueue a single-flight, one-time bounded repair; `instance_settings` key
-`private_reminder_titles_v1` is written only after a failure-free sweep and stops later scans.
-Backup restore shares its non-committing batch core inside the restore transaction.
+regimen's canonical title under the family crypto lock. Backup restore retitles private items'
+events inside the restore transaction.
 PAT events and search filter linked private reminders before decryption, and cached search
 events must still exist in the caller's family and be permissible. Reminders are
 rebuilt only when the schedule changes, the item is reactivated, or a course's end moves. A
@@ -3282,7 +3282,7 @@ Two complementary mechanisms, each the right tool for its case:
   from request input. A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `tree`, `notifications`, `shares`, `break-glass` and `members` — the
   last because it clears the other family's "linked" badge and may copy preserved people),
-  record share create/revoke (the `shares`
+  record share revoke (the `shares`
   resource, to owner + recipient), the worker's `propagate_record_job` (`shares` to the record's
   family + each new recipient, `notifications` to each family holding a first-degree nudge), and
   every break-glass grant/request/veto/release/reissue (`break-glass` to owner + grantee). Those
@@ -3323,8 +3323,8 @@ Two complementary mechanisms, each the right tool for its case:
   Operator logins (admin realm) email on EVERY sign-in instead (no admin device registry).
 - **Account rescue** (`app/models/account_rescue.py`, `app/services/account_rescue.py`): mailed "this wasn't me" links. `AccountRescueLink` has no
   `family_id`; `purpose` is `email_change` | `new_device` | `reset_hold`, `token_hash` the SHA-256,
-  `restore_email` plaintext like `users.email`. TTL 72 h; `prune_account_rescue_links_job` (daily
-  04:22) drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
+  `restore_email` plaintext like `users.email`. TTL 72 h; the daily
+  retention sweep drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
   `/secure-account`; the public web page clears it and posts `POST /auth/rescue` only on a button
   press (`AccountRescueRequest` → `AccountRescueOut{outcome}`: `email_restored`, `account_secured`,
   `reset_cancelled`; 400 `rescue_invalid`, 409 `rescue_email_taken`; `rescue` budget 20/hour per
@@ -3488,7 +3488,9 @@ Two complementary mechanisms, each the right tool for its case:
   `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps
   into the body and route it through the repository wrappers so it queues offline; if you
-  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
+  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. The food diary's copy
+  (`FoodSnapshot` on both, 30 days, whole family) carries the days it covers: read it through
+  `foodHistory`, and a day outside it is a failed read, never an empty one. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
   (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
@@ -3511,7 +3513,8 @@ Two complementary mechanisms, each the right tool for its case:
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
-  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
+  a Secret Key change take the same `change_id` (ADR-0079); recovery codes are never sent twice.
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.
@@ -3663,8 +3666,7 @@ Documents ride the **backup archive** as ciphertext and appear (metadata only) i
 to render records and the condition-linking picker.
 
 Niche upload formats (e.g. `.ket`, `.cdax`) are accepted and stored as-is
-(download only) — `resolve_content_type` in `app/services/documents.py` labels
-them rather than leaving them opaque `octet-stream`.
+(download only).
 
 **Collections (scan studies / uploaded folders).** A `DocumentCollection`
 (`app/models/document.py`) groups files that belong together — e.g. a folder or
@@ -3692,8 +3694,8 @@ still carry the files only, not the grouping.
 `app/services/share_link.py`, public `app/api/public.py`): a time-boxed,
 **unauthenticated** capability to view one document — e.g. for a physician.
 `POST …/documents/{id}/share-links {expires_in_days}` (default 14, ≤365) mints an
-unguessable `secrets.token_urlsafe(32)` token; **`GET /shared/{token}`** (no auth,
-registered at the API root, not under `/families`) serves the decrypted file
+unguessable `secrets.token_urlsafe(32)` token; **`POST /capabilities/document/content`** (no auth,
+a handle from `POST /capabilities/open`) serves the decrypted file
 inline (`cache-control: no-store`) via the `share-link` worker principal. The link
 is inert once `expires_at` passes or `revoked_at` is set; creation/access/revoke
 are all audited and access bumps `access_count`/`last_accessed_at`. Listable +
@@ -3705,9 +3707,9 @@ on both `document_share_links` and `profile_share_links`) — a second factor be
 the token. `ShareLinkCreate` adds `password_protect` (default true) +
 `recipient_email`; `ShareLinkOut` returns the raw `password` once + `emailed`. The
 **URL now points at the SPA viewer** `{web}/s/{token}` (not the API): a new public
-`SharedDocumentPage` (`/s/:token`) probes `GET /shared/{token}/meta`
+`SharedDocumentPage` (`/s/:token`) reads `POST /capabilities/document/meta`
 (kind/filename/requires_password, no PHI), shows a **password gate**, then fetches
-`GET /shared/{token}` with an `X-Share-Password` header and previews inline / downloads.
+`POST /capabilities/document/content` with an `X-Share-Password` header and previews inline / downloads.
 `public.py` `_enforce_password` rate-limits guesses per token (12/min, fail-open) and
 returns 401 `password_required`/`password_incorrect`. If `recipient_email` is set the
 link is emailed via `send_link_email(password_protected=...)` (best-effort, reuses the
@@ -3739,12 +3741,12 @@ of **one person's selected profile sections** rather than a file — "share with
 doctor, pick what they see." `POST …/members/{id}/report-links {sections[],
 expires_in_days}` (sections ⊂ `REPORT_SECTIONS` = profile/records/measurements/
 labs/hereditary/supplements/documents; empty = all) mints a `token_urlsafe(32)`
-token; **`GET /shared/report/{token}`** (no auth) returns the report JSON, built
+token; **`POST /capabilities/report/content`** (no auth) returns the report JSON, built
 through the boundary as a `report-link` principal (one unwrap), audited
 (`report_link_create`/`_access`/`_revoke`). **Same password (default-on) + email**
 as document links: `ReportShareCreate` adds `password_protect`/`recipient_email`,
 the response returns `password`/`emailed`, the public endpoint enforces the password
-(header, rate-limited) with a `GET /shared/report/{token}/meta` probe, and
+(header, rate-limited) with a `POST /capabilities/report/meta` probe, and
 `ReportPage` shows a password gate before rendering. The link `url` points at the
 **web SPA** route `/report/:token` (built from `web_base_url()`), a public page that
 fetches the JSON and renders it; Android only mints + shares the link (no native viewer).
@@ -4322,7 +4324,10 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
   exit-the-wizard control. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
   setup" button. The record step uses the app's catalogue pickers (condition/allergy: the coded
   `ConditionCodingField` on web / `ConditionCatalogSelection` on mobile, stored with
-  `code_system`/`code`/`code_display`; medication: the medication catalogue typeahead), and the
+  `code_system`/`code`/`code_display`). Its Medication type saves a REAL medication (`POST
+  …/supplements`, never a `medication` record) through the `MedicationStep` the goals use, over the
+  name already typed; a medication counts towards the step's done check and the `hasRealActivity`
+  gate on all three clients, and the type is not offered while the `medications` flag is off. The
   document step's button reads "Upload and continue" on web (Android/iOS use the form's own Save) —
   it uploads the chosen file and moves on only on success; with nothing chosen it is "Skip step".
 - **Goal gate + follow-up steps**. After the five base steps the
@@ -4404,7 +4409,7 @@ reached three ways over ONE shared wizard + ONE question set:
   (`normalise_intake_answers_for_application`, 422 `intake_answers_unprocessable` rather than
   slicing), stored records through `records.normalise_record_code_system` (also in v2 restore
   validation and portable import). Apply/reject answer 404 to a non-admin.
-- **The unauthenticated inbound WRITE** lives in `app/api/public.py` (`/shared/intake/{token}`
+- **The unauthenticated inbound WRITE** lives in `app/api/public.py` (`/capabilities/intake/*`
   meta+form+submit). **This is the only inbound-write public path** — treat it as essential
   security: the token is resolved by hash and binds `family_id`+`member_id` server-side (the
   caller supplies neither — no IDOR); password-gated + rate-limited + size-capped + `no-store` +
@@ -4730,7 +4735,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   `occurred_on`, `member_id`) are plaintext/indexable; `title_ciphertext` /
   `body_ciphertext` are AES-GCM blobs.
 - **FamilyKey** stores the wrapped DEK (provisioned at family creation in
-  `auth.register`). **RecordChunk** is the pgvector store (encrypted payload).
+  `auth.register`). **RecordChunk** is the assistant's index (encrypted text and vectors, ranked in memory).
   **AuditLog** is append-only; write to it via `app/audit/log.record_audit`. Every
   privileged action is recorded — user, `worker` (RAG/cron/parser/propagation), or
   `system` — including the crypto-boundary `key_unwrap`, record/document/measurement/
@@ -4740,8 +4745,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   date-range filters, user actors resolved to display names; the read itself is *not*
   audited to avoid recursion). Surfaced as a dedicated, filterable **Activity log** page
   (web `pages/AuditPage.tsx` at `/audit`, Android `AuditScreen` — both in the System nav
-  group), with a **compact recent glance** still on Settings (`AuditLogCard` web / the Settings
-  "Activity log" card Android) that links to the full page. The row list is one shared component
+  group). The row list is one shared component
   (web `components/AuditLogList.tsx`). When you add a privileged action, record it — that's what
   keeps the audit complete.
 
@@ -4754,7 +4758,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   GETs), `require_family_member` (member+, use on every create/edit/delete of health
   data), `require_family_admin` (owner/admin, use on destructive/unit-level actions —
   person deletion, invitations, sharing policy, import, unit update, share
-  create/revoke). Connections/links check roles inline. When you add a mutating
+  revoke). Connections/links check roles inline. When you add a mutating
   endpoint, pick member or admin — never leave a write on `require_family_access`.
   **One deliberate viewer exception:** notification read/snooze POSTs stay open to
   viewers (`read_at`/`snoozed_until` are family-shared bell state, an extension of an
@@ -4765,8 +4769,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   console & feature flags".** The operator console authenticates against the
   `admin_users` table (not patient `User.is_superuser`) via `require_admin` /
   `require_admin_role`, and it ships as a standalone frontend (`admin/`), not inside
-  the patient web/Android apps. `User.is_superuser` is retained only as legacy data;
-  `require_site_admin` is deprecated. Never re-add an admin surface to the patient
+  the patient web/Android apps. `User.is_superuser` is retained only as legacy data. Never re-add an admin surface to the patient
   clients, and never gate a new admin endpoint on `is_superuser` — use the admin
   realm.
 - Config is centralized in `app/config.Settings` (env prefix `DM_`); read it via

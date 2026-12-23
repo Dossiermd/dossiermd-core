@@ -82,6 +82,8 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
         // the vault's monitor, on StrongBox in slow chunks. At 18 s that left 2 s, and lost.
         val attemptStarted = System.nanoTime()
         return withTimeout(OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) { readOnlineMeasurements(repo, query, attemptStarted) }
+    } catch (error: com.dossiermd.data.offline.AppLockedException) {
+        throw error
     } catch (error: Exception) {
         // "Could not reach DossierMD" is the answer's meaning (`OfflinePolicy.isUnreachable`), not the
         // exception type: a proxy's 503 or a hotel portal's HTML 403 is an `HttpException`, and was
@@ -91,7 +93,11 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
             OfflinePolicy.isUnreachable(error)
         if (!couldNotReach) throw error
         if (!allowCache) throw error
-        val cached = repo.cachedMeasurements(query.account, query.family) ?: throw error
+        val cached = try {
+            repo.cachedMeasurements(query.account, query.family)
+        } catch (unreadable: com.dossiermd.data.offline.SavedCopyUnreadableException) {
+            throw savedCopyFailure(error, unreadable)
+        } ?: throw error
         // As OfflineFallbackApi does: without it the app never enters offline mode, and every later
         // read — this screen's included — waits out the whole attempt again.
         OfflineState.markOffline(cached.second)

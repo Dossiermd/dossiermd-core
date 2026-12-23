@@ -23,7 +23,7 @@ from uuid import uuid4
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import ColumnElement, CursorResult, and_, case, delete, or_, select, text, update
+from sqlalchemy import ColumnElement, and_, case, delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as appdb
@@ -33,7 +33,6 @@ from app.models.audit import ActorType, AuditAction
 from app.models.email_challenge import EmailChallenge
 from app.models.family import Membership
 from app.models.user import User
-from app.security.passwords import verify_password_async
 from app.services.email import (
     MailIntent,
     MailReservation,
@@ -447,14 +446,6 @@ def apply_signup_password_result(ch: EmailChallenge, verified: bool) -> bool:
     return False
 
 
-async def check_signup_password(ch: EmailChallenge, password: str) -> bool:
-    if not is_live(ch):
-        return False
-    payload = cast(dict[str, Any], ch.payload)
-    verified = await verify_password_async(password, payload["password_hash"])
-    return apply_signup_password_result(ch, verified)
-
-
 async def challenge_for_link(
     session: AsyncSession, raw_token: str, *, lock: bool = True
 ) -> EmailChallenge | None:
@@ -579,14 +570,3 @@ def spawn_change_target_taken_mail(to: str, *, reservation: MailReservation | No
         ),
         label="verification",
     )
-
-
-async def prune_email_challenges(session: AsyncSession, *, now: dt.datetime | None = None) -> int:
-    """Delete consumed rows and rows dead for over a day. Caller commits."""
-    cutoff = (now or _now()) - RESEND_WINDOW
-    result = await session.execute(
-        delete(EmailChallenge).where(
-            or_(EmailChallenge.consumed_at.is_not(None), EmailChallenge.expires_at < cutoff)
-        )
-    )
-    return int(cast(CursorResult[Any], result).rowcount or 0)

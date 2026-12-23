@@ -19,7 +19,7 @@ import { measurementServerRefusal } from "@/lib/measurementBounds";
 import { isJournalConflict } from "@/lib/journal";
 import { LocalWriteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { ownWrite, refreshRealtimeResources } from "@/lib/realtime";
 import {
@@ -780,9 +780,7 @@ export function VoiceAssistantDialog({
         </div>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave} title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-      confirmLabel="Leave form" onConfirm={() => { cleanup(); setConfirmLeave(false); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { cleanup(); onOpenChange(false); }} />
     </>
   );
 }

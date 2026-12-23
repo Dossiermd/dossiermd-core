@@ -390,7 +390,7 @@ class ChangePasswordSessionTest {
     }
 
     /** A sign-out and another sign-in that land while the change is on the wire win: the old
-     *  account's pair must never be written over the new login. */
+     *  account's pair must never be written over the new login, nor the change reported as saved. */
     @Test fun aSignInDuringTheChangeKeepsTheNewLogin() {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -414,7 +414,7 @@ class ChangePasswordSessionTest {
         val signedIn = requireNotNull(repo.tokens.refreshOwner()).generation
         change.join(10_000)
 
-        assertTrue("got ${outcome.get()}", outcome.get()?.isSuccess == true)
+        assertTrue("got ${outcome.get()}", outcome.get()?.exceptionOrNull() is java.io.IOException)
         assertEquals("other-refresh", repo.tokens.refreshBlocking())
         assertEquals("other-access", repo.tokens.accessBlocking())
         assertEquals("the new login was replaced", signedIn, requireNotNull(repo.tokens.refreshOwner()).generation)

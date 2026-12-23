@@ -13,11 +13,10 @@ import json
 import math
 import uuid
 from dataclasses import asdict, dataclass
-from typing import Literal, cast
+from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import ActorType
@@ -38,12 +37,10 @@ from app.security.principal import Principal
 from app.services.health_import import FORMAT_LABELS, ImportedSample, count_failed_rows
 from app.services.import_issues import (
     MAX_IMPORT_ISSUES,
-    ImportIssueCode,
     ParsedImportIssue,
     format_import_issue,
     make_import_issue,
     safe_import_warning,
-    valid_import_issue_fields,
 )
 from app.services.integration_authority import subject_live
 from app.services.measurement import (
@@ -148,7 +145,7 @@ async def existing_reading_keys(
 # How long a staged preview survives before the cron reaps it. `expires_at` is stamped at
 # preview time as `now + PENDING_RUN_TTL`; commit returns 410 past it. There is deliberately
 # NO discard endpoint — abandonment IS the discard, so this TTL plus
-# prune_pending_import_runs is the only thing that cleans up a superseded staging row.
+# the daily retention sweep is the only thing that cleans up a superseded staging row.
 PENDING_RUN_TTL = datetime.timedelta(hours=24)
 
 # The uniqueness key for a file-import provenance source: ONE per (member, format).
@@ -390,99 +387,6 @@ def safe_import_messages(
     return ImportMessages(warnings, [issue.message for issue in public], [], public)
 
 
-def _encode_messages(
-    warnings: list[str],
-    errors: list[str],
-    rejected: list[ImportRejection],
-    issues: list[ImportIssue] | None = None,
-) -> bytes:
-    """Versioned Tier-1 diagnostics under the existing import-run AAD.
-
-    History remains Tier-0; this compatibility codec adds no diagnostic read endpoint.
-    """
-    payload = {
-        "version": 2,
-        "warnings": warnings,
-        "errors": errors,
-        "rejected": [r.model_dump(mode="json") for r in rejected],
-        "issues": [i.model_dump() for i in issues[:MAX_IMPORT_ISSUES]]
-        if issues is not None
-        else None,
-    }
-    safe = _decode_messages(json.dumps(payload).encode())
-    return json.dumps(
-        {
-            "version": 2,
-            "warnings": safe.warnings,
-            "errors": safe.errors,
-            "rejected": [r.model_dump(mode="json") for r in safe.rejected],
-            "issues": [i.model_dump() for i in safe.issues],
-        }
-    ).encode()
-
-
-def _decode_messages(blob: bytes) -> ImportMessages:
-    fallback = _public_issue(make_import_issue(code="unreadable_file"))
-    try:
-        payload = json.loads(blob)
-    except (ValueError, UnicodeError):
-        return ImportMessages([], [fallback.message], [], [fallback])
-    if type(payload) is not dict:
-        return ImportMessages([], [fallback.message], [], [fallback])
-    invalid = "version" in payload and (
-        type(payload["version"]) is not int or payload["version"] != 2
-    )
-    messages: list[str] = []
-    for key in ("warnings", "errors"):
-        values = payload.get(key, [])
-        if type(values) is not list:
-            invalid = True
-        else:
-            invalid |= any(type(v) is not str for v in values)
-            messages.extend(v for v in values if type(v) is str)
-    parsed: list[ParsedImportIssue] | None = None
-    structured = payload.get("issues")
-    if payload.get("version") != 2 and structured is not None and structured != []:
-        invalid = True
-    if payload.get("version") == 2 and structured is not None:
-        if type(structured) is not list or len(structured) > MAX_IMPORT_ISSUES:
-            invalid = True
-        else:
-            parsed = []
-            for item in structured:
-                if (
-                    type(item) is not dict
-                    or set(item) != {"row", "column", "code", "value", "message"}
-                    or type(item["message"]) is not str
-                    or len(item["message"]) > 240
-                ):
-                    invalid = True
-                    break
-                fields = {k: v for k, v in item.items() if k != "message"}
-                if not valid_import_issue_fields(fields):
-                    invalid = True
-                    break
-                parsed.append(
-                    ParsedImportIssue(
-                        fields["row"],
-                        fields["column"],
-                        cast(ImportIssueCode, fields["code"]),
-                        fields["value"],
-                    )
-                )
-    rejected: list[ImportRejection] = []
-    try:
-        if type(payload.get("rejected", [])) is not list:
-            raise ValueError
-        rejected = [ImportRejection.model_validate(r) for r in payload.get("rejected", [])]
-    except (ValidationError, ValueError):
-        invalid = True
-    safe = safe_import_messages(messages, parsed)
-    if invalid:
-        return ImportMessages(safe.warnings, [fallback.message], [], [fallback])
-    return ImportMessages(safe.warnings, safe.errors, rejected, safe.issues)
-
-
 async def get_or_create_file_import_source(
     session: AsyncSession,
     *,
@@ -617,14 +521,9 @@ async def stage_import(
         requested_by=requested_by,
         expires_at=now + PENDING_RUN_TTL,
         staged_ciphertext=b"",
-        errors_ciphertext=b"",
     )
     run.staged_ciphertext = cipher.encrypt(
         _encode_samples(plan.staged), context=run.aad_context("staged_ciphertext")
-    )
-    run.errors_ciphertext = cipher.encrypt(
-        _encode_messages(warnings, row_errors, plan.rejected, messages.issues),
-        context=run.aad_context("errors_ciphertext"),
     )
     session.add(run)
     await session.flush()
@@ -847,18 +746,3 @@ async def mark_import_run_failed(
     run.completed_at = datetime.datetime.now(tz=datetime.UTC)
     run.staged_ciphertext = b""
     await session.commit()
-
-
-async def prune_pending_import_runs(session: AsyncSession, *, now: datetime.datetime) -> int:
-    """Delete abandoned `pending` runs past ``expires_at``. Returns the count.
-
-    Completed/failed rows are history and are never touched here — modelled on
-    ``prune_expired_exports`` / ``prune_idempotency_keys``.
-    """
-    result = await session.execute(
-        delete(ImportRun).where(ImportRun.status == "pending", ImportRun.expires_at < now)
-    )
-    deleted = int(getattr(result, "rowcount", 0) or 0)
-    if deleted:
-        await session.commit()
-    return deleted

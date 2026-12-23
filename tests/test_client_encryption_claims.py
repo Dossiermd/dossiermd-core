@@ -305,7 +305,7 @@ def test_ios_footer_has_truthful_visible_copy_and_accessible_explanation():
     ("path", "occurrences"),
     [
         ("web/src/pages/CareTeamPage.tsx", 1),
-        ("web/src/components/insurance/InsuranceDialogShell.tsx", 1),
+        ("web/src/components/insurance/InsuranceDialogParts.tsx", 1),
         ("shared/src/help/content/reminders-calendar.tsx", 1),
         ("android/app/src/main/java/com/dossiermd/ui/CareTeamScreen.kt", 1),
         ("android/app/src/main/java/com/dossiermd/ui/InsuranceScreen.kt", 3),

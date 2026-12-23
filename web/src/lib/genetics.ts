@@ -17,9 +17,9 @@ export const ZYGOSITIES = ["Heterozygous", "Homozygous", "Hemizygous", "Compound
  *  Matching on a lowercased prefix so free-text variants still colour sensibly. */
 export function classificationTone(classification: string | null | undefined): string {
   const c = (classification ?? "").toLowerCase();
-  if (c.startsWith("pathogenic")) return "text-red-600 dark:text-red-400 bg-red-500/10";
-  if (c.startsWith("likely pathogenic")) return "text-amber-600 dark:text-amber-400 bg-amber-500/10";
+  if (c.startsWith("pathogenic")) return "text-destructive bg-destructive/10";
+  if (c.startsWith("likely pathogenic")) return "text-ochre bg-ochre-tint";
   if (c.includes("uncertain")) return "text-muted-foreground bg-muted";
-  if (c.includes("benign")) return "text-green-600 dark:text-green-400 bg-green-500/10";
+  if (c.includes("benign")) return "text-sage bg-sage-tint";
   return "text-muted-foreground bg-muted";
 }

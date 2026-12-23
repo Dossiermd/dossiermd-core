@@ -228,7 +228,7 @@ cannot compute from buckets, and relabel what they can.
 The same rule applies to sampled data. `GET /families/{id}/measurements` takes `max_points`, which
 thins a long series for plotting. It keeps both the lowest and the highest whole reading in each
 slice, and for blood pressure the lowest and highest diastolic too, so no spike is lost (`_minmax_decimate` in
-[`app/services/measurement.py`](gh:app/services/measurement.py#L3531)). It replaced a common
+[`app/services/measurement.py`](gh:app/services/measurement.py#L3554)). It replaced a common
 visual downsampling algorithm that, measured on realistic noisy series, could drop the global
 maximum. But a thinned payload is still not the data. Keeping the extremes and discarding the
 middle inflates the spread: on one 90-day glucose series, the coefficient of variation computed
@@ -239,6 +239,12 @@ so variability seemed to worsen when nothing had changed.
 `max_points` also limits only the size of the response. The server still reads and decrypts the
 whole window first, which is why wide charts use buckets rather than a large raw read. A raw
 request with no window and no limit defaults to the last 90 days.
+
+A page that only needs to know which series a person has, and the latest of each, asks
+`GET /families/{id}/measurements/index` instead
+([`app/services/measurement_index.py`](gh:app/services/measurement_index.py)). It returns every
+reading when the last 90 days hold at most 1,000. Otherwise it returns the first and the newest
+readings of each series, without opening the rest of a dense one.
 
 ## Summaries are computed on the server
 

@@ -354,15 +354,50 @@ final class OfflineQueueTests: XCTestCase {
         XCTAssertEqual(model.baseline([250, 250], current.contains { $0.willReplay }), [250])
     }
 
-    func testServerConfirmedFoodNeedsOnlyTheMountedReadReceipt() async throws {
+    func testAServerConfirmedKindWithNoSavedCopyNeedsOnlyTheMountedReadReceipt() async throws {
         let q = queue()
-        let food = entry(1, kind: "food_entry")
-        try await q.enqueue(food)
-        try await q.acknowledge(food.idempotencyKey, "server-food")
+        let workout = entry(1, kind: "workout")
+        try await q.enqueue(workout)
+        try await q.acknowledge(workout.idempotencyKey, "server-workout")
         let memory = await q.projectionSnapshot()
         let disk = await queue().projectionSnapshot()
-        XCTAssertEqual(memory.first?.confirmedId, "server-food")
+        XCTAssertEqual(memory.first?.confirmedId, "server-workout")
         XCTAssertTrue(disk.isEmpty)
+    }
+
+    // TWIN: Android OfflineQueueTest.confirmedFoodStaysUntilTheSavedDiaryAnswersForIt.
+    func testConfirmedFoodStaysUntilTheSavedDiaryAnswersForIt() async throws {
+        let clock = MutableRetryClock()
+        func reopened() -> OfflineQueue { OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "food", retryClock: clock.clock) }
+        let q = reopened()
+        for (index, kind) in ["food_entry", "meal_preset_log"].enumerated() {
+            let write = entry(index + 1, kind: kind)
+            try await q.enqueue(write)
+            try await q.acknowledge(write.idempotencyKey, "server-\(kind)")
+        }
+        let first = await q.projectionSnapshot().first
+        let acknowledged = try XCTUnwrap(first?.acknowledgedAtEpochMs)
+        func diary(_ sentAt: Int64, _ ids: [String]) -> String {
+            let rows = ids.map { #"{"id":"\#($0)","member_id":"m1","logged_on":"2026-08-30","meal":"lunch","name":"Soup","nutrients":{"calories":100}}"# }
+            return #"{"rows":[\#(rows.joined(separator: ","))],"start":"2026-08-01","end":"2026-08-31","fetched_at":\#(sentAt)}"#
+        }
+        func read(_ json: String) async throws {
+            for kind in ["food_entry", "meal_preset_log"] { try await q.reconcileSnapshot(kind, "family-1", json) }
+        }
+
+        // An unreadable copy, and a read already on the wire when the server confirmed, settle nothing.
+        try await read("[]")
+        try await read(diary(acknowledged - 1, []))
+        var left = await reopened().projectionSnapshot()
+        XCTAssertEqual(left.count, 2)
+        // The row is in the copy: only that capture is done.
+        try await read(diary(acknowledged - 1, ["server-food_entry"]))
+        left = await reopened().projectionSnapshot()
+        XCTAssertEqual(left.map(\.kind), ["meal_preset_log"])
+        // A read sent after the confirmation, without the row: it was deleted since.
+        try await read(diary(acknowledged + 1, []))
+        left = await reopened().projectionSnapshot()
+        XCTAssertTrue(left.isEmpty)
     }
 
     // TWIN: Android OfflineQueueTest. ACK without a successful snapshot publication is durable.
@@ -497,16 +532,22 @@ final class OfflineQueueTests: XCTestCase {
     }
 
     /// The file stays byte for byte, every mutation is refused, and the queue says cannot-open.
-    private func assertKeptAndRefused(_ q: OfflineQueue, _ before: Data, _ what: String) async throws {
+    /// `damage` is what a person may discard; without it (it may open later) no discard is taken up.
+    private func assertKeptAndRefused(_ q: OfflineQueue, _ before: Data, _ what: String, damage: QueueDamage?) async throws {
         let open = await q.open()
-        XCTAssertTrue(isCannotOpen(open), what)
+        guard case .cannotOpen(let found) = open else { return XCTFail("\(what): expected cannot-open") }
+        XCTAssertEqual(found, damage, what)
+        for other in [QueueDamage.entries, .file] where other != damage {
+            let discarded = try await q.discardUnreadable(other)
+            XCTAssertFalse(discarded, "\(what): discarded as \(other)")
+        }
         do { try await q.enqueue(entry(9)); XCTFail("\(what): a capture must be refused") }
         catch { XCTAssertEqual(error.localizedDescription, QUEUE_CANNOT_OPEN_MESSAGE, what) }
         do { try await q.remove("key-1-aaaaaaaa"); XCTFail("\(what): a removal must be refused") } catch {}
         do { try await q.setFailure("key-1-aaaaaaaa", nil); XCTFail("\(what): a release must be refused") } catch {}
         _ = try? await q.removeFirst()
         XCTAssertEqual(try Data(contentsOf: queueFile()), before, "\(what): the file must not change")
-        XCTAssertTrue(q.cannotOpenNow(), what)
+        XCTAssertEqual(q.unreadableNow(), UnreadableQueue(cannotOpen: true, entries: [], damage: damage), what)
     }
 
     /// Byte-identical with Android `QUEUE_CANNOT_OPEN_MESSAGE`.
@@ -521,7 +562,7 @@ final class OfflineQueueTests: XCTestCase {
         let q = queue()
         let open = await q.open()
         guard case .empty = open else { return XCTFail("an absent file is an empty queue") }
-        XCTAssertFalse(q.cannotOpenNow())
+        XCTAssertFalse(q.unreadableNow().cannotOpen)
         let size = await q.size()
         XCTAssertEqual(size, 0)
     }
@@ -529,8 +570,9 @@ final class OfflineQueueTests: XCTestCase {
     func testAQueueWithEntriesOpensAsEntriesAtTheCurrentSchemaVersion() async throws {
         try await queue().enqueue(entry(1))
         let open = await queue().open()
-        guard case .entries(let rows) = open else { return XCTFail("expected entries") }
+        guard case .entries(let rows, let unreadable) = open else { return XCTFail("expected entries") }
         XCTAssertEqual(rows.map(\.idempotencyKey), ["key-1-aaaaaaaa"])
+        XCTAssertEqual(unreadable, [])
         let plain = try XCTUnwrap(VaultCodec.open(key, try Data(contentsOf: queueFile()), VaultCodec.aad("user-1", "", "queue")))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])
         XCTAssertEqual(object["schema_version"] as? Int, QUEUE_SCHEMA_VERSION)
@@ -542,21 +584,21 @@ final class OfflineQueueTests: XCTestCase {
         var bytes = try Data(contentsOf: queueFile())
         bytes[bytes.index(before: bytes.endIndex)] &+= 1
         try bytes.write(to: queueFile())
-        try await assertKeptAndRefused(queue(), bytes, "GCM failure")
+        try await assertKeptAndRefused(queue(), bytes, "GCM failure", damage: .file)
     }
 
     func testAJsonErrorAndAnUnknownShapeAreKept() async throws {
         for plain in ["not json", #"{"entries":[]}"#, #"{"schema_version":0,"entries":[]}"#, "7"] {
             try sealQueueFile(plain)
             let before = try Data(contentsOf: queueFile())
-            try await assertKeptAndRefused(queue(), before, plain)
+            try await assertKeptAndRefused(queue(), before, plain, damage: .file)
         }
     }
 
     func testANewerSchemaVersionIsKept() async throws {
         try sealQueueFile(#"{"schema_version":\#(QUEUE_SCHEMA_VERSION + 1),"entries":[],"added_later":true}"#)
         let before = try Data(contentsOf: queueFile())
-        try await assertKeptAndRefused(queue(), before, "newer schema")
+        try await assertKeptAndRefused(queue(), before, "newer schema", damage: nil)
     }
 
     /// A key that cannot be read is not an absent key: the file stays, and once the key reads
@@ -566,11 +608,11 @@ final class OfflineQueueTests: XCTestCase {
         let before = try Data(contentsOf: queueFile())
         var readable = false
         let q = OfflineQueue(baseDir: tmp, key: { [key] in readable ? key : nil }, userId: "user-1")
-        try await assertKeptAndRefused(q, before, "key unreadable")
+        try await assertKeptAndRefused(q, before, "key unreadable", damage: nil)
         readable = true
         let rows = await q.snapshot()
         XCTAssertEqual(rows.map(\.idempotencyKey), ["key-1-aaaaaaaa"])
-        XCTAssertFalse(q.cannotOpenNow())
+        XCTAssertFalse(q.unreadableNow().cannotOpen)
         try await q.enqueue(entry(2))
         let size = await queue().size()
         XCTAssertEqual(size, 2)
@@ -594,7 +636,7 @@ final class OfflineQueueTests: XCTestCase {
             let q = queue()
             let rows = await q.snapshot()
             XCTAssertEqual(rows.map(\.idempotencyKey), ["key-1-aaaaaaaa"], "the readable entry loads")
-            XCTAssertFalse(q.cannotOpenNow())
+            XCTAssertFalse(q.unreadableNow().cannotOpen)
             // A rewrite (a new capture, then draining every readable entry) keeps the raw entry.
             try await q.enqueue(entry(2))
             try await q.remove("key-1-aaaaaaaa")
@@ -610,6 +652,106 @@ final class OfflineQueueTests: XCTestCase {
             XCTAssertEqual(reopened, 0)
             try FileManager.default.removeItem(at: queueFile())
         }
+    }
+
+    // MARK: - Discarding what can never be read (TWIN: Android OfflineQueueOpenTest "discarding")
+
+    private let readable = #"{"idempotencyKey":"key-1-aaaaaaaa","kind":"measurement","familyId":"family-1","pathSuffix":"measurements","bodyJson":"{}","capturedAtEpochMs":7}"#
+
+    /// A framing byte above this build's is a newer build's file: never offered for deletion.
+    func testAFileANewerBuildFramedIsKeptWithNoDiscard() async throws {
+        try await queue().enqueue(entry(1))
+        var bytes = try Data(contentsOf: queueFile())
+        bytes[bytes.startIndex] = 9
+        try bytes.write(to: queueFile())
+        try await assertKeptAndRefused(queue(), bytes, "newer framing", damage: nil)
+    }
+
+    func testAnUnreadableEntryIsCountedAndDescribed() async throws {
+        try sealQueueFile(#"{"schema_version":1,"entries":[42,{"kind":"dose_log","capturedAtEpochMs":1790000000000},{"kind":" ","capturedAtEpochMs":1e300}]}"#)
+        let q = queue()
+        let open = await q.open()
+        guard case .entries(let live, let unreadable) = open else { return XCTFail("entries this build cannot read are waiting, not empty") }
+        XCTAssertTrue(live.isEmpty)
+        let expected = [UnreadableEntry(kind: nil, capturedAtEpochMs: nil),
+                        UnreadableEntry(kind: "dose_log", capturedAtEpochMs: 1_790_000_000_000),
+                        UnreadableEntry(kind: nil, capturedAtEpochMs: nil)]
+        XCTAssertEqual(unreadable, expected)
+        XCTAssertEqual(q.unreadableNow(), UnreadableQueue(cannotOpen: false, entries: expected, damage: .entries))
+        XCTAssertEqual(signOutConfirmCopy(open), "3 entries saved on this device have not been sent yet. Signing out deletes them.")
+    }
+
+    func testDiscardingUnreadableEntriesKeepsEveryReadableOneAsItIs() async throws {
+        try sealQueueFile(#"{"schema_version":1,"entries":[42,\#(readable),{"kind":"dose"}]}"#)
+        let q = queue()
+        let before = await q.snapshot()
+        XCTAssertEqual(before.count, 1)
+        let told = expectation(forNotification: OfflineQueue.didChange, object: nil)
+        told.assertForOverFulfill = false
+        let discarded = try await q.discardUnreadable(.entries)
+        XCTAssertTrue(discarded)
+        await fulfillment(of: [told], timeout: 5)
+        XCTAssertEqual(q.unreadableNow(), UnreadableQueue())
+        let after = await q.snapshot(), reread = await queue().snapshot()
+        XCTAssertEqual(after, before)
+        XCTAssertEqual(reread, before)
+        // A second tap finds nothing left to discard.
+        let again = try await q.discardUnreadable(.entries)
+        XCTAssertFalse(again)
+        let size = await queue().size()
+        XCTAssertEqual(size, 1)
+    }
+
+    func testAFailedDiscardKeepsTheUnreadableEntries() async throws {
+        try sealQueueFile(#"{"schema_version":1,"entries":[42,\#(readable)]}"#)
+        let bytes = try Data(contentsOf: queueFile())
+        var hasKey = true
+        let q = OfflineQueue(baseDir: tmp, key: { [key] in hasKey ? key : nil }, userId: "user-1")
+        _ = await q.open()
+        hasKey = false // The rewrite cannot be sealed.
+        do { _ = try await q.discardUnreadable(.entries); XCTFail("nothing was written") } catch {}
+        XCTAssertEqual(try Data(contentsOf: queueFile()), bytes)
+        XCTAssertEqual(q.unreadableNow().entries.count, 1)
+        hasKey = true
+        let discarded = try await q.discardUnreadable(.entries)
+        XCTAssertTrue(discarded)
+    }
+
+    func testDiscardingAnUnreadableFileLeavesAnEmptyQueueThatWorks() async throws {
+        try sealQueueFile("not json")
+        let q = queue()
+        let open = await q.open()
+        XCTAssertTrue(isCannotOpen(open))
+        let discarded = try await q.discardUnreadable(.file)
+        XCTAssertTrue(discarded)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: queueFile().path))
+        XCTAssertEqual(q.unreadableNow(), UnreadableQueue())
+        guard case .empty = await q.open() else { return XCTFail("a discarded queue is empty") }
+        try await q.enqueue(entry(2))
+        let size = await queue().size()
+        XCTAssertEqual(size, 1)
+    }
+
+    /// The dialog named damage that is no longer there: the file reads again, or the queue was wiped.
+    func testDamageThatIsNoLongerThereIsNotDiscarded() async throws {
+        try await queue().enqueue(entry(1))
+        let good = try Data(contentsOf: queueFile())
+        try sealQueueFile("not json")
+        let q = queue()
+        _ = await q.open()
+        XCTAssertEqual(q.unreadableNow().damage, .file)
+        try good.write(to: queueFile())
+        let discarded = try await q.discardUnreadable(.file)
+        XCTAssertFalse(discarded)
+        XCTAssertEqual(try Data(contentsOf: queueFile()), good)
+
+        let vault = OfflineVault(baseDir: tmp, key: { [key] in key })
+        let stale = vault.queue("user-1")
+        vault.wipe("user-1")
+        try sealQueueFile("not json") // Someone else's sign-in; the old dialog is not about it.
+        let wiped = try await stale.discardUnreadable(.file)
+        XCTAssertFalse(wiped)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: queueFile().path))
     }
 
     /// A deliberate wipe removes the file whatever its state, and the next queue starts empty.

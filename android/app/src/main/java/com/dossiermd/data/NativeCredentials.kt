@@ -166,7 +166,7 @@ data class CredentialRecord(
     val idle_expires_at: String? = null,
     val pending_request_id: String? = null,
     val refresh_superseded: Boolean = false,
-    // A password change that was sent and has no known outcome yet ([TokenStore.beginPasswordChange]).
+    // A credential change that was sent and has no known outcome yet ([TokenStore.beginChange]).
     val pending_change_id: String? = null,
 ) {
     override fun toString() = "CredentialRecord([redacted])"

@@ -280,7 +280,7 @@ export function NutrientsCard({
                             {NUTRIENT_LABELS[k]}: {formatNutrientValue(evidence.planned_supplements[k] ?? 0)}{" "}
                             {NUTRIENT_UNITS[k]}
                             {planned[k]?.status === "above" && (
-                              <span className="block text-amber-800 dark:text-amber-300">
+                              <span className="block text-ochre">
                                 {upperLimitMessage(planned[k])}
                               </span>
                             )}

@@ -229,7 +229,8 @@ export async function renderNavigationFixture(row: {hidden: string[]; profile?: 
     replies: {
       listRelationships: [], getMeasurementReference: {version: "fixture", metrics: []},
       listLabPanels: EMPTY_PAGE, listEpisodes: EMPTY_PAGE, listIntegrations: [], listHealthSources: [], listImportRuns: [],
-      listRecords: [], listMeasurements: [], listDocuments: [], listCollections: [],
+      listRecords: [], listMeasurements: [], getMeasurementIndex: {complete: true, readings: []},
+      listDocuments: [], listCollections: [],
       getMeasurementsDaily: {days: [], coverage: {complete: false, rebuilding: false}},
       auditLog: [],
       familyHistory: {entries: []},

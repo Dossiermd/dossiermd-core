@@ -38,6 +38,7 @@ import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
 import { useDoIntent } from "@/lib/intent";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useUnitRole } from "@/lib/roles";
 import type { TimeRangeSel } from "@/lib/timeRange";
@@ -66,6 +67,9 @@ import {
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
+  CYCLE_DAY_UNREAD,
+  LOAD_CYCLE_DAY_AGAIN,
+  cycleDayNeedsRead,
   isCycleDayConflict,
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
@@ -183,14 +187,6 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     queryFn: () => api.getCyclePreference(familyId!, activeMember),
     enabled: !intimacyOnly && !!familyId && !!activeMember,
   });
-  // "Keep private" seeds from the unit's default_private setting, the same way a new
-  // supplement or document does — so a unit that defaults to private gets private cycle days.
-  const usageQ = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId!),
-    enabled: !intimacyOnly && !!familyId,
-  });
-  const defaultPrivate = usageQ.data?.default_private ?? false;
   const isPregnant = (pregnanciesQ.data ?? []).some((p) => p.active);
   const logs = useMemo(() => logsQ.data ?? [], [logsQ.data]);
   const logByDay = useMemo(() => new Map(logs.map((l) => [l.logged_on, l])), [logs]);
@@ -299,7 +295,17 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
 
   // --- the day-log editor (upsert) -----------------------------------------
   const [date, setDate] = useState(todayIso());
-  const current = logByDay.get(date);
+  const [logOpen, setLogOpen] = useState(false);
+  // A day from before the list is read by itself, so the editor shows it and names its revision.
+  const olderDay = !intimacyOnly && !!logsQ.data && !!date && cycleDayNeedsRead(date, logs, todayIso());
+  const olderDayQ = useQuery({
+    queryKey: ["cycle", familyId, activeMember, "day", date],
+    queryFn: () => api.getCycleDay(familyId!, activeMember, date),
+    enabled: olderDay && logOpen && !!familyId && !!activeMember,
+  });
+  // Until that read lands nobody knows whether the day was saved: nothing is filled in or sent.
+  const dayUnread = olderDay && olderDayQ.data === undefined;
+  const current = logByDay.get(date) ?? (olderDay ? (olderDayQ.data ?? undefined) : undefined);
   // Form mirrors the selected day's existing log.
   const [draft, setDraft] = useState<{
     flow: Flow | null;
@@ -310,7 +316,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     lh_test: LHTest | null;
     cervical_mucus: CervicalMucus | null;
     sexual_activity: SexualActivity | null;
-    exclude_from_processing: boolean;
+    /** null: a new day whose privacy nobody chose, which follows the family's default. */
+    exclude_from_processing: boolean | null;
     /** The saved day's revision this form was filled from (null: none was saved). It rides the
      * draft, so a background refetch of a newer day never lends its revision to older edits. */
     revision: string | null;
@@ -328,7 +335,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     lh_test: (current?.lh_test as LHTest | null) ?? null,
     cervical_mucus: (current?.cervical_mucus as CervicalMucus | null) ?? null,
     sexual_activity: (current?.sexual_activity as SexualActivity | null) ?? null,
-    exclude_from_processing: current?.exclude_from_processing ?? defaultPrivate,
+    exclude_from_processing: current?.exclude_from_processing ?? null,
     revision: current?.updated_at ?? null,
   };
   function setForm(patch: Partial<typeof form>) {
@@ -340,7 +347,11 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     setDraft(null); // re-prefill from that day's log
   }
   // The day-logger is a focused modal (design's "Log today"). Opening it for a day selects it.
-  const [logOpen, setLogOpen] = useState(false);
+  // "Keep private" on a new day follows the unit's default_private setting, the same way a new
+  // supplement or document does — so a unit that defaults to private gets private cycle days.
+  const familyDefault = useKeepPrivateDefault(familyId ?? "", logOpen && !intimacyOnly);
+  const keepPrivate = form.exclude_from_processing ?? familyDefault.defaultPrivate;
+  const privacyReady = form.exclude_from_processing !== null || familyDefault.privacyReady;
   const [intimacyOpen, setIntimacyOpen] = useState(false);
   const intimacyMember = members.data?.find((m) => m.id === activeMember);
   const openLogger = (iso?: string) => {
@@ -374,9 +385,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       // lands is checked against this save, not the day as it was before it.
       // A replayed key answers only {id, idempotent_replay}: that waits for the refetch.
       if (ack.outcome === "confirmed" && "logged_on" in ack.result) {
-        qc.setQueryData<CycleLog[]>(["cycle", familyId, activeMember], (rows) =>
+        const saved = ack.result;
+        if (cycleDayNeedsRead(saved.logged_on, logs, todayIso())) {
+          // Not into the list: its oldest row says how far back the list reaches.
+          qc.setQueryData<CycleLog | null>(["cycle", familyId, activeMember, "day", saved.logged_on], saved);
+        } else qc.setQueryData<CycleLog[]>(["cycle", familyId, activeMember], (rows) =>
           rows
-            ? [ack.result, ...rows.filter((r) => r.logged_on !== ack.result.logged_on)].sort((x, y) =>
+            ? [saved, ...rows.filter((r) => r.logged_on !== saved.logged_on)].sort((x, y) =>
                 y.logged_on.localeCompare(x.logged_on),
               )
             : rows,
@@ -392,7 +407,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   function submitSave() {
     // Pin what is shown to what is sent: a background read of the committed day must not
     // re-prefill the locked fields away from the frozen whole-day body.
-    setDraft({ ...form });
+    setDraft({ ...form, exclude_from_processing: keepPrivate });
     const capturedBody = (() => {
       return {
         member_id: activeMember,
@@ -408,7 +423,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         lh_test: form.lh_test,
         cervical_mucus: form.cervical_mucus,
         sexual_activity: form.sexual_activity,
-        exclude_from_processing: form.exclude_from_processing,
+        exclude_from_processing: keepPrivate,
         expected_updated_at: form.revision,
       };
     })();
@@ -708,6 +723,15 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   onChange={(e) => selectDay(e.target.value)}
                 />
               </Field>
+              {dayUnread && (olderDayQ.isError ? (
+                <div className="space-y-2">
+                  <FormError message={CYCLE_DAY_UNREAD} />
+                  <Button type="button" variant="outline" size="sm" onClick={() => void olderDayQ.refetch()}>
+                    {LOAD_CYCLE_DAY_AGAIN}
+                  </Button>
+                </div>
+              ) : <Spinner />)}
+              <fieldset disabled={dayUnread} className="space-y-4">
               <div>
                 <p className="mb-1.5 text-sm font-medium">Flow</p>
                 <ChoiceChipGroup
@@ -781,9 +805,10 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               </div>
               {/* Fertility-awareness (TTC + ovulation confirmation) — collapsed by default so
                   Save stays in reach; opens when the selected day already has fertility data so
-                  existing values are never hidden. Keyed by date so switching days re-evaluates. */}
+                  existing values are never hidden. Keyed by the day and its read, so switching days
+                  or a day landing re-evaluates. */}
               <Disclosure
-                key={date}
+                key={`${date}|${dayUnread}`}
                 label="Fertility & temperature (optional)"
                 defaultOpen={Boolean(
                   form.bbt || form.lh_test || form.cervical_mucus || form.sexual_activity,
@@ -840,7 +865,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                 <input
                   type="checkbox"
                   className="mt-0.5 size-4 shrink-0 accent-primary"
-                  checked={form.exclude_from_processing}
+                  checked={keepPrivate}
+                  disabled={!privacyReady}
                   onChange={(e) => setForm({ exclude_from_processing: e.target.checked })}
                 />
                 <span className="min-w-0">
@@ -870,7 +896,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               {(canEdit || user?.is_demo) && (
               <div className="sticky bottom-0 -mx-6 space-y-2 border-t bg-card px-6 py-3">
                 <WriteGate block className="space-y-2">
-                  <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy}>
+                  <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
                     {save.busy && <Spinner className="size-4 text-primary-foreground" />}
                     {current ? "Update entry" : "Save entry"}
                   </Button>
@@ -889,6 +915,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                 </WriteGate>
               </div>
               )}
+              </fieldset>
               </fieldset>
               <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
             </DialogContent>

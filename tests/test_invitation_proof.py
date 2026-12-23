@@ -22,7 +22,6 @@ from app.services.invitation_proof import credential_commitment
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import HANDLE, invite_preview, open_capability
 from tests.capability_helpers import HandleStore
-from tests.capability_retirement_cases import RETIRED_BODY
 
 PASSWORD = "recipient chooses this password"
 UNAVAILABLE = {"detail": {"code": "capability_unavailable"}}
@@ -641,8 +640,6 @@ async def test_generic_link_rejects_invitation_purposes(client, mail, verificati
         token = issued.link_token
         challenge_id = issued.challenge.id
         await session.commit()
-    retired = await client.post("/auth/email/verify-link", json={"token": token})
-    assert retired.status_code == 410 and retired.json() == RETIRED_BODY
     refused = await open_capability(client, "verify_email", token)
     assert refused.status_code == 404, refused.text
     assert refused.json() == UNAVAILABLE
@@ -811,12 +808,6 @@ async def test_proof_completes_once_after_password_and_commit(client, mail, invi
         proof.pop("code")
         # The mailed proof link opens into a PROOF handle; the body adds only the password.
         headers = await _handle(client, fields["token"][0])
-        retired = await client.post(
-            "/auth/invitations/verify",
-            json={**proof, "proof_token": fields["token"][0]},
-            headers=await _offer(client, case),
-        )
-        assert retired.status_code == 410 and retired.json() == RETIRED_BODY
     else:
         headers = await _offer(client, case)
     wrong = await _verify(client, case, {**proof, "password": PASSWORD + "!"}, headers)
@@ -1677,9 +1668,9 @@ async def test_transport_size_refuses_before_any_json_or_photo_read(monkeypatch)
 async def test_success_records_actual_size_and_admission_decisions(
     client, mail, invite_case, monkeypatch
 ):
-    from app.route_policy import OperationKey
     from app.services import ratelimit
     from app.services.cost_admission import admit_anonymous
+    from scripts.route_policy import OperationKey
 
     monkeypatch.setattr(ratelimit, "_admit_global", admit_anonymous)
     from tests.route_policy_evidence import AdmissionEvidence, regression_node

@@ -771,29 +771,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/measurement-compaction/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Admin Run Compaction
-         * @description Pack device/health_app readings older than the watermark into encrypted day-chunks
-         *     now, instead of waiting for the 03:30 cron — so an operator can pace historical
-         *     backfill on an existing deployment. Runs on the
-         *     worker; self-gates on DM_MEASUREMENT_COMPACTION (no-op when off).
-         */
-        post: operations["admin_run_compaction_admin_measurement_compaction_run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/observability": {
         parameters: {
             query?: never;
@@ -882,29 +859,6 @@ export interface paths {
         get: operations["admin_ownerless_families_admin_ownerless_families_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/reindex": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Admin Reindex Family
-         * @description Rebuild a family's RAG vector store. Incremental by default; ``full=true`` re-embeds
-         *     every processable record/document — run it after changing the embedding model. Both run
-         *     on the worker when a queue is available, never inside an API request; only a deployment
-         *     with no queue runs it inline.
-         */
-        post: operations["admin_reindex_family_admin_reindex_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1740,50 +1694,6 @@ export interface paths {
          *     while verification was off).
          */
         post: operations["start_email_verify_auth_email_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/email/verify-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Link
-         * @deprecated
-         * @description The retired raw-token verification; use POST /capabilities/verify_email/confirm.
-         *     The body is never read.
-         */
-        post: operations["verify_link_auth_email_verify_link_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/email/verify-link/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Link
-         * @deprecated
-         * @description The retired raw-token verification; use POST /capabilities/verify_email/confirm.
-         *     The body is never read.
-         */
-        post: operations["verify_link_auth_email_verify_link__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3753,23 +3663,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/families/{family_id}/catalog-repair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Catalog Repair Status */
-        get: operations["catalog_repair_status_families__family_id__catalog_repair_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/collections": {
         parameters: {
             query?: never;
@@ -3972,6 +3865,7 @@ export interface paths {
          * Get Cycle
          * @description Newest-first and bounded — every row is decrypted server-side, so the read is windowed
          *     (default two years) rather than reaching back over a whole history on every page load.
+         *     `since` and `until` (both inclusive) set to one day read that day, however old it is.
          */
         get: operations["get_cycle_families__family_id__cycle_logs_get"];
         put?: never;
@@ -4042,23 +3936,6 @@ export interface paths {
         /** Create Checkin */
         post: operations["create_checkin_families__family_id__daily_checkins_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/daily-checkins/{checkin_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Checkin */
-        delete: operations["delete_checkin_families__family_id__daily_checkins__checkin_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5072,7 +4949,7 @@ export interface paths {
          *     `pending` rows are ALWAYS excluded: they are transient staging, never history.
          *
          *     Tier-0 only. This selects COLUMNS, not ORM entities, and never touches
-         *     `staged_ciphertext` / `errors_ciphertext` (both deferred(), so touching them under async
+         *     `staged_ciphertext` (deferred(), so touching it under async
          *     raises MissingGreenlet) — which is why the whole list costs zero boundary opens.
          */
         get: operations["list_import_runs_families__family_id__import_runs_get"];
@@ -5594,6 +5471,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/families/{family_id}/key-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Family Key Change
+         * @description Whether a key change is recommended, and how the latest one is going. Owner only.
+         */
+        get: operations["get_family_key_change_families__family_id__key_change_get"];
+        put?: never;
+        /**
+         * Request Family Key Change
+         * @description Ask for the family's keys to be changed to the ones this device made. Owner only, with
+         *     the current password and second factor, under a full `X-Vault-Grant` for the current keys.
+         *
+         *     The work runs in the background and is all or nothing: poll the GET. Show the new recovery
+         *     phrase only once the attempt is `done`; until then the old one is still the family's.
+         */
+        post: operations["request_family_key_change_families__family_id__key_change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/lab-catalog": {
         parameters: {
             query?: never;
@@ -6020,6 +5925,29 @@ export interface paths {
          *     completed row still satisfies rows == created + duplicates + rejected_count.
          */
         post: operations["commit_measurement_import_families__family_id__measurements_import__run_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/measurements/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Measurement Index
+         * @description One person's series over the last 90 days, without reading a dense series in full.
+         *
+         *     Names every series, its first and newest readings, and the body measurements, all from one
+         *     answer. A person with at most 1,000 readings in the window gets all of them (`complete`).
+         */
+        get: operations["get_measurement_index_families__family_id__measurements_index_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7294,61 +7222,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/families/{family_id}/records/{record_id}/documents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Documents For Record
-         * @description Directly linked documents only (the original array shape);
-         *     ``/document-links`` adds whole collections.
-         */
-        get: operations["documents_for_record_families__family_id__records__record_id__documents_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/records/{record_id}/repair-catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Repair Catalog Record */
-        post: operations["repair_catalog_record_families__family_id__records__record_id__repair_catalog_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/records/{record_id}/shares": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Share */
-        post: operations["create_share_families__family_id__records__record_id__shares_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/relationships": {
         parameters: {
             query?: never;
@@ -7632,57 +7505,6 @@ export interface paths {
          * @description Turn an uploaded sealed document (or every file of a collection) into a link.
          */
         post: operations["activate_share_link_families__family_id__share_links__link_id__activate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/shares/incoming": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Incoming */
-        get: operations["list_incoming_families__family_id__shares_incoming_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/shares/incoming/{shared_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read Incoming */
-        get: operations["read_incoming_families__family_id__shares_incoming__shared_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/shares/outgoing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Outgoing */
-        get: operations["list_outgoing_families__family_id__shares_outgoing_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8496,50 +8318,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/inbound/confirm-sender": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Trusted Sender
-         * @deprecated
-         * @description The retired raw-token confirmation; use POST
-         *     /capabilities/sender_confirmation/confirm. The body is never read.
-         */
-        post: operations["confirm_trusted_sender_inbound_confirm_sender_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/inbound/confirm-sender/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Trusted Sender
-         * @deprecated
-         * @description The retired raw-token confirmation; use POST
-         *     /capabilities/sender_confirmation/confirm. The body is never read.
-         */
-        post: operations["confirm_trusted_sender_inbound_confirm_sender__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/instance-info": {
         parameters: {
             query?: never;
@@ -8561,50 +8339,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/invitations/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Invitation
-         * @deprecated
-         * @description The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-         *     never read.
-         */
-        post: operations["accept_invitation_invitations_accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/accept/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Invitation
-         * @deprecated
-         * @description The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-         *     never read.
-         */
-        post: operations["accept_invitation_invitations_accept__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/invitations/accept/start": {
         parameters: {
             query?: never;
@@ -8616,48 +8350,6 @@ export interface paths {
         put?: never;
         /** Start Accept Invitation */
         post: operations["start_accept_invitation_invitations_accept_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/lookup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lookup Invitation
-         * @deprecated
-         * @description The retired query-token preview; use POST /capabilities/invite/preview.
-         */
-        get: operations["lookup_invitation_invitations_lookup_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/lookup/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lookup Invitation
-         * @deprecated
-         * @description The retired query-token preview; use POST /capabilities/invite/preview.
-         */
-        get: operations["lookup_invitation_invitations_lookup__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9090,270 +8782,6 @@ export interface paths {
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Form
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/catalog.
-         */
-        get: operations["shared_intake_form_shared_intake__token__get"];
-        put?: never;
-        /**
-         * Submit Shared Intake
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/submit.
-         *     The body is never read.
-         */
-        post: operations["submit_shared_intake_shared_intake__token__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Form
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/catalog.
-         */
-        get: operations["shared_intake_form_shared_intake__token___get"];
-        put?: never;
-        /**
-         * Submit Shared Intake
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/submit.
-         *     The body is never read.
-         */
-        post: operations["submit_shared_intake_shared_intake__token___post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Meta
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/meta.
-         */
-        get: operations["shared_intake_meta_shared_intake__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Meta
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/meta.
-         */
-        get: operations["shared_intake_meta_shared_intake__token__meta__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Report
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/content.
-         */
-        get: operations["view_shared_report_shared_report__token__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Report
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/content.
-         */
-        get: operations["view_shared_report_shared_report__token___get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Report Meta
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/meta.
-         */
-        get: operations["shared_report_meta_shared_report__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Report Meta
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/meta.
-         */
-        get: operations["shared_report_meta_shared_report__token__meta__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Document
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/content.
-         */
-        get: operations["view_shared_document_shared__token__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Document
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/content.
-         */
-        get: operations["view_shared_document_shared__token___get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Document Meta
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/meta.
-         */
-        get: operations["shared_document_meta_shared__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Document Meta
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/meta.
-         */
-        get: operations["shared_document_meta_shared__token__meta__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11374,7 +10802,7 @@ export interface components {
         BrowserRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -11579,8 +11007,7 @@ export interface components {
         /**
          * CapabilityInvitationAcceptRequest
          * @description An offer handle needs the challenge and the emailed code; a proof handle supplies
-         *     both (an optional ``challenge_id`` hint must match it). The raw body link
-         *     ``proof_token`` is retired (410).
+         *     both (an optional ``challenge_id`` hint must match it).
          */
         CapabilityInvitationAcceptRequest: {
             /** Challenge Id */
@@ -11935,92 +11362,6 @@ export interface components {
             generated_on: string;
             /** Members */
             members?: components["schemas"]["CaregiverMemberRow"][];
-        };
-        /** CatalogRepairConflictDetail */
-        CatalogRepairConflictDetail: {
-            /**
-             * Code
-             * @default catalog_repair_ambiguous
-             * @constant
-             */
-            code: "catalog_repair_ambiguous";
-        };
-        /** CatalogRepairConflictOut */
-        CatalogRepairConflictOut: {
-            detail: components["schemas"]["CatalogRepairConflictDetail"];
-        };
-        /** CatalogRepairNotFoundOut */
-        CatalogRepairNotFoundOut: {
-            /**
-             * Detail
-             * @default record not found
-             * @constant
-             */
-            detail: "record not found";
-        };
-        /**
-         * CatalogRepairStatusOut
-         * @description Operational current/last-pass counts; private candidates have not been inspected.
-         */
-        CatalogRepairStatusOut: {
-            /**
-             * Ambiguous
-             * @default 0
-             */
-            ambiguous: number;
-            /**
-             * Busy
-             * @default false
-             */
-            busy: boolean;
-            /**
-             * Changed
-             * @default 0
-             */
-            changed: number;
-            /**
-             * Counts Complete
-             * @default false
-             */
-            counts_complete: boolean;
-            /**
-             * Phase
-             * @default pending
-             * @enum {string}
-             */
-            phase: "pending" | "rows" | "complete" | "paused";
-            /**
-             * Private Skipped
-             * @default 0
-             */
-            private_skipped: number;
-            /**
-             * Repair Key
-             * @default condition_catalog_tree_nut_v1
-             * @constant
-             */
-            repair_key: "condition_catalog_tree_nut_v1";
-            /**
-             * Scanned
-             * @default 0
-             */
-            scanned: number;
-            /**
-             * Unavailable
-             * @default false
-             */
-            unavailable: boolean;
-            /**
-             * Unresolved
-             * @default 0
-             */
-            unresolved: number;
-            /**
-             * Version
-             * @default 1
-             * @constant
-             */
-            version: 1;
         };
         /** CatalogueBusyDetail */
         CatalogueBusyDetail: {
@@ -13328,7 +12669,7 @@ export interface components {
              */
             id: string;
             /** Ip Source */
-            ip_source?: ("direct" | "caddy" | "app_platform" | "tailnet" | "unavailable") | null;
+            ip_source?: ("direct" | "caddy" | "app_platform" | "unavailable") | null;
             /** Label */
             label: string;
             /** Last Ip */
@@ -14733,6 +14074,94 @@ export interface components {
         FamilyHistoryResponse: {
             /** Entries */
             entries: components["schemas"]["FamilyHistoryEntry"][];
+        };
+        /** FamilyKeyChangeAttempt */
+        FamilyKeyChangeAttempt: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Error
+             * @description Why it failed: `busy`, `expired`, `owner_changed`, `members_changed`, `keys_changed`, `entries_unreadable` or `failed`. The family keeps its old keys.
+             */
+            error?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "done" | "failed";
+            /**
+             * Status At
+             * Format: date-time
+             */
+            status_at: string;
+        };
+        /**
+         * FamilyKeyChangeIn
+         * @description What the owner's device made: new keys, and a copy of them for each member who holds the
+         *     current ones. Binary values are base64url without padding.
+         */
+        FamilyKeyChangeIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
+            /**
+             * Attempt Id
+             * Format: uuid
+             * @description Made by the device. Sending the same one again returns that attempt.
+             */
+            attempt_id: string;
+            /** Member Copies */
+            member_copies: components["schemas"]["KeyChangeMemberCopy"][];
+            /**
+             * New Keys
+             * @description The full new key bundle for the next key epoch, sealed as an `X-Vault-Grant` value for this same request.
+             */
+            new_keys: string;
+            /** New Pub Vault Private Sig */
+            new_pub_vault_private_sig: string;
+            /** New Pub Vault Sig */
+            new_pub_vault_sig: string;
+            /** Opaque Ceremony Id */
+            opaque_ceremony_id?: string | null;
+            /** Opaque Ke3 */
+            opaque_ke3?: string | null;
+            /** Passkey Assertion */
+            passkey_assertion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Passkey Handle */
+            passkey_handle?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
+            /**
+             * Recovery Hsm Wrapped
+             * @description The new 72-hour recovery copy. Without it the family has none afterwards.
+             */
+            recovery_hsm_wrapped?: string | null;
+            /**
+             * Recovery Wrapped
+             * @description The new keys under the new recovery phrase.
+             */
+            recovery_wrapped: string;
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /** FamilyKeyChangeOut */
+        FamilyKeyChangeOut: {
+            /** @description The latest attempt, by any owner. */
+            attempt?: components["schemas"]["FamilyKeyChangeAttempt"] | null;
+            /**
+             * Recommended
+             * @description Somebody who held the family's keys has left since the keys were made.
+             */
+            recommended: boolean;
         };
         /** FamilyMemberCreate */
         FamilyMemberCreate: {
@@ -17821,8 +17250,7 @@ export interface components {
         };
         /**
          * InvitationAcceptStartRequest
-         * @description Empty: the X-Capability-Handle header carries the opened invitation offer (the raw
-         *     body ``token`` is retired).
+         * @description Empty: the X-Capability-Handle header carries the opened invitation offer.
          */
         InvitationAcceptStartRequest: Record<string, never>;
         /** InvitationAcceptedOut */
@@ -17979,8 +17407,7 @@ export interface components {
          * InvitationVerifyRequest
          * @description The X-Capability-Handle header names the offer. An offer handle needs the body's
          *     challenge and emailed code; a proof handle supplies both, so only the password (and an
-         *     optional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and
-         *     link ``proof_token`` are retired (410).
+         *     optional matching ``challenge_id`` hint) remains.
          */
         InvitationVerifyRequest: {
             /** Challenge Id */
@@ -18125,6 +17552,23 @@ export interface components {
          */
         JournalVisibilityUpdate: {
             journal_visibility: components["schemas"]["JournalVisibility"];
+        };
+        /** KeyChangeMemberCopy */
+        KeyChangeMemberCopy: {
+            /**
+             * Sealed To
+             * @description SHA-256 of the member's public key that the copy is sealed to.
+             */
+            sealed_to: string;
+            /** Signature */
+            signature: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Wrapped Vk */
+            wrapped_vk: string;
         };
         /** LabPanelCreate */
         LabPanelCreate: {
@@ -19192,6 +18636,22 @@ export interface components {
             /** Skipped */
             skipped: number;
         };
+        /**
+         * MeasurementIndexOut
+         * @description Which series a person has, from the last 90 days.
+         */
+        MeasurementIndexOut: {
+            /**
+             * Complete
+             * @description Whether `readings` holds every reading of the 90 days.
+             */
+            complete: boolean;
+            /**
+             * Readings
+             * @description Ascending by time. When not complete: the first and the newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip reading left out of calculations.
+             */
+            readings: components["schemas"]["MeasurementOut"][];
+        };
         /** MeasurementOut */
         MeasurementOut: {
             /**
@@ -20201,7 +19661,7 @@ export interface components {
         NativeRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -22407,8 +21867,6 @@ export interface components {
         RecordOut: {
             /** Body */
             body: string | null;
-            /** Catalog Repair Status */
-            catalog_repair_status?: ("available" | "needs_review") | null;
             /** Code */
             code?: string | null;
             /** Code Display */
@@ -22796,7 +22254,7 @@ export interface components {
         /**
          * RegisterAndAcceptRequest
          * @description Create a brand-new login from an emailed invite link and join in one step. The
-         *     X-Capability-Handle header carries the opened offer (the body ``token`` is retired).
+         *     X-Capability-Handle header carries the opened offer.
          */
         RegisterAndAcceptRequest: {
             acceptance: components["schemas"]["AccountAcceptanceRequest"];
@@ -22818,7 +22276,7 @@ export interface components {
          * @description Create a brand-new login from a *graduation* invite link and move the named person
          *     out into their own family in one step. The name always comes from the person record,
          *     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-         *     offer (the body ``token`` is retired).
+         *     offer.
          */
         RegisterAndGraduateRequest: {
             acceptance: components["schemas"]["AccountAcceptanceRequest"];
@@ -25897,15 +25355,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** ShareCreate */
-        ShareCreate: {
-            /**
-             * Recipient Family Id
-             * Format: uuid
-             * @description A unit you have an accepted connection with.
-             */
-            recipient_family_id: string;
-        };
         /** ShareLinkCreate */
         ShareLinkCreate: {
             /**
@@ -26083,61 +25532,6 @@ export interface components {
             stays: "everything" | "placeholder" | "placeholder_hereditary" | "nothing";
         };
         /**
-         * SharedRecordContent
-         * @description A decrypted shared record, with provenance for clinical family history.
-         */
-        SharedRecordContent: {
-            /** Body */
-            body: string | null;
-            /** Date Precision */
-            date_precision?: ("day" | "year" | "unknown") | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            inheritance_pattern: components["schemas"]["InheritancePattern"] | null;
-            /** Is Hereditary */
-            is_hereditary: boolean;
-            /** Occurred On */
-            occurred_on: string | null;
-            /**
-             * Occurred On Approximate
-             * @default false
-             */
-            occurred_on_approximate: boolean;
-            /** Occurred Year */
-            occurred_year?: number | null;
-            /**
-             * Onset Age Precision
-             * @default unknown
-             * @enum {string}
-             */
-            onset_age_precision: "years" | "approximate" | "unknown";
-            /** Onset Age Years */
-            onset_age_years?: number | null;
-            /**
-             * Owner Family Id
-             * Format: uuid
-             */
-            owner_family_id: string;
-            /** Owner Family Name */
-            owner_family_name: string | null;
-            record_type: components["schemas"]["RecordType"];
-            /** Shared At */
-            shared_at: string;
-            /**
-             * Source Member Id
-             * Format: uuid
-             */
-            source_member_id: string;
-            /** Source Member Name */
-            source_member_name: string | null;
-            status: components["schemas"]["ShareStatus"];
-            /** Title */
-            title: string;
-        };
-        /**
          * SharedRecordSummary
          * @description Tier-0 metadata about a share, without decrypting the content.
          */
@@ -26210,8 +25604,8 @@ export interface components {
         };
         /**
          * SigninLinkExchangeRequest
-         * @description The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed
-         *     link opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``.
+         * @description The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``
+         *     and ``/capabilities/signin/exchange``.
          */
         SigninLinkExchangeRequest: {
             /** Code */
@@ -26860,6 +26254,11 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version?: number | null;
             /**
@@ -27954,6 +27353,11 @@ export interface components {
         TwoFACodeRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -27977,6 +27381,11 @@ export interface components {
         TwoFAEnableRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -31692,39 +31101,6 @@ export interface operations {
             };
         };
     };
-    admin_run_compaction_admin_measurement_compaction_run_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     live_admin_observability_get: {
         parameters: {
             query?: never;
@@ -31874,44 +31250,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminOwnerlessFamilyOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_reindex_family_admin_reindex_post: {
-        parameters: {
-            query: {
-                /** @description The family/unit whose RAG store to rebuild. */
-                family_id: string;
-                /** @description Force a full rebuild (re-embed every item, not just changed). */
-                full?: boolean;
-            };
-            header?: {
-                authorization?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string | number;
-                    };
                 };
             };
             /** @description Validation Error */
@@ -34368,114 +33706,6 @@ export interface operations {
             };
         };
     };
-    verify_link_auth_email_verify_link_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_link_auth_email_verify_link__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
     verify_invitation_auth_invitations_verify_post: {
         parameters: {
             query?: never;
@@ -34535,15 +33765,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
             /** @description Invitation request or record exceeds the size limit */
@@ -36958,15 +36179,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description Invitation request or record exceeds the size limit */
             413: {
                 headers: {
@@ -37037,15 +36249,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
             };
             /** @description Invitation request or record exceeds the size limit */
             413: {
@@ -37568,15 +36771,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
@@ -38540,15 +37734,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
                 headers: {
@@ -38693,15 +37878,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityResetTransportOut"];
-                };
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
             /** @description The request or decoded credential exceeds its size limit. */
@@ -39935,7 +39111,7 @@ export interface operations {
                 member_id?: string[] | null;
             };
             header?: {
-                /** @description Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line. */
+                /** @description Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. 8 to 256 characters, sent as percent-encoded UTF-8. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line. */
                 "X-Archive-Passphrase"?: string | null;
                 "X-Step-Up-Token"?: string | null;
                 authorization?: string;
@@ -40017,7 +39193,7 @@ export interface operations {
                 force?: boolean;
             };
             header?: {
-                /** @description Passphrase if the archive was exported protected. */
+                /** @description Passphrase if the archive was exported protected, as percent-encoded UTF-8. */
                 "x-archive-passphrase"?: string | null;
                 authorization?: string;
             };
@@ -41297,39 +40473,6 @@ export interface operations {
             };
         };
     };
-    catalog_repair_status_families__family_id__catalog_repair_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current or last catalogue repair pass; counts may be incomplete */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairStatusOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_collections_families__family_id__collections_get: {
         parameters: {
             query?: {
@@ -41867,6 +41010,7 @@ export interface operations {
             query?: {
                 member_id?: string | null;
                 since?: string | null;
+                until?: string | null;
                 limit?: number;
                 intimacy_only?: boolean;
             };
@@ -42185,38 +41329,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DailyCheckinOut"] | components["schemas"]["IdempotentReplayOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_checkin_families__family_id__daily_checkins__checkin_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                checkin_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -46397,6 +45509,144 @@ export interface operations {
             };
         };
     };
+    get_family_key_change_families__family_id__key_change_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyKeyChangeOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    request_family_key_change_families__family_id__key_change_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyKeyChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyKeyChangeOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
     get_lab_catalog_families__family_id__lab_catalog_get: {
         parameters: {
             query?: never;
@@ -47517,6 +46767,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeasurementSchemaValidationResponse"] | components["schemas"]["ImportDedupWindowTooLargeOut"];
+                };
+            };
+        };
+    };
+    get_measurement_index_families__family_id__measurements_index_get: {
+        parameters: {
+            query: {
+                member_id: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementIndexOut"];
+                };
+            };
+            /** @description Invalid measurement dates or time zone, or the window holds more than 100,000 readings (raw_window_too_large): choose a shorter range or the hourly/daily views. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementWindowErrorResponse"] | components["schemas"]["RawWindowTooLargeOut"];
                 };
             };
         };
@@ -51400,146 +50685,6 @@ export interface operations {
             };
         };
     };
-    documents_for_record_families__family_id__records__record_id__documents_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    repair_catalog_record_families__family_id__records__record_id__repair_catalog_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Updated or unchanged saved record */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordOut"];
-                };
-            };
-            /** @description Record is unavailable */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairNotFoundOut"];
-                };
-            };
-            /** @description Saved coding needs deliberate review */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairConflictOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_share_families__family_id__records__record_id__shares_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShareCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SharedRecordSummary"];
-                };
-            };
-            /** @description Private source or current sharing policy refusal; private_source includes a fixed message. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description A fresh sharing proof is required; repeat with X-Step-Up-Token. */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecentAuthRequiredResponse"];
-                };
-            };
-        };
-    };
     list_relationships_families__family_id__relationships_get: {
         parameters: {
             query?: never;
@@ -52413,106 +51558,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_incoming_families__family_id__shares_incoming_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SharedRecordSummary"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_incoming_families__family_id__shares_incoming__shared_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                shared_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SharedRecordContent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_outgoing_families__family_id__shares_outgoing_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SharedRecordSummary"][];
-                };
             };
             /** @description Validation Error */
             422: {
@@ -54820,46 +53865,6 @@ export interface operations {
             };
         };
     };
-    confirm_trusted_sender_inbound_confirm_sender_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    confirm_trusted_sender_inbound_confirm_sender__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
     instance_info_instance_info_get: {
         parameters: {
             query?: never;
@@ -54876,114 +53881,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceInfoOut"];
-                };
-            };
-        };
-    };
-    accept_invitation_invitations_accept_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    accept_invitation_invitations_accept__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
                 };
             };
         };
@@ -55028,15 +53925,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description Invitation request or record exceeds the size limit */
             413: {
                 headers: {
@@ -55064,114 +53952,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    lookup_invitation_invitations_lookup_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    lookup_invitation_invitations_lookup__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
             };
         };
     };
@@ -56517,328 +55297,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
-                };
-            };
-        };
-    };
-    shared_intake_form_shared_intake__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    submit_shared_intake_shared_intake__token__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_form_shared_intake__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    submit_shared_intake_shared_intake__token___post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_meta_shared_intake__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_meta_shared_intake__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_report_shared_report__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_report_shared_report__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_report_meta_shared_report__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_report_meta_shared_report__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_document_shared__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_document_shared__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_document_meta_shared__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_document_meta_shared__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
         };

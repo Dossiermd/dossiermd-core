@@ -342,11 +342,11 @@ final class PendingRefreshTests: XCTestCase {
         crash = true
         do { try tokens.save(NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID)); XCTFail("expected unavailable") } catch {}
         crash = false
-        guard case .present = tokens.loadCredentials() else { return XCTFail("missing replacement") }
-        XCTAssertNotEqual(tokens.refreshOwner()?.generation, owner.generation)
+        // Given up whole: a session whose keys never followed must not open (NextLoginTests).
+        XCTAssertEqual(tokens.loadCredentials(), .absent)
         let oldFence = try await tokens.publishCredentialPair(before: owner, pair: NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.SID))
         XCTAssertFalse(oldFence)
-        XCTAssertEqual(tokens.refreshOwner()?.sessionId, NativeRefreshFixtures.OTHER_SID)
+        XCTAssertNil(tokens.refreshOwner())
     }
 
     // TWIN: PendingRefreshTest.everyMixedLegacyLockStatePreservesAllSlots.

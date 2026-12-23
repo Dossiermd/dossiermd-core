@@ -620,7 +620,7 @@ class ApiService: @unchecked Sendable {
                     let refusal = RefreshRefusal.of(error)
                     // Sent while a password change was on the wire: the refusal may only mean that
                     // the change went through. The refresh that asks about it decides.
-                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                    if askedAbout == nil, tokens.pendingChange() != nil {
                         _ = tokens.holdRefreshRefusal(owner, refusal)
                         return .unreachable
                     }
@@ -2445,7 +2445,7 @@ class ApiService: @unchecked Sendable {
     /// sizeable unit, and each such attempt still counted against the export budget.
     func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
         return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
                                      timeout: OfflinePolicy.longRequestDeadline)
@@ -2478,7 +2478,7 @@ class ApiService: @unchecked Sendable {
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
     func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
                                           fields: [], parts: [file],
                                           query: [("force", force ? "true" : nil)], headers: headers,
@@ -2563,14 +2563,6 @@ class ApiService: @unchecked Sendable {
     }
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
-
-    func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
-        try await request("POST", "families/\(p(familyId))/records/\(p(recordId))/repair-catalog")
-    }
-
-    func catalogRepairStatus(_ familyId: String) async throws -> CatalogRepairStatusOut {
-        try await request("GET", "families/\(p(familyId))/catalog-repair")
-    }
 
     func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
         try await request("PATCH", "families/\(p(familyId))/records/\(p(recordId))", body: RecordUpdateBody(record: body))
@@ -2788,14 +2780,15 @@ class ApiService: @unchecked Sendable {
     // --- cycle (menstrual tracking) ---
 
     /// [since] (YYYY-MM-DD) and [limit] bound the window the server decrypts — years of daily
-    /// logs are otherwise all fetched to draw one month.
+    /// logs are otherwise all fetched to draw one month. [until] is the last day read; the same
+    /// day as [since] reads that one day, however old.
     func cycleLogs(
-        _ familyId: String, memberId: String? = nil, since: String? = nil, limit: Int? = nil,
+        _ familyId: String, memberId: String? = nil, since: String? = nil, until: String? = nil, limit: Int? = nil,
         intimacyOnly: Bool = false
     ) async throws -> [CycleLogOut] {
         try await request(
             "GET", "families/\(p(familyId))/cycle-logs",
-            query: [("member_id", memberId), ("since", since), ("limit", limit.map(String.init)),
+            query: [("member_id", memberId), ("since", since), ("until", until), ("limit", limit.map(String.init)),
                     ("intimacy_only", intimacyOnly ? "true" : nil)]
         )
     }
@@ -2917,7 +2910,7 @@ class ApiService: @unchecked Sendable {
     // --- nutrition ---
 
     // History page — read through `foodEntryHistory` (Data/HistoryPage.swift).
-    func foodEntries(_ familyId: String, memberId: String, start: String? = nil, end: String? = nil,
+    func foodEntries(_ familyId: String, memberId: String?, start: String? = nil, end: String? = nil,
                      limit: Int = historyPageLimit, cursor: String? = nil) async throws -> HistoryPage<FoodEntryOut> {
         try await requestPage("families/\(p(familyId))/food-entries",
                               query: [("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)), ("cursor", cursor)])

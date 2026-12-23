@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.pregnancyHistory
-import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.labPanelHistory
 import com.dossiermd.data.toMemberProfileUpdateBody
@@ -29,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -86,6 +84,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
@@ -570,8 +569,8 @@ fun PersonScreen(
 
         if (removeOpen && m != null) {
             // Deleting a person re-authenticates like leave. Never queued offline.
-            var removePassword by remember { mutableStateOf("") }
-            var removeCode by remember { mutableStateOf("") }
+            var removePassword by rememberUntilLock { "" }
+            var removeCode by rememberUntilLock { "" }
             val removeOwner = rememberSigninCodeState(repo, "remove/$fid/$memberId")
             val removeTotp by load(Unit) { repo.api.twofaStatus() }
             val removeReauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = removeTotp?.getOrNull()?.enabled)
@@ -964,9 +963,9 @@ private fun PersonHealthSections(
     var addRecordOpen by remember(fid, memberId) { mutableStateOf(false) }
     var addAllergyOpen by remember(fid, memberId) { mutableStateOf(false) }
     var editRecord by remember(fid, memberId) { mutableStateOf<RecordOut?>(null) }
-    val recordWrite = rememberCreateFormWrite(repo, fid, "record", failureMessage = ::recordWriteError)
-    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId", failureMessage = ::recordWriteError)
-    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId", failureMessage = ::recordWriteError)
+    val recordWrite = rememberCreateFormWrite(repo, fid, "record")
+    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId")
+    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId")
     val readingDeleteWrite = rememberFormWrite("delete-reading/$fid/$memberId")
     val favoriteWrite = rememberFormWrite(listOf(repo, fid, memberId, "favorite"))
     val labWrite = rememberFormWrite("lab/$fid/$memberId")
@@ -1059,12 +1058,8 @@ private fun PersonHealthSections(
     val foodEntries = if (vitals) {
         load(memberId to nutritionRefresh) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
-            repo.api.foodEntryHistory(
-                fid,
-                memberId,
-                start = todayDate().minusDays(13).toString(),
-                end = today(),
-            ).completeOrThrow()
+            val start = todayDate().minusDays(13).toString()
+            repo.foodHistory(fid, memberId, start = start, end = today()).requireFrom(start)
         }.value
     } else {
         null
@@ -1293,11 +1288,6 @@ private fun PersonHealthSections(
             memberName = memberName,
             busy = recordWrite.busy, error = recordWrite.error,
             existing = rec,
-            onRepairCatalogCode = if (editable) ({
-                recordWrite.run("Couldn't correct the code. Try again.",
-                    write = { repo.repairCatalogRecord(fid, rec.id) },
-                    onSuccess = { editRecord = null; recRefresh++; HubsRefresh.bump(HubRefreshKind.DATA) })
-            }) else null,
             onDismiss = { editRecord = null; recordWrite.clear() },
             onSave = { upd ->
                 recordWrite.run("Couldn't save the record.", write = { repo.api.updateRecord(fid, rec.id, upd.toUpdateBody()) },
@@ -1582,13 +1572,16 @@ private fun PersonHealthSections(
     val nutritionUsage by load(fid) { repo.api.usage(fid) }
     val nutritionUnits = nutritionUsage?.getOrNull()?.nutrition_units ?: "metric"
 
+    val foodCaptures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(foodCaptures, fid, setOf("food_entry", "meal_preset_log")) { nutritionRefresh++ }
     PersonReadCard("Nutrition", foodEntries.readFact(), "this person's food diary", onRetry = { nutritionRefresh++ }) { entries ->
         PersonNutritionCard(
-            entries = entries,
+            entries = entries.rows,
             goal = nutritionGoal?.getOrNull(),
             onOpenNutrition = onOpenNutrition,
             imperial = nutritionUnits == "imperial",
         )
+        if (foodWaiting(foodCaptures, fid, memberId, todayDate().minusDays(13).toString()..today(), entries)) MutedText(FOOD_WAITING)
     }
 
     // Pin "list": a 15-tile card grid is too dense in the profile layout.
@@ -3478,8 +3471,8 @@ private fun MemberPhotoHeader(
 
     val pickImage = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null || uploading) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null || uploading) return@afterUnlock
         uploading = true
         scope.launch {
             val ok = runCatching {
@@ -3508,7 +3501,7 @@ private fun MemberPhotoHeader(
                 // the pending status and the avatar then shows the local copy.
                 if (bumpsPhotoVersion(ok.getOrNull()?.photo_scan_status, member.photo_scan_status)) photoVersion++
                 onUpdated()
-                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
             } else {
                 // Through the one mapper: a malware-scan rejection or a 409/410 reads as itself, and
                 // a lost connection as "offline", never a bare "Upload failed.".
@@ -3516,10 +3509,10 @@ private fun MemberPhotoHeader(
                     context,
                     friendlyWriteError(ok.exceptionOrNull() ?: IllegalStateException(), "Upload failed."),
                     android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                ).showUnlessLocked()
             }
         }
-    }
+    })
 
     androidx.compose.foundation.layout.Box {
         // photoVersion in the key forces a refetch after an upload (avatar caches by id).
@@ -3649,7 +3642,7 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
-        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
     }
     fun shareUrl(url: String) {
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -3954,21 +3947,14 @@ internal fun LogDoseDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var kind by remember(memory) { memory?.state("kind") { "insulin" } ?: mutableStateOf("insulin") }
-    var name by remember(memory) { memory?.state("name") { "" } ?: mutableStateOf("") }
-    var amount by remember(memory) { memory?.state("amount") { "" } ?: mutableStateOf("") }
-    var unit by remember(memory) { memory?.state("unit") { "units" } ?: mutableStateOf("units") }
-    var notes by remember(memory) { memory?.state("notes") { "" } ?: mutableStateOf("") }
+    var kind by rememberField(memory, "kind") { "insulin" }
+    var name by rememberField(memory, "name") { "" }
+    var amount by rememberField(memory, "amount") { "" }
+    var unit by rememberField(memory, "unit") { "units" }
+    var notes by rememberField(memory, "notes") { "" }
     var localError by remember(memory) { memory?.state<String?>("localError") { null } ?: mutableStateOf<String?>(null) }
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     val valid = name.isNotBlank()
     FullPageForm(
         onDismissRequest = close,

@@ -373,6 +373,10 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             is CredentialLoadState.Present -> state.owner
             is CredentialLoadState.RefreshOnly -> state.owner
             is CredentialLoadState.Unavailable -> throw IOException("DossierMD is offline")
+            // The screens behind the app lock stay composed. Without this their reads would go out
+            // with no session, and the refusals would replace what the person was doing.
+            is CredentialLoadState.Locked ->
+                if (tokens.lockedInPlace) throw com.dossiermd.data.offline.AppLockedException() else null
             else -> null
         }
         val login = LoginTag(tokens.loginGeneration())

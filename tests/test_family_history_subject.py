@@ -24,6 +24,7 @@ import app.db as db
 from app.models.audit import AuditAction, AuditLog
 from app.services.family_tree import assemble_connected_tree
 from tests.account_acceptance import valid_acceptance
+from tests.record_share_helpers import read_share, share_with
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -119,11 +120,7 @@ async def _log_hereditary(client, token, unit_id, member_id, title, **extra) -> 
 
 
 async def _share(client, token, unit_id, record_id, recipient_unit) -> None:
-    r = await client.post(
-        f"/families/{unit_id}/records/{record_id}/shares",
-        json={"recipient_family_id": recipient_unit},
-        headers=_auth(token),
-    )
+    r = await share_with(record_id, recipient_unit)
     assert r.status_code == 201, r.text
 
 
@@ -521,9 +518,7 @@ async def test_connected_onset_refresh_keeps_the_same_grant(client):
     assert "details" not in after[0]
     assert "code" not in after[0]
     # The incoming-share read agrees, and the encrypted payload holds only the allowlist.
-    incoming = await client.get(
-        f"/families/{other}/shares/incoming/{after[0]['shared_id']}", headers=_auth(recipient)
-    )
+    incoming = await read_share(other, after[0]["shared_id"])
     assert incoming.status_code == 200, incoming.text
     assert (incoming.json()["onset_age_years"], incoming.json()["onset_age_precision"]) == (
         43,

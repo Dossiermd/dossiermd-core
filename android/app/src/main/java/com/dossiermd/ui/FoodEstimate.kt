@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +53,7 @@ import com.dossiermd.data.FoodEntryItem
 import com.dossiermd.data.FoodEstimateRequest
 import com.dossiermd.data.FoodEstimateStatusOut
 import com.dossiermd.data.Nutrients
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.theme.Tone
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -167,7 +167,7 @@ internal fun EstimateTab(
                 return@launch
             }
             onDiscardPhoto() // replacing a picture drops the one already uploaded
-            val frozen = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
+            val frozen = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
                 repo.offlineScope()?.first.orEmpty(), familyId, memberId, "meal-photos"),
                 AppGson.toJson(MealPhotoFields(memberId, day, meal)),
                 photoWrite.snapshot?.key ?: newCreateKey(),
@@ -196,13 +196,13 @@ internal fun EstimateTab(
     }
 
     var captureUri by remember { mutableStateOf<Uri?>(null) }
-    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), afterUnlock { ok ->
         val u = captureUri
         if (ok && u != null) upload(u)
-    }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    })
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         if (uri != null) upload(uri)
-    }
+    })
     // The app declares CAMERA, so the capture intent needs the runtime grant before it launches.
     val cameraPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -292,7 +292,7 @@ internal fun EstimateTab(
                             entries = entries.map { requireNotNull(it) },
                         )
                         val prior = write.snapshot
-                        val attempt = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
+                        val attempt = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
                             repo.offlineScope()?.first.orEmpty(), familyId, memberId, "food-entries/batch"),
                             AppGson.toJson(captured), prior?.key ?: newCreateKey(),
                             prior?.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())

@@ -700,10 +700,7 @@ private struct LogEarlierDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(write?.saving == true || write?.snapshot != nil)
         .presentationDetents([.medium])
     }
@@ -1232,48 +1229,6 @@ private struct AdherenceRing: View {
     }
 }
 
-/// "Today's stack" summary — doses taken vs scheduled today across the active stack, in a
-/// teal-tint card with a small bar gauge (the design's header card).
-private struct TodayStackCard: View {
-    let list: [SupplementOut]
-    let dosesBySupp: [String: [SupplementIntakeOut]]
-
-    var body: some View {
-        let target = list.reduce(0) { $0 + ($1.target_per_day ?? 0) }
-        if target > 0 { // all as-needed — nothing scheduled to total
-            let taken = list.reduce(0) { sum, s in
-                sum + min(dosesBySupp[s.id]?.count ?? 0, s.target_per_day ?? 0)
-            }
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel("Today's stack", tone: .TEAL)
-                    HStack(alignment: .lastTextBaseline, spacing: 0) {
-                        Text("\(taken)")
-                            .font(.system(.title2, design: .serif))
-                            .fontWeight(.semibold)
-                        Text(" of \(target) doses")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.brandMutedFg)
-                    }
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 5) {
-                    ForEach(0..<min(target, 8), id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(i < taken ? Color.brandPrimary : Color.brandPrimary.opacity(0.20))
-                            .frame(width: 9, height: 30)
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(toneTint(.TEAL)))
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
 /// Today's additive logging control: "Log dose" + n/target progress + today's dose
 /// chips (each removable) + an "Earlier…" backdate. The per-day target only drives the
 /// indicator — it never limits how many doses you can log.
@@ -1381,29 +1336,6 @@ struct SourceUrlLink: View {
                 .font(.subheadline)
                 .foregroundStyle(Color.brandPrimary)
                 .accessibilityLabel("Open the source link in the browser")
-        }
-    }
-}
-
-/// A small adherence bar + "NN% (30d)", "As needed" for an as-needed item (`takenAsNeeded`), or
-/// [ADHERENCE_NO_HISTORY] for a scheduled item with no figure yet.
-private struct AdherenceLine: View {
-    let supplement: SupplementOut
-
-    var body: some View {
-        if takenAsNeeded(supplement) {
-            MutedText("As needed")
-        } else if supplement.adherence_30d == nil {
-            MutedText(regimenHistoryMessage(supplement) ?? ADHERENCE_BUILDING)
-        } else {
-            let frac = min(max(supplement.adherence_30d ?? 0.0, 0.0), 1.0)
-            HStack(spacing: 8) {
-                ProgressView(value: frac)
-                    .frame(width: 120)
-                MutedText("\(Int(frac * 100))% (30d)")
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("30-day adherence \(Int(frac * 100)) percent")
         }
     }
 }

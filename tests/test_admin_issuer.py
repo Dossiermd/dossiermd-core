@@ -440,7 +440,7 @@ def test_registered_ceremony_ceilings_are_the_enforced_ones():
     import app.api.admin_auth as admin_auth_api
     from app.config import get_settings
     from app.services import cost_admission
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     registry = limiter_registry(get_settings())
     network, account = registry["admin.ceremony.network"], registry["admin.ceremony.account"]

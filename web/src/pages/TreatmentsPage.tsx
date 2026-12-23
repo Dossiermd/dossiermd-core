@@ -1,11 +1,3 @@
-import { useAuth } from "@/providers/AuthProvider";
-import { FormWriteError } from "@/components/FormWriteError";
-import { useFormWrite } from "@/lib/useFormWrite";
-import { LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
-import { sessionEpoch } from "@/lib/api";
-import { useId } from "react";
-import { useRef } from "react";
-import { useEffect } from "react";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellOff, BellRing, CheckCircle2, Pencil, Syringe, Trash2 } from "lucide-react";
@@ -15,18 +7,11 @@ import { toast } from "sonner";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
+import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
-import { BlurredPreview, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
+import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
@@ -209,7 +194,7 @@ export function TreatmentsPage() {
           memberId={person.id}
           existing={editing}
           open
-          onClose={() => setEditing(null)}
+          onOpenChange={(o) => !o && setEditing(null)}
         />
       )}
       <ConfirmDialog
@@ -302,7 +287,7 @@ function CycleRow({
           )}
           {active && st.complete && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-green-600 dark:text-green-400">
+              <span className="text-sm font-medium text-success">
                 Course complete
               </span>
               <WriteGate block>
@@ -465,217 +450,150 @@ function relativeDay(iso: string, now: string): string {
   return `in ${days} days`;
 }
 
+function cycleFields(c?: TreatmentCycleItem) {
+  return {
+    regimen: c?.regimen ?? "",
+    startedOn: c?.started_on ?? today(),
+    cycleLength: String(c?.cycle_length_days ?? 21),
+    cyclesPlanned: c?.cycles_planned != null ? String(c.cycles_planned) : "",
+    status: c?.status ?? "active",
+    notes: c?.notes ?? "",
+    keepPrivate: c?.exclude_from_processing ?? false,
+  };
+}
+
 function CycleDialog({
   familyId,
   memberId,
   existing,
-  open: forcedOpen,
-  onClose,
+  open,
+  onOpenChange,
 }: {
   familyId: string;
   memberId: string;
   existing?: TreatmentCycleItem;
   open?: boolean;
-  onClose?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(forcedOpen ?? false);
-  const [regimen, setRegimen] = useState(existing?.regimen ?? "");
-  const [startedOn, setStartedOn] = useState(existing?.started_on ?? today());
-  const [cycleLength, setCycleLength] = useState(String(existing?.cycle_length_days ?? 21));
-  const [cyclesPlanned, setCyclesPlanned] = useState(
-    existing?.cycles_planned != null ? String(existing.cycles_planned) : "",
-  );
-  const [status, setStatus] = useState(existing?.status ?? "active");
-  const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [priv, setPriv] = useState(existing?.exclude_from_processing ?? false);
-  const qc = useQueryClient();
-
-  const reset = () => {
-    setRegimen("");
-    setStartedOn(today());
-    setCycleLength("21");
-    setCyclesPlanned("");
-    setStatus("active");
-    setNotes("");
-    setPriv(false);
-  };
-  const close = () => {
-    if (save.isPending || write.busy) return;
-    if (!existing && write.snapshot) { setConfirmLeave(true); return; }
-    setOpen(false);
-    onClose?.();
-    // Create path only — the edit instance remounts per open and keeps its prefill.
-    if (!existing) reset();
-  };
-
-  const { user } = useAuth();
-  const epoch = sessionEpoch();
-  const errorId = useId();
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const buildBody = () => {
-      const body = {
-        member_id: memberId,
-        regimen: regimen.trim(),
-        started_on: startedOn,
-        cycle_length_days: Math.max(1, Math.min(365, Number.parseInt(cycleLength, 10) || 1)),
-        cycles_planned: cyclesPlanned
-          ? Math.max(1, Math.min(99, Number.parseInt(cyclesPlanned, 10)))
-          : null,
-        status,
-        notes: notes.trim() || (existing ? "" : null),
-        exclude_from_processing: priv,
-      };
-      return body;
-  };
-  const saved = () => {
-      qc.invalidateQueries({ queryKey: ["treatments", familyId] });
-      qc.invalidateQueries({ queryKey: ["events", familyId] });
-      toast.success(existing ? "Treatment updated" : "Treatment added");
-      setOpen(false); onClose?.(); if (!existing) reset();
-  };
-  const save = useMutation({
-    mutationFn: () => api.updateTreatmentCycle(familyId, existing!.id, buildBody()),
-    onSuccess: saved,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save."),
+  const [f, setF] = useState(() => cycleFields(existing));
+  const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
+  const dialog = useRecordDialog<Record<string, unknown>, TreatmentCycleItem>({
+    familyId,
+    subjectId: memberId,
+    endpoint: "treatment-cycles",
+    editing: !!existing,
+    open,
+    onOpenChange,
+    send: async (snapshot) => ({
+      outcome: "confirmed",
+      result: await api.createTreatmentCycle(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
+    }),
+    update: (body) => api.updateTreatmentCycle(familyId, existing!.id, body),
+    reset: () => setF(cycleFields()),
+    refresh: [["treatments", familyId], ["events", familyId]],
+    messages: {
+      added: "Treatment added",
+      updated: "Treatment updated",
+      updateFailed: "Could not save this treatment. Your details are still here.",
+    },
   });
-  const write = useFormWrite<Parameters<typeof api.createTreatmentCycle>[1], Awaited<ReturnType<typeof api.createTreatmentCycle>>>({
-    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: "treatment-cycles" },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createTreatmentCycle(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    failureMessage: (err) => err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null,
-    onAcknowledged: saved,
-  });
-  const submit = () => {
-    if (existing) { save.mutate(); return; }
-    const body = buildBody();
-    if (write.phase === "failed" && !write.editsLocked) write.correct(body);
-    void write.submit(body);
-  };
-  const scope = [familyId, user?.id, epoch, memberId].join(":");
-  const previousScope = useRef(scope);
-  useEffect(() => {
-    if (previousScope.current === scope) return;
-    previousScope.current = scope; reset(); setConfirmLeave(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-  useEffect(() => {
-    const clear = () => { reset(); setConfirmLeave(false); };
-    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-
-  const valid = regimen.trim() !== "" && startedOn !== "" && Number.parseInt(cycleLength, 10) >= 1;
+  const submit = () =>
+    dialog.save({
+      member_id: memberId,
+      regimen: f.regimen.trim(),
+      started_on: f.startedOn,
+      cycle_length_days: Math.max(1, Math.min(365, Number.parseInt(f.cycleLength, 10) || 1)),
+      cycles_planned: f.cyclesPlanned ? Math.max(1, Math.min(99, Number.parseInt(f.cyclesPlanned, 10))) : null,
+      status: f.status,
+      notes: f.notes.trim() || (existing ? "" : null),
+      exclude_from_processing: f.keepPrivate,
+    });
 
   return (
-    <>
-    <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
-      {!existing && (
-        <DialogTrigger asChild>
-          <Button>
-            <Syringe /> Add treatment
-          </Button>
-        </DialogTrigger>
-      )}
-      <DialogContent>
-        <form aria-describedby={write.error ? errorId : undefined}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (valid) submit();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{existing ? "Edit treatment" : "Add a treatment"}</DialogTitle>
-            <DialogDescription>
-              The regimen name is encrypted and never appears in a reminder. The schedule drives
-              the cycle/day display and the infusion-day reminders.
-            </DialogDescription>
-          </DialogHeader>
-          <fieldset disabled={!existing && write.editsLocked} className="mt-4 min-w-0 space-y-4">
-            <Field label="Regimen" htmlFor="tc-regimen">
-              <Input
-                id="tc-regimen"
-                required
-                maxLength={120}
-                value={regimen}
-                onChange={(e) => setRegimen(e.target.value)}
-                placeholder="e.g. FOLFOX, R-CHOP, Humira"
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Started on" htmlFor="tc-start">
-                <Input
-                  id="tc-start"
-                  type="date"
-                  required
-                  value={startedOn}
-                  onChange={(e) => setStartedOn(e.target.value)}
-                />
-              </Field>
-              <Field label="Status" htmlFor="tc-status">
-                <Select id="tc-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {STATUS_LABEL[s]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Cycle length (days)" htmlFor="tc-len">
-                <Input
-                  id="tc-len"
-                  type="number"
-                  min={1}
-                  max={365}
-                  required
-                  value={cycleLength}
-                  onChange={(e) => setCycleLength(e.target.value)}
-                />
-              </Field>
-              <Field label="Cycles planned" htmlFor="tc-count" hint="Optional — blank = ongoing.">
-                <Input
-                  id="tc-count"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={cyclesPlanned}
-                  onChange={(e) => setCyclesPlanned(e.target.value)}
-                />
-              </Field>
-            </div>
-            <Field label="Notes" htmlFor="tc-notes" hint="Optional.">
-              <Textarea
-                id="tc-notes"
-                maxLength={4000}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </Field>
-            <label className="flex items-start justify-between gap-3 text-sm">
-              <span>
-                <span className="font-medium text-ink-1">Keep private</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Leave this regimen out of shared reports and summaries. It stays visible to
-                  you here.
-                </span>
-              </span>
-              <Switch checked={priv} onCheckedChange={setPriv} aria-label="Keep private" />
-            </label>
-            <Button type="submit" className="w-full" disabled={!valid || (save.isPending || write.busy)}>
-              {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
-              {existing ? "Save changes" : "Add treatment"}
-            </Button>
-          </fieldset>
-          {!existing && <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />}
-        </form>
-      </DialogContent>
-    </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
-    </>
+    <RecordDialog
+      dialog={dialog}
+      trigger={
+        <Button>
+          <Syringe /> Add treatment
+        </Button>
+      }
+      title={existing ? "Edit treatment" : "Add a treatment"}
+      description="The regimen name is encrypted and never appears in a reminder. The schedule drives the cycle/day display and the infusion-day reminders."
+      valid={f.regimen.trim() !== "" && f.startedOn !== "" && Number.parseInt(f.cycleLength, 10) >= 1}
+      submitLabel={existing ? "Save changes" : "Add treatment"}
+      onSubmit={submit}
+    >
+      <Field label="Regimen" htmlFor="tc-regimen">
+        <Input
+          id="tc-regimen"
+          required
+          maxLength={120}
+          value={f.regimen}
+          onChange={(e) => set({ regimen: e.target.value })}
+          placeholder="e.g. FOLFOX, R-CHOP, Humira"
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Started on" htmlFor="tc-start">
+          <Input
+            id="tc-start"
+            type="date"
+            required
+            value={f.startedOn}
+            onChange={(e) => set({ startedOn: e.target.value })}
+          />
+        </Field>
+        <Field label="Status" htmlFor="tc-status">
+          <Select id="tc-status" value={f.status} onChange={(e) => set({ status: e.target.value })}>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABEL[s]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Cycle length (days)" htmlFor="tc-len">
+          <Input
+            id="tc-len"
+            type="number"
+            min={1}
+            max={365}
+            required
+            value={f.cycleLength}
+            onChange={(e) => set({ cycleLength: e.target.value })}
+          />
+        </Field>
+        <Field label="Cycles planned" htmlFor="tc-count" hint="Optional — blank = ongoing.">
+          <Input
+            id="tc-count"
+            type="number"
+            min={1}
+            max={99}
+            value={f.cyclesPlanned}
+            onChange={(e) => set({ cyclesPlanned: e.target.value })}
+          />
+        </Field>
+      </div>
+      <Field label="Notes" htmlFor="tc-notes" hint="Optional.">
+        <Textarea
+          id="tc-notes"
+          maxLength={4000}
+          value={f.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+        />
+      </Field>
+      <label className="flex items-start justify-between gap-3 text-sm">
+        <span>
+          <span className="font-medium text-ink-1">Keep private</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            Leave this regimen out of shared reports and summaries. It stays visible to
+            you here.
+          </span>
+        </span>
+        <Switch checked={f.keepPrivate} onCheckedChange={(keepPrivate) => set({ keepPrivate })} aria-label="Keep private" />
+      </label>
+    </RecordDialog>
   );
 }

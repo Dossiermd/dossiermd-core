@@ -1082,29 +1082,24 @@ internal fun AddLabPanelDialog(
     }
 
     val firstPanel = panelTemplates.firstOrNull { it.key == "lipid" } ?: panelTemplates.firstOrNull()
-    var panelType by remember(memory) { memory?.state("panelType") { panel?.panel_type ?: seed?.panelType ?: firstPanel?.key ?: "custom" } ?: mutableStateOf(panel?.panel_type ?: seed?.panelType ?: firstPanel?.key ?: "custom") }
-    var panelName by remember(memory) { memory?.state("panelName") { 
-            panel?.panel_name
-                ?: seed?.panelName
-                ?: panelTemplates.firstOrNull { it.key == seed?.panelType }?.label
-                ?: firstPanel?.label ?: "Test panel"
-         } ?: mutableStateOf(
-            panel?.panel_name
-                ?: seed?.panelName
-                ?: panelTemplates.firstOrNull { it.key == seed?.panelType }?.label
-                ?: firstPanel?.label ?: "Test panel",
-        ) }
-    var collectedOn by remember(memory) { memory?.state("collectedOn") { panel?.collected_on ?: seed?.collectedOn ?: today() } ?: mutableStateOf(panel?.collected_on ?: seed?.collectedOn ?: today()) }
-    var fasting by remember(memory) { memory?.state("fasting") { panel?.fasting ?: false } ?: mutableStateOf(panel?.fasting ?: false) }
+    var panelType by rememberField(memory, "panelType") { panel?.panel_type ?: seed?.panelType ?: firstPanel?.key ?: "custom" }
+    var panelName by rememberField(memory, "panelName") {
+        panel?.panel_name
+            ?: seed?.panelName
+            ?: panelTemplates.firstOrNull { it.key == seed?.panelType }?.label
+            ?: firstPanel?.label ?: "Test panel"
+    }
+    var collectedOn by rememberField(memory, "collectedOn") { panel?.collected_on ?: seed?.collectedOn ?: today() }
+    var fasting by rememberField(memory, "fasting") { panel?.fasting ?: false }
     // A new panel's "Keep private" shows the unit's "Private by default"; until the person flips
     // it, the create leaves the flag out and the server applies that same setting.
     // TWIN: web AddLabPanelDialog / iOS AddLabPanelDialog (`privacyTouched`).
     val privacySeed = panel?.exclude_from_processing ?: availabilitySession?.usage?.default_private ?: false
-    var keepPrivate by remember(memory) { memory?.state("keepPrivate") { privacySeed } ?: mutableStateOf(privacySeed) }
-    var privacyTouched by remember(memory) { memory?.state("privacyTouched") { false } ?: mutableStateOf(false) }
-    var labName by remember(memory) { memory?.state("labName") { panel?.lab_name.orEmpty() } ?: mutableStateOf(panel?.lab_name.orEmpty()) }
-    var notes by remember(memory) { memory?.state("notes") { panel?.notes.orEmpty() } ?: mutableStateOf(panel?.notes.orEmpty()) }
-    val rows by remember(memory) { memory?.state("rows") { mutableStateListOf<LabRow>() } ?: mutableStateOf(mutableStateListOf<LabRow>()) }
+    var keepPrivate by rememberField(memory, "keepPrivate") { privacySeed }
+    var privacyTouched by rememberField(memory, "privacyTouched") { false }
+    var labName by rememberField(memory, "labName") { panel?.lab_name.orEmpty() }
+    var notes by rememberField(memory, "notes") { panel?.notes.orEmpty() }
+    val rows by rememberField(memory, "rows") { mutableStateListOf<LabRow>() }
     // Seed once the catalog arrives (rows depend on the templates) — from the edited panel, else
     // from the OCR seed if present. Keyed on the form memory too: a saved create erases its memory and
     // the reopened form starts from a new, empty row list - which must be seeded like a first open
@@ -1197,14 +1192,7 @@ internal fun AddLabPanelDialog(
     }
 
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -1510,7 +1498,7 @@ private fun ReportFlagChoice(analyte: String, selected: String?, enabled: Boolea
                 // TalkBack reads a content description instead of the text, so the choice is the state.
                 modifier = Modifier.semantics { contentDescription = name; stateDescription = shown },
             ) { Text(shown) }
-            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            com.dossiermd.ui.design.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 (listOf<String?>(null) + REPORT_FLAG_OPTIONS).forEach { option ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(option?.let(::flagLabel) ?: REPORT_FLAG_NOT_MARKED) },

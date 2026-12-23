@@ -899,6 +899,33 @@ final class TnoCryptoTwinTests: XCTestCase {
     /// the session is dropped and the person signs in after saving the phrase.
     /// TWIN: Android SignUpPhraseSafetyTest.
     func testSignUpKeepsThePhraseWhenTheDeviceCannotKeepTheSession() async throws {
+        try await signUpWithoutAKeyEpoch { outcome, tokens in
+            XCTAssertFalse(tokens.hasSession(), "no keys, no session")
+            // The key epoch could not be read, so the server key check refused the keys: its own
+            // warning is kept. (An unsigned simulator fails earlier, at the keychain, with none.)
+            if let problem = outcome.keyProblem {
+                XCTAssertEqual(problem, VaultCustody.ServerKeyUnverifiedError().errorDescription)
+            }
+            XCTAssertEqual(SIGNUP_SIGN_IN_AFTER, "Your account was created. Sign in to continue.")
+        }
+    }
+
+    /// The answer lands after someone else signed in on this phone: the phrase still comes back, and
+    /// that login keeps its own session. TWIN: Android NextLoginTest.
+    func testALateSignUpKeepsItsPhraseAndLeavesTheNextLoginAlone() async throws {
+        let next = TokenPair(access_token: "next-access", refresh_token: "next-refresh", token_type: "bearer")
+        try await signUpWithoutAKeyEpoch(duringFinish: { try! $0.save(next) }) { outcome, tokens in
+            XCTAssertNil(outcome.keyProblem)
+            XCTAssertEqual(tokens.accessToken(), "next-access")
+            XCTAssertEqual(tokens.refreshToken(), "next-refresh")
+            XCTAssertFalse(VaultCustody.hasBundle("11111111-2222-3333-4444-555555555555"))
+        }
+    }
+
+    private func signUpWithoutAKeyEpoch(
+        duringFinish: @escaping (TokenStore) -> Void = { _ in },
+        check: (DossierMDRepository.OpaqueRegisterOutcome, TokenStore) -> Void
+    ) async throws {
         defer {
             VaultCustody.clearAll()
             VaultCustody.resetPinsForTest()
@@ -944,6 +971,7 @@ final class TnoCryptoTwinTests: XCTestCase {
                 return (200, "application/json", try! JSONSerialization.data(withJSONObject: startJson))
             }
             if path.hasSuffix("/auth/opaque/register/finish") {
+                duringFinish(tokens)
                 return (200, "application/json", Data(#"{"access_token":"a-new","refresh_token":"r-new","token_type":"bearer"}"#.utf8))
             }
             // The key epoch read fails after the account was made.
@@ -967,13 +995,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertTrue(outcome.signInRequired)
         XCTAssertNil(outcome.session)
         XCTAssertEqual(outcome.recoveryPhrase.split(separator: " ").count, 24)
-        XCTAssertFalse(tokens.hasSession(), "no keys, no session")
-        // The key epoch could not be read, so the server key check refused the keys: its own
-        // warning is kept. (An unsigned simulator fails earlier, at the keychain, with none.)
-        if let problem = outcome.keyProblem {
-            XCTAssertEqual(problem, VaultCustody.ServerKeyUnverifiedError().errorDescription)
-        }
-        XCTAssertEqual(SIGNUP_SIGN_IN_AFTER, "Your account was created. Sign in to continue.")
+        check(outcome, tokens)
     }
 
     func testOpaqueRfc9807NfkcAndRecoveryWrapV4() throws {

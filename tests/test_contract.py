@@ -22,48 +22,10 @@ from app.api.sleep import router as sleep_router
 from app.main import app
 from app.schemas import ValidationErrorResponse
 from scripts.export_openapi import build_contract, core_contract
-from tests.form_write_adoption import (
-    DEFERRED_FORM_WRITE_OPERATIONS,
-    form_write_manifest,
-    full_form_write_adoption,
-)
+from tests.form_write_manifest import KEYED_MODES, server_operations
 from tests.test_sleep import _auth, _ctx, _night
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-
-def test_catalog_repair_contract_is_additive_and_typed():
-    for spec in (_live_schema(), _committed_schema()):
-        schemas = spec["components"]["schemas"]
-        record = schemas["RecordOut"]
-        assert "catalog_repair_status" not in record["required"]
-        assert record["properties"]["catalog_repair_status"]["anyOf"] == [
-            {"enum": ["available", "needs_review"], "type": "string"},
-            {"type": "null"},
-        ]
-        action = spec["paths"]["/families/{family_id}/records/{record_id}/repair-catalog"]["post"]
-        assert "requestBody" not in action
-        for code, model in (
-            ("200", "RecordOut"),
-            ("404", "CatalogRepairNotFoundOut"),
-            ("409", "CatalogRepairConflictOut"),
-        ):
-            response = action["responses"][code]
-            assert response["description"]
-            assert response["content"]["application/json"]["schema"] == {
-                "$ref": f"#/components/schemas/{model}"
-            }
-        status = spec["paths"]["/families/{family_id}/catalog-repair"]["get"]
-        assert status["responses"]["200"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/CatalogRepairStatusOut"
-        }
-        for name in ("scanned", "changed", "ambiguous", "private_skipped", "unresolved"):
-            assert schemas["CatalogRepairStatusOut"]["properties"][name]["minimum"] == 0
-        assert not any(
-            "repair-catalog" in path or "catalog-repair" in path
-            for path in spec["paths"]
-            if path.startswith("/api/v1")
-        )
 
 
 def test_usage_plan_summary_is_additive_and_preserves_legacy_usage():
@@ -387,8 +349,7 @@ def test_report_contract_declares_optional_metadata_and_typed_refusal():
         {"$ref": "#/components/schemas/MeasurementWindowErrorResponse"},
         {"$ref": "#/components/schemas/MeasurementSummaryRefusalResponse"},
     ]
-    # The physician's public read is the handle route; GET /shared/report/{token}
-    # only answers the fixed 410.
+    # The physician's public read is the handle route.
     public = schema["paths"]["/capabilities/report/content"]["post"]["responses"]["422"]
     assert public["description"]
     # The authenticated report also refuses an empty/unknown section selection.
@@ -921,7 +882,7 @@ def test_invitation_inbox_proof_contract():
     assert "recovery_code" in schemas["InvitationGraduatedOut"]["properties"]
     verify = schemas["InvitationVerifyRequest"]
     # The X-Capability-Handle header carries the offer (and a proof handle the
-    # challenge and proof); the raw body offer and link proof are retired (410).
+    # challenge and proof); no route takes a raw body offer or link proof.
     assert verify["required"] == ["password"]
     assert set(verify["properties"]) == {"challenge_id", "code", "password"}
     assert "InvitationAccept" not in schemas
@@ -933,12 +894,7 @@ def test_invitation_inbox_proof_contract():
     ):
         for response in paths[path]["post"]["responses"].values():
             assert response.get("description"), path
-        assert "410" in paths[path]["post"]["responses"], path
-    # The retired accept documents the fixed refusal and no success.
-    retired = paths["/invitations/accept"]["post"]
-    assert "410" in retired["responses"] and retired.get("deprecated") is True
-    assert not any(code.startswith("2") for code in retired["responses"])
-    assert "requestBody" not in retired
+    assert "/invitations/accept" not in paths
 
 
 def test_password_writers_advertise_policy_and_safe_validation_errors():
@@ -1555,15 +1511,7 @@ def without_title(schema):
     return schema
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "code", "model", "mode"),
-    [
-        pytest.param(*case, marks=full_form_write_adoption)
-        if (case[0].upper(), case[1]) in DEFERRED_FORM_WRITE_OPERATIONS
-        else case
-        for case in CONTRACT_CASES
-    ],
-)
+@pytest.mark.parametrize(("method", "path", "code", "model", "mode"), CONTRACT_CASES)
 def test_every_adopted_operation_declares_key_and_real_responses(method, path, code, model, mode):
     for spec in (_live_schema(), _committed_schema()):
         operation = spec["paths"][path][method]
@@ -1644,9 +1592,6 @@ def test_queue_marker_validates_declared_success(method, path, code, model, mode
 
 
 def test_contract_fixture_matches_adopted_manifest():
-    manifest = form_write_manifest()
     assert {(method.upper(), path) for method, path, *_ in CONTRACT_CASES} == {
-        (op["method"], op["path"])
-        for op in manifest["operations"]
-        if op["platform"] == "backend" and op["mode"] in ("form", "queue", "batch")
+        route for route, (mode, _) in server_operations().items() if mode in KEYED_MODES
     }

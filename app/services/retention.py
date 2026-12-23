@@ -9,16 +9,21 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import logging
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
 from sqlalchemy import Table, case, delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app.extensions import extension_retention_rules
 from app.models import Base
 from app.models.auth_session import AuthSession
+
+logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -90,11 +95,7 @@ RETENTION_RULES: dict[str, Rule] = {
     ),
     "instance_settings": Rule(
         "kept",
-        reason=(
-            "Installation settings and authority-repair checkpoints persist until instance "
-            "removal; "
-            "never patient authority."
-        ),
+        reason=("Installation settings persist until instance removal; never patient authority."),
     ),
     "claim_grants": Rule(
         "delete",
@@ -138,9 +139,11 @@ RETENTION_RULES: dict[str, Rule] = {
         "30-minute expiry has passed; login deletion cascades the rest.",
     ),
     "account_rescue_links": Rule(
-        "existing",
-        reason="prune_account_rescue_links_job: each mailed rescue link goes seven days after "
-        "its 72-hour expiry, consumed or not; login deletion cascades the rest.",
+        "delete",
+        7,
+        "expires_at",
+        reason="Each mailed rescue link goes seven days after its 72-hour expiry, consumed or "
+        "not; login deletion cascades the rest.",
     ),
     "password_reset_holds": Rule(
         "existing",
@@ -221,9 +224,25 @@ RETENTION_RULES: dict[str, Rule] = {
     ),
     "idempotency_keys": Rule("existing", reason="prune_idempotency_keys_job"),
     "export_jobs": Rule("existing", reason="prune_export_jobs_job"),
-    "import_runs": Rule("existing", reason="prune_import_runs_job"),
-    "metric_snapshots": Rule("existing", reason="prune_metric_snapshots_job"),
-    "email_challenges": Rule("existing", reason="prune_email_challenges_job"),
+    "import_runs": Rule(
+        "delete",
+        0,
+        "expires_at",
+        where=lambda t: t.c.status == "pending",
+        reason="A file-import preview nobody saved goes once its 24-hour expiry has passed; "
+        "completed and failed runs are the person's import history and stay with the family.",
+    ),
+    "metric_snapshots": Rule(
+        "delete", 90, "captured_at", reason="Operator console charts; no personal data."
+    ),
+    "email_challenges": Rule(
+        "delete",
+        1,
+        "coalesce(consumed_at, expires_at)",
+        clock_expr=lambda t: func.coalesce(t.c.consumed_at, t.c.expires_at),
+        reason="Email codes go a day after they were used, which clears their payload at once, "
+        "or a day after they expired.",
+    ),
     "admin_users": Rule("kept", reason="Operator staff data, handled outside the app."),
     # Operator realm: cascades with the operator account; never patient data.
     "admin_webauthn_credentials": Rule(
@@ -322,49 +341,62 @@ def _clock(table: Table, rule: Rule) -> Any:
     return table.c[cast(str, rule.clock)]
 
 
+async def _sweep_table(session: AsyncSession, name: str, rule: Rule, ref: datetime.datetime) -> int:
+    table = Base.metadata.tables[name]
+    eligible = _clock(table, rule) < ref - datetime.timedelta(days=cast(int, rule.window_days))
+    if rule.where is not None:
+        eligible &= rule.where(table)
+    if rule.action == "scrub":
+        # Once scrubbed, exclude the row from the next batch and repeat sweeps.
+        eligible &= or_(*(table.c[column].is_not(None) for column in rule.scrub))
+    total = 0
+    while True:
+        ids = list(
+            (
+                await session.execute(
+                    select(table.c.id).where(eligible).limit(RETENTION_BATCH_SIZE)
+                )
+            ).scalars()
+        )
+        if not ids:
+            return total
+        statement = (
+            delete(table)
+            if rule.action == "delete"
+            else update(table).values({column: None for column in rule.scrub})
+        )
+        # Recheck eligibility in case a terminal row was reopened meanwhile.
+        result = cast(
+            CursorResult[Any],
+            await session.execute(statement.where(table.c.id.in_(ids), eligible)),
+        )
+        total += result.rowcount
+        await session.commit()
+        if len(ids) < RETENTION_BATCH_SIZE:
+            return total
+
+
 async def run_retention_sweep(*, now: datetime.datetime | None = None) -> dict[str, int]:
-    """Delete/scrub eligible rows in 5,000-row transactions; return counts per swept table."""
+    """Delete/scrub eligible rows in 5,000-row transactions; return counts per swept table.
+    A table that fails is left for the next night and never stops the others; the sweep then
+    raises, so the job counts as failed."""
     ref = now or datetime.datetime.now(tz=datetime.UTC)
     counts: dict[str, int] = {}
+    failed: list[str] = []
     async with db.SessionLocal() as session:
         for name, rule in RETENTION_RULES.items():
             if rule.action not in ("delete", "scrub"):
                 continue
-            table = Base.metadata.tables[name]
-            eligible = _clock(table, rule) < ref - datetime.timedelta(
-                days=cast(int, rule.window_days)
-            )
-            if rule.where is not None:
-                eligible &= rule.where(table)
-            if rule.action == "scrub":
-                # Once scrubbed, exclude the row from the next batch and repeat sweeps.
-                eligible &= or_(*(table.c[column].is_not(None) for column in rule.scrub))
-            counts[name] = 0
-            while True:
-                ids = list(
-                    (
-                        await session.execute(
-                            select(table.c.id).where(eligible).limit(RETENTION_BATCH_SIZE)
-                        )
-                    ).scalars()
-                )
-                if not ids:
-                    break
-                statement = (
-                    delete(table)
-                    if rule.action == "delete"
-                    else update(table).values({column: None for column in rule.scrub})
-                )
-                # Recheck eligibility in case a terminal row was reopened meanwhile.
-                result = cast(
-                    CursorResult[Any],
-                    await session.execute(statement.where(table.c.id.in_(ids), eligible)),
-                )
-                counts[name] += result.rowcount
-                await session.commit()
-                if len(ids) < RETENTION_BATCH_SIZE:
-                    break
+            try:
+                counts[name] = await _sweep_table(session, name, rule, ref)
+            except SQLAlchemyError as exc:
+                await session.rollback()
+                # The class name only: a driver error's text can carry the row's values.
+                logger.warning("retention sweep failed table=%s: %s", name, type(exc).__name__)
+                failed.append(name)
         counts["person_creation_daily"] = await prune_person_creation_daily(session, now=ref)
+    if failed:
+        raise RuntimeError(f"retention sweep failed for {', '.join(failed)}")
     return counts
 
 

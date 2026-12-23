@@ -97,9 +97,7 @@ async def test_totp_enrol_login_and_recovery(client):
     old = decode_token(challenge, expected_type="twofa")
     for claim in ("iss", "aud", "av", "realm"):
         old.pop(claim, None)
-    challenge = jwt.encode(
-        old, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    challenge = jwt.encode(old, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
     # Wrong code rejected; correct code issues tokens.
     bad = await client.post("/auth/2fa/verify", json={"challenge": challenge, "code": "000000"})

@@ -419,14 +419,14 @@ internal fun doseEndpoint(regimenId: String) = "supplements/$regimenId/log"
 /** The regimen a frozen dose attempt is for: its owner's endpoint, set by [doseEndpoint]. */
 internal val WriteSnapshot.regimenId: String get() = owner.endpoint.removePrefix("supplements/").removeSuffix("/log")
 
-/** The canonical owner of a dose attempt in [familyId]: the session generation and offline scope
+/** The canonical owner of a dose attempt in [familyId]: the login and offline scope
  *  it was ticked under, so a switch of session or account retires the attempt. */
 internal fun doseWriteOwner(repo: com.dossiermd.data.DossierMDRepository, familyId: String): (SupplementOut) -> WriteOwner = { regimen ->
-    WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(), familyId, regimen.member_id, doseEndpoint(regimen.id))
+    WriteOwner(repo.tokens.formEpoch.value, repo.offlineScope()?.first.orEmpty(), familyId, regimen.member_id, doseEndpoint(regimen.id))
 }
 
 /** True while [owner] is still this repository's session and offline scope in [familyId]. */
 internal fun doseWriteCurrent(repo: com.dossiermd.data.DossierMDRepository, familyId: String): (WriteOwner) -> Boolean = { owner ->
-    owner.familyId == familyId && repo.tokens.refreshOwner()?.generation == owner.epoch &&
+    owner.familyId == familyId && repo.tokens.formEpoch.value == owner.epoch &&
         (repo.offlineScope()?.let { it.first == owner.userId && it.second == owner.familyId } ?: true)
 }

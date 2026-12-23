@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 
 // TWIN: web onboardingRecap.test.ts / GettingStartedWizard goal-gate tests ↔ iOS OnboardingShellTests.swift.
 
-private val MANAGER = GoalContext(canManage = true, soloMembers = false, soloUsers = false, emailInEnabled = true)
+private val MANAGER = GoalContext(canManage = true, soloMembers = false, soloUsers = false, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
 
 /** The pure shell decisions: screen order, goal-gate state, the discard decision, the recap. */
 class OnboardingShellLogicTest {
@@ -39,7 +39,7 @@ class OnboardingShellLogicTest {
     @Test fun aGoalWhoseStepsAreAllFilteredOutAddsNoEmptyScreen() {
         // A viewer-level member ticking "everyday" still gets the targets step; "documents" without the
         // flag or manager role keeps only moreDocuments. Nothing is left over: no dead "Step 1 of 0".
-        val member = GoalContext(canManage = false, soloMembers = false, soloUsers = false, emailInEnabled = false)
+        val member = GoalContext(canManage = false, soloMembers = false, soloUsers = false, emailInEnabled = false, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(base + "goals" + "moreDocuments" + "recap", wizardKeys(base, listOf("documents"), member))
         val keys = wizardKeys(base, listOf("condition", "family", "documents", "everyday"), member)
         assertTrue(keys.none { it in setOf("device", "invite", "emailIn") })
@@ -47,7 +47,7 @@ class OnboardingShellLogicTest {
 
     @Test fun theGatePreTicksStoredGoalsAndDropsUnknownOrUnofferedOnes() {
         assertEquals(listOf("condition", "documents"), gateSelection(listOf("documents", "bogus", "condition"), MANAGER))
-        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true)
+        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(listOf("condition"), gateSelection(listOf("family", "condition"), solo))
         assertEquals(emptyList<String>(), gateSelection(null, MANAGER))
         assertEquals(emptyList<String>(), gateSelection("family", MANAGER))
@@ -56,7 +56,7 @@ class OnboardingShellLogicTest {
     @Test fun togglingKeepsRegistryOrderAndIgnoresAnOfferedOutGoal() {
         assertEquals(listOf("condition", "everyday"), toggleGoal(listOf("everyday"), "condition", MANAGER))
         assertEquals(listOf("everyday"), toggleGoal(listOf("condition", "everyday"), "condition", MANAGER))
-        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true)
+        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(emptyList<String>(), toggleGoal(emptyList(), "family", solo))
     }
 
@@ -135,7 +135,7 @@ class OnboardingShellLogicTest {
         assertEquals("Add your close relatives", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.RELATIVES).title)
         assertEquals("Invite someone to join", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.INVITE).title)
         assertEquals("Set up your email-in address", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.EMAIL_IN).title)
-        assertEquals("Pick daily goals for steps, sleep, calories and weight. All optional.",
+        assertEquals("Pick a few daily goals. All optional.",
             com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.TARGETS).description)
     }
 
@@ -197,16 +197,20 @@ class OnboardingWizardShellTest {
         OfflineState.markOnline()
     }
 
+    /** The flags the wizard sees; a test can switch one while it is open. */
+    private val liveFlags = androidx.compose.runtime.mutableStateOf(emptyMap<String, Boolean>())
+
+    private val liveResolution = androidx.compose.runtime.mutableStateOf(com.dossiermd.data.FlagResolution.RESOLVED)
+    private val liveDocuments = androidx.compose.runtime.mutableStateOf<List<com.dossiermd.data.DocumentOut>?>(emptyList())
+
     private fun host(goals: List<String> = emptyList(), usage: com.dossiermd.data.UsageOut? = null, flags: Map<String, Boolean>? = null) {
         val vm = testViewModel(api.repository())
         val session = testSession(onboarding = emptyMap(), usage = usage).let { s ->
-            s.copy(
-                me = s.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", goals = goals),
-                featureFlags = flags ?: s.featureFlags,
-            )
+            s.copy(me = s.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", goals = goals))
         }
+        liveFlags.value = flags ?: session.featureFlags
         val self = MemberDto("mem-1", "Robert Ellison", is_self = true)
-        compose.renderScreen { GettingStartedCard(vm, session, true, listOf(self), emptyList(), emptyList(), emptyList()) }
+        compose.renderScreen { GettingStartedCard(vm, session.copy(featureFlags = liveFlags.value, flagResolution = liveResolution.value), true, listOf(self), emptyList(), emptyList(), liveDocuments.value) }
     }
 
     private fun skipBaseSteps() {
@@ -244,6 +248,94 @@ class OnboardingWizardShellTest {
         compose.awaitText("Add a lab result")
         compose.onNodeWithText("Skip step").performScrollTo().performClick()
         compose.awaitText(RECAP_NOTHING_SAVED)
+    }
+
+    @Test fun aSwitchedOffPageLeavesOutItsGoalStep() {
+        host(goals = listOf("condition"), flags = TEST_FEATURE_FLAGS + ("medications" to false))
+        skipBaseSteps()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Add a lab result")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText(RECAP_NOTHING_SAVED)
+    }
+
+    @Test fun aPageSwitchedOffLaterKeepsItsStepItsRetryAndTheNextStep() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Family tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        host(goals = listOf("condition"))
+        skipBaseSteps()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Add a medication")
+        typeMedication("Family tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        liveFlags.value = TEST_FEATURE_FLAGS + ("medications" to false)
+        compose.waitForIdle()
+        compose.onNodeWithText("Add a medication").assertExists()
+        compose.retryUnknownWrite()
+        compose.awaitText("Add a lab result")
+        assertEquals(2, posts("supplements").size)
+        assertEquals(1, posts("supplements").distinct().size)
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+    }
+
+    @Test fun documentsSwitchedOffLeavesOutBothDocumentSteps() {
+        host(goals = listOf("documents"), usage = com.dossiermd.data.UsageOut(), flags = TEST_FEATURE_FLAGS + mapOf("documents" to false, "email_in" to true))
+        repeat(4) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText(GOAL_GATE_TITLE)
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Set up your email-in address")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText(RECAP_NOTHING_SAVED)
+    }
+
+    @Test fun documentsSwitchedOffAfterTheFirstScreenKeepsTheDocumentStep() {
+        host()
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        liveFlags.value = TEST_FEATURE_FLAGS + ("documents" to false)
+        compose.waitForIdle()
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Upload a document")
+    }
+
+    @Test fun documentsSwitchedOnMidSetupNeverClosesTheWizardOrDropsTypedText() {
+        host(flags = TEST_FEATURE_FLAGS + ("documents" to false))
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        compose.onNodeWithText("Their name").performTextInput("Anna")
+        liveFlags.value = TEST_FEATURE_FLAGS
+        liveDocuments.value = null // the read has only just started
+        compose.waitForIdle()
+        compose.onNodeWithText("Anna").assertExists()
+    }
+
+    @Test fun theDocumentStepReturnsWhenTheFlagsReloadAfterTheFirstScreen() {
+        host()
+        liveResolution.value = com.dossiermd.data.FlagResolution.PENDING
+        compose.waitForIdle()
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        liveResolution.value = com.dossiermd.data.FlagResolution.RESOLVED
+        compose.waitForIdle()
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Upload a document")
+    }
+
+    @Test fun targetsLeaveOutThePagesThatAreSwitchedOff() {
+        host(goals = listOf("everyday"), usage = com.dossiermd.data.UsageOut(),
+            flags = TEST_FEATURE_FLAGS + mapOf("nutrition" to false, "exercise" to false, "sleep" to false))
+        skipBaseSteps()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Connect a device")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Set your targets")
+        compose.onNodeWithText("Body weight goal", substring = true).assertExists()
+        compose.onNodeWithText("Daily steps").assertExists()
+        for (hidden in listOf("Daily calories", "Workouts per week", "Sleep target")) {
+            compose.onNodeWithText(hidden, substring = true).assertDoesNotExist()
+        }
     }
 
     @Test fun replaySetupPreTicksTheStoredGoals() {
@@ -285,5 +377,141 @@ class OnboardingWizardShellTest {
         compose.onNode(hasSetTextAction() and hasText("Value", substring = true)).performScrollTo().performTextInput("72")
         compose.onNodeWithText("Skip step").performScrollTo().performClick()
         compose.awaitText(DISCARD_TITLE)
+    }
+
+    // --- The record step's Medication type saves a real medication. TWIN: web GettingStartedWizard.test.tsx
+    // "record step, Medication" / iOS OnboardingWriteSitesTests.
+
+    private val metformin = """[{"id":"c1","name":"Metformin","kind":"medication","category":"other","form":"tablet","default_dose":500.0,"default_unit":"mg","unii":"9100L32L2N"}]"""
+
+    private fun openMedicationForm() {
+        host()
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Add medication")
+    }
+    private fun typeMedication(name: String) =
+        compose.onNode(hasSetTextAction() and hasText("Medication")).performScrollTo().performTextInput(name)
+    private fun posts(path: String) = api.requestBodies.filter { it.first == "POST" && it.second == "$base/$path" }.map { it.third }
+
+    @Test fun aMedicationPickedInTheRecordStepIsSavedAsARealMedicationWithoutAReminder() {
+        api.on("$base/supplement-catalog", metformin)
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Metformin"}""", statusCode = 201)
+        openMedicationForm()
+        typeMedication("metf")
+        compose.waitUntilShowing(10_000) { compose.onAllNodesWithText("500 mg", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("500 mg", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText("Log a measurement")
+
+        val body = com.google.gson.JsonParser.parseString(posts("supplements").single()).asJsonObject
+        assertEquals("medication", body["kind"].asString)
+        assertEquals("Metformin", body["name"].asString)
+        assertEquals(500.0, body["dose"].asDouble, 0.0)
+        assertEquals("9100L32L2N", body["unii_code"].asString)
+        assertFalse(body["schedule"].asJsonObject["remind"].asBoolean)
+        assertTrue("no medication record is created", posts("records").isEmpty())
+    }
+
+    @Test fun aTypedNameIsKeptAcrossTypesAndALostSaveResendsTheSameMedication() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Family tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        host()
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNodeWithText("What is it? (e.g. Asthma)").performTextInput("Family tonic")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Family tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNodeWithText("Condition").assertIsNotEnabled()
+        compose.onNodeWithText("Skip step").assertIsNotEnabled()
+        compose.retryUnknownWrite()
+        compose.awaitText("Log a measurement")
+
+        assertEquals(2, posts("supplements").size)
+        assertEquals(1, posts("supplements").distinct().size)
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+        assertTrue(posts("records").isEmpty())
+    }
+
+    @Test fun aMedicationConfirmedAfterTheWizardWasReopenedMovesItOn() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = mapOf("welcome" to "done"))
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        val open = androidx.compose.runtime.mutableStateOf(true)
+        compose.renderScreen {
+            GettingStartedCard(vm, session, open.value, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        typeMedication("Tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.runOnIdle { open.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        compose.runOnIdle { open.value = true }
+        compose.awaitText("Tonic")
+        compose.retryUnknownWrite()
+        compose.awaitText("Log a measurement")
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+    }
+
+    @Test fun changingTheTypeEndsARefusedMedicationAttempt() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"detail":"Check the name."}""", statusCode = 422, bodyDelayMs = 500)
+            .onMethod("$base/records", "POST", """{"id":"r1","member_id":"mem-1","record_type":"note","title":"Tonic"}""", statusCode = 201)
+        openMedicationForm()
+        typeMedication("Tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        // Cancel is there from the tap on, and the types stay locked until the refusal lands.
+        compose.awaitText("Check the name.")
+        compose.onNodeWithText("Note").performScrollTo().performClick()
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.awaitText("Log a measurement")
+        assertEquals(1, posts("records").size)
+    }
+
+    @Test fun medicationIsNotOfferedWhileTheFeatureIsOff() {
+        host(flags = TEST_FEATURE_FLAGS + ("medications" to false))
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Record a condition or allergy")
+        compose.onNodeWithText("Medication").assertDoesNotExist()
+        compose.onNodeWithText("Allergy").assertExists()
+    }
+
+    /** First run (not a replay): the card decides for itself whether to open. */
+    private fun firstRun(medications: List<com.dossiermd.data.SupplementOut>?) {
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        compose.renderScreen {
+            GettingStartedCard(vm, session, false, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList(), medications)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun aSavedMedicationKeepsTheRecordStepDoneAfterAReload() {
+        firstRun(listOf(com.dossiermd.data.SupplementOut(id = "med-1", member_id = "mem-1", kind = "medication", name = "Metformin")))
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun theWizardWaitsForTheMedicationRead() {
+        firstRun(null)
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun anEmptySpaceStillOpensTheWizard() {
+        firstRun(emptyList())
+        compose.awaitText("Welcome to DossierMD")
     }
 }

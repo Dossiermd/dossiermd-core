@@ -14,8 +14,6 @@ final class McpTokenState: ObservableObject {
     private var owner: String?
     private var generation = 0
     @Published private(set) var minted: String?
-    /// The open share sheet that holds this token; it closes with the token, so a lock never leaves it up.
-    weak var shareSheet: UIViewController?
 
     private static let live = NSHashTable<McpTokenState>.weakObjects()
     /// Every live holder drops its token (session end, duress).
@@ -37,9 +35,8 @@ final class McpTokenState: ObservableObject {
         return true
     }
     func clear() {
+        if let minted { OpenShareSheets.close(holding: minted) }  // the token's share sheet goes with it
         generation += 1; owner = nil; minted = nil
-        shareSheet?.presentingViewController?.dismiss(animated: false)
-        shareSheet = nil
     }
 }
 
@@ -224,11 +221,11 @@ private struct CreateTokenSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if let minted = token.minted {
                             MutedText(TOKEN_ONCE_NOTE)
-                            CopyValueRow(label: TOKEN_LABEL, value: minted, token: token)
+                            CopyValueRow(label: TOKEN_LABEL, value: minted, sensitive: true)
                             if let command = claudeCodeCommand(endpointUrl, minted) {
-                                CopyValueRow(label: CLAUDE_CODE_LABEL, value: command, token: token)
+                                CopyValueRow(label: CLAUDE_CODE_LABEL, value: command, sensitive: true)
                             }
-                            CopyValueRow(label: CLAUDE_DESKTOP_LABEL, value: claudeDesktopConfig(endpointUrl, minted), token: token)
+                            CopyValueRow(label: CLAUDE_DESKTOP_LABEL, value: claudeDesktopConfig(endpointUrl, minted), sensitive: true)
                             MutedText(BRIDGE_PATH_NOTE)
                             Button(TOKEN_DONE) { token.clear(); onClose() }.buttonStyle(.borderedProminent)
                         } else {
@@ -343,10 +340,8 @@ struct McpAccessChoice: View {
 private struct CopyValueRow: View {
     let label: String
     let value: String
-    /// The token this value holds; nil for a value that is not a secret.
-    var token: McpTokenState?
+    var sensitive = false
     @State private var copied = false
-    private var sensitive: Bool { token != nil }
 
     private var text: some View {
         Text(value).font(.system(.footnote, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
@@ -359,7 +354,7 @@ private struct CopyValueRow: View {
             HStack(spacing: 8) {
                 Button("Copy") { copyShareText(value, sensitive: sensitive); copied = true }
                     .accessibilityLabel("Copy \(label)")
-                if let token { Button("Share") { token.shareSheet = shareSensitiveText(value) }.accessibilityLabel("Share \(label)") }
+                if sensitive { ShareSecretButton(value: value).accessibilityLabel("Share \(label)") }
                 if copied { MutedText("Copied") }
             }
             if copied && sensitive { MutedText("The copy lasts one minute and stays on this device. Use Share to send it to a computer.") }

@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,72 +113,6 @@ fun PersonSwitcherChip(
             },
             avatar = avatar,
             actions = actions,
-        )
-    }
-}
-
-/**
- * The person slot in an **entry page's** header: the first name and a chevron in the
- * accent, top-right of the Close/title row.
- *
- * It is the [PersonSwitcherChip]'s sibling rather than a second invention of it — same
- * [SwitchablePerson] list, same menu — because the two headers are drawn differently: a screen
- * header carries the avatar pill (frames 02, 51), while an entry header carries a text chip so the
- * row it shares with the title and the ✕ stays one line. Three entry forms had each hand-rolled
- * their own version of this, two of them not even tappable; this is the one they move to.
- *
- * **Static when there is nothing to choose**: one person, or a target the caller has locked (a dose
- * being logged against a specific regimen). It still says whose entry this is — a form that records
- * a person's data without naming them is the failure this prevents — it just does not pretend to
- * open.
- */
-@Composable
-fun EntryPersonChip(
-    name: String,
-    options: List<SwitchablePerson> = emptyList(),
-    selectedId: String? = null,
-    onSelect: (SwitchablePerson) -> Unit = {},
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val shown = name.substringBefore(" ").ifBlank { "Person" }
-    if (!enabled || options.size < 2) {
-        Text(
-            shown,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = modifier
-                .padding(horizontal = 12.dp)
-                .semantics { contentDescription = "For $name" },
-        )
-        return
-    }
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TextButton(
-            onClick = { open = true },
-            modifier = Modifier.semantics { contentDescription = "For $name. Switch person" },
-        ) {
-            Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(
-                Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                modifier = Modifier.padding(start = 2.dp).size(18.dp),
-            )
-        }
-        PersonMenu(
-            people = options,
-            activeId = selectedId ?: options.first().id,
-            expanded = open,
-            onDismiss = { open = false },
-            onSelect = {
-                onSelect(it)
-                open = false
-            },
-            avatar = null,
-            actions = emptyList(),
         )
     }
 }

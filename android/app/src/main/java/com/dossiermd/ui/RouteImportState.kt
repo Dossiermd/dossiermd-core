@@ -54,7 +54,7 @@ internal class RouteImportState(
             val frozen = try {
                 val part = readUploadPart(context, uri, "file", "route.gpx")
                 sourceName = part.filename
-                WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(),
+                WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value, repo.offlineScope()?.first.orEmpty(),
                     familyId, memberId, "workout-sessions/import"), AppGson.toJson(mapOf("member_id" to memberId)),
                     newCreateKey(), com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs(), WriteUpload(listOf(part)))
             } catch (cancelled: CancellationException) {

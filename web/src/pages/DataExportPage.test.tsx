@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { DataExportPage } from "./DataExportPage";
+import unlockPage from "../../../shared/dossiermd-unlock.html?raw";
 import { passwordHashAccount } from "@/test/accountMode";
 import { beforeEach as beforeEachAccountMode } from "vitest";
 // These suites describe a password-hash account: the form sends its password as before.
@@ -309,3 +310,33 @@ it.each([
   expect(download).toHaveBeenCalledWith("family", undefined, { stepUpToken: "receipt", memberIds: undefined });
   expect(screen.getByRole("button", { name: "Download my archive" }).hasAttribute("disabled")).toBe(false);
 });
+it("saves the unlock page on its own, as built", async () => {
+  const publish = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:page");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  mount();
+  await userEvent.click(screen.getByRole("button", { name: "Save the unlock page" }));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("dossiermd-unlock.html");
+  expect(await (publish.mock.calls[0][0] as Blob).text()).toBe(unlockPage);
+  expect((publish.mock.calls[0][0] as Blob).type).toBe("application/octet-stream");
+});
+it.each([["archive-secret", { description: "It needs the unlock page to open, so save that page too." }], ["", undefined]])(
+  "a download with passphrase %j says whether it needs the unlock page", async (passphrase, reminder) => {
+    vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
+    vi.spyOn(api, "downloadArchive").mockResolvedValue({ blob: new Blob(["file"]), filename: "a.zip" });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    mount();
+    await userEvent.click(screen.getByRole("checkbox"));
+    if (passphrase) {
+      await userEvent.click(screen.getByText("Add a passphrase"));
+      await userEvent.type(screen.getByLabelText("Passphrase", { selector: "input#arc-pass" }), passphrase);
+    }
+    await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "secret");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Archive downloaded", reminder));
+  },
+);

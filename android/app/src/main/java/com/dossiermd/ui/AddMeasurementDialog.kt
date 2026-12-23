@@ -19,6 +19,7 @@ import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MeasurementUpdate
 import com.dossiermd.data.MemberDto
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.EntryPage
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
@@ -103,7 +104,7 @@ fun AddMeasurementDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val owner = WriteOwner(repo?.tokens?.refreshOwner()?.generation, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
+    val owner = WriteOwner(repo?.let { formEpoch(it) }, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
     // Scope saved-instance slots too: restored rememberSaveable inputs are not compared.
     key(userId, owner.epoch, familyId, editing?.id) {
     val liveOwner by rememberUpdatedState(owner)
@@ -111,7 +112,7 @@ fun AddMeasurementDialog(
     val queue = repo?.offlineQueue()
     val clock = queue?.retryClock ?: com.dossiermd.data.offline.RetryClock.SYSTEM
     fun newWriteState() = FormWriteState(scope, retryClock = clock, isCurrent = { submitted ->
-            liveOwner == submitted && repo?.tokens?.refreshOwner()?.generation == submitted.epoch &&
+            liveOwner == submitted && repo?.tokens?.formEpoch?.value == submitted.epoch &&
                 repo?.offlineQueue() === queue &&
                 (repo?.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
         })
@@ -383,13 +384,7 @@ fun AddMeasurementDialog(
     val saveAction: @Composable () -> Unit = {
         // Compose inside EntryPage's footer so this confirmation is its child. Keep editing
         // returns within the surviving page; it must not start a sibling replacement flow.
-        if (leaving) FormDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text("This save hasn't been confirmed. Leave this form?") },
-            text = { Text("Check your saved history before starting a new entry.") },
-            confirmButton = { TextButton(onClick = { keyed.invalidate(); leaving = false; onDismiss() }) { Text("Leave form") } },
-            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep editing") } },
-        )
+        FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = { keyed.invalidate(); leaving = false; onDismiss() })
         FormActionMessage(if (creates) keyed.error else null,
             onRetry = if (creates && keyed.canRetry) { { keyed.snapshot?.let(send) } } else null,
             retryEnabled = !displaySaving, failureRevision = keyed.failureRevision)

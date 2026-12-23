@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.episodeHistory
-import com.dossiermd.data.foodEntryHistory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,7 +60,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.MoodPoint
@@ -114,14 +112,19 @@ data class HubTileContext(
 internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String) {
     val end = todayDate()
     val start = end.minusDays(13)
-    val entries by load(listOf(fid, memberId, HubsRefresh.data, "hub-carbs")) {
-        repo.api.foodEntryHistory(fid, memberId, start.toString(), end.toString()).completeOrThrow()
+    var refresh by remember(memberId) { mutableStateOf(0) }
+    val captures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(captures, fid, setOf("food_entry", "meal_preset_log")) { refresh++ }
+    val entries by load(listOf(fid, memberId, HubsRefresh.data, refresh, "hub-carbs")) {
+        repo.foodHistory(fid, memberId, start.toString(), end.toString()).requireFrom(start.toString())
     }
     // Read-safe: the pending and failed cases return just below.
-    val list = entries?.getOrNull().orEmpty()
+    val read = entries?.getOrNull()
+    val list = read?.rows.orEmpty()
+    val waiting = foodWaiting(captures, fid, memberId, start.toString()..end.toString(), read)
     if (entries == null) { CenteredLoader(); return }
     if (entries?.isFailure == true) { MutedText("This tile couldn't be loaded."); return }
-    if (list.isEmpty()) { MutedText("Nothing logged in this window yet."); return }
+    if (list.isEmpty()) { MutedText(if (waiting) FOOD_WAITING else "Nothing logged in this window yet."); return }
     val byDay = sortedMapOf<String, Double>()
     list.forEach { e -> byDay[e.logged_on] = (byDay[e.logged_on] ?: 0.0) + e.nutrients.carbs_g }
     val points = byDay.entries.map { (day, carbs) ->
@@ -136,6 +139,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
     }
     SectionCard("Carbohydrates") {
         MutedText("Daily carbs (g) · last 14 days")
+        if (waiting) MutedText(FOOD_WAITING)
         MeasurementChart(points, refLow = null, refHigh = null, yLabel = "Carbs (g)")
     }
 }
@@ -326,22 +330,15 @@ private fun StandTestDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var supine by remember(memory) { memory?.state("supine") { "" } ?: mutableStateOf("") }
+    var supine by rememberField(memory, "supine") { "" }
     val hrs = remember(memory) { memory?.state("hrs") { mutableStateMapOf<Int, String>() }?.value ?: mutableStateMapOf<Int, String>() }
-    var salt by remember(memory) { memory?.state("salt") { false } ?: mutableStateOf(false) }
-    var fluids by remember(memory) { memory?.state("fluids") { false } ?: mutableStateOf(false) }
+    var salt by rememberField(memory, "salt") { false }
+    var fluids by rememberField(memory, "fluids") { false }
     val supineHr = supine.toIntOrNull() ?: 0
     val canSave = supineHr > 0 && STAND_MINUTES.any { (hrs[it]?.toIntOrNull() ?: 0) > 0 }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,
@@ -731,14 +728,7 @@ private fun CheckinDialog(
     val toggles = remember(memory) { memory?.state("toggles") { mutableStateMapOf<String, Boolean>() }?.value ?: mutableStateMapOf<String, Boolean>() }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,

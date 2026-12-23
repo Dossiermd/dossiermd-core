@@ -9,7 +9,7 @@ import com.dossiermd.ui.measurementContains
 import java.time.Instant
 
 // TWIN: iOS Data/Offline/PendingProjection.swift.
-internal val VAULTED_CAPTURE_KINDS = setOf("measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log")
+internal val VAULTED_CAPTURE_KINDS = setOf("measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log", "food_entry", "meal_preset_log")
 
 class PendingProjection<T> {
     private var saved: List<T>? = null

@@ -1,6 +1,5 @@
 # app/api/inbound_senders.py
-"""Email in — trusted senders (``/me/trusted-senders``) and the public confirmation link
-(``/inbound/confirm-sender``, opened from an email on any device — web-only page, like /reset)."""
+"""Email in — trusted senders (``/me/trusted-senders``)."""
 
 from __future__ import annotations
 
@@ -8,9 +7,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import JSONResponse
 
-from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
 from app.models.inbound_mail import TrustedSender
@@ -82,23 +79,3 @@ async def remove_trusted_sender(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sender not found") from exc
     await session.commit()
     return Response(status_code=204)
-
-
-@router.post(
-    "/inbound/confirm-sender",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.post(
-    "/inbound/confirm-sender/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def confirm_trusted_sender() -> JSONResponse:
-    """The retired raw-token confirmation; use POST
-    /capabilities/sender_confirmation/confirm. The body is never read."""
-    return legacy_link_retired()

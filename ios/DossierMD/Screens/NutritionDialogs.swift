@@ -158,10 +158,7 @@ struct CreateMealPresetDialog: View {
             }
             .disabled(submit.editsLocked)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
     }
 }
@@ -550,10 +547,7 @@ struct AddFoodDialog: View {
             }
             .disabled(estimateSubmit.editsLocked || foodSubmit.editsLocked)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(estimateSubmit.snapshot != nil || foodSubmit.snapshot != nil)
         .task(id: familyId) {
             await loadEstimateStatus()
@@ -561,7 +555,7 @@ struct AddFoodDialog: View {
         .task(id: memberId) {
             let end = today()
             let start = addDays(end, -60)
-            let logged = (try? await repo.api.foodEntryHistory(familyId, memberId: memberId, start: start, end: end).items) ?? []
+            let logged = (try? await repo.foodHistory(familyId, memberId: memberId, start: start, end: end, partial: true).rows) ?? []
             var seen = Set<String>()
             var out: [FoodEntryOut] = []
             for e in logged.sorted(by: { $0.logged_on > $1.logged_on }) {

@@ -17,6 +17,7 @@ from starlette.responses import Response
 
 from app.config import Settings
 from app.services import ratelimit as rl
+from scripts.limiter_policy import limiter_registry
 from tests.edition import hosted_cases
 
 _hosted = hosted_cases("client_ip_cases")
@@ -254,12 +255,6 @@ def test_direct_normalizes_addresses(monkeypatch, peer, expected):
     assert rl.client_identity(_request([], peer)).ip == expected
 
 
-def test_legacy_true_is_unverified_even_with_forged_xff(monkeypatch):
-    settings = Settings(_env_file=None, trust_proxy_headers=True)
-    monkeypatch.setattr(rl, "get_settings", lambda: settings)
-    assert rl.client_ip(_request([("X-Forwarded-For", "203.0.113.7")])) is None
-
-
 def test_network_grouping_and_key_rotation(monkeypatch):
     settings = configure(monkeypatch, "direct")
 
@@ -435,7 +430,6 @@ async def test_network_adapter_preserves_budget_and_opaque_namespace(monkeypatch
         ("203.0.113.7", "direct", True, "IP 203.0.113.7"),
         ("2001:db8::7", "caddy", True, "IP 2001:db8::7"),
         ("203.0.113.8", "app_platform", True, "IP 203.0.113.8"),
-        ("100.101.102.103", "tailnet", True, "Tailnet IP 100.101.102.103"),
         (None, "unavailable", False, "IP unavailable"),
         ("172.18.0.9", "direct", False, "IP unavailable"),
         ("172.18.0.9", "future-source", True, "IP unavailable"),
@@ -575,7 +569,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
         await target(**kwargs)
     assert stopped.value.status_code == (400 if function == "reset_password" else 418)
     if registry_admission:
-        policy = rl.limiter_registry(settings)[f"auth.{purpose}.network"]
+        policy = limiter_registry(settings)[f"auth.{purpose}.network"]
         assert (policy.ceiling, policy.window_seconds) == (limit, window)
         adapter.assert_awaited_once_with(kwargs["redis"])
         kwargs["session"].execute.assert_not_awaited()
@@ -818,6 +812,7 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
     from sqlalchemy import func, select
 
     import app.db as db
+    from app.api import auth_email
     from app.models.email_challenge import EmailChallenge
     from app.models.user import User
     from app.services import email_verification as ev
@@ -830,8 +825,8 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
     await mail.flush()
     correct = mail.last_code(email)
     wrong = "000000" if correct != "000000" else "111111"
-    password_check = AsyncMock(side_effect=AssertionError("KDF after exhausted challenge"))
-    monkeypatch.setattr(ev, "verify_password_async", password_check)
+    password_check = AsyncMock(wraps=auth_email.verify_password_async)
+    monkeypatch.setattr(auth_email, "verify_password_async", password_check)
     async with db.SessionLocal() as session:
         challenge = (await session.scalars(select(EmailChallenge))).one()
         assert ev.is_live(challenge)
@@ -850,7 +845,7 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
         assert not ev.is_live(challenge)
         assert challenge.consumed_at is None
         assert await session.scalar(select(func.count()).select_from(User)) == 0
-    password_check.assert_not_awaited()
+    assert password_check.await_count == 5  # The exhausted challenge spends no KDF.
     assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)
 
 

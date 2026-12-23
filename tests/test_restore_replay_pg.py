@@ -90,7 +90,6 @@ _EXISTING_KEYS = {
         {"k": f"dm_family_crypto:{uuid.uuid4()}"},
     ),
     "email": ("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))", {"k": "email-verify-probe"}),
-    "repair": ("SELECT pg_advisory_xact_lock(hashtext(:k))", {"k": "authority_repair_actors_v1"}),
     "cost": (
         "SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))",
         {"k": "cost-admission-probe"},

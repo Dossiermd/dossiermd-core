@@ -560,7 +560,7 @@ async def test_import_source_delete_failure_does_not_replay(client, monkeypatch,
                 )
             )
             assert receipt is not None
-            return job, counts, (receipt.id, receipt.fingerprint, receipt.last_imported_at)
+            return job, counts, (receipt.id, receipt.fingerprint)
 
     job, counts, receipt = await saved_state()
     ref = job.artifact_ref
@@ -752,7 +752,7 @@ async def test_archive_downloads_encode_producer_names_only(client):
         f"/families/{unit_id}/archive",
         headers={
             **await proof_headers(client, _auth(token), unit_id),
-            "X-Archive-Passphrase": "correct horse battery",
+            "X-Archive-Passphrase": "correct-horse-battery",
         },
     )
     assert check(wrapped, "archive") == archive_name + ".enc"
@@ -1152,9 +1152,7 @@ def test_every_export_job_error_writer_is_reviewed():
     writers = []
     for path in sorted((_ROOT / "app").rglob("*.py")):
         text = path.read_text()
-        if path.name == "route_policy.py" or (
-            "export_jobs" not in text and "ExportJob" not in text
-        ):
+        if "export_jobs" not in text and "ExportJob" not in text:
             continue
         for line in text.splitlines():
             match = _ERROR_WRITER.search(line)
@@ -1171,6 +1169,7 @@ def test_every_export_job_error_writer_is_reviewed():
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         ("app/services/export_jobs.py", "("),  # export_authorization_changed / POLICY_DENIED
         ("app/services/recovery/registry.py", "RECOVERY_CANCELLED, expires_at=past),"),
+        ("app/services/recovery/registry.py", '"failed",'),  # a family_key_changes row, no job
     ]
 
 

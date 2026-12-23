@@ -806,6 +806,8 @@ object VaultCustody {
         rebindCeremonyId: String? = null,
         rebindKe3: String? = null,
     ): com.dossiermd.data.StrictTnoIn {
+        // The server cannot see it: an empty password would silently become the account's password.
+        require(password.isNotEmpty()) { "No password" }
         val wrappedUk = requireNotNull(vaultKeys.wrapped_user_keys) { "No TNO v3 user key bundle" }
         val (xwingSeed, edSeed) = TnoCrypto.unwrapUserPrivateBundle(
             oldMuk,
@@ -1059,8 +1061,12 @@ object VaultCustody {
         }
     }
 
-    /** Full sign-out wipe: zeroize RAM + delete Keystore key + clear vault custody prefs. Server-key pins survive logout. */
-    fun clearAll(context: Context? = null) {
+    /** Full sign-out wipe: zeroize RAM + delete Keystore key + clear vault custody prefs. Server-key pins survive logout.
+     *  A new sign-in sets [newSignIn]. It keeps the server's epoch and clock offset, just checked:
+     *  storing the new keys needs the offset on a phone with a wrong clock. It keeps the
+     *  password-never-sent mark too: every sign-in sets it, and if this one's credential can't be
+     *  written, the account still on the phone needs it. */
+    fun clearAll(context: Context? = null, newSignIn: Boolean = false) {
         synchronized(lock) {
             bundles.values.forEach { wipeBundle(it) }
             bundles.clear()
@@ -1070,17 +1076,21 @@ object VaultCustody {
             pendingTwofaMuk = null
             pendingTwofaChallenge = null
             pendingTwofaExpiresMs = 0L
-            currentEpoch = null
-            clockSkewSec = 0L
+            if (!newSignIn) {
+                currentEpoch = null
+                clockSkewSec = 0L
+            }
         }
-        zeroKnowledgeAccount = false
+        if (!newSignIn) zeroKnowledgeAccount = false
         if (context != null) {
             synchronized(ioLock) {
                 runCatching {
                     KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(HW_KEY_ALIAS)
                 }
                 runCatching {
-                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear()
+                        .apply { if (newSignIn && zeroKnowledgeAccount) putBoolean(PREF_ZERO_KNOWLEDGE, true) }
+                        .apply()
                 }
             }
         }

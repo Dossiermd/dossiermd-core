@@ -39,7 +39,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import {
   hasJumpRule,
   measurementDraftError,
@@ -176,10 +176,6 @@ export function AddMeasurementDialog({
   const [date, setDate] = useState(hideTrigger ? todayIso() : "");
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
-  // While the custom-name suggestion popover is open, Escape must close it, not the
-  // whole dialog. Radix listens for Escape in the document capture phase, so the only
-  // reliable guard is DialogContent's own onEscapeKeyDown.
-  const [nameComboOpen, setNameComboOpen] = useState(false);
   const [subjectId, setSubjectId] = useState(member.id);
   // A day sheet with unconfirmed rows stays bound to its own person across a host person switch
   // (their frozen bodies and keys are never dropped or re-targeted).
@@ -336,7 +332,6 @@ export function AddMeasurementDialog({
     setTime("");
     setNotes("");
     setCustomName("");
-    setNameComboOpen(false);
     setFormError(null);
     setConfirmLeave(false);
     setReviewed(false);
@@ -665,7 +660,6 @@ export function AddMeasurementDialog({
             required
             value={customName}
             onChange={setCustomName}
-            onOpenChange={setNameComboOpen}
             items={suggestions.map((n) => ({ label: n }))}
             placeholder="e.g. Ketones, Cravings, Mood (AM)"
           />
@@ -699,12 +693,7 @@ export function AddMeasurementDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent
-        onEscapeKeyDown={(e) => {
-          // The name field exists only for "Other" — a stale flag from it must never hold.
-          if (isOther && nameComboOpen) e.preventDefault();
-        }}
-      >
+      <DialogContent>
         {/* The day sheet validates every row itself (and says which row), never the browser's
             first-empty-field bubble. */}
         <form aria-describedby={write.error ? "ms-write-error" : undefined} noValidate={mode === "day"}
@@ -778,7 +767,7 @@ export function AddMeasurementDialog({
               </>}
             </>}
             {softPrompt && !formError && (
-              <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+              <p role="status" className="text-[13px] text-ochre">
                 {softPrompt}
               </p>
             )}
@@ -815,7 +804,7 @@ export function AddMeasurementDialog({
             </fieldset>
             {displayedError && <p id="ms-error" className="text-sm text-destructive" role="alert">{displayedError.message}</p>}
             {heldFor && heldFor.id !== member.id && (
-              <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+              <p role="alert" className="text-sm text-ochre">
                 {`These readings for ${heldFor.display_name} aren't confirmed yet. Retry them, or check ${heldFor.display_name}'s saved history, before entering readings for ${member.display_name}.`}
               </p>
             )}
@@ -857,12 +846,8 @@ export function AddMeasurementDialog({
           onRemove: rows.length > 1 && !dayStarted ? () => setRows((all) => all.filter((r) => r.id !== row.id)) : undefined,
         }} />
     ))}
-    <ConfirmDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => {
-        const href = leaveTo;
-        setConfirmLeave(false); setLeaveTo(null); setOpen(false);
+    <LeaveFormDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }} onLeave={() => {
+        const href = leaveTo; setLeaveTo(null); setOpen(false);
         if (href) navigate(href);
       }} />
     </>

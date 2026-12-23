@@ -1664,7 +1664,8 @@ interface ApiService {
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
         // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line.
+        // Header, not query — a secret must not be logged with the request line. Pass it through
+        // [archivePassphraseHeader], here and on the import.
         @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),
@@ -1817,15 +1818,6 @@ interface ApiService {
     ): RecordOut
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
-
-    @POST("families/{familyId}/records/{recordId}/repair-catalog")
-    suspend fun repairCatalogRecord(
-        @Path("familyId") familyId: String,
-        @Path("recordId") recordId: String,
-    ): RecordOut
-
-    @GET("families/{familyId}/catalog-repair")
-    suspend fun catalogRepairStatus(@Path("familyId") familyId: String): CatalogRepairStatusOut
 
     @PATCH("families/{familyId}/records/{recordId}")
     suspend fun updateRecord(
@@ -2126,6 +2118,8 @@ interface ApiService {
         @Query("since") since: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("intimacy_only") intimacyOnly: Boolean? = null,
+        // The last day read; the same day as `since` reads that one day, however old.
+        @Query("until") until: String? = null,
     ): List<CycleLogOut>
 
     @POST("families/{familyId}/cycle-logs")
@@ -2297,7 +2291,8 @@ interface ApiService {
     @GET("families/{familyId}/food-entries")
     suspend fun foodEntries(
         @Path("familyId") familyId: String,
-        @Query("member_id") memberId: String,
+        // Null reads the whole family's diary (the offline copy).
+        @Query("member_id") memberId: String?,
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int = HISTORY_PAGE_LIMIT,

@@ -303,7 +303,7 @@ class TodayScreenTest {
         val raw = repo.api
         val known = KnownOfflineApi.wrap(raw)
         repo.rebindApi(object : ApiService by raw {
-            override suspend fun foodEntries(familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?) =
+            override suspend fun foodEntries(familyId: String, memberId: String?, start: String?, end: String?, limit: Int, cursor: String?) =
                 known.foodEntries(familyId, memberId, start, end, limit, cursor)
             override suspend fun nutritionGoal(familyId: String, memberId: String) = known.nutritionGoal(familyId, memberId)
             override suspend fun workoutSessions(familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?) =
@@ -459,6 +459,7 @@ class TodayScreenTest {
         holdDoseWrites(release, started)
         render()
         compose.awaitText("Lisinopril")
+        compose.settleFakeApi() // every read, the roster included
         compose.mainClock.autoAdvance = false
         ring("Lisinopril").performScrollTo().performClick()
         awaitUndoBar()
@@ -901,6 +902,7 @@ class TodayScreenTest {
         })
         render()
         compose.awaitText("Lisinopril")
+        compose.settleFakeApi() // a first read still on its way would be held as the re-read
         api.on(
             "$base/supplement-intakes",
             """[{"id":"in-1","supplement_id":"met","member_id":"mem-1","taken_on":"2026-09-07","taken_at":"2026-09-07T08:12:00Z"},

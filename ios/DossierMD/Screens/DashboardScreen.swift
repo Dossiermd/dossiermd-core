@@ -31,6 +31,7 @@ struct DashboardScreen: View {
     @State private var activity: LoadState<[AuditEntryOut]> = .loading
     @State private var records: LoadState<[RecordOut]> = .loading
     @State private var documents: LoadState<[DocumentOut]> = .loading
+    @State private var medications: LoadState<[SupplementOut]> = .loading
     @State private var measurements: LoadState<[MeasurementOut]> = .loading
     @State private var bpDaily: LoadState<MeasurementDailyResponse> = .loading
     @State private var events: LoadState<[EventOut]> = .loading
@@ -81,7 +82,9 @@ struct DashboardScreen: View {
                 members: members.value,
                 records: records.value,
                 measurements: measurements.value,
-                documents: documents.value,
+                // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
+                documents: session.flag("documents") || session.flagResolution != .resolved ? documents.value : [],
+                medications: session.flag("medications") ? medications.value : [],
                 onOpen: onOpen
             )
             HStack(alignment: .top, spacing: 12) {
@@ -191,6 +194,10 @@ struct DashboardScreen: View {
         }
         .loadTask(id: "\(fid)|\(gsActive)", session: session, flags: ["documents"], into: $documents) {
             if gsActive { return try await repo.api.documents(fid, ungrouped: true) }
+            return []
+        }
+        .loadTask(id: "\(fid)|\(gsActive)", session: session, flags: ["medications"], into: $medications) {
+            if gsActive { return try await repo.api.supplements(fid, includeInactive: true, kind: "medication") }
             return []
         }
         // Scope the dashboard's measurements to the signed-in person (the BP tile is "you") and

@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +57,7 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFactSection
@@ -927,13 +927,13 @@ internal fun TakeAssessmentDialog(
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
 ) {
-    var key by remember(memory) { memory?.state("key") { defaultKey } ?: mutableStateOf(defaultKey) }
+    var key by rememberField(memory, "key") { defaultKey }
     var attemptDef by remember(memory) { memory?.state<QuestionnaireDefOut?>("attemptDef") { null } ?: mutableStateOf(null) }
-    val answers by remember(memory) { memory?.state("answers") { mutableStateMapOf<String, Int>() } ?: mutableStateOf(mutableStateMapOf<String, Int>()) }
-    val rawCounts by remember(memory) { memory?.state("rawCounts") { mutableStateMapOf<String, String>() } ?: mutableStateOf(mutableStateMapOf<String, String>()) }
-    var takenOn by remember(memory) { memory?.state("takenOn") { todayDate.toString() } ?: mutableStateOf(todayDate.toString()) }
-    var notes by remember(memory) { memory?.state("notes") { "" } ?: mutableStateOf("") }
-    var wasVisible by remember(memory) { memory?.state("wasVisible") { false } ?: mutableStateOf(false) }
+    val answers by rememberField(memory, "answers") { mutableStateMapOf<String, Int>() }
+    val rawCounts by rememberField(memory, "rawCounts") { mutableStateMapOf<String, String>() }
+    var takenOn by rememberField(memory, "takenOn") { todayDate.toString() }
+    var notes by rememberField(memory, "notes") { "" }
+    var wasVisible by rememberField(memory, "wasVisible") { false }
     // TWIN: iOS TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.
     // A different launcher selection must not replace an unresolved instrument or its answers.
     LaunchedEffect(visible, memory) {
@@ -958,14 +958,7 @@ internal fun TakeAssessmentDialog(
     val fired = firedFlags(def, answers)
 
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -1133,7 +1126,7 @@ fun AssessmentsPersonSection(
     fid: String,
     memberId: String,
     editable: Boolean,
-) = androidx.compose.runtime.key(repo, fid, memberId, repo.tokens.refreshOwner()?.generation) {
+) = androidx.compose.runtime.key(repo, fid, memberId, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     var showTake by remember { mutableStateOf(false) }

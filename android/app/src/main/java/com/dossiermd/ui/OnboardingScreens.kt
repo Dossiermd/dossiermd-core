@@ -50,7 +50,6 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.Session
-import com.dossiermd.data.SupplementCatalogItemOut
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.shouldConfirmLargeTransfer
@@ -84,6 +83,8 @@ internal fun GettingStartedCard(
     records: List<com.dossiermd.data.RecordOut>?,
     measurements: List<MeasurementOut>?,
     documents: List<com.dossiermd.data.DocumentOut>?,
+    /** The space's medications: null while the read is open, empty while Medications is switched off. */
+    medications: List<com.dossiermd.data.SupplementOut>? = emptyList(),
     /** Open an in-app route (the recap's Open buttons); the wizard closes first. */
     onOpen: (String) -> Unit = {},
 ) {
@@ -118,11 +119,24 @@ internal fun GettingStartedCard(
     // Once the sheet has been shown, saving data must not retire it from under the user (the
     // "already in use" gate below is for deciding whether to OPEN, not whether to stay open).
     var begun by remember { mutableStateOf(false) }
-    val goalCtx = GoalContext(
+    // A retained save can be confirmed after the wizard was left and reopened: it must move the
+    // wizard on screen, not the one it was sent from.
+    var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
+    // Fixed once the first screen is left: the document step going away later would drop a chosen
+    // file and move every screen after it. TWIN: iOS `documentsPage`.
+    var documentsPage by remember(fid) { mutableStateOf<Boolean?>(null) }
+    val documentsOn = documentsPage ?: session.flag("documents")
+    // Fixed once the goal question is left: a page switched off later must not take away a step the
+    // person is typing in, or one that holds an unconfirmed save. TWIN: iOS `stepCtx`.
+    var stepCtx by remember(fid) { mutableStateOf<GoalContext?>(null) }
+    val goalCtx = stepCtx ?: GoalContext(
         canManage = session.canManage,
         soloMembers = soloMembers(session.usage),
         soloUsers = soloUsers(session.usage),
         emailInEnabled = session.flag("email_in"),
+        medicationsEnabled = session.flag("medications"),
+        labsEnabled = session.flag("labs"),
+        documentsEnabled = documentsOn,
     )
     // Replay setup pre-ticks the stored goals.
     var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
@@ -139,14 +153,18 @@ internal fun GettingStartedCard(
     if (session.me.disclaimer_acknowledged_at == null) return
 
     // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-    if (members == null || records == null || measurements == null || documents == null) return
+    if (members == null || records == null || measurements == null) return
+    // A page switched on while the wizard is open starts a read: that must not close it.
+    if (!begun && (documents == null || medications == null)) return
 
     val self = members.firstOrNull { it.is_self }
     val profileDone = self != null && (self.has_photo || self.birth_year != null || self.sex != null)
     val membersDone = members.size > 1
-    val recordDone = records.isNotEmpty()
+    // The record step saves a medication as a real one, so a medication completes it too.
+    val recordDone = records.isNotEmpty() || medications.orEmpty().isNotEmpty()
+    val medicationsOn = session.flag("medications")
     val measurementDone = measurements.isNotEmpty()
-    val documentDone = documents.isNotEmpty()
+    val documentDone = documents.orEmpty().isNotEmpty()
 
     // An account with any real health activity is clearly already in use — auto-open is for
     // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay
@@ -178,7 +196,7 @@ internal fun GettingStartedCard(
         add(
             StartStep(
                 "record",
-                "Record a condition, medication or allergy",
+                if (medicationsOn) "Record a condition, medication or allergy" else "Record a condition or allergy",
                 "Jot down something you'd want a doctor to know.",
                 recordDone, "Add a record",
             ),
@@ -191,14 +209,16 @@ internal fun GettingStartedCard(
                 measurementDone, "Log a reading",
             ),
         )
-        add(
-            StartStep(
-                "document",
-                "Upload a document",
-                "A lab report, prescription or scan, kept encrypted.",
-                documentDone, "Upload",
-            ),
-        )
+        if (documentsOn) {
+            add(
+                StartStep(
+                    "document",
+                    "Upload a document",
+                    "A lab report, prescription or scan, kept encrypted.",
+                    documentDone, "Upload",
+                ),
+            )
+        }
     }
     val doneCount = baseSteps.count { it.done }
     // Nothing left to do — quietly retire it (unless replaying, where the recap still shows).
@@ -230,11 +250,15 @@ internal fun GettingStartedCard(
         else -> followUpWrites.entries.firstOrNull { it.value.snapshot != null }?.key
     }
     var step by remember { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
+    val started = step > 0 // read here, so leaving the first screen recomposes and runs the effect
+    androidx.compose.runtime.SideEffect { if (started && documentsPage == null && session.flagResolution == com.dossiermd.data.FlagResolution.RESOLVED) documentsPage = documentsOn }
     // Replay setup starts over with no leftovers from the last run (TWIN: iOS `onChange(of: forceOpen)`):
     // the recap, the goals (back to the stored ones), any goals error, and the first screen.
     LaunchedEffect(forceOpen) {
         if (forceOpen) {
             recapItems.clear()
+            if (followUpWrites.values.none { it.snapshot != null }) stepCtx = null
+            if (heldStep == null) documentsPage = null
             goals = gateSelection(session.me.goals.orEmpty(), goalCtx)
             goalsError = null
             step = replayStartStep(steps.map { it.key }, heldStep)
@@ -254,8 +278,11 @@ internal fun GettingStartedCard(
     }
     // After a step's inline save (or an explicit skip), move on — or finish the whole flow.
     fun advance() {
+        if (steps[step.coerceAtMost(steps.lastIndex)].key == GOAL_GATE_KEY) stepCtx = goalCtx
         if (step < steps.lastIndex) step++ else close("done")
     }
+    // A lambda, not `::advance`: two references to a local function compare equal, so the state would not change.
+    androidx.compose.runtime.SideEffect { currentAdvance = { advance() } }
     // Reaching the recap means the run is complete, so a bare dismiss there finishes it.
     fun dismissFrom(key: String) { if (key == RECAP_KEY) close("done") else dismiss() }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = { leaving = false; dismiss() })
@@ -287,6 +314,16 @@ internal fun GettingStartedCard(
     fun guarded(leave: () -> Unit) {
         if (needsDiscardConfirm(dirty, unresolved)) pendingDiscard = leave else leave()
     }
+    fun followUpScope(selfId: String, write: FormWriteState?, onDone: () -> Unit, markDirty: (Boolean) -> Unit) = FollowUpScope(
+        fid, selfId, onDone, markDirty, { item -> recapItems.add(item) },
+        vm = vm,
+        session = session,
+        repo = repo,
+        write = write,
+        defaultPrivate = session.usage?.default_private ?: true,
+        emailConfigured = session.me.email_configured,
+        grantableRoles = grantableRoles(session),
+    )
     val requestDismiss = { if (!busy) { if (unresolved) leaving = true else guarded { dismissFrom(s.key) } } }
     // The gate's Next: store the ticked goals (only if they changed), then move on. Ticking nothing is fine.
     fun saveGoalsAndAdvance() {
@@ -308,7 +345,7 @@ internal fun GettingStartedCard(
             if (target == androidx.compose.material3.SheetValue.Hidden && hideBlocked) { dismissGuard(); false } else true
         },
     )
-    androidx.compose.material3.ModalBottomSheet(
+    com.dossiermd.ui.design.ModalBottomSheet(
         onDismissRequest = requestDismiss,
         sheetState = sheetState,
         // Opaque scrim (theme background, not the default dimmed black) so the empty app
@@ -337,7 +374,10 @@ internal fun GettingStartedCard(
                 when (s.key) {
                     "profile" -> self?.let { OnboardProfileForm(repo, fid, it, { d -> formDirty = d }, ::advance) }
                     "member" -> self?.let { OnboardMemberForm(repo, fid, it.id, memberDraft, { item -> recapItems.add(item) }, ::advance) }
-                    "record" -> self?.let { OnboardRecordForm(repo, fid, it.id, session.usage?.preferred_taxonomy ?: "none", recordDraft, { item -> recapItems.add(item) }, ::advance) }
+                    "record" -> self?.let { OnboardRecordForm(repo, fid, it.id, session.usage?.preferred_taxonomy ?: "none", recordDraft, medicationsOn,
+                        // The record draft reports its own unsaved input.
+                        followUpScope(it.id, recordWrite, onDone = { recordDraft.reset(); currentAdvance() }, markDirty = {}),
+                        { item -> recapItems.add(item) }, ::advance) }
                     "measurement" -> self?.let { OnboardMeasurementForm(repo, fid, it.id, { d -> formDirty = d }, { item -> recapItems.add(item) }, ::advance) }
                     "document" -> self?.let { OnboardDocumentForm(vm, session, it.id, documentDraft, { item -> recapItems.add(item) }, ::advance) }
                     GOAL_GATE_KEY -> {
@@ -351,16 +391,7 @@ internal fun GettingStartedCard(
                     }
                     RECAP_KEY -> OnboardRecap(recapItems) { route -> close("done"); onOpen(route) }
                     else -> self?.let {
-                        followUpDef(s.key).content(FollowUpScope(
-                            fid, it.id, ::advance, { d -> formDirty = d }, { item -> recapItems.add(item) },
-                            vm = vm,
-                            session = session,
-                            repo = repo,
-                            write = followUpWrites[s.key],
-                            defaultPrivate = session.usage?.default_private ?: true,
-                            emailConfigured = session.me.email_configured,
-                            grantableRoles = grantableRoles(session),
-                        ))
+                        followUpDef(s.key).content(followUpScope(it.id, followUpWrites[s.key], { currentAdvance() }) { d -> formDirty = d })
                     }
                 }
             }
@@ -386,7 +417,7 @@ internal fun GettingStartedCard(
 /** "Discard what you've typed?" — the wizard's guard over unsaved input. TWIN: web DiscardConfirm. */
 @Composable
 internal fun DiscardConfirmation(open: Boolean, onKeep: () -> Unit, onDiscard: () -> Unit) {
-    if (open) androidx.compose.material3.AlertDialog(
+    if (open) com.dossiermd.ui.design.AlertDialog(
         onDismissRequest = onKeep,
         title = { Text(DISCARD_TITLE) },
         confirmButton = { TextButton(onClick = onDiscard) { Text(DISCARD_CONFIRM) } },
@@ -414,7 +445,8 @@ internal fun OnboardRecap(items: List<RecapItem>, onOpen: (String) -> Unit) {
     }
 }
 
-// A tiny curated record-type set for onboarding (full editor offers the rest + dates/coding).
+// A tiny curated type set for onboarding (full editor offers the rest + dates/coding). "medication"
+// saves a real medication.
 private val ONBOARD_RECORD_TYPES = listOf(
     "condition" to "Condition",
     "medication" to "Medication",
@@ -504,7 +536,9 @@ internal class OnboardRecordDraft(val write: FormWriteState) {
     var onSaved: () -> Unit = {}
     var onRecap: (RecapItem) -> Unit = {}
     var type by mutableStateOf(ONBOARD_RECORD_TYPES.first().first)
-    var title by mutableStateOf("")
+    // Shared with the medication form, so a typed name survives a change of type.
+    val titleState = mutableStateOf("")
+    var title by titleState
     // The condition/allergy term picked from the catalogue (the same selection the Add-record
     // dialog keeps); only a deliberate pick supplies a code.
     val selection = ConditionCatalogSelection()
@@ -549,10 +583,21 @@ private fun OnboardMemberForm(repo: DossierMDRepository, fid: String, anchorId: 
 }
 
 @Composable
-private fun OnboardRecordForm(repo: DossierMDRepository, fid: String, memberId: String, taxonomy: String, draft: OnboardRecordDraft, onRecap: (RecapItem) -> Unit, onSaved: () -> Unit) {
+private fun OnboardRecordForm(repo: DossierMDRepository, fid: String, memberId: String, taxonomy: String, draft: OnboardRecordDraft, medicationsOn: Boolean, medicationScope: FollowUpScope, onRecap: (RecapItem) -> Unit, onSaved: () -> Unit) {
     val write = draft.write
+    // Medications have one home: that type saves a real medication, through the medication step's own form.
+    // Both forms share the wizard's one retained write; a refused attempt ends when the type changes.
+    val typeChips = @Composable {
+        ChipRow(ONBOARD_RECORD_TYPES.filter { medicationsOn || it.first != "medication" || draft.type == "medication" }, draft.type, enabled = !write.editsLocked) {
+            if (it != draft.type) { write.clear(); draft.type = it }
+        }
+    }
+    if (draft.type == "medication") {
+        typeChips()
+        com.dossiermd.ui.onboarding.MedicationStep(medicationScope, draft.titleState)
+        return
+    }
     val canCode = draft.type == "condition" || draft.type == "allergy"
-    val isMed = draft.type == "medication"
     val category = if (draft.type == "allergy") "Allergy" else "Condition"
     val selectionScope = "$fid|$memberId|${draft.type}|$taxonomy"
     androidx.compose.runtime.LaunchedEffect(draft.title, selectionScope) { draft.selection.retain(draft.title, selectionScope) }
@@ -560,14 +605,11 @@ private fun OnboardRecordForm(repo: DossierMDRepository, fid: String, memberId: 
     val conditionSearch = rememberCatalogueSearch<ConditionConceptOut>(if (canCode) draft.title else "", fid, selectionScope, category) { q ->
         CatalogueAnswer(repo.api.conditionCatalog(fid, q = q, category = category).concepts)
     }
-    val medicationSearch = rememberCatalogueSearch<SupplementCatalogItemOut>(if (isMed) draft.title else "", fid) { q ->
-        repo.api.supplementCatalog(fid, q, "medication").catalogueAnswer()
-    }
     androidx.compose.runtime.SideEffect { draft.onSaved = onSaved; draft.onRecap = onRecap }
     FormActionMessage(write.error, networkFormBlockReason(OfflineState.offline),
         onRetry = if (write.canRetry) ({ write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
-    ChipRow(ONBOARD_RECORD_TYPES, draft.type, enabled = !write.editsLocked) { draft.type = it }
-    field(draft.title, if (isMed) "Medication" else "What is it? (e.g. Asthma)", enabled = !write.editsLocked) { if (!write.editsLocked) { draft.selection.retain(it, selectionScope); draft.title = it } }
+    typeChips()
+    field(draft.title, "What is it? (e.g. Asthma)", enabled = !write.editsLocked) { if (!write.editsLocked) { draft.selection.retain(it, selectionScope); draft.title = it } }
     val matchedCode = if (canCode) draft.selection.codeFor(taxonomy) else null
     if (canCode) {
         if (draft.title.isNotBlank()) {
@@ -586,19 +628,6 @@ private fun OnboardRecordForm(repo: DossierMDRepository, fid: String, memberId: 
             })))
         }
         if (draft.selection.concept != null) TextButton(enabled = !write.editsLocked, onClick = { draft.selection.clear() }) { Text("Save as free text") }
-    }
-    if (isMed) {
-        CatalogueSearchNotice(medicationSearch)
-        val listed = if (draft.title.trim().length >= CATALOGUE_MIN_QUERY) medicationSearch.items.take(8) else emptyList()
-        if (listed.isNotEmpty()) {
-            com.dossiermd.ui.design.RecordListBody(listOf(com.dossiermd.ui.design.RecordSection("Suggestions", listed.map { item ->
-                com.dossiermd.ui.design.RecordRow(item.name,
-                    item.default_dose?.let { "${it.toString().removeSuffix(".0")} ${item.default_unit.orEmpty()}".trim() } ?: "Medication",
-                    com.dossiermd.ui.design.RowTrail.Chevron,
-                    { if (!write.editsLocked) draft.title = item.name }, role = androidx.compose.ui.semantics.Role.Button)
-            })))
-        }
-        CatalogueScopeNote(medicationSearch, draft.title)
     }
     // The same canonical date fields as the Add-record dialog (ui/Records.kt RecordDateFields).
     RecordDateFields(draft.dates, recordVocabulary(draft.type).dateLabel, enabled = !write.editsLocked) { if (!write.editsLocked) draft.dates = it }
@@ -707,7 +736,7 @@ internal fun OnboardDocumentForm(vm: MainViewModel, session: Session, memberId: 
                 // carry the real one: uploadSnapshot's blank owner is never current and Save sent nothing.
                 uploadSnapshot(write.snapshot, "documents", DocumentUploadFields(memberId, type, display_name = docName.trim().ifBlank { null }),
                     listOf(readUploadPart(context, uri, "file"))).let {
-                    it.copy(owner = WriteOwner(vm.repo.tokens.refreshOwner()?.generation,
+                    it.copy(owner = WriteOwner(vm.repo.tokens.formEpoch.value,
                         vm.repo.offlineScope()?.first.orEmpty(), session.activeFamilyId, memberId, "documents"))
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.data.offline.isMissingFrom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +46,7 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
             }.getOrNull() }
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()
-            val generation = remember { repo.tokens.refreshOwner()?.generation }
+            val generation = remember { repo.tokens.formEpoch.value }
             var busy by remember { mutableStateOf(false) }
             var actionError by remember { mutableStateOf<String?>(null) }
             var reviewed by remember { mutableStateOf(false) }
@@ -56,18 +58,18 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 val live = queue.snapshot().firstOrNull { it.idempotencyKey == write.idempotencyKey } ?: return@withContext
                                 if (live.retryBlockedReason != null || live.failureStatus in listOf(401, 403, 404, 409)) return@withContext
                                 if (live.failureStatus != null) queue.setFailure(live.idempotencyKey, null)
                                 if (queue.prepareForSend(live.idempotencyKey, queue.retryClock.wallMs()) == null) return@withContext
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 OfflineState.retry()
                                 com.dossiermd.data.offline.OfflineReplay.schedule(context, com.dossiermd.data.offline.ReplayTrigger.USER_RETRY)
                             }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                         } catch (_: Exception) {
-                            if (repo.offlineQueue() === queue && repo.tokens.refreshOwner()?.generation == generation)
+                            if (repo.offlineQueue() === queue && repo.tokens.formEpoch.value == generation)
                                 actionError = "Could not retry this reading. Please try again."
                         } finally { busy = false }
                     }
@@ -162,6 +164,16 @@ internal fun rememberPendingCaptures(repo: DossierMDRepository, familyId: String
     // A GET may land before the revision observer. This memory-only view closes that gap;
     // an unopened queue is still decoded on IO above, never by this render.
     return captureRead(queue, rows)
+}
+
+/** TWIN: iOS PendingCaptures.swift `FOOD_WAITING`. */
+internal const val FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/** Whether [read] leaves out food or a saved meal captured for a day in [days]. TWIN: iOS foodWaiting. */
+internal fun foodWaiting(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String, days: ClosedRange<String>, read: FoodHistoryRead?): Boolean {
+    val waiting = writes.filter { (it.willReplay || it.confirmedId != null) && it.isMissingFrom(read) }
+    return queuedFoodEntries(waiting, familyId, memberId).any { it.body.logged_on in days } ||
+        queuedMealPresetLogs(waiting, familyId, memberId).any { it.body.logged_on in days }
 }
 
 /** Read again only after the capture has its server identity, preserving the prior baseline. */

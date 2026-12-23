@@ -50,7 +50,7 @@ jobs:
       # src/test* and src/debug are exempt). The last one is a privacy check, not a build
       # one: release logcat used to carry a reading value and a readiness score, and it is
       # readable by adb, a shared bug report and a device-management agent.
-      - name: Kotlin source sanity (package matches dir, no binary bytes, no shipped logcat, no unsafe default lambda, no bare Gson)
+      - name: Kotlin source sanity (package matches dir, no binary bytes, no shipped logcat, no unsafe default lambda, no dialog the app lock cannot hide, no bare Gson)
         run: python3 scripts/check_kotlin_sources.py
       # Guard the shipped hand-written DTOs against silent contract drift: a field the API
       # renamed/removed but the Kotlin DTO still declares would deserialize to null on-device.

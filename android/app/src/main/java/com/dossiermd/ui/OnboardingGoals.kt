@@ -31,6 +31,10 @@ data class GoalContext(
     val soloUsers: Boolean,
     /** The `email_in` operator flag. */
     val emailInEnabled: Boolean,
+    /** The `medications`, `labs` and `documents` flags: each step needs its own page switched on. */
+    val medicationsEnabled: Boolean,
+    val labsEnabled: Boolean,
+    val documentsEnabled: Boolean,
 )
 
 data class GoalCopy(val title: String, val blurb: String)
@@ -60,6 +64,9 @@ fun availableGoals(ctx: GoalContext): List<String> =
     GOAL_IDS.filter { !(it == "family" && ctx.soloMembers) }
 
 private fun stepAllowed(key: String, ctx: GoalContext): Boolean = when (key) {
+    FollowUpKey.MEDICATION -> ctx.medicationsEnabled
+    FollowUpKey.LAB -> ctx.labsEnabled
+    FollowUpKey.MORE_DOCUMENTS -> ctx.documentsEnabled
     FollowUpKey.DEVICE -> ctx.canManage
     FollowUpKey.INVITE -> ctx.canManage && !ctx.soloUsers
     FollowUpKey.EMAIL_IN -> ctx.canManage && ctx.emailInEnabled

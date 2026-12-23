@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   uploadCollection: vi.fn(),
   listImportRuns: vi.fn(),
+  unitUsage: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -38,7 +39,7 @@ vi.mock("@/lib/api", () => ({
     uploadDocument: state.uploadDocument,
     uploadCollection: state.uploadCollection,
     listImportRuns: state.listImportRuns,
-    unitUsage: vi.fn(async () => ({ default_private: false })),
+    unitUsage: state.unitUsage,
   },
 }));
 
@@ -79,6 +80,7 @@ beforeEach(() => {
   state.uploadDocument.mockReset();
   state.uploadCollection.mockReset();
   state.listImportRuns.mockReset();
+  state.unitUsage.mockReset().mockResolvedValue({ default_private: false });
   vi.mocked(toast.error).mockClear();
 });
 
@@ -140,6 +142,7 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     const again = openDocument();
+    await settle();
     expect((within(again).getByLabelText("Name (optional)") as HTMLInputElement).value).toBe("");
     pick(again, "#doc-file", [fileOf("plain.pdf", 10)]);
     uploadDocument(again);
@@ -165,9 +168,10 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     expect(state.uploadDocument).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(dialog, { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = openDocument();
+    await settle();
     pick(dialog, "#doc-file", [fileOf("scan.pdf", 20)]);
     uploadDocument(dialog);
     await waitFor(() => expect(state.uploadDocument).toHaveBeenCalledTimes(2));
@@ -188,6 +192,7 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     uploadDocument(dialog);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = openDocument();
+    await settle();
     pick(dialog, "#doc-file", [fileOf("letter.pdf", 10)]);
     uploadDocument(dialog);
     await waitFor(() => expect(state.uploadDocument).toHaveBeenCalledTimes(2));
@@ -385,6 +390,137 @@ describe("UploadCollectionDialog definite refusal", () => {
     const [first, second] = state.uploadCollection.mock.calls as unknown as [string, { files: File[] }, { idempotencyKey?: string }][];
     expect(second[2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
     expect(second[1].files[0].name).toBe("slice1.dcm");
+  });
+});
+
+describe("Keep private while the family's default loads", () => {
+  const newClient = () => new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+  const toggle = () => screen.getByRole("switch", { name: "Keep private" }) as HTMLButtonElement;
+  const isOn = () => toggle().getAttribute("aria-checked") === "true";
+  const uploadButton = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Upload" }) as HTMLButtonElement;
+  const open = (qc = newClient()) => {
+    renderWith(<UploadDocumentDialog familyId="family-1" members={members} />, qc);
+    const dialog = openDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Privacy" }));
+    pick(dialog, "#doc-file", [fileOf("letter.pdf", 10)]);
+    return dialog;
+  };
+  const sentPrivacy = async (dialog: HTMLElement) => {
+    uploadDocument(dialog);
+    await waitFor(() => expect(state.uploadDocument).toHaveBeenCalledTimes(1));
+    return state.uploadDocument.mock.calls[0][1].exclude_from_processing;
+  };
+  beforeEach(() => {
+    state.listImportRuns.mockResolvedValue(capOf(25));
+    state.uploadDocument.mockResolvedValue([]);
+  });
+
+  it.each([null, { default_private: false }])("holds, private, until a slow default answers (cached: %j)", async (cached) => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    const qc = newClient();
+    if (cached) qc.setQueryData(["usage", "family-1"], cached);
+    const dialog = open(qc);
+    await settle();
+    expect([isOn(), toggle().disabled, uploadButton().disabled]).toEqual([true, true, true]);
+    uploadDocument(dialog);
+    await settle();
+    expect(state.uploadDocument).not.toHaveBeenCalled();
+
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    expect(isOn()).toBe(true);
+    expect(await sentPrivacy(dialog)).toBe(true);
+  });
+
+  it("stays private when the default can't be read, whatever was cached", async () => {
+    state.unitUsage.mockRejectedValue(new Error("offline"));
+    const qc = newClient();
+    qc.setQueryData(["usage", "family-1"], { default_private: false });
+    const dialog = open(qc);
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    expect([isOn(), toggle().disabled]).toEqual([true, false]);
+    expect(await sentPrivacy(dialog)).toBe(true);
+  });
+
+  it("a cancelled shared read never passes off the old cached answer as new", async () => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    const qc = newClient();
+    qc.setQueryData(["usage", "family-1"], { default_private: false });
+    open(qc);
+    await settle();
+    // Settings does this before it saves a family preference.
+    await act(async () => { await qc.cancelQueries({ queryKey: ["usage", "family-1"] }); });
+    expect([isOn(), uploadButton().disabled]).toEqual([true, true]);
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    expect(isOn()).toBe(true);
+  });
+
+  it("turns on when the family turns the setting on while the form is open", async () => {
+    const qc = newClient();
+    open(qc);
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    expect(isOn()).toBe(false);
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    await waitFor(() => expect(isOn()).toBe(true));
+    // It never goes off again by itself.
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: false }); });
+    expect(isOn()).toBe(true);
+  });
+
+  it("a lost upload keeps showing what Retry sends", async () => {
+    state.uploadDocument.mockRejectedValue(new Error("offline"));
+    const qc = newClient();
+    const dialog = open(qc);
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    pick(dialog, "#doc-file", [fileOf("letter.pdf", 10)]);
+    uploadDocument(dialog);
+    await screen.findByRole("button", { name: "Retry" });
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    expect(isOn()).toBe(false);
+  });
+
+  it("a slow answer never undoes a newer private one", async () => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    const qc = newClient();
+    open(qc);
+    await settle();
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    await act(async () => answer({ default_private: false }));
+    expect([isOn(), toggle().disabled]).toEqual([true, false]);
+    expect(qc.getQueryData(["usage", "family-1"])).toEqual({ default_private: true });
+  });
+
+  it("leaves an untouched off to the server", async () => {
+    const dialog = open();
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    expect(isOn()).toBe(false);
+    expect(await sentPrivacy(dialog)).toBeUndefined();
+  });
+
+  it.each([true, false])("keeps the person's own choice when a later answer differs: %s", async (choice) => {
+    state.unitUsage.mockResolvedValue({ default_private: !choice });
+    const qc = newClient();
+    const dialog = open(qc);
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    fireEvent.click(toggle());
+    await act(async () => { await qc.refetchQueries({ queryKey: ["usage", "family-1"] }); });
+    expect(isOn()).toBe(choice);
+    expect(await sentPrivacy(dialog)).toBe(choice);
+  });
+
+  it("reads the default again on each open, and forgets the last choice", async () => {
+    open();
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    fireEvent.click(toggle());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    state.unitUsage.mockReturnValue(new Promise(() => {}));
+    openDocument();
+    expect(uploadButton().disabled).toBe(true);
   });
 });
 

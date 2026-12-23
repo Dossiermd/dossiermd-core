@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Android Kotlin sources against five whole-class defects.
+"""Guard Android Kotlin sources against six whole-class defects.
 
 1. **Package must match directory.** A stray `package com.example.dossiermd.ui`
    left in `…/com/dossiermd/ui/DicomDecoder.kt` (a rename leftover) compiled fine on
@@ -30,11 +30,16 @@
    parameter nullable and apply the default in the body. `ClassLoadingTest` (Android unit
    tests) loads every compiled class, so it catches the same crash from any other shape.
 
-5. **No bare `Gson()` in a shipped tree.** Plain Gson puts null in a non-null Kotlin property
+5. **No androidx dialog, sheet or menu outside `ui/design/AppWindows.kt`.** Each one is a
+   window of its own ABOVE the activity, so the app lock's screen cannot cover it. The
+   same-named wrappers in that file hide it while the app is locked; an original would
+   leave a health record readable over the lock screen.
+
+6. **No bare `Gson()` in a shipped tree.** Plain Gson puts null in a non-null Kotlin property
    and skips declared defaults. Use `AppGson` (data/AppGson.kt).
 
 This is the cheap, no-Gradle guard (runs in the fast lane + pre-commit) that catches all
-five before the ~7-minute Android build does. Run with no args to scan the whole tree,
+six before the ~7-minute Android build does. Run with no args to scan the whole tree,
 or pass specific files (pre-commit passes staged .kt files).
 
 Usage:
@@ -84,7 +89,22 @@ _PARAMETER_RE = re.compile(r"(\w+)\s*:")
 _LAMBDA_DEFAULT_RE = re.compile(r"(?<![=!<>])=\s*(?:\w+@\s*)?\{")
 _RETURN_KEY_RE = re.compile(r"\breturn@key\b")
 
-# Check 5. Retrofit's converter makes a plain Gson of its own when it is given none.
+# Check 5. The one file that may open a window directly.
+_WINDOW_ALLOWLIST = ("android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt",)
+_WRAPPED = r"(?:AlertDialog|ModalBottomSheet|DatePickerDialog|DropdownMenu|Dialog)"
+_UNWRAPPED = r"(?:BasicAlertDialog|ExposedDropdownMenu|TimePickerDialog|TooltipBox|Popup)"
+_WINDOW_RES = (
+    re.compile(rf"\bandroidx\.compose\.[\w.]*\.(?:{_WRAPPED}|{_UNWRAPPED})\b"),
+    re.compile(rf"(?<![\w.])(?:android\.app\.)?{_UNWRAPPED}\s*[({{]"),
+    re.compile(r"\bandroid\.app\.\w*Dialog\b"),
+)
+# A star import resolves these names to the originals unless the wrapper is imported by name.
+_WINDOW_STAR_RE = re.compile(
+    r"^import androidx\.compose\.(?:material3|ui\.window)\.\*", re.MULTILINE
+)
+_WINDOW_USE_RE = re.compile(rf"(?<![\w.])({_WRAPPED})\s*[({{]")
+
+# Check 6. Retrofit's converter makes a plain Gson of its own when it is given none.
 _BARE_GSON_RE = re.compile(r"\bGson\(\)|\bGsonConverterFactory\s*\.\s*create\(\s*\)")
 
 
@@ -201,17 +221,47 @@ def _check_file(path: Path) -> list[str]:
 
     problems.extend(_check_logging(path, text))
     problems.extend(_check_first_load(path, text))
+    problems.extend(_check_windows(path, text))
     problems.extend(_check_gson(path, text))
     return problems
 
 
 def _check_gson(path: Path, text: str) -> list[str]:
-    """Check 5: one Gson for the whole app. See the module docstring."""
+    """Check 6: one Gson for the whole app. See the module docstring."""
     if _UNSHIPPED_TREE_RE.search(path.as_posix()):
         return []
     code = _code_only(text)
     lines = [str(code.count("\n", 0, m.start()) + 1) for m in _BARE_GSON_RE.finditer(code)]
     return [f"bare Gson at line {', '.join(lines)}: use AppGson (data/AppGson.kt)"] if lines else []
+
+
+def _check_windows(path: Path, text: str) -> list[str]:
+    """Check 5: every dialog, sheet and menu follows the app lock. See the module docstring."""
+    posix = path.as_posix()
+    if "/app/src/" not in posix or _UNSHIPPED_TREE_RE.search(posix):
+        return []
+    if any(posix.endswith(allowed) for allowed in _WINDOW_ALLOWLIST):
+        return []
+
+    code = _code_only(text)
+    hits = [(m.start(), m.group(0)) for pattern in _WINDOW_RES for m in pattern.finditer(code)]
+    # In the wrappers' own package the same-package name already wins over a star import.
+    if _WINDOW_STAR_RE.search(code) and "package com.dossiermd.ui.design\n" not in code:
+        hits += [
+            (m.start(), m.group(1))
+            for m in _WINDOW_USE_RE.finditer(code)
+            if f"import com.dossiermd.ui.design.{m.group(1)}\n" not in code
+        ]
+    lines = sorted({(code.count("\n", 0, at) + 1, what.rstrip("({ \t")) for at, what in hits})
+    return (
+        [
+            f"opens a window the app lock cannot cover "
+            f"({', '.join(f'line {line}: {what}' for line, what in lines)}) — use the "
+            f"same-named wrapper from com.dossiermd.ui.design (ui/design/AppWindows.kt)"
+        ]
+        if lines
+        else []
+    )
 
 
 def _check_logging(path: Path, text: str) -> list[str]:

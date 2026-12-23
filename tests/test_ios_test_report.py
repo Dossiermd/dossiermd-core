@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,8 +51,11 @@ def _summary(results: dict[str, str]) -> dict:
     }
 
 
-def _run(results: dict[str, str], known: list[str]) -> tuple[str, bool]:
-    lines, ok = ios_test_report.report(_summary(results), _tree(results), known)
+def _run(
+    results: dict[str, str], known: list[str], left_out: tuple[str, ...] = ()
+) -> tuple[str, bool]:
+    bundle = [f"DossierMDTests/{name}" for name in (*results, *left_out)]
+    lines, ok = ios_test_report.report(_summary(results), _tree(results), known, bundle)
     return "\n".join(lines), ok
 
 
@@ -78,11 +82,58 @@ def test_a_listed_test_that_passes_must_come_off_the_list() -> None:
     assert "now pass (remove them from `ios/known-test-failures.txt`): 1" in text
 
 
-def test_a_listed_test_that_did_not_run_is_not_called_fixed() -> None:
-    text, ok = _run({"B/testFine()": "Passed"}, ["A/testOld()"])
-    assert ok
+def test_a_test_that_never_ran_fails_the_job_and_is_named() -> None:
+    text, ok = _run(
+        {"B/testFine()": "Passed"}, ["A/testOld()"], left_out=("A/testOld()", "Unlock/testPin()")
+    )
+    assert not ok
     assert "now pass" in text and ": 0" in text.split("now pass")[1].splitlines()[0]
-    assert "Listed tests not run here: 1" in text
+    assert "Tests that never ran: 2** of 3" in text
+    assert "- `A/testOld()`" in text and "- `Unlock/testPin()`" in text
+
+
+def _enumeration(enabled: list[str], disabled: list[str]) -> dict:
+    return {
+        "errors": [],
+        "values": [
+            {
+                "enabledTests": [{"identifier": name} for name in enabled],
+                "disabledTests": [{"identifier": name} for name in disabled],
+            }
+        ],
+    }
+
+
+def test_left_out_prints_what_only_testing_takes(tmp_path, capsys) -> None:
+    results, bundle = tmp_path / "results.json", tmp_path / "bundle.json"
+    results.write_text(json.dumps(_tree({"B/testFine()": "Passed", "B/testBad()": "Failed"})))
+    bundle.write_text(
+        json.dumps(
+            _enumeration(
+                ["DossierMDTests/B/testFine", "DossierMDUITests/U/testTap()"],
+                ["DossierMDTests/B/testBad()", "DossierMDTests/A/testPin()"],
+            )
+        )
+    )
+    assert ios_test_report.main(["--left-out", str(results), str(bundle)]) == 0
+    assert capsys.readouterr().out == "DossierMDTests/A/testPin\n"
+
+
+def test_a_test_without_a_verdict_never_ran() -> None:
+    text, ok = _run({"B/testFine()": "Passed", "A/testLost()": "unknown"}, [])
+    assert not ok
+    assert "- `A/testLost()`" in text
+
+
+def test_a_bundle_that_cannot_be_listed_fails_the_job(tmp_path) -> None:
+    broken = tmp_path / "bundle.json"
+    broken.write_text(json.dumps({"errors": ["no simulator"], "values": []}))
+    assert ios_test_report.bundle_tests(broken) == []
+    assert ios_test_report.bundle_tests(tmp_path / "missing.json") == []
+    results = {"B/testFine()": "Passed"}
+    lines, ok = ios_test_report.report(_summary(results), _tree(results), [], [])
+    assert not ok
+    assert "couldn't be listed" in "\n".join(lines)
 
 
 def test_a_clean_run_with_an_empty_list_passes_and_an_empty_run_does_not() -> None:
@@ -109,4 +160,5 @@ def test_the_ios_lane_reports_through_the_script_and_the_list_exists() -> None:
         if s.get("name") == "Check the test counts and summarise"
     )
     assert "scripts/ios_test_report.py" in step["run"] and "known-test-failures.txt" in step["run"]
+    assert "bundle-tests.json" in step["run"]
     assert (ROOT / "ios" / "known-test-failures.txt").is_file()

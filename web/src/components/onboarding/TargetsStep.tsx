@@ -6,6 +6,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
+import { useFeatureFlags } from "@/lib/featureFlags";
 import { formatDecimalInput, parseNumber, today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { StarterRecapContext, useReportDirty } from "./contexts";
@@ -13,6 +14,9 @@ import type { FollowUpProps } from "./followUps";
 
 type FieldKey = "calories" | "weight" | "workouts" | "steps" | "sleep";
 const KEYS: FieldKey[] = ["calories", "weight", "workouts", "steps", "sleep"];
+
+/** Targets that belong to a page you can switch off. TWIN: Android `TargetField.flag` / iOS `TargetField.flag`. */
+const FIELD_FLAG: Partial<Record<FieldKey, string>> = { calories: "nutrition", workouts: "exercise", sleep: "sleep" };
 
 const CHILD_WEIGHT_NOTE = "Weight goals aren't offered for children, so this one was skipped.";
 
@@ -24,6 +28,7 @@ const isWhole = (raw: string) => /^\d+$/.test(raw.trim());
  *  failed. */
 export function TargetsStep({ familyId, self, onDone }: FollowUpProps) {
   const { user } = useAuth();
+  const flag = useFeatureFlags();
   const addRecap = useContext(StarterRecapContext);
   const weightUnit = user?.unit_system === "imperial" ? "lb" : "kg";
   const [raw, setRaw] = useState<Record<FieldKey, string>>({ calories: "", weight: "", workouts: "", steps: "", sleep: "" });
@@ -154,6 +159,8 @@ export function TargetsStep({ familyId, self, onDone }: FollowUpProps) {
     if (Object.keys(nextErrors).length === 0) onDone();
   }
 
+  // A page switched off meanwhile never takes away a field that was already used.
+  const shows = (k: FieldKey) => !FIELD_FLAG[k] || flag(FIELD_FLAG[k]) || raw[k] !== "";
   const lock = (k: FieldKey) => pending || !!settled[k];
   const status = (k: FieldKey) => (
     <>
@@ -180,11 +187,11 @@ export function TargetsStep({ familyId, self, onDone }: FollowUpProps) {
   return (
     <div className="w-full space-y-3 text-left">
       <p className="text-sm text-muted-foreground">Fill in only the ones you want. Leave the rest blank.</p>
-      {wholeField("calories", "Daily calories (kcal)")}
+      {shows("calories") && wholeField("calories", "Daily calories (kcal)")}
       {decimal("weight", `Body weight goal (${weightUnit})`)}
-      {wholeField("workouts", "Workouts per week")}
+      {shows("workouts") && wholeField("workouts", "Workouts per week")}
       {wholeField("steps", "Daily steps")}
-      {decimal("sleep", "Sleep target (hours a night)")}
+      {shows("sleep") && decimal("sleep", "Sleep target (hours a night)")}
       <Button className="w-full" onClick={() => void save()} disabled={pending || problems || open.length === 0}>
         {pending ? <Spinner className="size-4 text-primary-foreground" /> : <Check />} Save
       </Button>

@@ -315,8 +315,8 @@ class PasskeyFactorCompleteRequest(val challenge: String, val handle: String, va
 }
 
 data class TwoFASetupResponse(val secret: String, val uri: String)
-data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null)
-data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null)
+data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null, val change_id: String? = null)
+data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val change_id: String? = null)
 // TWIN: iOS Data/ApiModelsCore.swift. Missing additive fields mean unknown on old servers.
 data class TwoFAEnableResponse(
     val recovery_codes: List<String> = emptyList(),
@@ -739,8 +739,6 @@ data class RecordOut(
     val details: Map<String, String>? = null,
     // "Keep private": exclude from reports, caregiver digest, and the assistant.
     val exclude_from_processing: Boolean = false,
-    // Twin: web MedicalRecord and iOS RecordOut; old cached records omit the hint.
-    val catalog_repair_status: String? = null,
     // Day | year | unknown (required on the wire; nullable so an old vault snapshot still
     // decodes — read through ui/Records.kt recordPrecision). occurred_year is set only for "year".
     val date_precision: String? = null,
@@ -749,21 +747,6 @@ data class RecordOut(
     // read as unknown (ui/RecordOnset.kt onsetAgeLabel); never derived from a date or a birth date.
     val onset_age_years: Int? = null,
     val onset_age_precision: String? = null,
-)
-
-// Operational aggregates only. Twin: iOS CatalogRepairStatusOut and generated web schema.
-data class CatalogRepairStatusOut(
-    val repair_key: String,
-    val version: Int,
-    val phase: String,
-    val scanned: Int,
-    val changed: Int,
-    val ambiguous: Int,
-    val private_skipped: Int,
-    val unresolved: Int,
-    val counts_complete: Boolean,
-    val busy: Boolean,
-    val unavailable: Boolean,
 )
 
 data class CollectionOut(
@@ -4675,7 +4658,7 @@ class MeasurementUpdateAdapter : com.google.gson.TypeAdapterFactory {
 // named by the group key), "conditions" (a body-system checklist → conditions[]), "list" (a
 // repeatable entry built from `entry_fields` → the answers list named by the group key).
 //
-// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /shared/intake endpoints)
+// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /capabilities/intake endpoints)
 // is a browser-only surface — Android mints + shares the link instead, so those DTOs
 // (IntakeShareMeta, IntakePublicSubmitResult) are intentionally omitted here.
 
@@ -6515,6 +6498,8 @@ data class StrictTnoIn(
     val totp_code: String? = null,
     val passkey_handle: String? = null,
     val passkey_assertion: com.google.gson.JsonObject? = null,
+    // Only with a rebuilt sign-in record, which replaces the session.
+    val change_id: String? = null,
 ) {
     override fun toString() = "StrictTnoIn([redacted])"
 }

@@ -690,21 +690,6 @@ async def test_unavailable_identity_has_no_shared_network_bucket(client, store, 
     assert not any(":capability_open:" in key for key in memory_auth_policy.counters)
 
 
-def test_capability_router_is_registered_before_public_wildcards():
-    from app.main import app
-
-    spec = app.openapi() if app.openapi_url else None
-    order = [
-        context.path
-        for route in app.router.routes
-        for context in getattr(route, "effective_route_contexts", lambda: [])()
-    ]
-    first_capability = next(i for i, path in enumerate(order) if path.startswith("/capabilities/"))
-    first_wildcard = next(i for i, path in enumerate(order) if path.startswith("/shared/{"))
-    assert first_capability < first_wildcard
-    del spec
-
-
 def test_handle_key_is_canonical_and_hash_only():
     import base64
     import secrets

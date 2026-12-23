@@ -34,7 +34,7 @@ from app.models.user import User
 from app.services.feature_flags import resolve_target_flags
 from app.services.quota import get_family, get_usage
 
-VIEWER_CONTEXT_VERSION = 1
+VIEWER_CONTEXT_VERSION = 2
 
 
 async def effective_viewer_context(
@@ -67,6 +67,8 @@ async def effective_viewer_context(
             "timezone": user.timezone,
             "temperature_unit": user.temperature_unit,
             "country": user.country,
+            "date_style": user.date_style,
+            "time_style": user.time_style,
         },
         "flags": flags,
         "hidden_features": list(user.hidden_features or []),

@@ -187,40 +187,14 @@ async def test_audit_prune_worker_session_close_failure_is_sanitized(monkeypatch
     assert "PHI_SENTINEL" not in "".join(traceback.format_exception(caught.value))
 
 
-async def test_audit_repair_worker_session_close_failure_is_fixed(monkeypatch, caplog):
-    from unittest.mock import AsyncMock, MagicMock
-
-    from app.services import audit_repair
-    from app.worker import main
-
-    factory = MagicMock()
-    factory.return_value.__aenter__ = AsyncMock()
-    factory.return_value.__aexit__ = AsyncMock(side_effect=RuntimeError("PATIENT_PHI_SENTINEL"))
-    monkeypatch.setattr(main, "SessionLocal", factory)
-    monkeypatch.setattr(
-        audit_repair,
-        "repair_audit_batch",
-        AsyncMock(return_value=audit_repair.AuditRepairBatch(processed=1)),
-    )
-    assert await main.repair_audit_log_job({}) == 0
-    assert "audit_repair_failed processed=0" in caplog.text
-    assert "PATIENT_PHI_SENTINEL" not in caplog.text
-
-
-async def test_startup_replays_erasures_after_the_authority_and_ledger_checks(client, monkeypatch):
+async def test_startup_replays_erasures_after_the_ledger_check(client, monkeypatch):
     import uuid
 
-    from app.services import authority_repair
     from app.services.erasure import ledger, ledger_index
 
     calls = []
-    check_authority = authority_repair.assert_authority_repairs_complete
     real_pass = ledger_index.run_ledger_verification_pass
     real_reapply = ledger.reapply_erasures
-
-    async def authority(session):
-        await check_authority(session)
-        calls.append("authority")
 
     async def verification(*args, **kwargs):
         if "check" not in calls:
@@ -242,26 +216,7 @@ async def test_startup_replays_erasures_after_the_authority_and_ledger_checks(cl
             "accepted_at": "2026-10-04T00:00:00+00:00",
         }
     )
-    monkeypatch.setattr(authority_repair, "assert_authority_repairs_complete", authority)
     monkeypatch.setattr(ledger_index, "run_ledger_verification_pass", verification)
     monkeypatch.setattr(ledger, "reapply_erasures", reapply)
     await on_startup({})
-    assert calls == ["authority", "check", "reapply"]
-
-
-async def test_startup_enqueues_sleep_repair_with_its_single_flight_id(client, monkeypatch):
-    from app import db
-    from app.worker import main as worker
-
-    class Queue:
-        def __init__(self):
-            self.calls = []
-
-        async def enqueue_job(self, name, **kwargs):
-            self.calls.append((name, kwargs))
-
-    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
-    monkeypatch.setattr(get_settings(), "environment", "development")
-    queue = Queue()
-    await on_startup({"redis": queue})
-    assert ("sleep_semantics_backfill", {"_job_id": "repair:sleep_semantics_v1"}) in queue.calls
+    assert calls == ["check", "reapply"]

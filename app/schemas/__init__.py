@@ -329,8 +329,8 @@ class SigninLinkRequest(BaseModel):
 
 
 class SigninLinkExchangeRequest(BaseModel):
-    """The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed
-    link opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``."""
+    """The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``
+    and ``/capabilities/signin/exchange``."""
 
     email: NormalizedEmail
     code: str = Field(min_length=1, max_length=64, repr=False)
@@ -387,6 +387,7 @@ class TwoFACodeRequest(OwnerProofRequest):
     # A 6-digit TOTP, or a recovery code (128-bit → 35 chars incl. dashes; legacy 9-char
     # codes still accepted).
     code: str = Field(min_length=4, max_length=64)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class TwoFAEnableRequest(TwoFACodeRequest):
@@ -500,7 +501,7 @@ class DeviceOut(BaseModel):
     created_at: datetime.datetime
     last_seen_at: datetime.datetime
     last_ip: str | None = None
-    ip_source: Literal["direct", "caddy", "app_platform", "tailnet", "unavailable"] | None = None
+    ip_source: Literal["direct", "caddy", "app_platform", "unavailable"] | None = None
     os_name: str | None = None
     browser_name: str | None = None
     current: bool = False
@@ -1850,8 +1851,7 @@ class InvitationOut(BaseModel):
 
 
 class InvitationAcceptStartRequest(BaseModel):
-    """Empty: the X-Capability-Handle header carries the opened invitation offer (the raw
-    body ``token`` is retired)."""
+    """Empty: the X-Capability-Handle header carries the opened invitation offer."""
 
 
 class InvitationProofSentOut(VerificationSentOut):
@@ -1861,8 +1861,7 @@ class InvitationProofSentOut(VerificationSentOut):
 class InvitationVerifyRequest(BaseModel):
     """The X-Capability-Handle header names the offer. An offer handle needs the body's
     challenge and emailed code; a proof handle supplies both, so only the password (and an
-    optional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and
-    link ``proof_token`` are retired (410)."""
+    optional matching ``challenge_id`` hint) remains."""
 
     challenge_id: uuid.UUID | None = None
     password: str = Field(min_length=12, max_length=1024)
@@ -1893,7 +1892,7 @@ class InvitationVerifiedOut(
 
 class RegisterAndAcceptRequest(BaseModel):
     """Create a brand-new login from an emailed invite link and join in one step. The
-    X-Capability-Handle header carries the opened offer (the body ``token`` is retired)."""
+    X-Capability-Handle header carries the opened offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -1912,7 +1911,7 @@ class RegisterAndGraduateRequest(BaseModel):
     """Create a brand-new login from a *graduation* invite link and move the named person
     out into their own family in one step. The name always comes from the person record,
     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-    offer (the body ``token`` is retired)."""
+    offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -2062,8 +2061,7 @@ class CapabilitySigninExchangeRequest(BaseModel):
 
 class CapabilityInvitationAcceptRequest(BaseModel):
     """An offer handle needs the challenge and the emailed code; a proof handle supplies
-    both (an optional ``challenge_id`` hint must match it). The raw body link
-    ``proof_token`` is retired (410)."""
+    both (an optional ``challenge_id`` hint must match it)."""
 
     model_config = ConfigDict(extra="forbid")
     challenge_id: uuid.UUID | None = None
@@ -2465,12 +2463,6 @@ class ConnectedTreeResponse(BaseModel):
     truncated: bool = False
 
 
-class ShareCreate(BaseModel):
-    recipient_family_id: uuid.UUID = Field(
-        description="A unit you have an accepted connection with."
-    )
-
-
 class SharedRecordSummary(BaseModel):
     """Tier-0 metadata about a share, without decrypting the content."""
 
@@ -2566,30 +2558,6 @@ class SearchResults(BaseModel):
     query: str
     hits: list[SearchHit]
     truncated: bool = False  # True if record scanning hit its bound (refine the query)
-
-
-class SharedRecordContent(BaseModel):
-    """A decrypted shared record, with provenance for clinical family history."""
-
-    id: uuid.UUID
-    owner_family_id: uuid.UUID
-    source_member_id: uuid.UUID
-    status: ShareStatus
-    record_type: RecordType
-    date_precision: Literal["day", "year", "unknown"] | None = None
-    occurred_on: datetime.date | None
-    occurred_year: int | None = None
-    occurred_on_approximate: bool = False
-    title: str
-    body: str | None
-    is_hereditary: bool
-    inheritance_pattern: InheritancePattern | None
-    owner_family_name: str | None
-    source_member_name: str | None
-    shared_at: str
-    # Age at onset; older payloads carry none and read unknown.
-    onset_age_years: int | None = None
-    onset_age_precision: Literal["years", "approximate", "unknown"] = "unknown"
 
 
 class SharingPolicyOut(BaseModel):
@@ -4743,6 +4711,17 @@ class MeasurementOut(BaseModel):
     canonical_version: int | None = Field(
         default=None,
         description="Unit registry version used for canonical data; null if not supplied.",
+    )
+
+
+class MeasurementIndexOut(BaseModel):
+    """Which series a person has, from the last 90 days."""
+
+    complete: bool = Field(description="Whether `readings` holds every reading of the 90 days.")
+    readings: list[MeasurementOut] = Field(
+        description="Ascending by time. When not complete: the first and the newest nine readings "
+        "of every series, the newest in each unit, and every weight, height, waist or hip "
+        "reading left out of calculations."
     )
 
 
@@ -7279,34 +7258,6 @@ class RecordUpdate(BaseModel):
         return _require_non_null(value)
 
 
-class CatalogRepairStatusOut(BaseModel):
-    """Operational current/last-pass counts; private candidates have not been inspected."""
-
-    repair_key: Literal["condition_catalog_tree_nut_v1"] = "condition_catalog_tree_nut_v1"
-    version: Literal[1] = 1
-    phase: Literal["pending", "rows", "complete", "paused"] = "pending"
-    scanned: int = Field(default=0, ge=0)
-    changed: int = Field(default=0, ge=0)
-    ambiguous: int = Field(default=0, ge=0)
-    private_skipped: int = Field(default=0, ge=0)
-    unresolved: int = Field(default=0, ge=0)
-    counts_complete: bool = False
-    busy: bool = False
-    unavailable: bool = False
-
-
-class CatalogRepairNotFoundOut(BaseModel):
-    detail: Literal["record not found"] = "record not found"
-
-
-class CatalogRepairConflictDetail(BaseModel):
-    code: Literal["catalog_repair_ambiguous"] = "catalog_repair_ambiguous"
-
-
-class CatalogRepairConflictOut(BaseModel):
-    detail: CatalogRepairConflictDetail
-
-
 class ConditionExistsDetail(BaseModel):
     code: Literal["condition_exists"] = "condition_exists"
     message: str
@@ -7367,7 +7318,6 @@ class RecordOut(BaseModel):
     # Derived from the reserved detail keys; missing or malformed reads unknown.
     onset_age_years: int | None = None
     onset_age_precision: OnsetPrecision = "unknown"
-    catalog_repair_status: Literal["available", "needs_review"] | None = None
 
 
 # --- Health-history intake -----------------------------------------------------------

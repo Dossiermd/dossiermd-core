@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FormWriteError } from "@/components/FormWriteError";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,7 @@ import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
 import type { DocumentMeta, DocumentType, Member } from "@/lib/types";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { useUploadCapBytes } from "@/lib/useUploadCap";
 
 /**
@@ -76,25 +77,19 @@ export function UploadDocumentDialog({
   const [type, setType] = useState<DocumentType>(defaultType ?? "letter");
   const [date, setDate] = useState("");
   const [name, setName] = useState("");
-  const [priv, setPriv] = useState(false);
+  // The person's own choice; null follows the family's default.
+  const [privChoice, setPrivChoice] = useState<boolean | null>(null);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [pwError, setPwError] = useState<string | null>(null);
 
-  // Pre-fill "Keep private" from the unit's default when the dialog opens.
-  const usage = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId),
-    enabled: !!familyId,
-  });
-  useEffect(() => {
-    if (open) setPriv(usage.data?.default_private ?? false);
-  }, [open, usage.data?.default_private]);
+  const { defaultPrivate, privacyReady } = useKeepPrivateDefault(familyId, open);
+  const priv = privChoice ?? defaultPrivate;
   const capBytes = useUploadCapBytes(familyId, open);
   const reset = () => {
     setDate("");
     setName("");
-    setPriv(false);
+    setPrivChoice(null);
     setNeedsPassword(false);
     setPassword("");
     setPwError(null);
@@ -165,7 +160,10 @@ export function UploadDocumentDialog({
       reset();
     },
   });
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownPriv = upload.editsLocked && upload.snapshot ? !!upload.snapshot.body.exclude_from_processing : priv;
   const submit = () => {
+    if (!privacyReady) return;
     const file = fileRef.current?.files?.[0];
     if (!file) { toast.error("Choose a file to upload."); return; }
     const tooBig = oversizeMessage([file], capBytes);
@@ -176,7 +174,9 @@ export function UploadDocumentDialog({
       document_type: type,
       document_date: date || undefined,
       display_name: name.trim() || undefined,
-      exclude_from_processing: priv,
+      // Off without a choice is left to the server, which applies the setting as it is when the
+      // upload is stored.
+      exclude_from_processing: priv || (privChoice ?? undefined),
       password: needsPassword && password ? password : undefined,
     };
     upload.correct(body);
@@ -298,11 +298,11 @@ export function UploadDocumentDialog({
                   </label>
                   <p className="text-xs text-muted-foreground">Never analysed or auto-shared.</p>
                 </div>
-                <Switch id="doc-priv" checked={priv} onCheckedChange={setPriv} />
+                <Switch id="doc-priv" checked={shownPriv} disabled={!privacyReady} onCheckedChange={setPrivChoice} />
               </div>
             </Disclosure>
 
-            <Button type="submit" className="w-full" disabled={upload.editsLocked}>
+            <Button type="submit" className="w-full" disabled={upload.editsLocked || !privacyReady}>
               {upload.busy && <Spinner className="size-4 text-primary-foreground" />}
               {needsPassword ? "Unlock & upload" : "Upload"}
             </Button>
@@ -311,10 +311,7 @@ export function UploadDocumentDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); upload.clear(); setOpen(false); reset(); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { upload.clear(); setOpen(false); reset(); }} />
     </>
   );
 }

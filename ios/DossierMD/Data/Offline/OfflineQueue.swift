@@ -36,9 +36,54 @@ let QUEUE_CANNOT_OPEN_SIGN_OUT = "Entries waiting to be sent can't be opened on 
 
 /// What opening the queue found. TWIN: Android `QueueOpen`.
 enum QueueOpen {
-    case entries([OfflineQueue.PendingWrite])
+    /// `unreadable` are the entries of the file this build cannot read. They are waiting too, so a
+    /// file holding only those is still `.entries`, with no readable ones.
+    case entries([OfflineQueue.PendingWrite], unreadable: [UnreadableEntry] = [])
     case empty
-    case cannotOpen
+    /// `damage` is nil when the file may open later: the key or the file cannot be read right now
+    /// (the phone is locked), or a newer build wrote it. Nothing may offer to discard it then.
+    case cannotOpen(damage: QueueDamage? = nil)
+}
+
+/// What can never be read again, and so what `OfflineQueue.discardUnreadable` may delete.
+/// TWIN: Android `QueueDamage`, whose `KEY` has no counterpart: the Keychain item is the key itself.
+enum QueueDamage: Equatable {
+    /// Some entries of a file that opens.
+    case entries
+    /// The whole file: it fails its check under the key, or is not a queue.
+    case file
+}
+
+/// What an entry this build cannot read still says about itself; nil for what it does not.
+/// TWIN: Android `UnreadableEntry`.
+struct UnreadableEntry: Equatable {
+    let kind: String?
+    let capturedAtEpochMs: Int64?
+
+    init(kind: String?, capturedAtEpochMs: Int64?) {
+        self.kind = kind
+        self.capturedAtEpochMs = capturedAtEpochMs
+    }
+
+    init(_ raw: JSONValue) {
+        guard case .object(let fields) = raw else { self.init(kind: nil, capturedAtEpochMs: nil); return }
+        var kind: String?
+        if case .string(let text)? = fields["kind"], !text.trimmingCharacters(in: .whitespaces).isEmpty { kind = text }
+        var captured: Int64?
+        if case .number(let ms)? = fields["capturedAtEpochMs"], let whole = Int64(exactly: ms),
+           whole > 0, whole < Self.latestShownMs { captured = whole }
+        self.init(kind: kind, capturedAtEpochMs: captured)
+    }
+
+    /// The year 10000: a later stamp is not a time anyone captured something.
+    static let latestShownMs: Int64 = 253_402_300_800_000
+}
+
+/// What a render needs to know about the unreadable part of the queue, from memory alone.
+struct UnreadableQueue: Equatable {
+    var cannotOpen = false
+    var entries: [UnreadableEntry] = []
+    var damage: QueueDamage?
 }
 
 /// A mutation refused because the queue file is present but cannot be opened. Nothing was written.
@@ -107,6 +152,9 @@ final class OfflineQueue {
         }
     }
 
+    /// Read before anything else of the file: a newer build may have changed the rest of it.
+    private struct FileVersion: Decodable { let schema_version: Decimal }
+
     private struct QueueFile: Codable {
         var schema_version: Int
         var entries: [Slot]
@@ -117,9 +165,11 @@ final class OfflineQueue {
     private let userId: String
     /// The file is present and could not be opened at the last attempt. Guarded by [lock].
     private var cannotOpen = false
+    /// Why, when no later read can succeed ([QueueOpen]). Guarded by [lock].
+    private var damage: QueueDamage?
     /// Entries of the opened file this build could not decode, kept verbatim for every rewrite.
     private var kept: [JSONValue] = []
-    private var openedCannotOpen = false
+    private var openedUnreadable = UnreadableQueue()
 
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -141,7 +191,7 @@ final class OfflineQueue {
     }
 
     func invalidate() {
-        locked { valid = false; entries = []; kept = []; cannotOpen = false; receipts = [:]; ageAnchors = [:]; loaded = true; publishMemory() }
+        locked { valid = false; entries = []; kept = []; cannotOpen = false; damage = nil; receipts = [:]; ageAnchors = [:]; loaded = true; publishMemory() }
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
     }
 
@@ -165,17 +215,21 @@ final class OfflineQueue {
     private func load() -> QueueOpen {
         guard FileManager.default.fileExists(atPath: file.path) else { return .empty }
         guard let key = key(),
-              let blob = try? Data(contentsOf: file),
-              let plain = VaultCodec.open(key, blob, aad()) else { return .cannotOpen }
+              let blob = try? Data(contentsOf: file) else { return .cannotOpen() }
+        guard let plain = VaultCodec.open(key, blob, aad()) else {
+            return .cannotOpen(damage: VaultCodec.isNewer(blob) ? nil : .file)
+        }
+        // A version this build does not know (a newer build wrote it) is not ours to rewrite.
+        if let version = try? decoder.decode(FileVersion.self, from: plain).schema_version,
+           version > Decimal(QUEUE_SCHEMA_VERSION) { return .cannotOpen() }
         let slots: [Slot]
         if let current = try? decoder.decode(QueueFile.self, from: plain) {
-            // A version this build does not know (a newer build wrote it) is not ours to rewrite.
-            guard (1 ... QUEUE_SCHEMA_VERSION).contains(current.schema_version) else { return .cannotOpen }
+            guard current.schema_version >= 1 else { return .cannotOpen(damage: .file) }
             slots = current.entries
         } else if let legacy = try? decoder.decode([Slot].self, from: plain) {
             slots = legacy // schema 0: the bare array written before the version field
         } else {
-            return .cannotOpen
+            return .cannotOpen(damage: .file)
         }
         kept = slots.filter { $0.write == nil }.map(\.raw)
         let list = slots.compactMap(\.write)
@@ -190,12 +244,15 @@ final class OfflineQueue {
         loaded = true
         defer { publishMemory() }
         switch load() {
-        case .cannotOpen:
+        case .cannotOpen(let found):
             cannotOpen = true
+            damage = found
         case .empty:
             cannotOpen = false
-        case .entries(let list):
+            damage = nil
+        case .entries(let list, _):
             cannotOpen = false
+            damage = nil
             entries.append(contentsOf: list)
             entries.forEach(observeAge)
             retireAcknowledged()
@@ -241,7 +298,9 @@ final class OfflineQueue {
         var all = receipts
         for item in entries { all[item.idempotencyKey] = item }
         let snapshot = Array(all.values)
-        memoryLock.lock(); unreconciledKeys = Set(entries.map(\.idempotencyKey)); opened = snapshot; openedCannotOpen = cannotOpen; memoryLock.unlock()
+        let unreadable = UnreadableQueue(cannotOpen: cannotOpen, entries: kept.map { UnreadableEntry($0) },
+                                         damage: kept.isEmpty ? damage : .entries)
+        memoryLock.lock(); unreconciledKeys = Set(entries.map(\.idempotencyKey)); opened = snapshot; openedUnreadable = unreadable; memoryLock.unlock()
     }
 
     private func publish(_ next: [PendingWrite], confirmed: [PendingWrite] = []) throws {
@@ -448,10 +507,19 @@ final class OfflineQueue {
         }
     }
 
-    func reconcile(_ kind: String, _ familyId: String, _ savedIds: Set<String>, matchesRead: (PendingWrite) -> Bool = { _ in true }) async throws {
+    /// `readSentAtEpochMs`: when the read behind `savedIds` was sent. A capture confirmed before that,
+    /// whose row the read does not hold, was deleted since or belongs to a day outside it.
+    func reconcile(_ kind: String, _ familyId: String, _ savedIds: Set<String>, readSentAtEpochMs: Int64? = nil,
+                   matchesRead: (PendingWrite) -> Bool = { _ in true }) async throws {
         try locked {
             ensureLoaded()
-            let next = entries.filter { !($0.kind == kind && $0.familyId == familyId && savedIds.contains($0.confirmedId ?? "") && matchesRead($0)) }
+            func answered(_ write: PendingWrite) -> Bool {
+                guard let id = write.confirmedId else { return false }
+                if savedIds.contains(id) { return matchesRead(write) }
+                guard let readSentAtEpochMs else { return false }
+                return (write.acknowledgedAtEpochMs ?? Int64.max) < readSentAtEpochMs
+            }
+            let next = entries.filter { !($0.kind == kind && $0.familyId == familyId && answered($0)) }
             if next.count != entries.count {
                 let confirmed = entries.filter { item in !next.contains { $0.idempotencyKey == item.idempotencyKey } }
                 try publish(next, confirmed: confirmed)
@@ -459,8 +527,29 @@ final class OfflineQueue {
         }
     }
 
+    /// The row `confirmedId` was deleted, so its receipt must not add it back to a saved copy.
+    /// TWIN: Android OfflineQueue.forgetDeleted.
+    func forgetDeleted(_ familyId: String, _ confirmedId: String) async throws {
+        try locked {
+            ensureLoaded()
+            func deleted(_ write: PendingWrite) -> Bool { write.familyId == familyId && write.confirmedId == confirmedId }
+            receipts = receipts.filter { !deleted($0.value) }
+            let next = entries.filter { !deleted($0) }
+            if next.count != entries.count {
+                try publish(next)
+            } else {
+                publishMemory()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+            }
+        }
+    }
+
     // TWIN: Android reconcileSnapshot. The publisher verifies the durable dataset first.
     func reconcileSnapshot(_ kind: String, _ familyId: String, _ json: String) async throws {
+        if kind == "food_entry" || kind == "meal_preset_log" {
+            guard let food = foodSnapshot(json) else { return }
+            return try await reconcile(kind, familyId, Set(food.rows.map(\.id)), readSentAtEpochMs: food.fetched_at)
+        }
         let data = kind == "supplement_intake" ? try intakeRowsData(json) : Data(json.utf8)
         guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
         let ids = Set(rows.compactMap { $0["id"] as? String })
@@ -475,16 +564,42 @@ final class OfflineQueue {
     func open() async -> QueueOpen {
         locked {
             ensureLoaded()
-            if cannotOpen { return .cannotOpen }
+            if cannotOpen { return .cannotOpen(damage: damage) }
             let live = entries.filter { $0.confirmedId == nil }
-            return live.isEmpty ? .empty : .entries(live)
+            return live.isEmpty && kept.isEmpty ? .empty : .entries(live, unreadable: kept.map { UnreadableEntry($0) })
         }
     }
 
-    /// The cannot-open state as last read, for a render: memory only, never files or crypto.
-    func cannotOpenNow() -> Bool {
+    /// Delete what can never be read, after the person confirmed it for [shown], the damage they
+    /// were told about. Looks again first, under the lock: when that exact damage is no longer what
+    /// is there (the file reads again, the queue was wiped or handed over), it changes nothing and
+    /// answers false. Every entry that can be read stays queued as it is. Nothing calls this on its
+    /// own. TWIN: Android OfflineQueue.discardUnreadable.
+    func discardUnreadable(_ shown: QueueDamage) async throws -> Bool {
+        defer { DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) } }
+        return try locked {
+            guard valid else { return false }
+            ensureLoaded()
+            guard (kept.isEmpty ? damage : .entries) == shown else { return false }
+            switch shown {
+            case .entries:
+                let raw = kept
+                kept = []
+                do { try publish(entries) } catch { kept = raw; throw error }
+            case .file:
+                try FileManager.default.removeItem(at: file)
+                cannotOpen = false
+                damage = nil
+                publishMemory()
+            }
+            return true
+        }
+    }
+
+    /// The unreadable part as last read, for a render: memory only, never files or crypto.
+    func unreadableNow() -> UnreadableQueue {
         memoryLock.lock(); defer { memoryLock.unlock() }
-        return openedCannotOpen
+        return openedUnreadable
     }
 
     func size() async -> Int {

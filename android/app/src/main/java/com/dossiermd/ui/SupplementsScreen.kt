@@ -40,7 +40,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -187,7 +186,7 @@ fun SupplementsScreen(
     preselectItemId: String? = null,
 ) {
     val repository = vm.repo
-    val sessionBoundary by repository.tokens.sessionBoundary.collectAsState()
+    val formEpoch by repository.tokens.formEpoch.collectAsState()
     val familyId = session.activeFamilyId
     val editable = canEdit(session)
     val isMedication = kind == "medication"
@@ -222,7 +221,7 @@ fun SupplementsScreen(
         kind,
         preselectMemberId,
         preselectItemId,
-        sessionBoundary,
+        formEpoch,
         ambientOwner,
         day,
     ) {
@@ -865,7 +864,7 @@ private fun RegimenContent(
                         androidx.compose.material3.IconButton(onClick = { actionsOpen = true }) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary(kind).actions)
                         }
-                        androidx.compose.material3.DropdownMenu(
+                        com.dossiermd.ui.design.DropdownMenu(
                             expanded = actionsOpen,
                             onDismissRequest = { actionsOpen = false },
                         ) {
@@ -1613,7 +1612,7 @@ private fun RegimenActionsMenu(
                 Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary("medication").actions)
             }
         }
-        androidx.compose.material3.DropdownMenu(
+        com.dossiermd.ui.design.DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
         ) {
@@ -1679,9 +1678,7 @@ private fun LogEarlierDialog(
     var time by remember { mutableStateOf(nowClock()) }
     // Every control locks while the dose is in flight or unresolved; leaving then asks first.
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -2285,62 +2282,6 @@ private fun AdherenceRing(supplement: SupplementOut) {
     }
 }
 
-/** "Today's stack" summary — doses taken vs scheduled today across the active stack, in a
- *  teal-tint card with a small bar gauge (the design's header card). */
-@Composable
-private fun TodayStackCard(
-    list: List<SupplementOut>,
-    dosesBySupp: Map<String, List<SupplementIntakeOut>>,
-) {
-    val target = list.sumOf { it.target_per_day ?: 0 }
-    if (target == 0) return // all as-needed — nothing scheduled to total
-    val taken = list.sumOf { s ->
-        (dosesBySupp[s.id]?.size ?: 0).coerceAtMost(s.target_per_day ?: 0)
-    }
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                SectionLabel("Today's stack", tone = Tone.TEAL)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        "$taken",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        " of $target doses",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(target.coerceAtMost(8)) { i ->
-                    Box(
-                        Modifier
-                            .width(9.dp)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                if (i < taken) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                            ),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Today's additive logging control: "Log dose" + n/target progress + today's dose
  *  chips (each removable) + an "Earlier…" backdate. The per-day target only drives the
  *  indicator — it never limits how many doses you can log. */
@@ -2460,26 +2401,6 @@ fun SourceUrlLink(url: String) {
             }
         },
     )
-}
-
-/** A small adherence bar + "NN% (30d)", "As needed" for an as-needed item ([takenAsNeeded], from
- *  the schedule), or [ADHERENCE_NO_HISTORY] for a scheduled one with no figure yet. */
-@Composable
-private fun AdherenceLine(supplement: SupplementOut) {
-    if (takenAsNeeded(supplement)) {
-        MutedText("As needed")
-        return
-    }
-    val adherence = supplement.adherence_30d
-    if (adherence == null) {
-        MutedText(regimenHistoryMessage(supplement) ?: ADHERENCE_BUILDING)
-        return
-    }
-    val frac = adherence.toFloat().coerceIn(0f, 1f)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LinearProgressIndicator(progress = { frac }, modifier = Modifier.width(120.dp))
-        MutedText("${(frac * 100).toInt()}% (30d)")
-    }
 }
 
 // --- dose schedule (shared by the dialogs) ---------------------------------
@@ -4215,9 +4136,7 @@ internal fun DoseChangeDialog(
     var date by remember { mutableStateOf(currentDay) }
     val busy = createWrite?.busy == true
     val locked = createWrite?.editsLocked == true
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
 
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,

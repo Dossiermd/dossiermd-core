@@ -90,7 +90,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0011 | [Native mobile apps instead of a cross-platform toolkit](/adr/0011-native-mobile-apps) | 2026-06-29 |
 | 0012 | [Progressive disclosure over one shared core](/adr/0012-progressive-disclosure-one-core) | 2026-06-29 |
@@ -105,6 +105,7 @@ or address.
 | 0063 | [Public core in two repositories, with the public one canonical](/adr/0063-public-core-in-two-repositories) (licence set by [ADR-0065](/adr/0065-source-available-under-polyform-shield)) | 2026-12-08 |
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
+| 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |
 
 ### Encryption and privacy
 
@@ -142,6 +143,7 @@ or address.
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
 
 ### Health data
 
@@ -197,7 +199,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0004 | [Per-family data keys wrapped by a master key](/adr/0004-per-family-envelope-encryption) | 2026-06-29 |
 | 0005 | [Keys are held by the server, not end to end](/adr/0005-server-held-keys-not-end-to-end) | 2026-06-29 |
@@ -273,3 +275,5 @@ or address.
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
+| 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |
