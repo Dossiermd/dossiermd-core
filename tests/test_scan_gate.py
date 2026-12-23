@@ -265,31 +265,6 @@ async def test_non_servable_never_leaves(gate_world, method, path, kind, auth, s
             assert r.json()["error"]["code"] == ("conflict" if state == "pending" else "gone")
 
 
-@pytest.mark.parametrize("kind", ["document_link", "collection_link"])
-@pytest.mark.parametrize("state", ["pending", "blocked", "clean"])
-@pytest.mark.parametrize("with_password", [False, True])
-async def test_retired_share_urls_are_fixed_410_for_every_scan_state(
-    gate_world, monkeypatch, kind, state, with_password
-):
-    """The former ``/shared/{token}`` byte and metadata URLs answer the fixed 410 in
-    every scan state, with or without the password, and never read or decrypt a byte."""
-    from app.services import file_snapshot
-
-    world = await gate_world(kind=kind, state=state)
-
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("a retired share URL touched stored bytes")
-
-    monkeypatch.setattr(file_snapshot, "capture_servable_file", forbidden)
-    monkeypatch.setattr(file_snapshot, "decrypt_file_snapshot", forbidden)
-    headers = {"X-Share-Password": world.link_password} if with_password else {}
-    for path in ("/shared/{token}", "/shared/{token}/meta", "/shared/{token}/"):
-        r = await world.client.get(world.fill(path), headers=headers, follow_redirects=False)
-        assert r.status_code == 410, (path, r.text)
-        assert r.json()["detail"]["code"] == "legacy_link_retired"
-        assert "scan" not in r.text and "blocked" not in r.text
-
-
 async def test_unknown_resource_still_404s_before_the_gate(gate_world):
     """The family-scoped lookup answers first: another family's pending document is a 404,
     not a 409 that would confirm it exists."""

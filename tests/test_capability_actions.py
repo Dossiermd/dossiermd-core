@@ -68,7 +68,7 @@ async def _report(client, *, password: bool) -> dict:
 
 @pytest.mark.usefixtures("enforced_mode")
 async def test_report_meta_and_content_through_the_handle(client, store):
-    """The handle is the only report transport; the former token URL is retired."""
+    """The handle is the only report transport."""
     case = await _report(client, password=False)
     handle = await open_handle(client, "report", case["token"])
     meta = await client.post("/capabilities/report/meta", json={}, headers=_h(handle))
@@ -77,8 +77,6 @@ async def test_report_meta_and_content_through_the_handle(client, store):
     content = await client.post("/capabilities/report/content", json={}, headers=_h(handle))
     assert content.status_code == 200, content.text
     assert "sections" in content.json()
-    for retired in (f"/shared/report/{case['token']}/meta", f"/shared/report/{case['token']}"):
-        assert (await client.get(retired)).status_code == 410
     assert "no-store" in content.headers["cache-control"]
     # Reads are reusable within the window and two handles work independently.
     other = await open_handle(client, "report", case["token"])
@@ -154,8 +152,7 @@ async def test_handles_never_ride_backup_export_or_archive(client, store):
 async def test_public_reads_never_answer_family_access_changed(client, store, monkeypatch):
     """A family-set change racing the egress freeze answers a signed-in member 409 ("access
     changed, retry"); a PUBLIC link holder only ever sees the uniform unavailable answer
-    on every public surface: legacy /shared, the /capabilities adapters and the
-    handle open. The authenticated mint keeps its 409."""
+    on every public surface: the /capabilities adapters and the handle open. The authenticated mint keeps its 409."""
     from app.security.locks import FamilyAccessChanged
     from app.services import report_share, share_link
 
@@ -170,16 +167,6 @@ async def test_public_reads_never_answer_family_access_changed(client, store, mo
     monkeypatch.setattr(share_link, "lock_source_egress_families", changed)
     monkeypatch.setattr(report_share, "lock_source_egress_families", changed)
 
-    for path in (
-        f"/shared/{doc['token']}",
-        f"/shared/{doc['token']}/meta",
-        f"/shared/report/{rep['token']}",
-        f"/shared/report/{rep['token']}/meta",
-    ):
-        # The former token URL is a fixed refusal; it never reaches the freeze.
-        legacy = await client.get(path)
-        assert legacy.status_code == 410, (path, legacy.text)
-        assert legacy.json()["detail"]["code"] == "legacy_link_retired", path
     for path, handle in (
         ("/capabilities/document/meta", doc_handle),
         ("/capabilities/document/content", doc_handle),
@@ -231,14 +218,6 @@ async def test_public_reads_answer_a_busy_freeze_with_the_lease_503(client, stor
             assert response.headers["retry-after"] == "1", where
             assert response.json()["detail"]["code"] == "resource_busy", where
 
-        for path in (
-            f"/shared/{doc['token']}",
-            f"/shared/{doc['token']}/meta",
-            f"/shared/report/{rep['token']}",
-            f"/shared/report/{rep['token']}/meta",
-        ):
-            # Retired: a fixed 410, never a busy oracle.
-            assert (await client.get(path)).status_code == 410, path
         for path, handle in (
             ("/capabilities/document/meta", doc_handle),
             ("/capabilities/document/content", doc_handle),
@@ -338,30 +317,6 @@ def _pin_network(monkeypatch) -> str:
 
 def _token_counter_keys(store, prefix: str) -> list[str]:
     return [key for key in store.values if key.startswith(f"rl:{prefix}:")]
-
-
-@pytest.mark.usefixtures("enforced_mode")
-@pytest.mark.parametrize("surface", ["document", "report"])
-async def test_retired_content_url_allocates_no_counter(client, store, monkeypatch, surface):
-    """Retiring the token URL supersedes the earlier token-URL rule: the retired
-    ``/shared`` content route is a constant 410 that reads no store at all, so neither a known
-    nor a random token can allocate a ``docgate:``/``reportgate:``/``sharedcontent`` key or
-    reach a lookup. The handle route keeps its own counters (tests below)."""
-    import app.api.public as public
-
-    _pin_network(monkeypatch)
-    case = await (_document if surface == "document" else _report)(client, password=False)
-    base = "/shared/report/" if surface == "report" else "/shared/"
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError("a retired route did work")
-
-    monkeypatch.setattr(public, "capability_work", forbidden)
-    before = dict(store.values)
-    for token in (case["token"], secrets.token_urlsafe(32)):
-        response = await client.get(base + token)
-        assert response.status_code == 410, response.text
-    assert store.values == before
 
 
 @pytest.mark.usefixtures("enforced_mode")
@@ -1129,7 +1084,7 @@ async def test_signin_handle_exchange_shares_the_one_use_core(client, store, mai
         "/auth/signin-link/exchange",
         json={"token": raw, "preauth_nonce": nonce, "stage": "primary"},
     )
-    assert retired.status_code == 410
+    assert retired.status_code == 422
     # The grant still needs the real password: it is never a session.
     login = await client.post(
         "/auth/login",
@@ -1293,7 +1248,7 @@ def _mail_fragment(mail, email: str) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("verified", [False, True])
-@pytest.mark.parametrize("completion", ["code", "raw_link", "proof_handle"])
+@pytest.mark.parametrize("completion", ["code", "proof_handle"])
 async def test_handle_existing_account_start_and_complete(
     client, mail, invite, verified, completion
 ):
@@ -1325,26 +1280,6 @@ async def test_handle_existing_account_start_and_complete(
     action_headers = {**headers, **_h(handle)}
     if completion == "code":
         body["code"] = mail.last_code(invite["email"])
-    elif completion == "raw_link":
-        # A raw link proof in the body is the retired transport: a fixed 410 that
-        # consumes nothing, so the same proof still completes through its own handle.
-        retired = await client.post(
-            "/capabilities/invite/accept",
-            headers=action_headers,
-            json={**body, "proof_token": proof_token},
-        )
-        assert retired.status_code == 410, retired.text
-        assert retired.json()["detail"]["code"] == "legacy_link_retired"
-        assert "no-store" in retired.headers["cache-control"]
-        assert "location" not in retired.headers
-        async with db.SessionLocal() as session:
-            challenge = await session.get(EmailChallenge, uuid.UUID(challenge_id))
-            assert challenge.consumed_at is None and challenge.payload is not None
-            member = await session.get(FamilyMember, uuid.UUID(invite["member_id"]))
-            assert member.user_id is None
-        body = {"challenge_id": challenge_id}
-        proof_handle = await open_handle(client, "invite", proof_token)
-        action_headers = {**headers, **_h(proof_handle)}
     else:
         proof_handle = await open_handle(client, "invite", proof_token)
         action_headers = {**headers, **_h(proof_handle)}
@@ -1389,37 +1324,6 @@ async def test_invite_accept_never_answers_family_access_changed(client, mail, i
     assert refused.json() == UNAVAILABLE
 
 
-async def test_retired_invite_accept_is_fixed_410_and_consumes_nothing(client, mail, invite):
-    """``/invitations/accept`` (raw offer in the body) is retired. Valid offer, valid
-    code, signed in: the same fixed 410, nothing consumed, and the handle route still accepts."""
-    from app.models.email_challenge import EmailChallenge
-
-    headers = await _existing_user(True)
-    handle = await open_handle(client, "invite", invite["token"])
-    started = await client.post(
-        "/invitations/accept/start", headers={**headers, **_h(handle)}, json={}
-    )
-    assert started.status_code == 202, started.text
-    await mail.flush()
-    body = {
-        "challenge_id": started.json()["challenge_id"],
-        "code": mail.last_code(invite["email"]),
-    }
-    for token in (invite["token"], secrets.token_urlsafe(32)):
-        retired = await client.post(
-            "/invitations/accept", headers=headers, json={**body, "token": token}
-        )
-        assert retired.status_code == 410, retired.text
-        assert retired.json()["detail"]["code"] == "legacy_link_retired"
-    async with db.SessionLocal() as session:
-        challenge = await session.get(EmailChallenge, uuid.UUID(body["challenge_id"]))
-        assert challenge.consumed_at is None
-    accepted = await client.post(
-        "/capabilities/invite/accept", headers={**headers, **_h(handle)}, json=body
-    )
-    assert accepted.status_code == 200, accepted.text
-
-
 async def test_proof_handle_refuses_extra_proof_and_mismatched_hint(client, mail, invite):
     headers = await _existing_user(True)
     handle = await open_handle(client, "invite", invite["token"])
@@ -1453,20 +1357,12 @@ async def test_proof_handle_refuses_extra_proof_and_mismatched_hint(client, mail
     assert starter.json()["detail"]["code"] == "capability_mismatch"
 
 
-async def test_body_offer_beside_a_header_is_the_retired_transport(client, mail, invite):
-    """A raw body offer next to a valid handle is never silently ignored or preferred: it is
-    the retired transport (410). With neither, the modern contract's 422 stands."""
+async def test_a_body_offer_is_not_an_authority(client, invite):
+    """Without a handle the raw offer in the body is the modern contract's ordinary 422."""
     headers = await _existing_user(True)
-    handle = await open_handle(client, "invite", invite["token"])
-    response = await client.post(
-        "/invitations/accept/start",
-        headers={**headers, **_h(handle)},
-        json={"token": invite["token"]},
-    )
-    assert response.status_code == 410
-    assert response.json()["detail"]["code"] == "legacy_link_retired"
-    neither = await client.post("/invitations/accept/start", headers=headers, json={})
-    assert neither.status_code == 422
+    for body in ({}, {"token": invite["token"]}):
+        refused = await client.post("/invitations/accept/start", headers=headers, json=body)
+        assert refused.status_code == 422, (body, refused.text)
 
 
 async def test_new_account_join_completes_from_proof_link_alone(client, mail, invite):
@@ -1508,46 +1404,6 @@ async def test_new_account_join_completes_from_proof_link_alone(client, mail, in
         json={"password": "recipient chooses this password"},
     )
     assert replay.status_code == 400
-
-
-async def test_retired_compound_fragment_never_opens_and_burns_nothing(client, mail, invite):
-    """The former compound envelope answers the fixed 410 whether its inner hashes
-    are bound or substituted; the proof inside is untouched and still completes through its
-    own handle."""
-    import json as jsonlib
-
-    headers = await _existing_user(True)
-    handle = await open_handle(client, "invite", invite["token"])
-    started = await client.post(
-        "/invitations/accept/start", headers={**headers, **_h(handle)}, json={}
-    )
-    await mail.flush()
-    proof = _mail_fragment(mail, invite["email"])["token"][0]
-    envelope = {
-        "invite_token": invite["token"],
-        "challenge_id": started.json()["challenge_id"],
-        "proof_token": proof,
-        "mode": "existing",
-    }
-    for change in ({}, {"invite_token": "substituted-offer"}, {"challenge_id": str(uuid.uuid4())}):
-        retired = await client.post(
-            "/capabilities/open",
-            json={"purpose": "invite", "token": jsonlib.dumps({**envelope, **change})},
-        )
-        assert retired.status_code == 410, (change, retired.text)
-        assert retired.json()["detail"]["code"] == "legacy_link_retired"
-    # Not the strict shape (an unknown key): an ordinary scalar token, the uniform 404.
-    extra = await client.post(
-        "/capabilities/open",
-        json={"purpose": "invite", "token": jsonlib.dumps({**envelope, "extra": "x"})},
-    )
-    assert extra.status_code == 404
-    accepted = await client.post(
-        "/capabilities/invite/accept",
-        headers={**headers, **_h(await open_handle(client, "invite", proof))},
-        json={},
-    )
-    assert accepted.status_code == 200, accepted.text
 
 
 def test_retired_body_fields_are_gone():

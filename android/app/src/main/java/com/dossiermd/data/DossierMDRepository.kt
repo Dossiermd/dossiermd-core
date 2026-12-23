@@ -475,46 +475,6 @@ class DossierMDRepository(
         stepUpToken: String? = null,
     ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
 
-    /** Explicit saved-record repair; never queued. Twin: iOS repairCatalogRecord, web RecordDetailDialog. */
-    suspend fun repairCatalogRecord(familyId: String, recordId: String): RecordOut {
-        if (com.dossiermd.ui.OfflineState.offline) throw IOException("Catalogue correction needs a connection")
-        val service = rawApi
-        val generation = tokens.sessionOwnerGeneration()
-        val stamp = vault?.scopeStamp()
-        val publication = synchronized(vaultSweepLock) { vaultPublication }
-        fun requireCurrent() {
-            if (rawApi !== service || tokens.sessionOwnerGeneration() != generation || !publication.active ||
-                (stamp != null && (stamp.scope?.second != familyId || vault?.scopeStamp() != stamp))) {
-                throw kotlinx.coroutines.CancellationException("Record scope changed")
-            }
-        }
-        requireCurrent()
-        val updated = service.repairCatalogRecord(familyId, recordId)
-        currentCoroutineContext().ensureActive()
-        requireCurrent()
-        // A failed refresh leaves the sheet and previous snapshot available for a safe retry.
-        val records = service.records(familyId)
-        currentCoroutineContext().ensureActive()
-        requireCurrent()
-        withContext(Dispatchers.IO) {
-            val published = tokens.withSessionGeneration(generation) {
-                publication.publish {
-                    vault?.let { v -> synchronized(v) {
-                        requireCurrent()
-                        if (stamp != null) {
-                            v.requireScope(stamp)
-                            com.dossiermd.data.offline.RecordExplanationCache(v).removeSource(stamp, SourceRef(recordId, SourceKind.record))
-                            v.write(stamp.scope!!.first, familyId, VaultDatasets.RECORDS, gson.toJson(records))
-                        }
-                    } }
-                }
-            }
-            if (!published) throw kotlinx.coroutines.CancellationException("Record session changed")
-        }
-        requireCurrent()
-        return updated
-    }
-
     suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
     suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
     suspend fun deleteRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).delete(family, id)

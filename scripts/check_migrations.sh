@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproduce the CI "Stack smoke" migration step locally, Docker-native: run
-# `alembic upgrade head` against a FRESH Postgres (pgvector). Catches fresh-DB-only
+# `alembic upgrade head` against a FRESH Postgres. Catches fresh-DB-only
 # migration bugs (a non-idempotent op that collides with the create_all baseline, a
 # bad seed) before they reach GitHub. These are invisible to the SQLite test suite
 # and to a dev DB that evolved one migration at a time — they only show on a clean

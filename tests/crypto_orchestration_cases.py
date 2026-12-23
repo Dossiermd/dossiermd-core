@@ -305,7 +305,6 @@ ORCHESTRATION_CASES = (
             "app.api.auth_email._prepare_signup",
             "app.api.auth_email._complete_signup",
             "app.api.auth_email.verify_signup",
-            "app.api.auth_email.verify_link",
         ),
         ("kdf", "challenge", "row_lock"),
         "prepare destination and password before challenge/user writes; refresh single-use proof",
@@ -687,21 +686,6 @@ ORCHESTRATION_CASES += (
     ),
     OrchestrationCase(
         (
-            "app.services.authority_repair._repair_authority_batch",
-            "app.services.authority_repair._repair_bridges_batch",
-            "app.services.authority_repair._repair_assistant_batch",
-        ),
-        ("row_lock", "multi_family", "batch_commit"),
-        "discover bounded metadata candidates; try sorted complete family set before refreshed "
-        "target rows, phase admission and checkpoint row; recheck family set/checkpoint; "
-        "commit access-reducing repair with cursor or roll back busy/failed batch",
-        (
-            "tests/test_bridge_authority_pg.py::test_bridge_repair_row_timeout_and_restart_keep_committed_progress",
-            "tests/test_bridge_authority_repair.py::test_bridge_batch_crash_rolls_back_effect_and_checkpoint",
-        ),
-    ),
-    OrchestrationCase(
-        (
             "app.services.breakglass._locked_grant",
             "app.services.breakglass.create_request",
             "app.services.breakglass.resolve_request",
@@ -750,29 +734,6 @@ ORCHESTRATION_CASES += (
             "tests/test_outward_links.py::test_upload_header_mismatch_and_lease",
             "tests/test_outward_schedules.py::test_a_second_device_cannot_prepare_a_leased_run",
             "tests/test_outward_schedules.py::test_sealed_schedule_round_trip",
-        ),
-    ),
-    OrchestrationCase(
-        (
-            "app.services.condition_catalog_repair.repair_condition_catalog_batch",
-            "app.services.condition_catalog_repair.repair_catalog_record",
-            "app.services.condition_catalog_repair.normalise_restored_catalog_batch",
-        ),
-        ("row_lock", "batch_commit"),
-        "batch takes family lock before checkpoint/record rows; explicit action inherits "
-        "locked member authority and restore inherits apply_validated_backup's family lock; "
-        "refresh targets before current-key decrypt/reseal, skip private background/restore rows; "
-        "batch commits data and progress together after closing the cipher",
-        (
-            "tests/test_condition_catalog_repair.py::test_private_record_needs_explicit_user_action",
-            "tests/test_condition_catalog_repair.py::test_exact_repair_is_atomic_and_idempotent",
-            "tests/test_condition_catalog_repair.py::test_batch_failure_preserves_prefix_and_checkpoint",
-            "tests/test_condition_catalog_repair.py::test_private_candidate_is_counted_without_read_or_write",
-            "tests/test_scaling_backup.py::test_restored_catalog_pages_exclude_private_ciphertext_and_close_before_commit",
-            "tests/test_condition_catalog_repair_pg.py::test_rotation_and_record_repair_use_current_key",
-            "tests/test_condition_catalog_repair_pg.py::test_restore_and_record_repair_share_absent_family_lock",
-            "tests/test_condition_catalog_repair_pg.py::test_edit_first_repair_reloads_title_and_privacy",
-            "tests/test_crypto_merged_orchestration.py::test_merged_owner_waits_for_family_then_rechecks_authority",
         ),
     ),
     OrchestrationCase(

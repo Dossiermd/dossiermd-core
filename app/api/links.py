@@ -177,7 +177,6 @@ async def propose_link(
         a_member_id=req.member_id,
         b_family_id=b_family,
         suggested_b_member_id=req.suggested_member_id,
-        proposed_by_user_id=current.user.id,
         status=LinkStatus.pending,
     )
     session.add(link)

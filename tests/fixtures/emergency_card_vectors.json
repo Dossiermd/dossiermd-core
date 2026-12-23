@@ -61,7 +61,6 @@
       "code_system": "icd10",
       "code": "Z88.0",
       "code_display": "Penicillin allergy",
-      "catalog_repair_status": null,
       "details": {
         "severity": "severe",
         "reaction": "rash"
@@ -86,7 +85,6 @@
       "code_system": "icd10",
       "code": "Z88.0",
       "code_display": "Penicillin intolerance",
-      "catalog_repair_status": null,
       "details": {
         "severity": "severe",
         "reaction": "rash"
@@ -111,7 +109,6 @@
       "code_system": "icd10",
       "code": "Z88.0",
       "code_display": "Penicillin allergy",
-      "catalog_repair_status": null,
       "details": {
         "severity": "severe",
         "reaction": "rash"
@@ -136,7 +133,6 @@
       "code_system": null,
       "code": null,
       "code_display": null,
-      "catalog_repair_status": null,
       "details": {
         "severity": "severe",
         "reaction": "rash"
