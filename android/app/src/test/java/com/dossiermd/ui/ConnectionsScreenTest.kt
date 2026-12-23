@@ -117,7 +117,10 @@ class ConnectionsScreenTest {
         // A refused second try does not say the first one failed.
         api.onMethod("connections/c1/accept", "POST", """{"detail":"This request is no longer pending."}""", 409)
         compose.onNodeWithText("Accept & connect").performClick()
-        compose.waitUntil(20_000) { compose.countOf(UNCONFIRMED_WRITE_MESSAGE) == 0 && compose.countOf("Accept & connect") > 0 }
+        // Wait for the answer itself: the old message goes as soon as the second try is sent, and
+        // Cancel does nothing while a try is on its way.
+        compose.awaitText("This request is no longer pending.")
+        Assert.assertEquals(0, compose.countOf(UNCONFIRMED_WRITE_MESSAGE))
         // Closing still reads the list again, because the first accept may have landed.
         val reads = api.requests.count { it == "GET $path" }
         compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()

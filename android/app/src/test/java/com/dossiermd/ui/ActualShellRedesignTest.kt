@@ -756,6 +756,8 @@ class ActualShellRedesignTest {
         }
         compose.awaitText("Maya Ellison")
         awaitPeopleGets("$base/members", 2)
+        // The shell picks its own person once the roster lands, which would undo an earlier choice.
+        compose.settleFakeApi()
         compose.onNodeWithText("Select a person").assertExists()
     }
 
