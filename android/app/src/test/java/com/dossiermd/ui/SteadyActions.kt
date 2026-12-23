@@ -78,3 +78,13 @@ private fun SemanticsNodeInteraction.awaitNode(state: String, ready: (SemanticsN
         Thread.sleep(10)
     }
 }
+
+/** Compose throws this IllegalArgumentException when a measure pass starts while another is in flight; the
+ *  pump below (`idleMainLooper` + the idle wait inside `fetchSemanticsNodes`) can provoke it (CI, 2026-11-05,
+ *  MeasurementsReadStateTest). It is transient re-entrancy, not a state of the screen: poll again. */
+internal inline fun <T> transientLayoutAs(fallback: T, read: () -> T): T =
+    try {
+        read()
+    } catch (e: IllegalArgumentException) {
+        if (e.message?.contains("performMeasureAndLayout called during measure layout") == true) fallback else throw e
+    }

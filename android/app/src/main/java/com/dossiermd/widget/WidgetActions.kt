@@ -13,6 +13,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.QuickLogOutcome
+import com.dossiermd.data.RefusedForReviewException
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.headlessToast
 import com.dossiermd.data.offline.OfflinePolicy
@@ -115,6 +116,7 @@ class LogWaterAction : ActionCallback {
                 confirmOffline = true,
                 headless = true,
                 idempotencyKey = idempotencyKey,
+                awaitSync = true,
             )
         }
         refreshAfterWrite(context, login, outcome)
@@ -142,18 +144,24 @@ class LogDoseAction : ActionCallback {
         val idempotencyKey = java.util.UUID.randomUUID().toString()
         try {
             val outcome = attemptWrite(context, login, DOSE_NOT_LOGGED) {
-                repo.logSupplementIntake(
-                    snap.familyId,
-                    supplementId,
-                    SupplementIntakeCreate(source = "manual"),
-                    // Headless, as above: the checklist tick happens on the home screen.
-                    confirmOffline = true,
-                    headless = true,
-                    idempotencyKey = idempotencyKey,
-                )
+                try {
+                    repo.logSupplementIntake(
+                        snap.familyId,
+                        supplementId,
+                        SupplementIntakeCreate(source = "manual"),
+                        // Headless, as above: the checklist tick happens on the home screen.
+                        confirmOffline = true,
+                        headless = true,
+                        idempotencyKey = idempotencyKey,
+                        awaitSync = true,
+                    )
+                } catch (e: RefusedForReviewException) {
+                    served = true // Kept for review: a double-tap must not keep the dose twice.
+                    throw e
+                }
             }
             // SAVED_OFFLINE is served: the dose is durable in the queue and will replay.
-            served = outcome != null
+            if (outcome != null) served = true
             refreshAfterWrite(context, login, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)
@@ -165,8 +173,9 @@ class LogDoseAction : ActionCallback {
 }
 
 /**
- * Run one widget write; null means it reached neither the server nor the offline queue, and the
- * tap has already said so ([failure]).
+ * Run one widget write; null means there is nothing to count: it reached neither the server nor the
+ * offline queue, and the tap says so ([failure]), or the server refused an entry the queue keeps for
+ * review, and `quickLog` has said that.
  *
  * `quickLog` captures what means "we couldn't reach DossierMD" (`OfflinePolicy.isUnreachable`), so
  * what arrives here is DossierMD refusing the write (a 4xx — the supplement was deleted on another
@@ -184,6 +193,8 @@ private suspend fun attemptWrite(
         write()
     } catch (e: CancellationException) {
         throw e
+    } catch (_: RefusedForReviewException) {
+        null
     } catch (e: Exception) {
         if (loginOf(context) == login) headlessToast(context, failure)
         null

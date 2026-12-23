@@ -612,7 +612,7 @@ func labTrendChart(_ analyte: String, memberId: String, _ plot: LabTrendSeries) 
             member_id: memberId,
             metric_type: analyte,
             unit: plot.unit,
-            measured_at: "\(entry.point.collected_on)T00:00:00",
+            measured_at: civilNoonIso(entry.point.collected_on),
             value: entry.value
         )
     }
@@ -708,7 +708,8 @@ struct LabTrendSection: View {
                             pointRanges: chart.pointRanges,
                             yLabel: series.unit.map { "\(labelOf(active)) (\($0))" } ?? labelOf(active),
                             formatValue: { formatLabValue(active, $0, series.unit) },
-                            trendCaption: true
+                            trendCaption: true,
+                            dateOnly: true
                         )
                     }
                     if let note = unitNote(series.converted, series.excluded, series.unit) {
@@ -896,6 +897,9 @@ func rowFlag(
 let SUGGESTED_SUFFIX = " (suggested)"
 let REPORT_FLAG_LABEL = "Flag on the report"
 let REPORT_FLAG_NOT_MARKED = "Not marked"
+/// Under an empty collection date: a report's date we don't know is never filled with today.
+let COLLECTION_DATE_NEEDED = "Add the date these results were collected."
+
 let LAB_DIALOG_INTRO =
     "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report."
 let LAB_DISCLAIMER =
@@ -1076,7 +1080,8 @@ struct AddLabPanelDialog: View {
                 ?? firstPanel?.label
                 ?? "Test panel"
         )
-        self._collectedOn = State(initialValue: panel?.collected_on ?? seedCollectedOn ?? today())
+        // A report whose date nobody knows is asked for, never dated today.
+        self._collectedOn = State(initialValue: panel?.collected_on ?? (seed == nil ? today() : seedCollectedOn ?? ""))
         self._fasting = State(initialValue: panel?.fasting ?? false)
         self._keepPrivate = State(initialValue: panel?.exclude_from_processing ?? false)
         self._labName = State(initialValue: panel?.lab_name ?? "")
@@ -1152,10 +1157,26 @@ struct AddLabPanelDialog: View {
                 let suggested = r.range_unread == true
                     ? nil : a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
                 let range = seedRange(r.ref_low, r.ref_high, suggested?.low, suggested?.high)
+                // A result printed only as a limit ("< 0.5") stays text, with its printed range
+                // and no suggested one. TWIN: web AddLabPanelDialog ↔ Android LabsScreen.
+                if let limit = r.value_text {
+                    return LabRow(
+                        key: a != nil ? r.analyte : "",
+                        label: a?.label ?? (r.analyte_label.isEmpty ? r.analyte : r.analyte_label),
+                        kind: "text",
+                        value: [limit, r.unit ?? ""].filter { !$0.isEmpty }.joined(separator: " "),
+                        refText: r.ref_text ?? "",
+                        loinc: a?.loinc,
+                        custom: a == nil,
+                        refSource: r.ref_text == nil ? nil : "report",
+                        reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil },
+                        rangeUnread: r.range_unread == true
+                    )
+                }
                 return LabRow(
                     key: a != nil ? r.analyte : "",
                     label: a?.label ?? (r.analyte_label.isEmpty ? r.analyte : r.analyte_label),
-                    value: formatDecimalInput(r.value),
+                    value: r.value.map { formatDecimalInput($0) } ?? "",
                     unit: r.unit ?? a?.unit ?? "",
                     refLow: range.low.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
                     refHigh: range.high.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
@@ -1333,7 +1354,7 @@ struct AddLabPanelDialog: View {
         let firstPanel = panelTemplates.first { $0.key == "lipid" } ?? panelTemplates.first
         panelType = seed?.panelType ?? firstPanel?.key ?? "custom"
         panelName = seed?.panelName ?? panelTemplates.first { $0.key == seed?.panelType }?.label ?? firstPanel?.label ?? "Test panel"
-        collectedOn = seed?.collectedOn ?? today()
+        collectedOn = seed == nil ? today() : seed?.collectedOn ?? ""
         fasting = false
         keepPrivate = defaultPrivate ?? false
         privacyTouched = false
@@ -1367,6 +1388,7 @@ struct AddLabPanelDialog: View {
                         }
                         Field("Panel name", text: $panelName)
                         DateField("Collected on", value: collectedOn) { collectedOn = $0 }
+                        if collectedOn.isEmpty { MutedText(COLLECTION_DATE_NEEDED) }
 
                         ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                             LabRowEditor(

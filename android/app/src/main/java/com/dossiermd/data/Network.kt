@@ -622,13 +622,15 @@ private class LongDownloadTimeoutInterceptor : Interceptor {
         val inboxPreview = request.method == "GET" && segments.size >= 6 &&
             segments[segments.size - 6] == "families" && segments[segments.size - 4] == "inbox" &&
             segments[segments.size - 2] == "parts"
+        val sharedPhoto = request.method == "GET" && segments.last() == "content" &&
+            request.url.queryParameter("for_sharing") == "true"
         val foodEstimate = request.method == "POST" && segments.size >= 3 &&
             segments[segments.size - 3] == "families" && segments.last() == "food-estimate"
         val explanationProvider = segments.size >= 3 && (
             request.method == "POST" && segments[segments.size - 3] == "families" && segments.last() == "record-explanations" ||
                 request.method == "GET" && segments[segments.size - 2] == "record-explanations" && segments.last() == "capability")
         val firstByteMs = when {
-            wholeZip || measurementCsv || archiveImport || measurementBatch || inboxFiling || inboxPreview || foodEstimate -> OfflinePolicy.LONG_REQUEST_DEADLINE_MS
+            wholeZip || measurementCsv || archiveImport || measurementBatch || inboxFiling || inboxPreview || sharedPhoto || foodEstimate -> OfflinePolicy.LONG_REQUEST_DEADLINE_MS
             explanationProvider -> OfflinePolicy.FORM_WRITE_DEADLINE_MS
             else -> return chain.proceed(request)
         }

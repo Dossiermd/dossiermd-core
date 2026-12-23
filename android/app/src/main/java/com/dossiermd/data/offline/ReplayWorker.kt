@@ -26,6 +26,7 @@ import com.dossiermd.notify.pollForSession
 import java.io.IOException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Why a replay is being scheduled — which decides the unique-work policy.
@@ -87,12 +88,14 @@ object OfflineReplay {
  * notify unless it is a workout (which is reviewable on the Exercise screen with no notification
  * permission). Refused entries are skipped until an explicit retry; their encrypted body stays
  * reviewable. Anything that means "could not reach DossierMD" ([replayUnreachable]: a transport
- * error, a 5xx, an appliance's non-JSON 401/403, a non-JSON 2xx such as the page a portal
+ * error, a 5xx, an appliance's non-JSON 4xx, a non-JSON 2xx such as the page a portal
  * redirected the POST to) → stop, entry left live, WorkManager retries with backoff. One
- * exception: a 5xx first passes over its entry to the next that may go first
- * ([replayIndependent]); if DossierMD answers that one, the 5xx counted against the entry, and
- * after [SERVER_FAILURES_BEFORE_REVIEW] such drains it is parked for review like a refusal. After
- * a successful drain the vault is refreshed so the snapshot reflects the replayed rows.
+ * exception: a failure that may be about the entry itself ([replayMayBlameEntry]) first passes over
+ * it to the next that may go first ([replayIndependent]). If DossierMD answers that one, the failure
+ * counts against the entry. When no other entry gets an answer, one `/me` read decides instead
+ * ([dossierMDAnswers]). After [SERVER_FAILURES_BEFORE_REVIEW] such drains the entry is parked for
+ * review like a refusal. After a successful drain the vault is refreshed so the snapshot reflects
+ * the replayed rows.
  */
 class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     // TWIN: iOS Data/Offline/ReplayWorker.swift. An unadopted replay still drains/retains rows;
@@ -175,11 +178,34 @@ private suspend fun drainOwnedQueue(
 
     var drained = false
     var refused = 0
-    // Entries this drain sent and got a 5xx for: not sent again in this drain, and nothing that must
-    // follow one of them ([replayIndependent]) is sent ahead of it.
+    // Entries this drain sent and got a failure for: not sent again in this drain, and nothing that
+    // must follow one of them ([replayIndependent]) is sent ahead of it.
     val passedOver = mutableSetOf<String>()
-    // The latest of them, until another entry's answer shows DossierMD is up after all.
+    // The latest of them, until another entry's answer shows DossierMD is up after all. A page's 4xx is
+    // held as a 502: kept as a 403 or 404, it would read as DossierMD's own refusal, and the screens
+    // offer no Retry for those.
     var unconfirmed: Pair<OfflineQueue.PendingWrite, Int>? = null
+    var asked = false
+
+    /** Count the failure in [unconfirmed] against its entry. True when that parked it. */
+    suspend fun strike(): Boolean {
+        val (failed, code) = unconfirmed ?: return false
+        unconfirmed = null
+        val parked = queue.recordServerFailure(failed.idempotencyKey, code, SERVER_FAILURES_BEFORE_REVIEW)
+        if (parked && failed.kind != "workout") refused++
+        return parked
+    }
+
+    /** No other entry's answer can show whether DossierMD is up, so ask it, once per drain: a drain
+     *  blames one entry at most this way, and an outage blames none. A 503 says "not now", which a read
+     *  that works does not contradict. True when that parked it. */
+    suspend fun strikeIfDossierMDAnswers(): Boolean {
+        if ((unconfirmed?.second ?: 503) == 503 || asked) return false
+        asked = true
+        if (!dossierMDAnswers(repo, owner.first) || !repo.prepareQueuedSend() || !current()) return false
+        return try { strike() } catch (_: IOException) { false }
+    }
+
     // The loop is a local function so that EVERY way it can end — drained dry, owner changed,
     // transport failure, 401, 5xx, an unwritable queue — passes through the ONE report below.
     // It used to hang the report on individual `return`s and carried it on exactly one of them,
@@ -192,11 +218,12 @@ private suspend fun drainOwnedQueue(
             if (!repo.prepareQueuedSend()) return if (repo.queuedAuthRetryable()) ReplayOutcome.RETRY_LATER else ReplayOutcome.DONE
             if (!current()) return ReplayOutcome.DONE
             val candidate = nextReplay(queue, owner.second, passedOver)
-                ?: return if (queue.snapshot().any { it.willReplay && it.idempotencyKey in passedOver }) {
-                    ReplayOutcome.RETRY_LATER
-                } else {
-                    ReplayOutcome.DONE
-                }
+            if (candidate == null) {
+                if (queue.snapshot().none { it.willReplay && it.idempotencyKey in passedOver }) return ReplayOutcome.DONE
+                // Parked now: what had to wait behind it may go.
+                if (strikeIfDossierMDAnswers()) continue
+                return ReplayOutcome.RETRY_LATER
+            }
             val entry = try {
                 queue.prepareForSend(candidate.idempotencyKey, queue.retryClock.wallMs())
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
@@ -236,18 +263,23 @@ private suspend fun drainOwnedQueue(
                 repo.noteReplayAwaitsVaultKeys()
                 return ReplayOutcome.RETRY_LATER
             }
-            // A 5xx, an appliance's HTML 401/403, or the 200 page a portal redirected the POST to, is
+            // A 5xx, an appliance's HTML 4xx, or the 200 page a portal redirected the POST to, is
             // not a verdict on this entry: leave it live and let WorkManager's backoff try again,
             // exactly as for a dropped connection.
             //
             // Except that a body the server fails DETERMINISTICALLY used to sit at the head for ever —
             // every drain sent it, got the 500 and stopped, and everything captured after it waited
-            // behind it at a backoff that grows to five hours. So ONE 5xx passes over its entry to the
-            // next that may go first; a second in a row is DossierMD down, and the drain stops.
+            // behind it at a backoff that grows to five hours. So does one a proxy refuses every time
+            // with a page of its own. So ONE failure passes over its entry to the next that may go
+            // first; a second in a row looks like an outage, and the drain stops.
             if (unreachable) {
-                if (status < 500 || unconfirmed != null) return ReplayOutcome.RETRY_LATER
+                if (!replayMayBlameEntry(status)) return ReplayOutcome.RETRY_LATER
+                if (unconfirmed != null) {
+                    strikeIfDossierMDAnswers()
+                    return ReplayOutcome.RETRY_LATER
+                }
                 passedOver += entry.idempotencyKey
-                unconfirmed = entry to status
+                unconfirmed = entry to if (status < 500) 502 else status
                 continue
             }
             // `applyReplayResponse` decides every outcome already: 2xx dequeues, 4xx parks the
@@ -262,16 +294,10 @@ private suspend fun drainOwnedQueue(
                     queue.setFailure(entry.idempotencyKey, status, failureBody)
                 } else if (!applyReplayResponse(queue, entry, status)) return ReplayOutcome.RETRY_LATER
             } catch (_: IOException) { return ReplayOutcome.RETRY_LATER }
-            // DossierMD just answered this entry, so the 5xx before it was about THAT entry, not the
+            // DossierMD just answered this entry, so the failure before it was about THAT entry, not the
             // server. A few of those and it is parked for review like a refusal, so it stops being
             // sent — and stops holding the entries that must follow it.
-            unconfirmed?.let { (failed, code) ->
-                unconfirmed = null
-                val parked = try {
-                    queue.recordServerFailure(failed.idempotencyKey, code, SERVER_FAILURES_BEFORE_REVIEW)
-                } catch (_: IOException) { return ReplayOutcome.RETRY_LATER }
-                if (parked && failed.kind != "workout") refused++
-            }
+            try { strike() } catch (_: IOException) { return ReplayOutcome.RETRY_LATER }
             if (status in 200..299) {
                 drained = true
             } else {
@@ -301,8 +327,18 @@ private suspend fun drainOwnedQueue(
     return outcome
 }
 
+/** Whether DossierMD itself answers right now, with this person's own account. A failed or
+ *  unreadable read is no. TWIN: iOS ReplayWorker `dossierMDAnswers`. */
+private suspend fun dossierMDAnswers(repo: com.dossiermd.data.DossierMDRepository, userId: String): Boolean = try {
+    withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.me().id == userId } == true
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
+
 /**
- * How many drains may see an entry fail with a 5xx while DossierMD accepts other writes before it is
+ * How many drains may see an entry fail while DossierMD answers other requests before it is
  * parked for review. More than one, so a server that failed one request mid-restart does not ask the
  * user about an entry that would have gone through; few enough that a poisoned entry is surfaced
  * within minutes of WorkManager's backoff rather than retried, unseen, for ever.

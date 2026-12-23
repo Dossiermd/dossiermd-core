@@ -73,6 +73,29 @@ it("prepares nothing when the list changed after it was shown, then seals the ne
   expect(shown.className).not.toContain("truncate");
 });
 
+it("seals the bytes the server cleaned for sharing, never the stored photo", async () => {
+  vi.spyOn(api, "getCollection").mockResolvedValue({ documents: [D1] } as never);
+  vi.spyOn(api, "listCollectionShareLinks").mockResolvedValue([]);
+  const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(new Uint8Array([1, 2, 3])));
+  let sealed: Uint8Array | null = null;
+  seal.fn = async (args) => {
+    sealed = (await (args as unknown as { readFile: (id: string) => Promise<{ bytes: Uint8Array }> }).readFile(D1.id)).bytes;
+    return { linkId: "l", url: "https://app.example/share#token=t&k=k", password: null, expiresAt: "2026-12-19T00:00:00Z", asOf: "2026-12-05T00:00:00Z" };
+  };
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ShareLinkDialog familyId="family" collection={collection} scanStatus="clean" />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Share Head CT" }));
+  await screen.findByText(filesHeading(1));
+  fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+  await screen.findByText("https://app.example/share#token=t&k=k");
+  expect(sealed).toEqual(new Uint8Array([1, 2, 3]));
+  const reads = fetched.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/content"));
+  expect(reads).toEqual([expect.stringMatching(new RegExp(`/families/family/documents/${D1.id}/content\\?for_sharing=true$`))]);
+});
+
 it("Escape closes the recipient suggestions before the dialog", async () => {
   seal.on = false;
   rememberShareRecipient("relative@example.com");

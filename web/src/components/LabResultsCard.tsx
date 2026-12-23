@@ -403,6 +403,7 @@ export function LabTrendBox({
             refHigh={trendRanges.band?.high ?? null}
             refLabel={trendRanges.suggested ? SUGGESTED_BAND_LABEL : REFERENCE_BAND_LABEL}
             pointRanges={pointRanges}
+            dateOnly
             regimenLanes={overlay && shownLanes.length > 0 ? shownLanes : undefined}
             yLabel={plotUnit ? `${analyteLabel(activeAnalyte)} (${plotUnit})` : analyteLabel(activeAnalyte)}
             seriesLabel={analyteLabel(activeAnalyte)}

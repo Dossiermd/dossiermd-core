@@ -352,7 +352,8 @@ struct SeriesChartTile: View {
                 ref2High: data.band?.high2,
                 readingCount: s.total_count,
                 labelZone: TimeZone(identifier: tz) ?? TimeZone(secondsFromGMT: 0)!,
-                formatValue: s.ref.domain == "lab" ? { formatLabValue(s.ref.key, $0, s.unit) } : nil
+                formatValue: s.ref.domain == "lab" ? { formatLabValue(s.ref.key, $0, s.unit) } : nil,
+                dateOnly: s.ref.domain == "lab"
             )
             .accessibilityElement(children: .contain)
             .accessibilityLabel(description)

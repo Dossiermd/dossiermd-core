@@ -146,6 +146,7 @@ or address.
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
 | 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
 | 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
+| 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
 
 ### Health data
 
@@ -285,3 +286,4 @@ or address.
 | 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
 | 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
 | 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
+| 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |

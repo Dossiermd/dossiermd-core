@@ -30,6 +30,7 @@ import {
   FLAG_LABEL,
   humanizeAnalyte,
   isCritical,
+  COLLECTION_DATE_NEEDED,
   LAB_DIALOG_INTRO,
   type RefSource,
   REPORT_FLAG_LABEL,
@@ -295,7 +296,8 @@ export function AddLabPanelDialog({
     if (!seed || !open || !gate.allowed || write.snapshot) return;
     setPanelType(seed.panelType);
     setPanelName(catalog.panels.find((p) => p.key === seed.panelType)?.label ?? "Imported results");
-    if (seed.collectedOn) setCollectedOn(seed.collectedOn);
+    // A report whose date nobody knows is asked for, never dated today.
+    setCollectedOn(seed.collectedOn ?? "");
     setRows(
       seed.results.length === 0 ? [emptyRow()] : seed.results.map((r) => {
         const known = analyteMap[r.analyte];
@@ -307,18 +309,32 @@ export function AddLabPanelDialog({
         // Printed bounds win whole; the catalogue fills only a row with nothing printed.
         const range = seedRange(r.ref_low ?? null, r.ref_high ?? null,
           suggested?.low ?? null, suggested?.high ?? null);
-        return {
+        const base = {
           ...emptyRow(),
           key: known ? r.analyte : "",
           label: known ? known.label : r.analyte_label || r.analyte,
+          custom: !known,
+          reportFlag: reportFlagChoice(r.report_flag),
+          rangeUnread: r.range_unread,
+        };
+        // A result printed only as a limit ("< 0.5") stays text, with its printed range and no
+        // suggested one. TWIN: Android ui/LabsScreen.kt ↔ iOS Screens/LabsScreen.swift seedRows.
+        if (r.value_text) {
+          return {
+            ...base,
+            kind: "text" as const,
+            value: [r.value_text, r.unit].filter(Boolean).join(" "),
+            refText: r.ref_text ?? "",
+            refSource: r.ref_text ? ("report" as const) : null,
+          };
+        }
+        return {
+          ...base,
           value: r.value != null ? formatDecimalInput(r.value) : "",
           unit,
           refLow: range.low != null ? formatDecimalInput(range.low) : "",
           refHigh: range.high != null ? formatDecimalInput(range.high) : "",
-          custom: !known,
           refSource: range.source,
-          reportFlag: reportFlagChoice(r.report_flag),
-          rangeUnread: r.range_unread,
         };
       }),
     );
@@ -530,6 +546,7 @@ export function AddLabPanelDialog({
                   value={collectedOn}
                   onChange={(e) => setCollectedOn(e.target.value)}
                 />
+                {!collectedOn && <p className="text-xs text-muted-foreground">{COLLECTION_DATE_NEEDED}</p>}
               </Field>
             </div>
             <Field label="Panel name" htmlFor="lp-name">

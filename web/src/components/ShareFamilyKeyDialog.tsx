@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { REAUTH_NOT_SETTLED } from "@/lib/api";
 import { shareFamilyKeyWithMember } from "@/lib/opaqueAccount";
+import { formatDate } from "@/lib/utils";
 import { AuthContext } from "@/providers/AuthProvider";
 
 export const SHARE_KEY_TITLE = "Share access to this family's records?";
@@ -18,15 +19,21 @@ export const SHARE_KEY_CHECK =
 /** The limit, stated before the click: a shared key cannot be taken back. */
 export const SHARE_KEY_LIMIT =
   "Sharing gives this person the family's key. It can't be taken back: removing them later stops their sign-in, but the only way to lock out a copy of the key is to change it, which the app can't do yet.";
+/** Shown when the person is waiting because they reset their password, not because they are new. */
+export const SHARE_KEY_RESET_CHECK =
+  "This person reset their password, so they need the key again. Check with them in person or by phone that it was them before you share.";
+export const shareKeyResetLine = (day: string) => `Reset on ${formatDate(day)}`;
 
 /**
  * An owner or admin shares the family's key with ONE member who is waiting for it. Nothing is
  * shared automatically: the dialog names the person (name and email), and only the explicit
  * button sends. The sharer's password opens their own keys on this device; it is not sent.
  */
-export function ShareFamilyKeyDialog({ familyId, member, open, onOpenChange, onShared }: {
+export function ShareFamilyKeyDialog({ familyId, member, resetOn, open, onOpenChange, onShared }: {
   familyId: string;
   member: { user_id: string; display_name: string; email: string };
+  /** The day this member reset their password (YYYY-MM-DD), when that is why they wait. */
+  resetOn?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onShared: () => void;
@@ -67,7 +74,9 @@ export function ShareFamilyKeyDialog({ familyId, member, open, onOpenChange, onS
             <dt className="text-xs font-medium text-muted-foreground">You are sharing with</dt>
             <dd className="font-semibold">{member.display_name}</dd>
             <dd className="break-all text-muted-foreground">{member.email}</dd>
+            {resetOn && <dd className="mt-1 font-medium">{shareKeyResetLine(resetOn)}</dd>}
           </dl>
+          {resetOn && <p className="text-sm">{SHARE_KEY_RESET_CHECK}</p>}
           <p className="text-sm text-muted-foreground">{SHARE_KEY_LIMIT}</p>
           <Field label="Your password" htmlFor="share-key-password" hint="Used on this device to open your keys. It is not sent.">
             <Input id="share-key-password" type="password" autoComplete="current-password" required

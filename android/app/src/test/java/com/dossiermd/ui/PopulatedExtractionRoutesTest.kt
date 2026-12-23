@@ -205,7 +205,7 @@ class PopulatedExtractionRoutesTest {
     @Test fun reportWithoutPrintedRangesNeverSavesAPercentLimitWithMmolPerMol() {
         api.on("$base/lab-catalog", """{"analytes":[{"key":"hba1c","label":"HbA1c","unit":"%","ref_high":5.7}],"panels":[{"key":"custom","label":"Test results","analytes":[]}]}""")
             .on("$path/extract", """{"member_id":"mem-1","candidates":[]}""")
-            .on("$path/lab-extract", """{"member_id":"mem-1","panel_type_guess":"custom","candidates":[{"analyte":"hba1c","analyte_label":"HbA1c","value":35,"unit":"mmol/mol","label":"HbA1c","context":"HbA1c 35 mmol/mol","source":"regex","confidence":1.0}]}""")
+            .on("$path/lab-extract", """{"member_id":"mem-1","panel_type_guess":"custom","collected_on":"2026-09-01","candidates":[{"analyte":"hba1c","analyte_label":"HbA1c","value":35,"unit":"mmol/mol","label":"HbA1c","context":"HbA1c 35 mmol/mol","source":"regex","confidence":1.0}]}""")
         render()
         compose.awaitText("Review 1 lab result")
         compose.onNodeWithText("Review 1 lab result").performScrollTo().performClick()
@@ -222,6 +222,13 @@ class PopulatedExtractionRoutesTest {
         val result = com.google.gson.JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")[0].asJsonObject
         Assert.assertEquals("mmol/mol", result.get("unit").asString)
         Assert.assertTrue(!result.has("ref_high") || result.get("ref_high").isJsonNull)
+    }
+
+    @Test fun aResultPrintedOnlyAsALimitIsPreviewedAsPrinted() {
+        api.on("$path/extract", """{"member_id":"mem-1","candidates":[]}""")
+            .on("$path/lab-extract", """{"member_id":"mem-1","candidates":[{"analyte":"crp","analyte_label":"CRP","value":null,"value_text":"< 0.5","ref_text":"< 5","unit":"mg/L"}]}""")
+        render()
+        compose.awaitText("CRP: < 0.5 mg/L")
     }
 
     @Test fun manualLabEntryRemainsAvailableWhenSuggestionsAreUnavailable() {

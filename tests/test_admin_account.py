@@ -24,7 +24,7 @@ from app.models.admin_security import (
 from app.models.admin_user import AdminRole, AdminUser
 from app.models.audit import AuditAction, AuditLog
 from app.models.auth_session import AuthSession
-from app.services import admin_account, admin_factors
+from app.services import admin_account, admin_factors, admin_phones
 from tests.operator_cases import (
     _SIGNED_IN,
     HOSTED,
@@ -273,7 +273,8 @@ async def test_the_directory_does_not_change_the_own_password(client):
 async def test_a_backup_passkey_signs_in_and_keeps_existing_sessions(client, mail):
     admin_id, token = await _signed_in(client, SUPPORT, AdminRole.support)
     [first] = await _passkeys(client, token)
-    assert set(first) == {"id", "label", "created_at", "last_used_at"}
+    assert set(first) == {"id", "kind", "label", "created_at", "last_used_at"}
+    assert first["kind"] == "passkey"
     assert first["label"] == "Passkey" and first["last_used_at"]
 
     key, added = await _add(client, token, admin_id, label="  Blue\u00a0key 👩\u200d⚕️  ")
@@ -512,12 +513,14 @@ async def test_passkey_budget_denies_before_effects(client, monkeypatch):
     for name in ("list_passkeys", "begin_passkey_add", "complete_passkey_add", "remove_passkey"):
         monkeypatch.setattr(admin_account, name, forbidden)
     monkeypatch.setattr(admin_factors, "verify_operator_factor", forbidden)
+    monkeypatch.setattr(admin_phones, "issue_phone_code", forbidden)
     body = {"challenge_id": str(uuid.uuid4()), "credential": {}, "label": "Backup"}
     for method, path, json in (
         ("GET", "/admin/auth/passkeys", None),
         ("POST", "/admin/auth/passkeys/options", None),
         ("POST", "/admin/auth/passkeys/complete", body),
         ("DELETE", f"/admin/auth/passkeys/{uuid.uuid4()}", None),
+        ("POST", "/admin/auth/phone/code", None),
     ):
         for store, status in ((ScriptClient(result=0), 429), (None, 503)):
 

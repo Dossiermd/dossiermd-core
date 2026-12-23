@@ -64,8 +64,9 @@ export const articles: HelpArticle[] = [
           <p>
             Tick the three confirmations: <em>"I confirm that I am 18 or older."</em>,{" "}
             <em>"I agree to the Terms of Service and acknowledge the Privacy Policy."</em> (the form
-            links to both when the server provides them), and <em>"I explicitly consent to the operator of this server storing and processing my health
+            links to both when the service provides them), and <em>"I explicitly consent to … storing and processing my health
             data to provide the record-keeping features I choose to use."</em>{" "}
+            (the form names who runs the service).{" "}
             <strong>Create account</strong> stays disabled until all three are ticked.
           </p>
           <p>
@@ -75,8 +76,7 @@ export const articles: HelpArticle[] = [
           </p>
           <p>
             <strong>Save your recovery phrase.</strong> Write
-            it down — with it you can reset a forgotten password without losing your records, and
-            it restores your data from a backup or onto a new server.
+            it down — with it you can reset a forgotten password without losing your records.
           </p>
         </Steps>
         <Callout kind="warning">
@@ -107,8 +107,8 @@ export const articles: HelpArticle[] = [
         <p>
           When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Because your
           data is encrypted, this phrase is how you reset a forgotten password
-          without losing your records when you have no other signed-in device. It also restores
-          your data from a backup or onto a new server.
+          without losing your records when you have no other signed-in device. If you run your own
+          server, it also restores your data from a backup or onto a new one.
         </p>
         <ul>
           <li>Write it down on paper, or store it in a password manager.</li>

@@ -30,7 +30,7 @@ from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.models.user import User
 from app.security import passwords, recovery
-from app.security.boundary import open_family_cipher, provision_family_key, reissue_recovery_phrase
+from app.security.boundary import open_family_cipher, reissue_recovery_phrase
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
@@ -42,6 +42,7 @@ from tests.capability_helpers import open_handle
 from tests.crypto_kdf_cases import observations, operation_checkpoint
 from tests.crypto_write_cases import CryptoSeed, write_record
 from tests.crypto_write_cases import assert_cells_current as _assert_cells_current
+from tests.device_transport import provision_family_key
 from tests.edition import MODULE_PREFIXES
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.pg, pytest.mark.pg_race]

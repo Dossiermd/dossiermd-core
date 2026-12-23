@@ -59,8 +59,9 @@ class User(UUIDPrimaryKey, Timestamps, Base):
     # Family-key wraps this login still has from BEFORE its last zero-knowledge reset: sealed to
     # the replaced public key, so the current credential cannot open them. A reset never
     # deletes a wrap it does not replace; it lists the ones it kept here as
-    # ``{family_id, key_epoch, digest}`` so reads report those families as waiting for a
-    # member to share the key. An entry stops applying once its row is rewritten.
+    # ``{family_id, key_epoch, digest, at}`` (``at``: the day of the reset) so reads report
+    # those families as waiting for a member to share the key. An entry stops applying once
+    # its row is rewritten.
     rekeyed_family_wraps: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON(none_as_null=True), default=None
     )

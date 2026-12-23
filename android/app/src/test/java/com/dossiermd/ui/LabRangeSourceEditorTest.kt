@@ -160,6 +160,15 @@ class LabRangeSourceEditorTest {
         assertEquals("user", row.ref_source)
     }
 
+    // TWIN: web AddLabPanelDialog.test.tsx ↔ iOS LabDisplayRegressionTests.
+    @Test fun aReportsUnknownCollectionDateIsAskedForNotToday() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", null, "doc",
+            listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L"))))
+        compose.onNodeWithText(COLLECTION_DATE_NEEDED).assertExists()
+        compose.onNodeWithText("Save results").assertIsNotEnabled()
+        assertTrue(saved.isEmpty())
+    }
+
     @Test fun aReviewedPrintedRangeIsTheReports() {
         val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
             listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L", 3.6, 5.2))))
@@ -190,6 +199,19 @@ class LabRangeSourceEditorTest {
         val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
             listOf(ExtractedLabResult("potassium", "Potassium", 5.6, "mmol/L", ref_high = 5.2, report_flag = "high"))))
         assertEquals("high", save(saved).flag)
+    }
+
+    // TWIN: web AddLabPanelDialog.test.tsx ↔ iOS LabDisplayRegressionTests.
+    @Test fun aResultPrintedOnlyAsALimitStaysText() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc", listOf(
+            ExtractedLabResult("potassium", "Potassium", unit = "mmol/L", value_text = "< 1.5", ref_text = "3.5 - 5.1"))))
+        compose.onNodeWithText("< 1.5 mmol/L").assertExists()
+        compose.onNodeWithText("3.5 - 5.1").assertExists()
+        val row = save(saved)
+        assertEquals("< 1.5 mmol/L", row.value_text)
+        assertEquals("3.5 - 5.1", row.ref_text)
+        assertEquals("report", row.ref_source)
+        assertNull(row.value); assertNull(row.ref_low); assertNull(row.flag)
     }
 
     @Test fun aRangeWeCouldNotReadIsNeverReplacedByTheCatalogues() {

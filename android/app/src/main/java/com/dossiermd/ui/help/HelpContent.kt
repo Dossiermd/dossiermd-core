@@ -152,9 +152,9 @@ private val gettingStarted = listOf(
                 listOf(
                     "Open the sign-up page in the web app and enter your email, a strong password (at least 12 characters), your name, and the country where you live.",
                     "Give your family a name. A \"family\" is your private space — even if it's just you. You can invite others later if your plan allows it.",
-                    "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the server provides them), and \"I explicitly consent to the operator of this server storing and processing my health data to provide the record-keeping features I choose to use.\" Create account stays disabled until all three are ticked.",
+                    "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the service provides them), and \"I explicitly consent to … storing and processing my health data to provide the record-keeping features I choose to use.\" (the form names who runs the service). Create account stays disabled until all three are ticked.",
                     "After you sign up we email you a 6-digit code (and a link). Enter the code, or open the link and enter your password, to finish creating your account. Your recovery phrase is shown after that step.",
-                    "Save your recovery phrase. Write it down — with it you can reset a forgotten password without losing your records, and it restores your data from a backup or onto a new server.",
+                    "Save your recovery phrase. Write it down — with it you can reset a forgotten password without losing your records.",
                 ),
             ),
             Block.Callout(
@@ -174,8 +174,8 @@ private val gettingStarted = listOf(
             Block.Para(
                 "When you register, DossierMD shows a 24-word recovery phrase. Because your " +
                     "data is encrypted, this phrase is how you reset a forgotten password without " +
-                    "losing your records when you have no other signed-in device. It also " +
-                    "restores your data from a backup or onto a new server.",
+                    "losing your records when you have no other signed-in device. If you " +
+                    "run your own server, it also restores your data from a backup or onto a new one.",
             ),
             Block.Bullets(
                 listOf(
@@ -2625,8 +2625,8 @@ private val privacySecurity = listOf(
             Block.Para("If you own a family and nobody else can open its records, a password reset normally needs your recovery phrase. Without it, you may be able to use the 72-hour recovery, if the server runs it and it is switched on for your family."),
             Block.Steps(
                 listOf(
-                    "Ask for a reset link, and use it on the device you will finish on: open it in that browser, or copy it into the app.",
-                    "In a browser, enter your email and a new password, then choose I don't have my recovery phrase and Start the 72-hour recovery. In the app, choose I don't have my recovery phrase on the sign-in screen, enter your email, paste the reset link and choose Start the 72-hour recovery. Either way, the password that counts is the one you set when you finish.",
+                    "Ask for a reset link, and open it on the device you will finish on. If it opens in the browser and you want to use the app, copy the link and paste it on the app's sign-in screen.",
+                    "Enter your email and a new password, then choose I don't have my recovery phrase and Start the 72-hour recovery. The password that counts is the one you set when you finish.",
                     "Wait 72 hours. Keep the same browser or app: clearing its data, closing a private window or removing the app can lose the request on that device.",
                     "Open the recovery again (the sign-in page links to it) and set your new password.",
                 ),

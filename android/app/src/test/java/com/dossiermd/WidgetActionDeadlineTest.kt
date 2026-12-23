@@ -256,6 +256,90 @@ class WidgetActionDeadlineTest {
     }
 
     /**
+     * With the offline queue wired in, as it always is on a phone, a tap that reaches the server
+     * rebuilds the tile. The queue answered "captured" before the write was sent, so the rebuild was
+     * skipped and the widget kept its old total after every glass.
+     */
+    @Test
+    fun aGlassSentThroughTheOfflineQueueShowsOnTheTile() {
+        val at = java.time.Instant.now()
+        val row = MEASUREMENT_JSON.replace("2026-09-23T12:00:00Z", at.toString())
+            .replace("}", ""","canonical_status":"custom","canonical_version":1}""")
+        api = FakeApi().onMethod("families/$FAMILY_ID/measurements", "POST", row)
+            .onMethod("families/$FAMILY_ID/measurements", "GET", "[$row]")
+            .on("me", Gson().toJson(testSession().me))
+            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            .on("feature-flags", "{}")
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        vault.setActiveScope(testSession().me.id, FAMILY_ID)
+        val repo = signedIn(api.service(), vault)
+
+        assertNotNull(tap(15_000) { LogWaterAction().onAction(contextWithApp(repo), glanceId, water()) })
+
+        assertEquals(1, posts("families/$FAMILY_ID/measurements"))
+        assertEquals(250, WidgetSnapshot.parse(runBlocking { repo.tokens.widgetSnapshot() }).water?.loggedMl)
+    }
+
+    /** A glass the replay drain sent before the tap's own sender got the lease is on the server too. */
+    @Test
+    fun aGlassTheReplayDrainSentFirstStillRebuildsTheTile() {
+        val meCalls = AtomicInteger()
+        api = FakeApi()
+        val counting = object : ApiService by api.service() {
+            override suspend fun me(): Me {
+                meCalls.incrementAndGet()
+                throw java.io.IOException("not needed here")
+            }
+        }
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        vault.setActiveScope("user-1", FAMILY_ID)
+        val repo = signedIn(counting, vault)
+        val queue = repo.offlineQueue()!!
+        runBlocking { queue.sendMutex.lock() }
+        val drain = CoroutineScope(Dispatchers.Default).launch {
+            while (queue.snapshot().isEmpty()) kotlinx.coroutines.delay(10)
+            queue.acknowledge(queue.snapshot().single().idempotencyKey, "row-1")
+            queue.sendMutex.unlock()
+        }
+
+        assertNotNull(tap(10_000) { LogWaterAction().onAction(contextWithApp(repo), glanceId, water()) })
+
+        runBlocking { drain.join() }
+        assertEquals("the glass is not sent twice", 0, posts("families/$FAMILY_ID/measurements"))
+        assertTrue("the tile is rebuilt from the server", meCalls.get() > 0)
+    }
+
+    /** With the offline queue wired in, a dose the server refuses is not ticked off and is kept for review. */
+    @Test
+    fun aDoseRefusedThroughTheOfflineQueueIsNotCounted() {
+        api = FakeApi().onMethod(
+            "families/$FAMILY_ID/supplements/sup-refused/log",
+            "POST",
+            """{"detail":"Supplement not found"}""",
+            statusCode = 404,
+        )
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        vault.setActiveScope("user-1", FAMILY_ID)
+        signedIn(api.service())
+        val repo = DossierMDRepository(
+            api.service(), TokenStore(appContext), HealthConnectManager(appContext), vault = vault, appContext = appContext,
+        )
+        val due = oneDoseDue("sup-refused").toJson()
+        runBlocking { repo.tokens.setWidgetSnapshot(due) }
+        val ctx = contextWithApp(repo)
+
+        repeat(2) { assertNotNull(tap(10_000) { LogDoseAction().onAction(ctx, glanceId, dose("sup-refused")) }) }
+
+        assertEquals("the dose is still due", due, runBlocking { repo.tokens.widgetSnapshot() })
+        // The entry is kept, so "try again" would invite a second record of the same dose.
+        assertEquals(
+            "Entry couldn't sync (404). It is saved on this device and needs review.",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        assertEquals("a double-tap keeps one entry", 1, runBlocking { repo.offlineQueue()!!.snapshot() }.size)
+    }
+
+    /**
      * The tap on a bad network: the write is captured into the offline queue, and the rebuild is
      * not even attempted — the write just proved the server unreachable, and the server's snapshot
      * could not show a queued entry anyway. Asking it again only held the broadcast.
@@ -327,8 +411,8 @@ class WidgetActionDeadlineTest {
             assertNotNull(tap(budget) { LogWaterAction().onAction(ctx, glanceId, water()) })
             assertFalse("a widget capture must not mark this process offline", OfflineState.offline)
         }
-        // A tap returns once its glass is captured; the send it started runs detached, behind the
-        // queue's send lease. Give the second one its write deadline before counting.
+        // The send runs detached, behind the queue's send lease, and a tap stops waiting for it at the
+        // write deadline. Give the second one as long again before counting.
         val sent = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(OfflinePolicy.WRITE_DEADLINE_MS)
         while (waterAttempts.get() < 2 && System.nanoTime() < sent) Thread.sleep(20)
         assertEquals("the second glass must try the network again", 2, waterAttempts.get())

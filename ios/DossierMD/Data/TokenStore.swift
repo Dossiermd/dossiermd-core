@@ -366,6 +366,14 @@ final class TokenStore: @unchecked Sendable {
         }
     }
 
+    /// A sign-out has begun on this login: what it holds back or deletes must not change any more.
+    /// TWIN: Android TokenStore.isEnding.
+    var isEnding: Bool { mutation { endingReservation != nil } }
+
+    /// Runs [work] with the session store's lock held. Lock order: this store, then the repository's
+    /// publication guard, then the vault. A guarded vault write that asks for the owner takes it first.
+    func withSessionLock<T>(_ work: () throws -> T) rethrows -> T { try mutation(work) }
+
     // TWIN: Android TokenStore.withSessionGeneration. TokenStore → LocalPHI lock order.
     func withSessionGeneration(_ expected:Int,publish:()throws->Void)throws {
         sessionMutationLock.lock();defer{sessionMutationLock.unlock()}

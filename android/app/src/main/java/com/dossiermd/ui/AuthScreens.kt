@@ -153,6 +153,15 @@ internal fun unsentEntriesWarning(queued: Int?): String? = when {
     else -> "$queued entries saved on this device have not been sent yet. Signing out deletes them."
 }
 
+/** The same line when the sign-out holds the entries for this person's next sign-in instead
+ *  ([MainViewModel.signOutUnreachable]). TWIN: iOS UI/SignOutCopy.swift `signOutKeptCopy`. */
+internal fun unsentEntriesKept(queued: Int?): String? = when {
+    queued == null -> "Some entries saved on this device may not have been sent yet. They stay here, encrypted, for when you sign in again."
+    queued <= 0 -> null
+    queued == 1 -> "1 entry saved on this device has not been sent yet. It stays here, encrypted, and is sent when you sign in again."
+    else -> "$queued entries saved on this device have not been sent yet. They stay here, encrypted, and are sent when you sign in again."
+}
+
 /** Shown while the queue's first read is still out ([QueuedWriteCount.read] false): not a warning
  *  — nothing is known yet — and replaced by the counted copy the moment the read lands. */
 internal const val SIGN_OUT_QUEUE_CHECKING = "Checking for entries not sent yet…"
@@ -163,10 +172,12 @@ internal const val SIGN_OUT_QUEUE_CHECKING = "Checking for entries not sent yet�
  *  screens' password confirm, [SignOutConfirmDialog], "Sign out everywhere" and the change-email
  *  dialog. */
 @Composable
-internal fun SignOutQueueNote(queued: QueuedWriteCount, style: TextStyle = LocalTextStyle.current) {
+internal fun SignOutQueueNote(queued: QueuedWriteCount, style: TextStyle = LocalTextStyle.current, keepsEntries: Boolean = false) {
     if (FamilyKeyChange.pending != null) Text(KeyChangeCopy.SIGN_OUT, color = MaterialTheme.colorScheme.error, style = style)
     if (!queued.read) {
         Text(SIGN_OUT_QUEUE_CHECKING, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+    } else if (keepsEntries) {
+        unsentEntriesKept(queued.count.takeUnless { queued.cannotOpen })?.let { Text(it, style = style) }
     } else {
         // Unreadable entries are waiting, and a sign-out deletes them: its own line (TWIN: iOS).
         val warning = if (queued.cannotOpen) com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_SIGN_OUT else unsentEntriesWarning(queued.count)
@@ -226,19 +237,21 @@ private fun PasswordSignInConfirmation(vm: MainViewModel, lockName: String, onDi
  *
  * Shown ONLY when something would be lost — with an empty queue the ordinary sign-out stays one
  * tap, which is why this returns the decision to the caller rather than always interposing.
+ * [keepsEntries]: this sign-out holds them for the same person's next sign-in.
  */
 @Composable
-internal fun SignOutConfirmDialog(vm: MainViewModel, queued: QueuedWriteCount, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun SignOutConfirmDialog(vm: MainViewModel, queued: QueuedWriteCount, onDismiss: () -> Unit,
+    keepsEntries: Boolean = false, onConfirm: () -> Unit) {
     FormDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sign out?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Signing out deletes the offline copy on this device. Your data stays safe " +
-                        "on the server — but you'll need a connection to sign back in.",
+                    (if (keepsEntries) "" else "Signing out deletes the offline copy on this device. ") +
+                        "Your data stays safe on the server — but you'll need a connection to sign back in.",
                 )
-                SignOutQueueNote(queued)
+                SignOutQueueNote(queued, keepsEntries = keepsEntries)
             }
         },
         confirmButton = {
@@ -338,6 +351,44 @@ private fun UnlockProgress(unlocking: Boolean) {
     }
 }
 
+/** "Verify server security keys", for the signed-out screens that ask a server to prove itself. */
+@Composable
+internal fun ServerPinPrompt(vm: MainViewModel) {
+    vm.pendingServerPinCheck?.let { pinCheck ->
+        FormDialog(
+            onDismissRequest = vm::dismissPendingServerPin,
+            title = { Text(ServerKeyPromptCopy.TITLE) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // TWIN: web providers/AuthProvider.tsx (dialog description + SERVER_KEY_COMPARE_COPY)
+                    // and iOS MainViewModel.serverKeyPromptMessage: same words, pinned by the
+                    // `server_key_prompt` block of tests/fixtures/outward_sharing_v1.json.
+                    Text(
+                        ServerKeyPromptCopy.body(pinCheck.reason, pinCheck.origin),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "Ask the person who runs the server for its security key fingerprint. If you run it yourself, its server-fingerprint command prints it. It must match the one below exactly. If it doesn't, or you can't check it, choose Cancel.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        pinCheck.fingerprint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "DossierMD will remember these keys for this server and block access if they ever change unexpectedly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = vm::confirmPendingServerPin) { Text("Trust and continue") } },
+            dismissButton = { TextButton(onClick = vm::dismissPendingServerPin) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 internal fun LoginScreen(
     vm: MainViewModel,
@@ -361,48 +412,17 @@ internal fun LoginScreen(
     var recoveryOpen by remember { mutableStateOf(false) }
     var recoveryMsg by remember { mutableStateOf<String?>(null) }
     var resetOpen by remember { mutableStateOf(false) }
-    // The 72-hour recovery (ui/RecoveryEscrowScreen.kt): its screen, the start section in the
-    // reset area, and the sign-in notice, which re-reads the device record on each revision.
+    // The 72-hour recovery (ui/RecoveryEscrowScreen.kt): its screen, and the sign-in notice, which
+    // re-reads the device record on each revision.
     val recoveryDevice = com.dossiermd.security.RecoveryEscrowDevice.of(androidx.compose.ui.platform.LocalContext.current)
     var recoveryScreenOpen by remember { mutableStateOf(false) }
-    var noPhraseOpen by remember { mutableStateOf(false) }
+    var resetLink by remember { mutableStateOf("") }
+    var resetLinkError by remember { mutableStateOf<String?>(null) }
     var recoveryRevision by remember { mutableStateOf(0) }
     val resetting = resetOwner.busy
     resetOwner.bind(email, "reset")
     owner.bind(email, "primary")
-    vm.pendingServerPinCheck?.let { pinCheck ->
-        FormDialog(
-            onDismissRequest = vm::dismissPendingServerPin,
-            title = { Text(ServerKeyPromptCopy.TITLE) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // TWIN: web providers/AuthProvider.tsx (dialog description + SERVER_KEY_COMPARE_COPY)
-                    // and iOS MainViewModel.serverKeyPromptMessage: same words, pinned by the
-                    // `server_key_prompt` block of tests/fixtures/outward_sharing_v1.json.
-                    Text(
-                        ServerKeyPromptCopy.body(pinCheck.reason, pinCheck.origin),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "Ask the person who runs this server for its security key fingerprint and check that it matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        pinCheck.fingerprint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        "DossierMD will remember these keys for this server and block access if they ever change unexpectedly.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = vm::confirmPendingServerPin) { Text("Trust and continue") } },
-            dismissButton = { TextButton(onClick = vm::dismissPendingServerPin) { Text("Cancel") } },
-        )
-    }
+    ServerPinPrompt(vm)
     if (vm.signupOpen) {
         SignUpScreen(vm, onClose = vm::closeSignup)
         return
@@ -580,7 +600,7 @@ internal fun LoginScreen(
             Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || !(owner.ready || retries.canRetry("password", retryNow))) "Reset password" else "Forgot password?")
         }
         if (resetOpen) {
-            Text("Request an email link, then open it on the web to choose a new password.", style = MaterialTheme.typography.bodySmall)
+            Text("Request an email link, then open it on this phone to choose a new password.", style = MaterialTheme.typography.bodySmall)
             com.dossiermd.ui.design.DossierTextField(resetOwner.code, label = "Prior sign-in code (optional)", onChange = { resetOwner.code = it }, enabled = !resetting)
             val prior = resetOwner.code.takeIf { it.isNotBlank() }?.let(AuthMessages::normalizeSigninCode)
             val resetAction = if (prior != null) "owner-reset" else "reset"
@@ -600,7 +620,7 @@ internal fun LoginScreen(
                         if (resetOwner.finish(ticket)) {
                             resetOwner.clear()
                             resetSent = true
-                            resetMsg = "If that email has an account, we've sent a reset link. Open it on the web to choose a new password."
+                            resetMsg = "If that email has an account, we've sent a reset link. Open it on this phone to choose a new password."
                             retries.clear(resetAction)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -616,14 +636,16 @@ internal fun LoginScreen(
                 }
             }) { Text(if (resetting) "Requesting…" else if (prior != null) "Email me a new reset link" else retries.label("reset", "Send reset link", retryNow)) }
             if (resetting) TextButton(onClick = { resetOwner.clear(); resetMsg = null }) { Text("Cancel reset request") }
-            TextButton(enabled = !vm.loggingIn, onClick = { noPhraseOpen = !noPhraseOpen }) { Text(RESET_NO_PHRASE_TITLE) }
-            if (noPhraseOpen) RecoveryStartSection(
-                vm,
-                recoveryDevice,
-                initialEmail = email,
-                onStarted = { noPhraseOpen = false; recoveryScreenOpen = true },
-                onRequestNewLink = { noPhraseOpen = false },
-            )
+            // The link opens the app by itself on DossierMD's own servers; a self-hosted server's link
+            // (or a copied one) is pasted here and opens the same screen.
+            com.dossiermd.ui.design.DossierTextField(resetLink, label = RECOVERY_RESET_LINK_LABEL, onChange = { resetLink = it; resetLinkError = null }, enabled = !vm.loggingIn, keyboardType = KeyboardType.Uri)
+            com.dossiermd.ui.design.WriteError(resetLinkError)
+            TextButton(enabled = !vm.loggingIn && resetLink.isNotBlank(), onClick = {
+                when (val pasted = pastedResetLink(resetLink, vm.apiEnv.baseUrl)) {
+                    is PastedResetLink.Ready -> PendingReset.open(pasted.link)
+                    is PastedResetLink.Refused -> resetLinkError = pasted.message
+                }
+            }) { Text(RESET_USE_LINK) }
         }
         RecoveryWaitingNotice(recoveryDevice, recoveryRevision, onContinue = { recoveryScreenOpen = true })
         resetMsg?.let {

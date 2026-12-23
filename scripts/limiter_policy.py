@@ -1101,11 +1101,13 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         (*share_action, strip_target),
         (*share_action, "app.services.share_link.clean_collection_images", strip_target),
         ("app.api.v1.documents.download_document", strip_target),
+        ("app.api.documents.download_document", strip_target),
     )
     strip_nodes = (
         "tests/test_share_exif.py::test_share_link_photo_is_served_without_gps_exif",
         "tests/test_share_exif.py::test_share_link_collection_zip_photos_have_no_gps_exif",
         "tests/test_share_exif.py::test_api_v1_photo_download_has_no_gps_exif",
+        "tests/test_share_exif.py::test_the_bytes_a_device_seals_have_no_gps_exif",
     )
     reserve = "app.services.parser_client.ParserClient.reserve"
     execute = "app.services.parser_client.ClientReservation.execute"
@@ -3164,6 +3166,9 @@ _OPERATOR_CEREMONY = (
     ("factor", "app.api.admin_auth.admin_factor_complete"),
     ("enroll-options", "app.api.admin_auth.admin_enrollment_options"),
     ("enroll-complete", "app.api.admin_auth.admin_enrollment_complete"),
+    ("phone-options", "app.api.admin_auth.admin_phone_signin_options"),
+    ("phone-pair-options", "app.api.admin_auth.admin_phone_pair_options"),
+    ("phone-pair-complete", "app.api.admin_auth.admin_phone_pair_complete"),
 )
 
 
@@ -3240,9 +3245,52 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
             ref(login_kdf[-1], login_kdf, "handler", OPERATOR_CEREMONY_NODE.format("login")),
         ),
     )
-    kdf_chain = (
-        "app.api.admin_auth.admin_enrollment_options",
-        "app.api.admin_auth._password",
+    for case, endpoint in (
+        ("enroll-options", "admin_enrollment_options"),
+        ("phone-pair-options", "admin_phone_pair_options"),
+    ):
+        kdf_chain = (
+            f"app.api.admin_auth.{endpoint}",
+            "app.api.admin_auth._password",
+            "app.services.admin_factors.prove_operator_password",
+            "app.security.passwords.verify_password_async",
+            "app.services.cost_admission.run_kdf",
+        )
+        definitions["kdf.process"] = replace(
+            definitions["kdf.process"],
+            enforcement=(
+                *definitions["kdf.process"].enforcement,
+                ref(kdf_chain[-1], kdf_chain, "handler", OPERATOR_CEREMONY_NODE.format(case)),
+            ),
+        )
+    # The password beside a phone's verified signature, at sign-in and at step-up.
+    from app.services.cost_admission import (
+        OPERATOR_PHONE_PASSWORD_LIMIT,
+        OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS,
+    )
+
+    phone_node = "tests/test_admin_phones.py::test_phone_password_budget_denies_before_the_kdf"
+    phone_chains = tuple(
+        (f"app.api.admin_auth.{endpoint}", "app.api.admin_auth._phone_password")
+        for endpoint in ("admin_factor_complete", "admin_step_up_complete")
+    )
+    admit_phone = "app.services.cost_admission.admit_operator_phone_password"
+    definitions["admin.phone_password.user"] = LimiterDefinition(
+        "admin.phone_password.user",
+        "user",
+        OPERATOR_PHONE_PASSWORD_LIMIT,
+        OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        tuple(
+            ref(admit_phone, (*chain, admit_phone), "handler", phone_node) for chain in phone_chains
+        ),
+    )
+    phone_kdf = (
+        "app.services.admin_factors.prove_phone_password",
         "app.services.admin_factors.prove_operator_password",
         "app.security.passwords.verify_password_async",
         "app.services.cost_admission.run_kdf",
@@ -3251,8 +3299,9 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         definitions["kdf.process"],
         enforcement=(
             *definitions["kdf.process"].enforcement,
-            ref(
-                kdf_chain[-1], kdf_chain, "handler", OPERATOR_CEREMONY_NODE.format("enroll-options")
+            *(
+                ref(phone_kdf[-1], (*chain, *phone_kdf), "handler", phone_node)
+                for chain in phone_chains
             ),
         ),
     )
@@ -3285,6 +3334,7 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
             ("admin_passkey_options", ("app.api.admin_auth._step_up_start",)),
             ("admin_passkey_complete", ("app.api.admin_auth._step_up_start",)),
             ("admin_passkey_remove", ()),
+            ("admin_phone_code", ()),
         )
     )
     definitions["admin.step_up.user"] = LimiterDefinition(

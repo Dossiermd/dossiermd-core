@@ -70,6 +70,19 @@ class RecoveryResultIntegrationTest {
         compose.onNodeWithText("Show me later").assertDoesNotExist()
     }
 
+    @Test fun onlySomeoneWithTheirOwnServerReadsAboutBackupsAndNewServers() {
+        val before = ApiEnvironment.current
+        try {
+            for ((env, shown) in listOf(ApiEnv.PROD_EU to false, ApiEnv.CUSTOM to true)) {
+                if (env == ApiEnv.CUSTOM) ApiEnvironment.setCustom("https://health.example.org/api/") else ApiEnvironment.set(env)
+                Assert.assertEquals(shown, recoveryPhraseIntro(24).contains("from a backup or onto a new server"))
+                Assert.assertTrue(recoveryPhraseIntro(24).contains("you need this phrase to reset it and keep your records."))
+            }
+        } finally {
+            ApiEnvironment.set(before)
+        }
+    }
+
     @Test fun reissueLightWaitsForResultThenAcknowledgesOnce() = reissue(ThemeMode.LIGHT,false,"recovery-result-light")
     @Test fun reissueDarkWaitsForResultThenAcknowledgesOnce() = reissue(ThemeMode.DARK,false,"recovery-result-dark")
     @Test fun reissueEnlargedKeepsEveryWordAndFooterReachable() = reissue(ThemeMode.DARK,true,"recovery-result-large")

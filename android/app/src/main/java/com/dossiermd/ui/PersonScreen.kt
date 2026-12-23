@@ -2259,14 +2259,14 @@ fun measuredMillis(iso: String): Long = runCatching {
         .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
 }.getOrDefault(0L)
 
-// UTC day bounds — the same convention as the naive "YYYY-MM-DDT00:00:00" fetch bounds the
+// UTC day bounds by default — the same convention as the naive "YYYY-MM-DDT00:00:00" fetch bounds the
 // Measurements screen sends, so a chart domain and the fetch agree on where a day starts.
-internal fun dateStartMillis(d: String): Long = runCatching {
-    java.time.LocalDate.parse(d).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+internal fun dateStartMillis(d: String, zone: java.time.ZoneId = java.time.ZoneOffset.UTC): Long = runCatching {
+    java.time.LocalDate.parse(d).atStartOfDay(zone).toInstant().toEpochMilli()
 }.getOrDefault(0L)
 
-internal fun dateEndMillis(d: String): Long = runCatching {
-    java.time.LocalDate.parse(d).plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC)
+internal fun dateEndMillis(d: String, zone: java.time.ZoneId = java.time.ZoneOffset.UTC): Long = runCatching {
+    java.time.LocalDate.parse(d).plusDays(1).atStartOfDay(zone)
         .toInstant().toEpochMilli() - 1
 }.getOrDefault(0L)
 
@@ -2406,6 +2406,9 @@ fun MeasurementChart(
     measurementDates: Boolean = false,
     // TWIN: web MeasurementChart / iOS UI/MeasurementChart.swift. Axis ticks stay on ChartAxis.
     formatValue: ((Double) -> String)? = null,
+    // Every point is a whole day (a lab result's collection date), placed at [civilNoonIso]: labels
+    // name the day with no clock time, and a custom range is the account's days. TWIN: web, iOS.
+    dateOnly: Boolean = false,
 ) {
     var sel by remember { mutableStateOf(TimeRangeSel(preset = if (showControls) "14d" else "all")) }
     val hardWindow = measurementWindow ?: if (measurementDates) editableMeasurementWindow(range ?: sel) else null
@@ -2462,6 +2465,7 @@ fun MeasurementChart(
     val sparse = appliesSparseDomain(sorted.size, domain)
     val window = chartWindow(
         dataMin, dataMax, sorted.size, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), hardWindow,
+        if (dateOnly) displayZone(formatContext) else java.time.ZoneOffset.UTC,
     )
     val winMin = window.min
     val winMax = window.max
@@ -2598,6 +2602,8 @@ fun MeasurementChart(
         val v2 = p.value2
         return if (paired && v2 != null) "${format(p.value)}/${format(v2)}" else format(p.value)
     }
+    fun pointWhen(p: MeasurementOut): String = measuredMillis(p.measured_at)
+        .let { if (dateOnly) fmtDay(it, formatContext) else fmtInstant(it, formatContext) }
     val chartDesc = withPointRangesSpoken(if (memberPoints.isEmpty()) {
         "Chart with no readings"
     } else {
@@ -3116,7 +3122,7 @@ fun MeasurementChart(
     // value, even when a focused axis clamps its highlight to the edge.
     selected?.let { pts.getOrNull(it) }?.let { p ->
         Text(
-            "${reading(p)}$unit · ${fmtInstant(measuredMillis(p.measured_at))}",
+            "${reading(p)}$unit · ${pointWhen(p)}",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
         )
@@ -3176,7 +3182,7 @@ fun MeasurementChart(
             } else {
                 "Latest ${grainAdjective(grain)} mean"
             }
-            MutedText("$latestLabel ${reading(last)}$unit · ${fmtInstant(measuredMillis(last.measured_at))}")
+            MutedText("$latestLabel ${reading(last)}$unit · ${pointWhen(last)}")
         }
         bandCaptions(refLabel, band, band2, paired, unit, formatValue).forEach { MutedText(it) }
         target?.let { MutedText("Target ${(formatValue ?: ::fmtReadingValue)(it)}$unit") }
@@ -3208,6 +3214,8 @@ internal fun chartWindow(
     domain: ChartDomain?,
     lastNoteMs: Long? = null,
     measurementWindow: MeasurementWindow? = null,
+    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
+    dayZone: java.time.ZoneId = java.time.ZoneOffset.UTC,
 ): ChartWindow {
     if (zoom != null) return ChartWindow(zoom.first, zoom.second)
     fun reach(edge: Long) = if (lastNoteMs != null && lastNoteMs > edge) lastNoteMs else edge
@@ -3236,8 +3244,8 @@ internal fun chartWindow(
         return ChartWindow(maxOf(start, firstMs), hi, labelMax = minOf(hi, end - 1))
     }
     if (sel.preset == "custom" && !sel.start.isNullOrBlank() && !sel.end.isNullOrBlank()) {
-        val s = dateStartMillis(sel.start)
-        val e = dateEndMillis(sel.end)
+        val s = dateStartMillis(sel.start, dayZone)
+        val e = dateEndMillis(sel.end, dayZone)
         return ChartWindow(minOf(s, e), reach(maxOf(s, e)))
     }
     if (sel.preset != "all") {
@@ -3246,7 +3254,9 @@ internal fun chartWindow(
         // empty stretch of axis — unless a chart note sits after the newest reading. Twin of web
         // MeasurementChart.
         val days = CHART_PRESETS.firstOrNull { it.first == sel.preset }?.second ?: 14L
-        return ChartWindow(maxOf(lastMs - days * CHART_DAY, firstMs), reach(lastMs))
+        // Calendar days in [dayZone], so a clock change never cuts off a whole-day point at the edge.
+        val start = java.time.Instant.ofEpochMilli(lastMs).atZone(dayZone).minusDays(days).toInstant().toEpochMilli()
+        return ChartWindow(maxOf(start, firstMs), reach(lastMs))
     }
     return ChartWindow(firstMs, reach(lastMs))
 }

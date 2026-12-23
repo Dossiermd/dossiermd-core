@@ -131,7 +131,8 @@ export type StepUpPurpose =
   | "patient_erase"
   | "own_password"
   | "own_passkey_add"
-  | "own_passkey_remove";
+  | "own_passkey_remove"
+  | "own_phone_add";
 /** The server's fixed refusal for a missing, wrong, spent or expired step-up receipt. It is
  * never a session rejection: the session stays and a NEW assertion is required. */
 export const STEP_UP_REQUIRED = "operator_step_up_required";
@@ -238,7 +239,10 @@ export const api = {
       body: { challenge_id: challenge.challenge_id, credential, label },
       headers: browserProof(),
     }),
-  /** Confirmed with a different passkey. Signs out every session, this one included. */
+  /** One pairing code for the operator app. A new one replaces the last. */
+  phoneCode: (receipt: string) =>
+    request<Schemas["AdminPhoneCodeOut"]>("/admin/auth/phone/code", { method: "POST", headers: stepUp(receipt) }),
+  /** A passkey or a phone. Confirmed with a passkey that stays. Signs out every session, this one included. */
   removePasskey: (id: string, receipt: string) =>
     request<void>(`/admin/auth/passkeys/${id}`, { method: "DELETE", headers: stepUp(receipt) }),
 

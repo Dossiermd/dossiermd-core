@@ -30,9 +30,9 @@ export const EMERGENCY_RELEASED_NOTE = "This copy was released to you on {date} 
 export const SERVER_KEY_PROMPT = {
   title: "Verify server security keys",
   first_use:
-    "DossierMD hasn't confirmed the security keys of {origin} on this device yet. Check them before it sends your encrypted vault keys.",
+    "This device hasn't checked {origin} yet. Before it sends your encryption keys, make sure this really is your server.",
   recovery_key_added:
-    "{origin} has added a recovery key since you last confirmed its security keys on this device. Check them again before it sends your encrypted vault keys.",
+    "{origin} now also has a recovery key. Before this device sends your encryption keys again, make sure this really is your server.",
 } as const;
 
 export type ServerKeyPromptReason = "first_use" | "recovery_key_added";

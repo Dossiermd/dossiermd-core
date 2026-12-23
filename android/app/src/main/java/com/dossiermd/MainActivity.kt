@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -23,7 +24,10 @@ import com.dossiermd.ui.MainViewModel
 import com.dossiermd.ui.setSecure
 import com.dossiermd.ui.DebugRouteEntry
 import com.dossiermd.ui.PendingNav
+import com.dossiermd.ui.PendingReset
+import com.dossiermd.ui.ResetLink
 import com.dossiermd.ui.pendingNavDestination
+import com.dossiermd.ui.resetLinkFromUrl
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -53,8 +57,12 @@ class MainActivity : FragmentActivity() {
             setRecentsScreenshotEnabled(false)
         }
         applySecureScreen()
+        // A saved instance means this intent was handled before.
+        if (savedInstanceState == null) takeResetLink(intent)
         handleIntent(intent)
         setContent {
+            // The reset screen takes a password and a recovery phrase: no screenshots while it shows.
+            LaunchedEffect(PendingReset.link) { applySecureScreen() }
             // Same activity owner and key as AppRoot: no second session or recovery loop.
             val vm: MainViewModel = viewModel(factory = viewModelFactory {
                 initializer { MainViewModel(this[APPLICATION_KEY] as Application) }
@@ -83,13 +91,29 @@ class MainActivity : FragmentActivity() {
      *  The predicate now follows the app lock when the user has expressed no preference; see
      *  [TokenStore.secureScreenEnabled]. */
     private fun applySecureScreen() {
-        window.setSecure(runBlocking { TokenStore(applicationContext).secureScreenEnabled() })
+        window.setSecure(PendingReset.link != null || runBlocking { TokenStore(applicationContext).secureScreenEnabled() })
+    }
+
+    override fun onDestroy() {
+        // Closed for good, not turned: a reset under way must not come back later with its phrase
+        // on screen, however long a background service keeps the process alive.
+        if (isFinishing && PendingReset.link?.started == true) PendingReset.close()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        takeResetLink(intent)
         handleIntent(intent)
+    }
+
+    /** A tapped password-reset link (the manifest's verified link). The token is a credential: it
+     *  is taken once, removed from the intent the system keeps, and never read back from recents. */
+    private fun takeResetLink(intent: Intent?) {
+        val link = resetLinkFromIntent(intent) ?: return
+        setIntent(Intent(intent).setData(null))
+        PendingReset.open(link)
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -136,3 +160,9 @@ class MainActivity : FragmentActivity() {
 
 internal fun navRouteFromIntent(intent: Intent?): String? =
     pendingNavDestination(intent?.getStringExtra(MainActivity.EXTRA_NAV_ROUTE))
+
+internal fun resetLinkFromIntent(intent: Intent?): ResetLink? {
+    if (intent?.action != Intent.ACTION_VIEW) return null
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    return resetLinkFromUrl(intent.dataString)
+}

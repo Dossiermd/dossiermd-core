@@ -113,7 +113,7 @@ final class OfflineQueue {
         // persisted before the field existed are read back as POST (the decoder below). Twin of
         // Android `PendingWrite.method`.
         var method: String = "POST"
-        // How many drains this entry got a 5xx while DossierMD accepted another write — a server
+        // How many drains this entry failed in while DossierMD answered another request — an
         // error its own body causes, not an outage ([recordServerFailure]). Reset by a retry. An
         // entry persisted before the field existed reads back as 0 (the decoder below). Twin of
         // Android `PendingWrite.serverFailures`.
@@ -440,7 +440,7 @@ final class OfflineQueue {
         }
     }
 
-    /// Count one 5xx this entry got in a drain where DossierMD then accepted another write — so the
+    /// Count one failure this entry got in a drain where DossierMD then answered another request — so the
     /// server was up, and failing THIS body. At [limit] the entry is parked for review with that
     /// [status], through [PendingWrite.failureStatus] like a refusal: kept, shown, retryable, and no
     /// longer sent. Until then it stays in the drain. Returns true when this strike parked it; an

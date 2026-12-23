@@ -68,7 +68,7 @@ class LabDisplayRegressionTest {
             .on("$base/lab-catalog", gson.toJson(LabCatalog()))
             .onMethod("$base/documents/doc/extract", "POST", """{"member_id":"mem-1","text_preview":"","candidates":[]}""")
             .onMethod("$base/documents/doc/lab-extract", "POST", gson.toJson(DocumentLabExtract(
-                member_id = "mem-1", candidates = listOf(candidate))))
+                member_id = "mem-1", collected_on = "2026-10-15", candidates = listOf(candidate))))
             .onMethod("$base/lab-panels", "POST", gson.toJson(LabPanelOut("saved", "mem-1", panel_type = "custom", panel_name = "Panel", collected_on = "2026-10-15")), 201)
         api = fake
         val repo = fake.repository()
@@ -86,6 +86,6 @@ class LabDisplayRegressionTest {
         assertEquals(6.24, saved.value!!, 0.0)
         assertEquals(4.05, saved.ref_low!!, 0.0)
         assertEquals(6.15, saved.ref_high!!, 0.0)
-        assertEquals(6.24, candidate.value, 0.0)
+        assertEquals(6.24, candidate.value!!, 0.0)
     }
 }

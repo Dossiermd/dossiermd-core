@@ -60,6 +60,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"android/",
         r"scripts/",
         r"(web|viewer|shared)/src/",
+        r"admin/src/(components/\w+\.tsx|lib/\w+\.ts|pages/)",
         r"shared/dossiermd-unlock\.html$",
         _IOS_APP,
         r"tests/(fixtures/|test_patient_formatting_gate\.py$)",
@@ -177,7 +178,7 @@ def decide(changed: list[str] | None, env: dict[str, str]) -> dict[str, str]:
     # An extension tree (scripts/load_extension_env.py) adds its own directory and the private
     # paths it names; its lock is a dependency input.
     if extension := env.get("DM_EXTENSION_DIR"):
-        lanes["android"] += (rf"{extension}/openapi\.json$",)
+        lanes["android"] += (rf"{extension}/(openapi\.json$|operator/)",)
         lanes["backend"] += (rf"{extension}/",)
         lanes["sharing"] += (rf"{extension}/backend/",)
         locks += (rf"{extension}/backend/requirements-extension\.(in|txt)$",)

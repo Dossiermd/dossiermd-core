@@ -694,7 +694,9 @@ async def file_item(
                     member_id=member.id,
                     files=[upload],
                     document_type=doc_type,
-                    document_date=day,
+                    # The email's own day. When an attachment was sent says nothing about when it
+                    # was written: its date is read from its text, or stays unknown.
+                    document_date=day if source == "email" else None,
                     exclude_from_processing=private,
                     principal=principal,
                     scan_status=scan_status,

@@ -5,13 +5,13 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -27,8 +27,6 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.currentState
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -51,6 +49,10 @@ import com.dossiermd.MainActivity
 import com.dossiermd.ui.WATER_VISUAL_REFERENCE_ML
 import com.dossiermd.ui.displayZone
 import com.dossiermd.ui.fmtTime
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * DossierMD's home-screen widgets.
@@ -138,7 +140,7 @@ internal suspend fun mode(context: Context, id: GlanceId): WidgetMode = runCatch
     )
 }.getOrDefault(WidgetMode.LOCKED) // fail closed: reveal nothing if we can't tell
 
-/** Cached content and appearance, resolved in `provideGlance`; privacy is observed in composition.
+/** Everything one render shows, privacy mode included; see [provideLive].
  *  [fresh] is read against the clock at render time: which of [snap]'s day figures are still today's ([widgetFreshness]).
  *  [headNote] is what the head vital's figure says instead of standing as current, or null
  *  ([staleReadingNote]). */
@@ -158,12 +160,12 @@ private suspend fun ctx(context: Context, id: GlanceId): Ctx {
     val formatContext = runCatching { (context.applicationContext as? DossierMDApp)?.repository?.applyStoredDisplayPrefs() }.getOrNull()
         ?: com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.AccountFormatPreferences(), com.dossiermd.ui.deviceDisplayRuntime())
     val zone = displayZone(formatContext)
+    // Before the snapshot: a sign-out between the two reads must not show locked figures unlocked.
+    val mode = mode(context, id)
     val snap = snapshot(context)
     val now = System.currentTimeMillis()
-    val policy = mode(context, id)
-    updateAppWidgetState(context, id) { it[WIDGET_MODE_KEY] = policy.name }
     return Ctx(
-        policy,
+        mode,
         snap,
         resolveWidgetTheming(context),
         widgetFreshness(snap, now, zone),
@@ -171,15 +173,26 @@ private suspend fun ctx(context: Context, id: GlanceId): Ctx {
     )
 }
 
-// Glance update() keeps a live composition. Its observed state, rather than captured Ctx,
-// must drive the privacy branch on Instant background, the deadline worker, and unlock.
-internal val WIDGET_MODE_KEY = stringPreferencesKey("privacy_mode")
+/** Moves on every [updateAllWidgets]; a live composition resolves its [Ctx] again when it does. */
+internal val widgetRevision = MutableStateFlow(0)
 
-internal fun observedWidgetMode(state: Preferences): WidgetMode =
-    state[WIDGET_MODE_KEY]?.let { runCatching { WidgetMode.valueOf(it) }.getOrNull() } ?: WidgetMode.LOCKED
-
-@Composable
-private fun observedCtx(base: Ctx): Ctx = base.copy(mode = observedWidgetMode(currentState<Preferences>()))
+/**
+ * What a widget shows, kept current while its Glance session lives.
+ *
+ * A session runs `provideGlance` once and then stays up for most of a minute, and `update()` on it
+ * only recomposes. A [Ctx] captured there kept showing the old readings after a refresh or a tap.
+ * The privacy mode and the figures are resolved together, so no frame pairs one person's figures
+ * with the next one's mode.
+ */
+private suspend fun GlanceAppWidget.provideLive(context: Context, id: GlanceId, content: @Composable (Ctx) -> Unit): Nothing =
+    coroutineScope {
+        // Resolved once per change here, not in the content: Glance composes that once per size.
+        val live = widgetRevision.map { ctx(context, id) }.stateIn(this)
+        provideContent {
+            val c by live.collectAsState()
+            GlanceTheme(colors = c.theming.colors) { content(c) }
+        }
+    }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Widgets
@@ -189,20 +202,16 @@ private fun observedCtx(base: Ctx): Ctx = base.copy(mode = observedWidgetMode(cu
 class CalendarWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL, WIDE, LARGE))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) {
-                AgendaWidgetBody(
-                    c = c,
-                    title = "Calendar",
-                    items = c.snap.events,
-                    total = c.snap.eventsTotal,
-                    empty = "Nothing scheduled.",
-                    redacted = redactedCount(c.snap.eventsTotal, "appointment", "appointments", "coming up"),
-                    dayPlan = true,
-                )
-            }
+        provideLive(context, id) { c ->
+            AgendaWidgetBody(
+                c = c,
+                title = "Calendar",
+                items = c.snap.events,
+                total = c.snap.eventsTotal,
+                empty = "Nothing scheduled.",
+                redacted = redactedCount(c.snap.eventsTotal, "appointment", "appointments", "coming up"),
+                dayPlan = true,
+            )
         }
     }
 }
@@ -211,20 +220,16 @@ class CalendarWidget : GlanceAppWidget() {
 class RemindersWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL, WIDE, LARGE))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) {
-                AgendaWidgetBody(
-                    c = c,
-                    title = "Reminders",
-                    items = c.snap.reminders,
-                    total = c.snap.remindersTotal,
-                    empty = "No reminders due.",
-                    redacted = redactedCount(c.snap.remindersTotal, "reminder", "reminders", "due"),
-                    dayPlan = false,
-                )
-            }
+        provideLive(context, id) { c ->
+            AgendaWidgetBody(
+                c = c,
+                title = "Reminders",
+                items = c.snap.reminders,
+                total = c.snap.remindersTotal,
+                empty = "No reminders due.",
+                redacted = redactedCount(c.snap.remindersTotal, "reminder", "reminders", "due"),
+                dayPlan = false,
+            )
         }
     }
 }
@@ -233,11 +238,7 @@ class RemindersWidget : GlanceAppWidget() {
 class MeasurementsWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL, WIDE, LARGE))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) { VitalsBody(c) }
-        }
+        provideLive(context, id) { c -> VitalsBody(c) }
     }
 }
 
@@ -250,11 +251,7 @@ class MeasurementsWidget : GlanceAppWidget() {
 class ReadinessWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) { ReadinessBody(c) }
-        }
+        provideLive(context, id) { c -> ReadinessBody(c) }
     }
 }
 
@@ -262,11 +259,7 @@ class ReadinessWidget : GlanceAppWidget() {
 class WaterWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) { WaterBody(c) }
-        }
+        provideLive(context, id) { c -> WaterBody(c) }
     }
 }
 
@@ -274,11 +267,7 @@ class WaterWidget : GlanceAppWidget() {
 class MedsWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) { MedsBody(c) }
-        }
+        provideLive(context, id) { c -> MedsBody(c) }
     }
 }
 
@@ -286,11 +275,7 @@ class MedsWidget : GlanceAppWidget() {
 class QuickLogWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE))
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val base = ctx(context, id)
-        provideContent {
-            val c = observedCtx(base)
-            GlanceTheme(colors = c.theming.colors) { QuickLogBody(c) }
-        }
+        provideLive(context, id) { c -> QuickLogBody(c) }
     }
 }
 

@@ -158,7 +158,7 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
   contract dropped), [scripts/check_android_routes.py](gh:scripts/check_android_routes.py) (no
   endpoint the contract lacks), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug
-  assembleRelease` (the phone and watch apps, the release ones shrunk by R8; their R8 mapping
+  assembleRelease` (the phone, watch and operator apps, the release ones shrunk by R8; their R8 mapping
   files are kept as an artifact), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
@@ -194,7 +194,12 @@ both called from `ci.yml`, on macOS runners.
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
     the job, and so does a listed test that passes. After a crash or a timeout Xcode can drop test
     classes it had queued, so the job compares the results with the tests in the bundle and runs
-    those once more. A test that still has no result is named and fails the job.
+    those once more. A test that still has no result is named and fails the job. The simulator can
+    also stall for minutes, so a test stopped only by its time limit runs once more too. If it then
+    passes, the summary names it as "timed out once, passed on re-run" and it does not fail the job.
+    When more than two tests hit the limit, none of them is run again, because that points to a
+    hang. A test that is named twice needs a look at whether the app itself hangs: the `samples`
+    folder in the run's artifact shows what its main thread was doing, about once a minute.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
     **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a

@@ -23,7 +23,7 @@ private const val LARGE_WORKOUT_BODY_CHARS = 32 * 1024
  *
  * [send] answers with the status of DossierMD's OWN answer, and throws an [IOException] when the
  * answer means DossierMD could not be reached (`replayUnreachable`: a 5xx, an appliance's non-JSON
- * 401/403, or a non-JSON 2xx — status class alone cannot tell a hotel portal's HTML 403, or the 200
+ * 4xx, or a non-JSON 2xx — status class alone cannot tell a hotel portal's HTML 403, or the 200
  * sign-in page OkHttp followed its redirect to, from DossierMD answering). Only a 4xx from
  * DossierMD itself is a [WorkoutRejected], and only DossierMD's 2xx removes the capture.
  */

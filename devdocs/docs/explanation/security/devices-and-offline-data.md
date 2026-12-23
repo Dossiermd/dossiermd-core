@@ -216,7 +216,9 @@ the queue replays. A workout being typed in and, on Android, a recorded route th
 are kept and given back in the same way; on iPhone the draft keeps its own file, readable only
 while the phone is unlocked, rather than being sealed with the vault key. If someone else signs in, it is all wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
-whoever signs in next.
+whoever signs in next. A sign-in that took the held data back but never opened the app holds it again
+when the person gives up, with **Cancel** or with **Sign out** on the screen that says the app can't
+connect ([`abandonSignIn`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#abandonSignIn)).
 
 A password, two-factor or Secret Key change whose answer was lost is not a refusal. Until the app
 has learned what became of the change, a refused refresh deletes nothing
@@ -267,8 +269,10 @@ receipt is kept for a year, because a queue can sit through a long trip or a hos
 ([`QUEUE_RETENTION_DAYS`](gh:app/services/idempotency.py#QUEUE_RETENTION_DAYS)).
 
 A refused entry is never deleted automatically. It becomes an encrypted "Needs review" item with
-Retry and a confirmed Discard, because the queue may be the only copy. An entry that meets a 5xx
-in three replays while DossierMD accepts other entries is parked the same way
+Retry and a confirmed Discard, because the queue may be the only copy. An entry that fails
+in three replays with a 5xx, or with a proxy's or firewall's own 4xx page, is parked the same way.
+A failure counts only while DossierMD itself answers another entry or a read of the account
+(a 503, which means "try later", counts only when it answers another entry)
 ([`ReplayWorker.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/ReplayWorker.kt)).
 Offline edits and deletes are not supported. Apart from the journal, whose save replaces the
 whole day, only new entries are queued. A journal save names the version of the day it was written

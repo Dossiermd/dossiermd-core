@@ -8,7 +8,7 @@ import { FormError } from "@/components/ui/form-error";
 import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import {
   newPasswordLengthError,
   recoverFamilyBundleFromPhrase,
@@ -20,6 +20,7 @@ import {
 import { RECOVERY_ESCROW_COPY, recoveryEscrowOffered, recoveryEscrowRefusal } from "@/lib/recoveryEscrow";
 import { RecoveryStartUnconfirmed, RecoveryStorageUnavailable, startRecoveryEscrow } from "@/lib/recoveryEscrowDevice";
 import { useAuthRetry } from "@/lib/useAuthRetry";
+import { outcomeUnknown } from "@/lib/writeOutcome";
 
 export const RESET_PHRASE_HINT = "The 24 words you saved when this family's records were set up, separated by spaces.";
 export const RESET_SOLE_HOLDER_NOTE =
@@ -43,20 +44,26 @@ export const RESET_PHRASE_SENT_NOTE =
 export const RESET_NO_PHRASE_BODY =
   "Without the phrase, the only way back into records that nobody else can open is the 72-hour recovery. Nothing has been changed: your current password and your records are as they were.";
 
+/** A lost answer to a reset by link: it is only staged, so the new password does not work yet. */
+export const RESET_OUTCOME_UNKNOWN =
+  "We couldn't confirm the reset. It may already be waiting: check your email for the date it takes effect. Until then your current password works. If no email arrives, request a new link.";
+/** A lost answer to the first step, which changes nothing. */
+export const RESET_NO_ANSWER = "DossierMD didn't answer. Nothing was changed. Try again.";
+
 const PHRASE_CLASS =
   "flex w-full rounded-xl border border-input bg-card px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-function refusalMessage(err: unknown): string {
+function refusalMessage(err: unknown, unknown = RESET_NO_ANSWER): string {
   if (err instanceof ApiError) {
     const detail = err.detail as { code?: unknown; message?: unknown } | undefined;
     // The server's own sentence for its typed refusals (reset_unavailable, recovery_key_required,
     // possession_proof_invalid, stale_credential_version); a status-0 error was built here.
     if (typeof detail?.message === "string" && detail.message) return detail.message;
     if (err.status === 0) return err.message;
-  } else if (err instanceof Error && !("status" in err) && err.name !== "NetworkError") {
+  } else if (err instanceof Error && !("status" in err) && !(err instanceof NetworkError)) {
     return err.message;
   }
-  return passwordResetError(err);
+  return outcomeUnknown(err) ? unknown : passwordResetError(err);
 }
 
 /**
@@ -214,10 +221,11 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
 
   const finishFailed = (err: unknown) => {
     if (retry.record("finish", err)) return;
+    const message = refusalMessage(err, byPhrase ? passwordResetError(err, true) : RESET_OUTCOME_UNKNOWN);
     const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
     // A reset that can no longer finish goes back to the first step with the reason.
-    if (code === "stale_credential_version" || code === "reset_unavailable") restart(refusalMessage(err));
-    else setError(refusalMessage(err));
+    if (code === "stale_credential_version" || code === "reset_unavailable") restart(message);
+    else setError(message);
   };
 
   const finish = async (e: React.FormEvent) => {

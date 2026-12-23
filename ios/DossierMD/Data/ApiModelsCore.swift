@@ -1485,6 +1485,7 @@ struct MemberPublicKeyOut: Codable, Hashable {
     var has_family_key: Bool? = nil
     var pub_user_kem: String? = nil
     var pub_user_sign: String? = nil
+    var reset_on: String? = nil
 }
 
 /// One member's sealed copy of the new keys; `sealed_to` is the SHA-256 of their public key.

@@ -112,7 +112,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
     enabled: canManage && isOpaqueSession(userId),
     retry: false,
   });
-  const awaitingKey = new Set((memberKeys.data ?? []).filter((k) => !!k.pub_user_kem && !k.has_family_key).map((k) => k.user_id));
+  const awaitingKey = new Map((memberKeys.data ?? []).filter((k) => !!k.pub_user_kem && !k.has_family_key).map((k) => [k.user_id, k.reset_on]));
 
   const cancelInvite = useMutation({
     mutationFn: (v: { familyId: string; owner: string; id: string }) => api.cancelInvitation(v.familyId, v.id),
@@ -180,6 +180,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
                 canManage={canManageMembership(role, m.role)}
                 canGrantOwner={isOwner}
                 canShareKey={canManage && !m.is_self && awaitingKey.has(m.user_id)}
+                resetOn={awaitingKey.get(m.user_id)}
               />
             ))}
           </DividedList>
@@ -329,6 +330,7 @@ function MembershipRow({
   canManage,
   canGrantOwner,
   canShareKey,
+  resetOn,
 }: {
   familyId: string;
   owner: string;
@@ -338,6 +340,7 @@ function MembershipRow({
   canGrantOwner: boolean;
   /** This login waits for the family's key and the caller may share it. */
   canShareKey: boolean;
+  resetOn?: string | null;
 }) {
   const qc = useQueryClient();
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -450,6 +453,7 @@ function MembershipRow({
           <ShareFamilyKeyDialog
             familyId={familyId}
             member={m}
+            resetOn={resetOn}
             open={sharingKey}
             onOpenChange={setSharingKey}
             onShared={() => void qc.invalidateQueries({ queryKey: ["member-keys", familyId] })}

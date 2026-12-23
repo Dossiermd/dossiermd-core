@@ -4246,6 +4246,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(copy["report_flag_not_marked"].asString, REPORT_FLAG_NOT_MARKED)
         assertEquals(copy["range_unread_note"].asString, RANGE_UNREAD_NOTE)
         assertEquals(copy["lab_dialog_intro"].asString, LAB_DIALOG_INTRO)
+        assertEquals(copy["collection_date_needed"].asString, com.dossiermd.ui.COLLECTION_DATE_NEEDED)
         assertEquals(copy["lab_disclaimer"].asString, LAB_DISCLAIMER)
         assertEquals(fixture["report_flag_options"].asJsonArray.map { it.asString }, REPORT_FLAG_OPTIONS)
         // The options read as the FLAG_LABEL twin, after a leading "Not marked".
@@ -4413,6 +4414,37 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )))
         assertEquals(1.0 to 6.0, shared.ranges.band)
         assertTrue(shared.pointRanges.isEmpty())
+    }
+
+    // TWIN: iOS testALabTrendPointIsItsOwnCollectionDayInEveryZone ↔ web LabResultsCard.test.tsx.
+    @Test
+    fun a_lab_trend_point_is_its_own_collection_day_in_every_zone() {
+        val previous = DateFormatPrefs.timeZone
+        try {
+            for ((zone, noon) in listOf("America/New_York" to "2026-09-19T16:00:00Z", "Pacific/Auckland" to "2026-09-19T00:00:00Z")) {
+                DateFormatPrefs.timeZone = zone
+                val chart = labTrendChart("custom", "m", labTrendSeries("custom", listOf(
+                    trendPoint("a", 2.0, "mg/L", null, null, date = "2026-09-19"))))
+                val at = com.dossiermd.ui.measuredMillis(chart.points.single().measured_at)
+                assertEquals(java.time.Instant.parse(noon).toEpochMilli(), at)
+                assertEquals(com.dossiermd.ui.fmtDate("2026-09-19"), com.dossiermd.ui.fmtDay(at))
+                // A custom range of that one day holds the point, whatever the offset.
+                val day = com.dossiermd.ui.chartWindow(at, at, 1, com.dossiermd.ui.TimeRangeSel("custom", "2026-09-19", "2026-09-19"),
+                    null, null, dayZone = java.time.ZoneId.of(zone))
+                assertTrue(at in day.min..day.max)
+                assertEquals(com.dossiermd.ui.fmtDay(day.min), com.dossiermd.ui.fmtDay(day.max))
+            }
+            // Fourteen days back across the autumn clock change is still inside 14D.
+            DateFormatPrefs.timeZone = "America/New_York"
+            val first = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-10-25"))
+            val last = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-11-08"))
+            val preset = com.dossiermd.ui.chartWindow(first, last, 9, com.dossiermd.ui.TimeRangeSel("14d"),
+                null, null, dayZone = java.time.ZoneId.of("America/New_York"))
+            assertEquals(first, preset.min)
+            assertEquals(last, preset.max)
+        } finally {
+            DateFormatPrefs.timeZone = previous
+        }
     }
 
     @Test
@@ -7846,12 +7878,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     // password, name and country, so nothing explained the disabled button.
 
     /** The statements the forms show under the default policy — `current_account_policy()` in
-     *  `app/services/account_acceptance.py` with the default settings (age 18, controller
-     *  "the operator of this server"). Change these with that wording. */
+     *  `app/services/account_acceptance.py` with the default settings (age 18). The
+     *  article leaves out the controller's name, which each service sets. Change these with that wording. */
     private val accountPolicyStatements = listOf(
         "I confirm that I am 18 or older.",
         "I agree to the Terms of Service and acknowledge the Privacy Policy.",
-        "I explicitly consent to the operator of this server storing and processing my health data to provide the " +
+        "I explicitly consent to … storing and processing my health data to provide the " +
             "record-keeping features I choose to use.",
     )
 
@@ -9336,5 +9368,24 @@ class FileScanTwinTest {
         assertEquals("Left out 1 impossible date.", text(1, 0))
         assertEquals("Left out 1 relationship that contradicts the family tree.", text(0, 1))
         assertEquals("Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3))
+        fun changed(vararg counts: Pair<String, Int>) = com.dossiermd.ui.importLeftOut(mapOf(*counts))
+        assertEquals(
+            "1 medication or supplement schedule had an unknown time zone. Check its reminder times.",
+            changed("schedule_zones_dropped" to 1),
+        )
+        assertEquals(
+            "1 medication or supplement schedule couldn't be read. Set its times and reminders again.",
+            changed("schedules_unreadable" to 1),
+        )
+        assertEquals(
+            "Left out 1 impossible date. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+            changed("life_dates_skipped" to 1, "duplicate_reminders_off" to 1),
+        )
+        assertEquals(
+            "2 medication or supplement schedules had an unknown time zone. Check their reminder times. " +
+                "2 medication or supplement schedules couldn't be read. Set their times and reminders again. " +
+                "Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
+            changed("schedule_zones_dropped" to 2, "schedules_unreadable" to 2, "duplicate_reminders_off" to 2),
+        )
     }
 }

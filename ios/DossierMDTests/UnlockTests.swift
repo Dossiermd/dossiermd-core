@@ -593,6 +593,28 @@ final class UnlockTests: XCTestCase {
         try await waitUntil(timeout: 30) { !self.vm.unlocking }
     }
 
+    /// The sign-in form can be up while an unlock is still reading its session. A sign-in started there
+    /// ends the unlock first: both used to decide what the phone holds at the same time.
+    /// TWIN: MainViewModelOfflineUnlockTest.aSignInEndsAnUnlockStillReadingItsSession.
+    @MainActor func testASignInEndsAnUnlockStillReadingItsSession() async throws {
+        _ = try await lockedWithAQueuedEntry()
+        let unlockRead = RecoveryResponseGate()
+        defer { unlockRead.release() }
+        RecoveryURLProtocol.route("/me", .init(gate: unlockRead))
+        vm.unlockWithPin(VMFixture.pin)
+        try await waitUntil(timeout: 30) { unlockRead.isPending }
+        let unlock = try XCTUnwrap(vm.unlockTask)
+        XCTAssertFalse(unlock.isCancelled)
+        vm.signInWithPassword()
+        try await waitUntil { if case .LoggedOut = self.vm.auth { return true } else { return false } }
+
+        vm.loginStubbed()
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/auth/opaque/login/start") == 1 }
+
+        XCTAssertTrue(unlock.isCancelled, "the sign-in ran beside the unlock")
+        vm.cancelSignIn()
+    }
+
     // TWIN: MainViewModelOfflineUnlockTest.storeBecomingUnreadableAfterUnlockKeepsCiphertextKeyAndCredentials.
     @MainActor func testStoreBecomingUnreadableAfterUnlockKeepsCiphertextKeyAndCredentials() async throws {
         let deviceKey = try XCTUnwrap(VaultKey.get())
