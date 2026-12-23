@@ -85,4 +85,14 @@ class SteadyActionsTest {
         compose.onNodeWithText("Save").tapEvenIfDisabled()
         assertEquals(0, taps)
     }
+
+    /** Compose's own scroll would never return here. */
+    @Test(timeout = 60_000) fun aTapOnAHiddenButtonFailsWhileTheClockIsStopped() {
+        above = 3_000
+        render()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        assertThrows(AssertionError::class.java) { compose.onNodeWithText("Save").performClick() }
+        assertEquals(0, taps)
+    }
 }
