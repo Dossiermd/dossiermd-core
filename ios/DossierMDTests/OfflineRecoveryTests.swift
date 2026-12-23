@@ -765,23 +765,23 @@ final class RecoveryURLProtocol: URLProtocol {
 // TWIN: Android ScreenHarness.ControlledResponse. No elapsed delay determines completion order.
 final class RecoveryResponseGate: @unchecked Sendable {
     private let lock = NSLock()
-    private var work: DispatchWorkItem?
+    private var work: [DispatchWorkItem] = []
     private var released = false
     var isPending: Bool {
         lock.lock(); defer { lock.unlock() }
-        return work != nil && !released
+        return !work.isEmpty && !released
     }
     func hold(_ item: DispatchWorkItem) {
         lock.lock()
         if released { lock.unlock(); item.perform(); return }
-        work = item
+        work.append(item)
         lock.unlock()
     }
     func release() {
         lock.lock()
         released = true
-        let item = work; work = nil
+        let items = work; work = []
         lock.unlock()
-        item?.perform()
+        items.forEach { $0.perform() }
     }
 }
