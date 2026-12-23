@@ -574,7 +574,6 @@ async def test_device_list_hides_unproven_historic_ip_and_is_owner_only(client, 
             ClientIdentity("::ffff:203.0.113.7", "app_platform", True),
             ("203.0.113.7", "app_platform"),
         ),
-        (ClientIdentity("100.101.102.103", "tailnet", True), ("100.101.102.103", "tailnet")),
         (ClientIdentity("203.0.113.7", "direct", False), (None, "unavailable")),
         (ClientIdentity("not-an-ip", "direct", True), (None, "unavailable")),
         (ClientIdentity(None, "direct", True), (None, "unavailable")),
@@ -584,7 +583,6 @@ async def test_device_list_hides_unproven_historic_ip_and_is_owner_only(client, 
 async def test_resolve_and_refresh_stamp_both_fields_on_new_and_existing_rows(
     client, sender, identity, expected
 ):
-    """Tailnet is a synthetic service vector, not a live private-ingress claim."""
     reg = await _register(client, "stamp@example.com", DEV_A)
     user_id = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["sub"])
     async with db.SessionLocal() as session:
@@ -679,7 +677,7 @@ def test_device_provenance_schema_is_nullable_optional_and_additive():
     source = schema["properties"]["ip_source"]
     assert source["default"] is None
     assert source["anyOf"] == [
-        {"enum": ["direct", "caddy", "app_platform", "tailnet", "unavailable"], "type": "string"},
+        {"enum": ["direct", "caddy", "app_platform", "unavailable"], "type": "string"},
         {"type": "null"},
     ]
     old = {
@@ -833,7 +831,7 @@ def _raw_device_token(claims, kind, did):
     return jwt.encode(
         claims | {"type": kind, "did": did},
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
 
 

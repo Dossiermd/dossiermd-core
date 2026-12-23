@@ -374,9 +374,7 @@ def _forge(claims: dict, **changes) -> str:
             payload.pop(key, None)
         else:
             payload[key] = value
-    return pyjwt.encode(
-        payload, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    return pyjwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
 
 _DROP = object()

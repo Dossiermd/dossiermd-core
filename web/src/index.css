@@ -40,9 +40,9 @@
     --secondary-foreground: 38 13% 12%;
     --accent: 165 25% 91%;
     --accent-foreground: 174 74% 25%;
-    --destructive: 7 50% 46%;
+    --destructive: 7 50% 43%;
     --destructive-foreground: 0 0% 100%;
-    --success: 104 27% 39%;
+    --success: 104 27% 34%;
     --success-foreground: 0 0% 100%;
     --border: 40 26% 87%;
     /* border-strong — the heavier edge the design uses on inputs, the search bar and modals. */
@@ -54,9 +54,10 @@
 
     /* Editorial extras (used directly via the `text-ink-3`, `bg-sage-tint`, … Tailwind
        colours). ink-2 == muted-foreground; ink-3 is the tertiary label tone.
-       ink-3 and the three accents are all TEXT colours (SectionCard labels, verdict
-       headlines, status lines) at 10.5–13px, so each must clear WCAG AA 4.5:1 on --card,
-       and ink-3 on --muted and --sidebar too (scripts/check-contrast.mjs checks every theme).
+       ink-3 and the editorial accents are all TEXT colours (SectionCard labels, verdict
+       headlines, status lines) at 10.5–13px, so each must clear WCAG AA 4.5:1 on the page,
+       --card, --muted and its own tint, and ink-3 on --sidebar too (scripts/check-contrast.mjs
+       checks every theme). --teal-bright only draws the exercise ring and gauge, so it needs 3:1.
        ink-3 was 57% (2.9:1 — every card label on every page failed) and the accents 43/52/49%
        (3.4–3.8:1). Hierarchy against ink-2 is carried by size, weight and tracking, not by
        fading the text below legibility. The `*-tint` fills are separate tokens and unchanged. */
@@ -66,11 +67,11 @@
     --sage-tint: 92 35% 90%;
     --clay: 16 45% 42%;
     --clay-tint: 23 51% 91%;
-    --ochre: 38 52% 35%;
+    --ochre: 38 52% 33%;
     --ochre-tint: 42 60% 88%;
-    --plum: 306 14% 43%;
+    --plum: 306 14% 42%;
     --plum-tint: 305 24% 91%;
-    --steel: 210 26% 45%;
+    --steel: 210 26% 41%;
     --steel-tint: 208 32% 91%;
   }
 
@@ -97,8 +98,6 @@
     --secondary-foreground: 40 41% 93%;
     --accent: 170 41% 15%;
     --accent-foreground: 169 53% 53%;
-    --destructive: 8 70% 67%;
-    --destructive-foreground: 30 21% 7%;
     --success: 96 31% 66%;
     --success-foreground: 171 66% 8%;
     --border: 30 12% 19%;
@@ -109,17 +108,24 @@
     /* 47% read 3.9:1 on the dark card — same failure as light, opposite direction. Still
        dimmer than ink-2 (64%), so the tertiary step survives. */
     --ink-3: 36 10% 55%;
+    --sage-tint: 103 27% 13%;
+    --clay-tint: 20 38% 14%;
+    --ochre-tint: 42 42% 13%;
+    --plum-tint: 311 15% 14%;
+    --steel-tint: 207 32% 13%;
+  }
+
+  /* The dark theme's status inks. `ink-band` is the near-black panel that stays dark in every
+     theme (PageVerdict, TrainingHero), where the light theme's inks are too dim to read. */
+  .dark, .ink-band {
+    --destructive: 8 70% 67%;
+    --destructive-foreground: 30 21% 7%;
     --teal-bright: 168 62% 61%;
     --sage: 96 31% 66%;
-    --sage-tint: 103 27% 13%;
     --clay: 18 61% 66%;
-    --clay-tint: 20 38% 14%;
     --ochre: 41 64% 64%;
-    --ochre-tint: 42 42% 13%;
     --plum: 309 25% 67%;
-    --plum-tint: 311 15% 14%;
     --steel: 209 34% 66%;
-    --steel-tint: 207 32% 13%;
   }
 
   /* Accent themes — override the primary/accent/ring hue. Teal is the default (no
@@ -324,7 +330,19 @@
     --accent: 165 25% 91%;
     --accent-foreground: 174 74% 25%;
     --ink-3: 39 9% 38%;
-    --success: 104 27% 39%;
+    --success: 104 27% 34%;
+    --destructive: 7 50% 43%;
+    --destructive-foreground: 0 0% 100%;
+    --sage: 104 30% 34%;
+    --sage-tint: 92 35% 90%;
+    --clay: 16 45% 42%;
+    --clay-tint: 23 51% 91%;
+    --ochre: 38 52% 33%;
+    --ochre-tint: 42 60% 88%;
+    --plum: 306 14% 42%;
+    --plum-tint: 305 24% 91%;
+    --steel: 210 26% 41%;
+    --steel-tint: 208 32% 91%;
   }
   body {
     background: #fff;

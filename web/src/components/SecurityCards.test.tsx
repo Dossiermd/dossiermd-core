@@ -867,7 +867,6 @@ describe("DevicesCard provenance", () => {
   it("shows verified source copy and hides historic addresses while retaining sign-out", async () => {
     const rows = [
       { id: "direct", last_ip: "203.0.113.7", ip_source: "direct", current: true },
-      { id: "tailnet", last_ip: "100.101.102.103", ip_source: "tailnet", current: false },
       { id: "unavailable", last_ip: null, ip_source: "unavailable", current: false },
       { id: "historic", last_ip: "172.18.0.9", current: false },
       { id: "future", last_ip: "172.18.0.9", ip_source: "future-source", current: false },
@@ -880,9 +879,9 @@ describe("DevicesCard provenance", () => {
     renderCards(<AuthProvider><DevicesCard /></AuthProvider>);
     await screen.findByText("This device");
     const details = [...document.querySelectorAll("li")].map((node) => node.querySelector("div.text-xs p:last-child")?.textContent);
-    expect(details).toEqual(["IP 203.0.113.7", "Tailnet IP 100.101.102.103", "IP unavailable", "IP unavailable", "IP unavailable"]);
+    expect(details).toEqual(["IP 203.0.113.7", "IP unavailable", "IP unavailable", "IP unavailable"]);
     expect(document.body.textContent).not.toContain("172.18.0.9");
-    expect(screen.getAllByRole("button", { name: /^Sign out (?!everywhere)/ })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: /^Sign out (?!everywhere)/ })).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Sign out everywhere" })).toBeDefined();
   });
 });
