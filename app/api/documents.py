@@ -1218,9 +1218,10 @@ async def download_document(
         )
 
         # After the commit, so the sandbox never decodes under a lock. A photo that cannot be
-        # cleaned is refused, never handed over with its metadata.
+        # cleaned is refused, never handed over with its metadata. A device reads a collection
+        # file by file, so one busy moment waits instead of failing the whole link.
         try:
-            data = await clean_image_for_egress(data, family_id=family_id)
+            data = await clean_image_for_egress(data, family_id=family_id, wait=True)
         except ImageNotCleanable as exc:
             if exc.failure is not None:
                 raise exc.failure from None

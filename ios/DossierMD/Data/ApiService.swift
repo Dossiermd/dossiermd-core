@@ -1829,7 +1829,7 @@ class ApiService: @unchecked Sendable {
     /// The bytes a share link may carry: a photo without its location and camera details.
     func documentContentForSharing(_ familyId: String, _ documentId: String) async throws -> Data {
         try await requestData("GET", "families/\(p(familyId))/documents/\(p(documentId))/content",
-                              query: [("for_sharing", "true")])
+                              query: [("for_sharing", "true")], timeout: OfflinePolicy.longRequestDeadline)
     }
 
     func uploadDocument(

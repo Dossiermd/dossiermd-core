@@ -35,6 +35,10 @@ enum OutwardShares {
         var errorDescription: String? { (underlying as? LocalizedError)?.errorDescription ?? "The sealed copy was not activated." }
     }
 
+    /// What a flow shows for a sealed-share failure: the failure under a `NotActivated`, else the
+    /// error itself. TWIN: Android `OutwardShares.userFacing`.
+    static func userFacing(_ error: Error) -> Error { (error as? NotActivated)?.underlying ?? error }
+
     /// One device-sealed link, shown once. `password` is nil for a link-key-only link.
     struct SealedLink: Equatable {
         let linkId: String

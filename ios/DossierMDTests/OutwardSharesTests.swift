@@ -511,6 +511,18 @@ final class OutwardSharesTests: XCTestCase {
         XCTAssertEqual(file.bytes, Data("cleaned".utf8))
         let read = AuthStubURLProtocol.requests.compactMap(\.url).filter { $0.path.hasSuffix("/content") }
         XCTAssertEqual(read.map(\.query), ["for_sharing=true"])
+        // Cleaning can take longer than an ordinary read may wait for its first byte.
+        XCTAssertEqual(AuthStubURLProtocol.requests.last?.timeoutInterval, OfflinePolicy.longRequestDeadline)
+    }
+
+    @MainActor func testABusyPhotoCleanerSaysWhenToRetry() {
+        let response = HTTPURLResponse(url: URL(string: "https://example.test/")!, statusCode: 503, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json", "Retry-After": "5"])!
+        let busy = authHTTPError(response, Data(#"{"detail":{"code":"parser_busy","message":"Busy."}}"#.utf8), nowEpochSeconds: 100)
+        let retries = AuthRetryState()
+        XCTAssertFalse(retries.record("share", OutwardShares.NotActivated(underlying: busy), now: 100), "the wrapper hides the wait")
+        XCTAssertTrue(retries.record("share", OutwardShares.userFacing(OutwardShares.NotActivated(underlying: busy)), now: 100))
+        XCTAssertEqual((OutwardShares.userFacing(URLError(.timedOut)) as? URLError)?.code, .timedOut)
     }
 
     func testANotActivatedFailureNeverLatches() {

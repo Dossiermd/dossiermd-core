@@ -181,6 +181,23 @@ class OutwardSharesTest {
         )
     }
 
+    @Test
+    fun a_busy_photo_cleaner_says_when_to_retry() = runBlocking {
+        server.enqueue(json(docPrepared(listOf(docA), listOf(blobA))))
+        server.enqueue(json("""{"id":"$docA","member_id":"$mid","filename":"photo.jpg","content_type":"image/jpeg","document_type":"other","scan_status":"clean"}"""))
+        server.enqueue(json("""{"detail":{"code":"parser_busy","message":"Busy."}}""").setResponseCode(503).addHeader("Retry-After", "5"))
+        val failure = runCatching {
+            OutwardShares.shareDocuments(
+                api, fid, OutwardShares.PreparedExpectation.Document(docA),
+                { api.prepareCollectionLink(fid, coll, com.dossiermd.data.SealedDocumentLinkPrepare(7, false)) },
+                password = false, readFile = { OutwardShares.readDocument(api, fid, it) }, origin = origin,
+            )
+        }.exceptionOrNull()!!
+        assertTrue(failure is OutwardShares.NotActivatedException)
+        assertTrue(com.dossiermd.ui.AuthRetryState().record("share", OutwardShares.userFacing(failure)))
+        assertEquals(3, requests().size)
+    }
+
     private val coll = "cccccccc-2222-4333-8444-555555555555"
 
     /** One expected id is a single-document link; more is a collection the dialog showed. */

@@ -203,7 +203,8 @@ cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document))
   rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
-  images over 20 MB or 52 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
+  images over 20 MB or 52 megapixels, images that are over 15 MB once cleaned, and files that
+  cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
   (`image_metadata_unremovable`), and so does a device's download for sharing, so it seals nothing.
   If the runner is busy, all of them answer `503` with `Retry-After`. If it cannot be reached or
