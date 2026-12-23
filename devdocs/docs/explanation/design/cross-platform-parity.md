@@ -214,7 +214,7 @@ reading the same fixtures. For each pull request that touches the iOS app, the
 [iOS gate](gh:.github/workflows/ios.yml) generates the Xcode project and compiles the app for the
 simulator on a macOS runner, and [the iOS test lane](gh:.github/workflows/ios-tests.yml) runs every
 XCTest in `DossierMDTests`, so all three halves of a twin run in CI. The test lane does not block a
-merge until the known failures listed in `ios/known-test-failures.txt` are fixed.
+merge until three full runs in a row show no random failure.
 
 ## Deliberate divergences
 

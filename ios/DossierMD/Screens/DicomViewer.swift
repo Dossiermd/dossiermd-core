@@ -24,7 +24,7 @@ private enum SliceState {
 /// Full-screen, zoomable single-slice DICOM viewer — the iOS mirror of opening one
 /// DICOM in-app (the web app renders it inline via `lib/dicom.ts`). It downloads the
 /// decrypted bytes through the authenticated content endpoint, decodes off the main
-/// thread with [DicomDecoder], and shows a pinch-to-zoom / drag-to-pan image. If decode
+/// thread with [DicomDecoder], and shows it on the shared [ZoomableImage]. If decode
 /// returns nil (a compressed transfer syntax we can't handle), it calls [onUnsupported]
 /// so the caller falls back to the system download path — only then: a fetch that failed
 /// shows "Couldn't load" with Retry instead.
@@ -35,6 +35,7 @@ struct DicomViewer: View {
     let onDismiss: () -> Void
     let onUnsupported: () -> Void
 
+    @StateObject private var zoom = ZoomState()
     @State private var image: UIImage?
     @State private var state: SliceState = .Loading
     @State private var retry = 0
@@ -50,7 +51,7 @@ struct DicomViewer: View {
                 FetchFailed { retry += 1 }
             case .Ready:
                 if let image {
-                    ZoomableImage(bitmap: image, description: doc.displayName)
+                    ZoomableImage(bitmap: image, description: doc.displayName, state: zoom, onDismiss: onDismiss)
                 }
             }
         }
@@ -93,6 +94,7 @@ struct DicomSeriesViewer: View {
     let onDismiss: () -> Void
     let onDownload: (DocumentOut) -> Void
 
+    @StateObject private var zoom = ZoomState()
     @State private var index = 0
     // doc id -> decoded image (a stored-nil entry = decoded-but-unsupported).
     // Missing key = not loaded, or its fetch failed (never cached, so it is read again).
@@ -126,7 +128,7 @@ struct DicomSeriesViewer: View {
                             Loading()
                         case .Ready:
                             if let current, let entry = cache[current.id], let img = entry {
-                                ZoomableImage(bitmap: img, description: current.displayName)
+                                ZoomableImage(bitmap: img, description: current.displayName, state: zoom, onDismiss: onDismiss)
                             }
                         case .Unsupported:
                             Unsupported(onDownload: current.map { d in { onDownload(d) } })
@@ -143,6 +145,7 @@ struct DicomSeriesViewer: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
                     }
+                    ZoomHint()
                     HStack(spacing: 4) {
                         Button {
                             if index > 0 { index -= 1 }
@@ -219,8 +222,9 @@ struct DicomSeriesViewer: View {
 
 // MARK: - Shared viewer chrome
 
-/// Black full-bleed canvas with a top bar (title + close), shared by both viewers.
-private struct ViewerScaffold<Content: View>: View {
+/// Black full-bleed canvas with a top bar (title + close), shared by both viewers and the
+/// full-screen document preview.
+struct ViewerScaffold<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     let onDismiss: () -> Void
@@ -315,58 +319,5 @@ private struct Unsupported: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Pinch-to-zoom + drag-to-pan image on a black background.
-private struct ZoomableImage: View {
-    let bitmap: UIImage
-    let description: String
-
-    @State private var scale: CGFloat = 1
-    @State private var anchorScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var anchorOffset: CGSize = .zero
-
-    var body: some View {
-        let magnify = MagnificationGesture()
-            .onChanged { value in
-                scale = min(max(anchorScale * value, 1), 6)
-                if scale <= 1 {
-                    offset = .zero
-                    anchorOffset = .zero
-                }
-            }
-            .onEnded { _ in
-                anchorScale = scale
-            }
-        let pan = DragGesture()
-            .onChanged { value in
-                if scale > 1 {
-                    offset = CGSize(
-                        width: anchorOffset.width + value.translation.width,
-                        height: anchorOffset.height + value.translation.height
-                    )
-                }
-            }
-            .onEnded { _ in
-                anchorOffset = offset
-            }
-
-        Image(uiImage: bitmap)
-            .resizable()
-            .scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scaleEffect(scale)
-            .offset(offset)
-            .gesture(SimultaneousGesture(magnify, pan))
-            // Reset transform when the displayed bitmap changes (scrolling the series).
-            .onChange(of: bitmap) { _, _ in
-                scale = 1
-                anchorScale = 1
-                offset = .zero
-                anchorOffset = .zero
-            }
-            .accessibilityLabel(description)
     }
 }

@@ -711,11 +711,36 @@ struct DocumentDetailScreen: View {
 /// What the detail page can render inline; anything else falls back to share/download.
 private enum PreviewState {
     case loading
-    case image(UIImage)
-    case pdf(Data)
+    case pages(PreviewPages)
     case text(String)
     case unsupported(DecryptedFile?)
     case failed
+}
+
+/// A document drawn as pictures, inline and full screen: one image, or the pages of a PDF.
+struct PreviewPages {
+    enum Source {
+        /// `original` is the file a sharper copy is decoded from; nil when `UIImage` is already all of it.
+        case image(UIImage, original: Data?)
+        case pdf(Data)
+    }
+
+    let id = UUID()
+    let source: Source
+
+    /// One page, off the main actor. `detail` is nil when there is nothing sharper to draw.
+    func render(page: Int, detail: Bool = false) async -> RenderedDocumentPage? {
+        let source = self.source
+        return await Task.detached(priority: .userInitiated) {
+            switch source {
+            case .image(let image, let original):
+                if !detail { return RenderedDocumentPage(image: image) }
+                return original.flatMap { boundedPreviewImage($0, detail: true) }.map { RenderedDocumentPage(image: $0) }
+            case .pdf(let bytes):
+                return boundedPdfPage(bytes, page: page, detail: detail)
+            }
+        }.value
+    }
 }
 
 struct DocumentPreviewCard: View {
@@ -732,10 +757,15 @@ struct DocumentPreviewCard: View {
     // being a stored document. Its placeholder `doc` has NO scan verdict and must not be given one.
     // Twin: Android DocumentOpenDialog `inboundApproved`.
     var inboundApproved: Bool = false
+    // The owner has hidden this card while it checks access: the full-screen page, which stands
+    // outside the card, closes too, and comes back once access is confirmed.
+    var concealed: Bool = false
 
     @State private var state: PreviewState = .loading
     // "Retry preview" re-keys the read.
     @State private var retry = 0
+    @State private var page = 1
+    @State private var fullScreen = false
 
     var body: some View {
         // Background malware scan: no preview request until the file has been checked (it would
@@ -756,17 +786,8 @@ struct DocumentPreviewCard: View {
                 ProgressView()
                     .controlSize(.small)
                     .frame(maxWidth: .infinity)
-            case .image(let image):
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: 420)
-                    .accessibilityLabel(doc.displayName)
-            case .pdf(let document):
-                ActionlessPdfPreview(bytes: document)
-                    .frame(height: 420)
-                    .accessibilityLabel("PDF preview of \(doc.displayName)")
+            case .pages(let pages):
+                DocumentPagesPreview(name: doc.displayName, pages: pages, page: $page) { fullScreen = true }
             case .text(let text):
                 ScrollView {
                     Text(text)
@@ -815,7 +836,24 @@ struct DocumentPreviewCard: View {
                 state = .failed
             }
         }
-        .onDisappear { state = .loading }
+        // The full-screen page stands over this card: keep what it shows.
+        .onDisappear { if !fullScreen { state = .loading } }
+        .onChange(of: "\(familyId)|\(doc.id)") { _, _ in page = 1; fullScreen = false }
+        .fullScreenCover(isPresented: Binding(get: { fullScreen && !concealed }, set: { fullScreen = $0 })) {
+            DocumentFullScreen(title: doc.displayName, pages: loadedPages, failed: failed, page: $page) { fullScreen = false }
+        }
+    }
+
+    private var loadedPages: PreviewPages? {
+        if case .pages(let pages) = state { return pages }
+        return nil
+    }
+
+    private var failed: Bool {
+        switch state {
+        case .loading, .pages: return false
+        case .text, .unsupported, .failed: return true
+        }
     }
 
     /// Pick the inline renderer for the decrypted bytes: image via UIImage, PDF via
@@ -828,7 +866,7 @@ struct DocumentPreviewCard: View {
             let decoded = await Task.detached(priority: .userInitiated) {
                 DicomDecoder.decode(bytes)
             }.value
-            if let decoded { return .image(decoded) }
+            if let decoded { return .pages(PreviewPages(source: .image(decoded, original: nil))) }
             return unsupportedFallback(doc: doc, bytes: bytes, generation: generation, approved: approved)
         }
         if safety.previewKind == "cda" {
@@ -845,10 +883,10 @@ struct DocumentPreviewCard: View {
             // Size checked from the header, then a bounded thumbnail, off the main actor: a
             // full-resolution UIImage(data:) of a 40,000-pixel-square PNG got the app killed.
             let image = await Task.detached(priority: .userInitiated) { boundedPreviewImage(bytes) }.value
-            if let image { return .image(image) }
+            if let image { return .pages(PreviewPages(source: .image(image, original: bytes))) }
             return unsupportedFallback(doc: doc, bytes: bytes, generation: generation, approved: approved)
         }
-        if safety.previewKind == "pdf" { return .pdf(bytes) }
+        if safety.previewKind == "pdf" { return .pages(PreviewPages(source: .pdf(bytes))) }
         if safety.previewKind == "text", let text = String(data: bytes, encoding: .utf8) { return .text(cappedPreviewTextWithNote(text)) }
         return unsupportedFallback(doc: doc, bytes: bytes, generation: generation, approved: approved)
     }
@@ -862,17 +900,41 @@ struct DocumentPreviewCard: View {
     }
 }
 
-/// CoreGraphics paints one bounded page. No PDF actions, links or attachments are executed.
-private struct ActionlessPdfPreview: View {
-    let bytes: Data
-    @State private var page = 1
-    @State private var image: UIImage?
+/// What the picture of a page is called, inline and full screen.
+private func pageName(_ shown: RenderedDocumentPage, title: String, isPdf: Bool) -> String {
+    isPdf ? "Document page \(shown.number)" : title
+}
+
+/// The bounded picture of one page, with the way to the full-screen view.
+private struct DocumentPagesPreview: View {
+    let name: String
+    let pages: PreviewPages
+    @Binding var page: Int
+    let onFullScreen: () -> Void
+    @State private var shown: RenderedDocumentPage?
+    // Kept when one page can't be drawn, so the others stay in reach.
     @State private var count = 0
+    @State private var unreadable = false
+
+    private var isPdf: Bool { if case .pdf = pages.source { return true } else { return false } }
+
     var body: some View {
         VStack {
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
-            else { Text(UNSUPPORTED_PREVIEW_COPY) }
-            if count > 0 {
+            if let shown {
+                Image(uiImage: shown.image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 420)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onFullScreen)
+                    .accessibilityLabel(pageName(shown, title: name, isPdf: isPdf))
+                Button("View full screen", action: onFullScreen)
+            } else if unreadable {
+                Text(UNSUPPORTED_PREVIEW_COPY)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            if isPdf, count > 0 {
                 Text("Page \(page) of \(count)")
                 HStack {
                     Button("Previous page") { page -= 1 }.disabled(page <= 1)
@@ -880,27 +942,84 @@ private struct ActionlessPdfPreview: View {
                 }
             }
         }
-        .task(id: page) {
-            let selected = page
-            let result = await Task.detached(priority: .userInitiated) { () -> (UIImage, Int)? in
-                guard let provider = CGDataProvider(data: bytes as CFData),
-                      let document = CGPDFDocument(provider), let pdfPage = document.page(at: selected) else { return nil }
-                let box = pdfPage.getBoxRect(.mediaBox)
-                guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite else { return nil }
-                let scale = min(1200 / box.width, 1600 / box.height, 2)
-                let size = CGSize(width: max(1, box.width * scale), height: max(1, box.height * scale))
-                let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
-                let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-                    UIColor.white.setFill(); renderer.fill(CGRect(origin: .zero, size: size))
-                    let ctx = renderer.cgContext
-                    ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: scale, y: -scale)
-                    ctx.translateBy(x: -box.minX, y: -box.minY)
-                    ctx.drawPDFPage(pdfPage)
-                }
-                return (image, document.numberOfPages)
-            }.value
+        .frame(maxWidth: .infinity)
+        .task(id: "\(pages.id)|\(page)") {
+            let result = await pages.render(page: page)
             guard !Task.isCancelled else { return }
-            image = result?.0; count = result?.1 ?? 0
+            shown = result
+            count = result?.count ?? count
+            unreadable = result == nil
+        }
+    }
+}
+
+/// The loaded page on the shared zoomable surface. It only paints: no link, share or external open.
+/// Twin: Android ui/DocumentPreview.kt `DocumentFullScreen`.
+struct DocumentFullScreen: View {
+    let title: String
+    /// Nil while the card reads the file again.
+    let pages: PreviewPages?
+    let failed: Bool
+    @Binding var page: Int
+    let onDismiss: () -> Void
+
+    @StateObject private var zoom = ZoomState()
+    @State private var shown: RenderedDocumentPage?
+    // Kept when one page can't be drawn, so the others stay in reach.
+    @State private var count = 0
+    @State private var unreadable = false
+    // The sharper render of exactly the page shown, made once, the first time it is zoomed.
+    @State private var detail: (base: UIImage, image: UIImage)?
+    @State private var zoomed = false
+
+    private var isPdf: Bool { if case .pdf? = pages?.source { return true } else { return false } }
+
+    var body: some View {
+        ViewerScaffold(title: title, subtitle: count > 1 ? "Page \(page) of \(count)" : nil, onDismiss: onDismiss) {
+            VStack(spacing: 0) {
+                ZStack {
+                    if let shown {
+                        ZoomableImage(
+                            bitmap: shown.image,
+                            description: pageName(shown, title: title, isPdf: isPdf),
+                            state: zoom,
+                            detail: detail.flatMap { $0.base === shown.image ? $0.image : nil },
+                            onDismiss: onDismiss
+                        )
+                    } else if failed || unreadable {
+                        Text("Preview unavailable.").foregroundStyle(.white)
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZoomHint()
+                HStack(spacing: 4) {
+                    if count > 1 {
+                        ViewerIconButton(icon: "chevron.left", label: "Previous page") { page -= 1 }
+                            .disabled(page <= 1)
+                        ViewerIconButton(icon: "chevron.right", label: "Next page") { page += 1 }
+                            .disabled(page >= count)
+                    }
+                    ZoomControls(state: zoom)
+                }
+            }
+        }
+        .onChange(of: zoom.scale) { _, scale in if scale > 1 { zoomed = true } }
+        .task(id: "\(pages?.id.uuidString ?? "")|\(page)") {
+            let result = await pages?.render(page: page)
+            guard !Task.isCancelled else { return }
+            detail = nil
+            zoomed = false
+            shown = result
+            count = result?.count ?? count
+            unreadable = pages != nil && result == nil
+        }
+        .task(id: "\(shown.map { "\(ObjectIdentifier($0.image))" } ?? "")|\(zoomed)") {
+            guard zoomed, let pages, let base = shown else { return }
+            let sharper = await pages.render(page: base.number, detail: true)?.image
+            guard !Task.isCancelled else { return }
+            detail = sharper.map { (base.image, $0) }
         }
     }
 }

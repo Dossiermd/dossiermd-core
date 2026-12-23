@@ -302,7 +302,8 @@ final class SearchRoutingTests: XCTestCase {
                     $0.name == "supplement_id" && $0.value == "target"
                 } == true
             } }
-            h.assertSelectedPerson("member-2")
+            // The shell takes the route's person once its own roster read has landed.
+            try await waitUntil { ActivePerson.shared.memberId == "member-2" }
             let patches = h.requests.filter { $0.httpMethod == "PATCH" }
             XCTAssertEqual(patches.count, 1)
             XCTAssertTrue(patches.allSatisfy { $0.url!.path.hasSuffix("/me") })
