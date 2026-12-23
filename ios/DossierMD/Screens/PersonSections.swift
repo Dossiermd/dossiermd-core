@@ -153,7 +153,8 @@ struct PersonHealthSections: View {
     // suspends predictions; the expected lengths seed them before averages are measurable.
     @State private var cyclePregnancies: LoadState<[PregnancyOut]> = .loading
     @State private var cyclePref: LoadState<CyclePreferenceOut> = .loading
-    @State private var foodEntries: LoadState<[FoodEntryOut]> = .loading
+    @State private var foodEntries: LoadState<FoodHistoryRead> = .loading
+    @StateObject private var foodCaptures = PendingCaptures()
     @State private var nutritionGoal: LoadState<NutritionGoalOut> = .loading
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
     @State private var workoutGoal: LoadState<WorkoutGoalOut> = .loading
@@ -335,10 +336,12 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(cycleRetry)|cyclepref", into: $cyclePref) {
             try await repo.api.cyclePreference(fid, memberId: memberId)
         }
+        .observeCaptures(repo, foodCaptures, "\(fid)|\(memberId)")
+        .onFoodConfirmed(foodCaptures) { nutritionRetry += 1 }
         // 14-day window covers the person-screen Nutrition card's "today + recent days".
         .loadTask(id: "\(memberId)|\(nutritionRetry)|food", into: $foodEntries) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
-            try await repo.api.foodEntryHistory(fid, memberId: memberId, start: isoDaysAgo(13), end: today()).completeOrThrow()
+            try await repo.foodHistory(fid, memberId: memberId, start: isoDaysAgo(13), end: today()).requireFrom(isoDaysAgo(13))
         }
         .loadTask(id: "\(memberId)|nutgoal", into: $nutritionGoal) {
             try await repo.api.nutritionGoal(fid, memberId: memberId)
@@ -944,13 +947,16 @@ struct PersonHealthSections: View {
         }
 
         PersonReadCard(title: "Nutrition", state: foodEntries, subject: "this person's food diary",
-                       onRetry: { nutritionRetry += 1 }) { entries in
+                       onRetry: { nutritionRetry += 1 }) { food in
             PersonNutritionCard(
-                entries: entries,
+                entries: food.rows,
                 goal: nutritionGoal.value,
                 onOpenNutrition: onOpenNutrition,
                 imperial: nutImperial.value ?? false
             )
+            if foodWaiting(foodCaptures.current(repo).writes, fid, memberId, isoDaysAgo(13)...max(isoDaysAgo(13), today()), food) {
+                MutedText(FOOD_WAITING)
+            }
         }
 
         NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: country, day: today(),

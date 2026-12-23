@@ -71499,7 +71499,7 @@
     },
     "/families/{family_id}/cycle-logs": {
       "get": {
-        "description": "Newest-first and bounded \u2014 every row is decrypted server-side, so the read is windowed\n(default two years) rather than reaching back over a whole history on every page load.",
+        "description": "Newest-first and bounded \u2014 every row is decrypted server-side, so the read is windowed\n(default two years) rather than reaching back over a whole history on every page load.\n`since` and `until` (both inclusive) set to one day read that day, however old it is.",
         "operationId": "get_cycle_families__family_id__cycle_logs_get",
         "parameters": [
           {
@@ -71544,6 +71544,23 @@
                 }
               ],
               "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
             }
           },
           {

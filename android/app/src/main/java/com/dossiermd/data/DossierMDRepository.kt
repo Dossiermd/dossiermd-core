@@ -371,7 +371,8 @@ class DossierMDRepository(
     private fun wrapOffline(service: ApiService): ApiService =
         vault?.let {
             OfflineFallbackApi(KnownOfflineApi.wrap(service), it,
-                publication = { synchronized(vaultSweepLock) { vaultPublication } })
+                publication = { synchronized(vaultSweepLock) { vaultPublication } },
+                changed = ::refreshVaultDataset)
         } ?: service
 
     private companion object {
@@ -1880,6 +1881,17 @@ class DossierMDRepository(
         }
     }
 
+    /** The food diary, with the days this answer covers. TWIN: iOS DossierMDRepository.foodHistory. */
+    suspend fun foodHistory(
+        familyId: String, memberId: String, start: String, end: String, partial: Boolean = false,
+    ): com.dossiermd.data.offline.FoodHistoryRead {
+        val client = api
+        if (client is OfflineFallbackApi) return client.foodHistory(familyId, memberId, start, end, partial)
+        val asOf = System.currentTimeMillis()
+        val live = client.foodEntryHistory(familyId, memberId, start, end)
+        return com.dossiermd.data.offline.FoodHistoryRead(if (partial) live.items else live.completeOrThrow(), start, asOf)
+    }
+
     fun offlineScope(): Pair<String, String>? = vault?.activeScope()
 
     /** New creates only: durable immutable capture + stable key before the first POST.
@@ -2658,6 +2670,10 @@ class DossierMDRepository(
     // derived client-side in ui/CycleScreen.kt; see web/src/lib/cycle.ts twin).
     suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
         api.cycleLogs(familyId, memberId)
+
+    /** One day however old, null when none is saved: [cycleLogs] holds only the latest days. */
+    suspend fun cycleDay(familyId: String, memberId: String, day: String): CycleLogOut? =
+        api.cycleLogs(familyId, memberId, since = day, until = day).firstOrNull { it.logged_on == day }
 
     suspend fun deleteCycle(familyId: String, entryId: String) =
         api.deleteCycle(familyId, entryId)

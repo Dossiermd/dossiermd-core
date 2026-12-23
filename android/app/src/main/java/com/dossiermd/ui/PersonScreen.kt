@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.pregnancyHistory
-import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.labPanelHistory
 import com.dossiermd.data.toMemberProfileUpdateBody
@@ -1059,12 +1058,8 @@ private fun PersonHealthSections(
     val foodEntries = if (vitals) {
         load(memberId to nutritionRefresh) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
-            repo.api.foodEntryHistory(
-                fid,
-                memberId,
-                start = todayDate().minusDays(13).toString(),
-                end = today(),
-            ).completeOrThrow()
+            val start = todayDate().minusDays(13).toString()
+            repo.foodHistory(fid, memberId, start = start, end = today()).requireFrom(start)
         }.value
     } else {
         null
@@ -1577,13 +1572,16 @@ private fun PersonHealthSections(
     val nutritionUsage by load(fid) { repo.api.usage(fid) }
     val nutritionUnits = nutritionUsage?.getOrNull()?.nutrition_units ?: "metric"
 
+    val foodCaptures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(foodCaptures, fid, setOf("food_entry", "meal_preset_log")) { nutritionRefresh++ }
     PersonReadCard("Nutrition", foodEntries.readFact(), "this person's food diary", onRetry = { nutritionRefresh++ }) { entries ->
         PersonNutritionCard(
-            entries = entries,
+            entries = entries.rows,
             goal = nutritionGoal?.getOrNull(),
             onOpenNutrition = onOpenNutrition,
             imperial = nutritionUnits == "imperial",
         )
+        if (foodWaiting(foodCaptures, fid, memberId, todayDate().minusDays(13).toString()..today(), entries)) MutedText(FOOD_WAITING)
     }
 
     // Pin "list": a 15-tile card grid is too dense in the profile layout.
