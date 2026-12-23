@@ -316,7 +316,8 @@ async def store_artifact(
     job.storage_backend = store.backend
     if store.backend != BACKEND_DB:
         ref = new_ref(job.family_id, suffix=suffix)
-        job.artifact_ref = await stage_blob(session, store=store, ref=ref, data=sealed)
+        job.artifact_ref = ref  # before the write: a failed job deletes the file it names
+        await stage_blob(session, store=store, ref=ref, data=sealed)
         job.artifact_bytes = None
     else:
         job.artifact_bytes = sealed
