@@ -32,6 +32,7 @@ import com.dossiermd.ui.ReadObservation
 import com.dossiermd.ui.ReadFailure
 import com.dossiermd.ui.ReadFailureKind
 import com.dossiermd.ui.readFailure
+import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
 import com.google.gson.Gson
@@ -170,8 +171,7 @@ class OfflineFallbackApi(
         val saved = try {
             cached(familyId, dataset, type, filter)
         } catch (unreadable: SavedCopyUnreadableException) {
-            // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
-            throw if (readFailure(failure).kind == ReadFailureKind.SERVER) failure else unreadable
+            throw savedCopyFailure(failure, unreadable)
         } ?: throw failure
         OfflineState.markOffline(saved.second)
         onCached?.invoke(saved.second, saved.third)

@@ -502,28 +502,28 @@ class OfflineQueue(
      */
     fun discardUnreadable(shown: QueueDamage): Boolean = synchronized(lock) {
         if (!valid) return false
-        // The unwrapped key goes too, so the check below is made afresh.
-        if (!loaded) dataKey.drop()
-        val found = try {
-            ensureLoaded()
-            if (undecodable.isEmpty()) null else QueueDamage.ENTRIES
-        } catch (error: QueueCannotOpenException) {
-            error.damage
+        try {
+            // The unwrapped key goes too, so the check below is made afresh.
+            if (!loaded) dataKey.drop()
+            val found = try {
+                ensureLoaded()
+                if (undecodable.isEmpty()) null else QueueDamage.ENTRIES
+            } catch (error: QueueCannotOpenException) {
+                error.damage
+            }
+            if (found != shown) return false
+            if (shown == QueueDamage.ENTRIES) {
+                val raw = undecodable.toList()
+                undecodable.clear()
+                try { publish(entries.toList()) } catch (error: Exception) { undecodable.addAll(raw); throw error }
+                return true
+            }
+            if (shown == QueueDamage.KEY && !dataKey.deleteIfUnreadable()) return false
+            if (!file.delete()) throw IOException("Could not remove the unreadable queue")
+            true
+        } finally {
+            changes.value++ // Whatever happened, the screen reads again: part of the damage may have changed.
         }
-        if (found != shown) {
-            changes.value++ // The screen showed something that has changed: read it again.
-            return false
-        }
-        if (shown == QueueDamage.ENTRIES) {
-            val raw = undecodable.toList()
-            undecodable.clear()
-            try { publish(entries.toList()) } catch (error: Exception) { undecodable.addAll(raw); throw error }
-            return true
-        }
-        if (shown == QueueDamage.KEY && !dataKey.deleteIfUnreadable()) return false
-        if (!file.delete()) throw IOException("Could not remove the unreadable queue")
-        changes.value++
-        true
     }
 
     /** A detached read-only view; observing the queue never consumes a replayable write. */

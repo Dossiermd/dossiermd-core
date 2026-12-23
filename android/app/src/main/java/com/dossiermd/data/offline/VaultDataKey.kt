@@ -130,13 +130,15 @@ class VaultDataKey(
     /** Remove a `vault.key` that will never open again, because the person confirmed discarding what
      *  it protects ([OfflineQueue.discardUnreadable]); the next write then mints a new one. Checked
      *  here, under the lock, and again: a key that opens now, or that a later build wrote, stays and
-     *  this answers false. A Keystore error propagates and removes nothing. */
+     *  this answers false. A Keystore error propagates and removes nothing; a file that would not go
+     *  throws. */
     fun deleteIfUnreadable(): Boolean = synchronized(lock) {
         val onDisk = readFile() ?: return false
         if (VaultCodec.isNewer(onDisk, VaultCodec.KEYSTORE_VERSION)) return false
         unwrap(onDisk)?.let { it.fill(0); return false }
         key = null; wrapped = null
-        file.delete()
+        if (!file.delete()) throw java.io.IOException("Could not remove the unreadable $FILE_NAME")
+        true
     }
 
     /** `vault.key`, or null only when it provably is not there. A file whose presence cannot be told

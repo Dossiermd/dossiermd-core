@@ -52,6 +52,11 @@ internal fun readFailure(error: Throwable?): ReadFailure {
     return ReadFailure(if (transport && !decoding) ReadFailureKind.CONNECTION else ReadFailureKind.UNAVAILABLE)
 }
 
+/** What to report when an attempt failed and the saved copy did not open either: DossierMD's own error,
+ *  with its request ID, when it answered with one; else the unreadable copy. */
+internal fun savedCopyFailure(attempt: Exception, unreadable: SavedCopyUnreadableException): Exception =
+    if (readFailure(attempt).kind == ReadFailureKind.SERVER) attempt else unreadable
+
 internal class ReadObservation : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<ReadObservation>
     private val lock = Any()
