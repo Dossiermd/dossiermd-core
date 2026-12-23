@@ -1,11 +1,14 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.RecordOut
@@ -148,7 +151,7 @@ class RecordPageTest {
     private var records by mutableStateOf<Result<List<RecordOut>>?>(null)
 
     private fun linkedRecords(linked: List<String>, writer: Boolean = false, onRetry: () -> Unit = {}) = compose.renderScreen {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
             LinkedRecordsCard(linked, "mem-1", "Robert Ellison", records, onRetry, onOpen = { opened += it.id },
                 action = if (writer) ({ TextButton(onClick = {}) { Text("Link a record") } }) else null)
         }
@@ -240,9 +243,9 @@ class RecordPageTest {
         const val MIGRAINE = """{"id":"condition-2","member_id":"mem-1","record_type":"condition","title":"Migraine"}"""
         const val SURGERY = """{"id":"procedure-1","member_id":"mem-1","record_type":"procedure","title":"Appendectomy"}"""
         const val OTHERS_ASTHMA = """{"id":"condition-9","member_id":"mem-2","record_type":"condition","title":"Asthma"}"""
-        const val LETTER = """{"id":"letter-1","member_id":"mem-1","filename":"Clinic letter.pdf","content_type":"application/pdf","document_type":"letter","document_date":"2026-09-01","scan_status":"clean","linked_record_ids":["condition-1"]}"""
-        const val SCAN = """{"id":"scan-1","member_id":"mem-1","filename":"Head scan.pdf","content_type":"application/pdf","document_type":"imaging","document_date":"2026-08-01","scan_status":"clean"}"""
-        const val SLICE = """{"id":"slice-1","member_id":"mem-1","collection_id":"study-1","filename":"slice-1.dcm","content_type":"application/dicom","document_type":"imaging","scan_status":"clean"}"""
+        const val LETTER = """{"id":"letter-1","member_id":"mem-1","filename":"Clinic letter.pdf","content_type":"application/pdf","document_type":"letter","document_date":"2026-09-01","scan_status":"clean","tags":[],"linked_record_ids":["condition-1"]}"""
+        const val SCAN = """{"id":"scan-1","member_id":"mem-1","filename":"Head scan.pdf","content_type":"application/pdf","document_type":"imaging","document_date":"2026-08-01","scan_status":"clean","tags":[],"linked_record_ids":[]}"""
+        const val SLICE = """{"id":"slice-1","member_id":"mem-1","collection_id":"study-1","filename":"slice-1.dcm","content_type":"application/dicom","document_type":"imaging","scan_status":"clean","tags":[],"linked_record_ids":[]}"""
         const val STUDY = """{"id":"study-1","member_id":"mem-1","name":"Chest CT","document_type":"imaging","document_count":2}"""
         const val LINKS = """{"documents":[$LETTER,$SLICE],"collections":[$STUDY]}"""
     }
