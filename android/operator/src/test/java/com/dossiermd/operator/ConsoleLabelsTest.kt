@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** The app and the web console name the same things alike. */
-class SecurityLabelsTest {
+class ConsoleLabelsTest {
     private fun source(path: String) = File("../../$path").readText()
 
     private fun web(path: String, name: String): Map<String, String> {
@@ -38,6 +38,8 @@ class SecurityLabelsTest {
             Triple("admin/src/pages/security/ActivityTab.tsx", "ROUTE_LABEL", ROUTE_LABEL),
             Triple("admin/src/pages/security/ActivityTab.tsx", "PROBE_LABEL", PROBE_LABEL),
             Triple("admin/src/pages/security/SecureAccountDialog.tsx", "NOTICE_COPY", NOTICE_COPY),
+            Triple("admin/src/components/OwnerlessFamilies.tsx", "BLOCKERS", BLOCKERS),
+            Triple("admin/src/lib/integrations.ts", "CATEGORY_LABEL", INTEGRATION_CATEGORY),
         ).forEach { (path, name, app) -> assertEquals(name, web(path, name), app) }
     }
 
@@ -65,6 +67,8 @@ class SecurityLabelsTest {
         val account = source("admin/src/pages/AccountPage.tsx")
         listOf(PASSWORD_CHANGED, PASSWORD_UNCONFIRMED).forEach { assertEquals(true, it in account) }
     }
+
+    @Test fun aResetPasskeySaysTheSame() = assertEquals(true, RESET_DONE in source("admin/src/pages/AdminsPage.tsx"))
 
     @Test fun windowsReadAsInTheWebConsole() = assertEquals(
         listOf("30 s", "1 min", "1.5 min", "1 h", "24 h"),
