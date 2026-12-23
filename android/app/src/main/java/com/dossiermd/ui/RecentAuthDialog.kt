@@ -17,9 +17,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.*
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.formDialogProperties
 import com.dossiermd.ui.design.formDialogWidth
 import com.google.gson.JsonParser
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 // Keep credentials through admission refusals; completion/cancellation removes this unsaved dialog state.
 @Composable
 internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,passwordEnabled:Boolean=true,passkeyEnabled:Boolean=true,onPassword:(String,String?)->Unit,onPasskey:(String?)->Unit,onCancel:()->Unit,ownerCode: @Composable () -> Unit = {},description:String=RECENT_AUTH_DESCRIPTION) {
-    var password by remember{mutableStateOf("")};var factor by remember{mutableStateOf("")};var visible by remember{mutableStateOf(false)}
+    var password by rememberUntilLock { "" };var factor by rememberUntilLock { "" };var visible by remember{mutableStateOf(false)}
     val focus=remember{FocusRequester()};val passkeyFocus=remember{FocusRequester()}
     Dialog(onDismissRequest=onCancel,properties=formDialogProperties(DialogProperties())){
         var fieldAttached by remember{mutableStateOf(false)}
@@ -153,6 +153,9 @@ internal fun rememberSharingAuth(repo:DossierMDRepository,familyId:String,passke
 private fun RecentAuthHost(repo:DossierMDRepository,state:RecentAuthState,description:String,adapter:StepUpPasskeys) {
     val scope=rememberCoroutineScope();val now=authRetryNow()
     DisposableEffect(state){onDispose{state.dispose()}}
+    // A proof belongs to the unlocked session that asked for it, so a prompt does not outlive a lock.
+    val locked=LocalAppLocked.current
+    LaunchedEffect(state,locked){if(locked && state.pending!=null)state.cancel()}
     state.announcement?.let{Text(it,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
     if(state.pending!=null)RecentAuthDialog(state.factor,state.busy,state.retry.message("password",now) ?:state.retry.message("passkey",now) ?:state.error,
         !state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("password",now)),!state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("passkey",now)),

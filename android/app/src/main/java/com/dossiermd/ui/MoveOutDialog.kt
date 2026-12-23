@@ -11,6 +11,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,8 +75,8 @@ fun MoveOutDialog(
     var phrase by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var totpCode by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var totpCode by rememberUntilLock { "" }
     val owner = rememberSigninCodeState(repo, familyId)
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true

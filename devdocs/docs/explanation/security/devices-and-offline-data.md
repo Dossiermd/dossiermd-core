@@ -82,13 +82,18 @@ is also deleted when its preview closes and when the app locks.
 
 The snapshot covers what a person might need at a pharmacy counter or in a clinic basement: people,
 records, medications and supplements with recent intakes and doses, measurements (the server's
-default 90-day window, downsampled), calendar events, sleep, notifications and the condition-hub views
-last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
+default 90-day window, downsampled), calendar events, sleep, notifications, the food diary for the last
+30 days and the condition-hub views last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
 check-ins and others); the iOS snapshot does not yet
 ([`VaultSync.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/VaultSync.kt),
 [`VaultSync.swift`](gh:ios/DossierMD/Data/Offline/VaultSync.swift)). Documents, photos, workouts
 and GPS routes are not in the snapshot. Anything that needs server work, such as the
 assistant, search, reports, sharing and connections, is unavailable offline.
+
+The food diary (meal names, amounts and nutrients, for everyone in the family) is stored with the
+days it covers. Offline, those days show their entries and totals, with food still waiting to be
+sent added once. Any other day says that its food could not be loaded, never that nothing was
+logged.
 
 The snapshot never expires. An old copy beats no copy at a pharmacy counter, so the app always
 shows its age instead of discarding it.
@@ -165,6 +170,18 @@ copy of the files taken off the phone cannot be guessed elsewhere; on iOS the bl
 Keychain, available only on this device. Someone who controls the unlocked device itself can still
 guess faster than the screen allows, and would learn whether a duress PIN is set. Biometric unlock
 is rate limited by the operating system's biometric lockout instead.
+
+**The screen behind the lock (Android).** Locking does not close the screen a person was on. It
+stays in memory with any text they had typed, so unlocking returns them to the same place. Typed
+passwords and codes are cleared. While the lock screen is up, that screen is not drawn, is hidden
+from screen readers, cannot take focus or Back, and stops its timers and reads. Its open dialogs and
+menus are hidden as well, and a request it tries to make is refused on the phone
+([`HiddenShell.kt`](gh:android/app/src/main/java/com/dossiermd/ui/HiddenShell.kt),
+[`AppWindows.kt`](gh:android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt)). The duress
+PIN and "Use password instead" remove the screen and its text before anything else is shown. If
+Android closes the app while it is locked, unlocking opens the first screen. So the lock protects a
+phone someone else picks up, not one on which they can read the app's memory. The iOS app closes its
+screens when it locks.
 
 Without either lock, tokens sit in the app's private storage and rely on the operating system's
 sandbox and device encryption.

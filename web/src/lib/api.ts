@@ -3192,6 +3192,12 @@ export const api = {
     const qs = params.size ? `?${params}` : "";
     return request<CycleLog[]>(`/families/${seg(familyId)}/cycle-logs${qs}`);
   },
+  /** One day however old, null when none is saved: `listCycle` holds only the latest days. */
+  getCycleDay: async (familyId: string, memberId: string, day: string) => {
+    const params = new URLSearchParams({ member_id: memberId, since: day, until: day });
+    const rows = await request<CycleLog[]>(`/families/${seg(familyId)}/cycle-logs?${params}`);
+    return rows.find((row) => row.logged_on === day) ?? null;
+  },
   logCycle: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CycleLog>(`/families/${seg(familyId)}/cycle-logs`, {
       method: "POST",
@@ -4207,7 +4213,7 @@ export const api = {
     mode: "preserve" | "remove" = "remove",
     revoke_shares = false,
   ) =>
-    request<Connection>(
+    request<Schemas["ConnectionRevokeOut"]>(
       `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
