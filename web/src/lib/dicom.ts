@@ -1,8 +1,8 @@
 /**
  * DICOM → displayable image, in-browser, dependency-light.
  * TWIN: Android `ui/DicomDecoder.kt` ↔ iOS `UI/DicomDecoder.swift`; keep the 8192-pixel
- * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks and the encapsulated-JPEG
- * frame-header size match (`jpegFrameSize`) identical.
+ * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks, the encapsulated-JPEG
+ * frame-header size match (`jpegFrameSize`) and the refused JPEGs identical.
  *
  * Handles the two common **uncompressed** transfer syntaxes (Implicit/Explicit VR
  * Little Endian, + deflated) by rasterising pixel data to a PNG with auto
@@ -58,7 +58,7 @@ function hasPixelBytes(
  * Rows × columns from a JPEG's first frame header (SOFn), walking marker segments by their
  * lengths from SOI the way libjpeg does; null when no frame header precedes the scan, or the
  * stream is malformed or cut short. TWIN: Android `DicomDecoder.jpegFrameSize` ↔ iOS
- * `DicomDecoder.jpegFrameSize`. Web also reads the bits per sample, and whether the header says
+ * `DicomDecoder.jpegFrameSize`. Also reads the bits per sample, and whether the header says
  * how colours are stored: YCbCr (a JFIF segment, or an Adobe one with a transform) or RGB (an
  * Adobe one without, or components named R, G and B), and never both, which browsers draw wrongly.
  */
@@ -182,6 +182,9 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null
     // JPEG declares its own size and could otherwise smuggle a decompression bomb past the cap.
     if (NATIVE_JPEG.has(transferSyntax) && el) {
       try {
+        // A list of fragments cut off before its closing delimiter would show part of an image.
+        const end = el.dataOffset + el.length;
+        if (byteArray.subarray(end - 8, end - 4).join() !== "254,255,221,224") return null;
         // An empty Basic Offset Table is common for a single image: all fragments are that image.
         const oneImage = !el.basicOffsetTable?.length && (ds.intString("x00280008") ?? 1) === 1;
         const frame = oneImage

@@ -735,6 +735,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
     @MainActor func testOnboardingRecordDraftSurvivesHideAndReopen() async throws {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1", launcher: "Reopen setup")
     }
+    @MainActor func testOnboardingMedicationDraftSurvivesHideAndReopen() async throws {
+        let spec = CreateRetryFixtures.onboardingRecordMedication
+        try await runCase(reopen: "Reopen setup") { window, repo in
+            CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo)
+        }
+    }
 
     @MainActor func testCalendarDraftSurvivesHideAndReopen() async throws {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2", launcher: "Add event")

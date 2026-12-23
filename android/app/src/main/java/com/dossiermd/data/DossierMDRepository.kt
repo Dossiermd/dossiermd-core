@@ -8,6 +8,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
@@ -1651,7 +1652,8 @@ class DossierMDRepository(
             if (store.activeScope() != identity) return@withContext null
             try {
                 val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
-                    ?: return@withContext null
+                    ?: if (store.hasSnapshot(accountId, familyId, VaultDatasets.MEASUREMENTS)) throw SavedCopyUnreadableException()
+                    else return@withContext null
                 val rows = Gson().fromJson<List<MeasurementOut?>>(cached.first,
                     object : com.google.gson.reflect.TypeToken<List<MeasurementOut?>>() {}.type)
                     ?: return@withContext null
@@ -1661,6 +1663,7 @@ class DossierMDRepository(
                 if (store.activeScope() != identity) return@withContext null
                 rows.filterNotNull() to cached.second
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+            } catch (unreadable: SavedCopyUnreadableException) { throw unreadable
             } catch (_: Exception) { null }
         }
 
