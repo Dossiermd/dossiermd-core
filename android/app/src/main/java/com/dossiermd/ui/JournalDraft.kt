@@ -171,7 +171,7 @@ internal class JournalEditorState {
     fun follow(content: JournalDraft, revision: String?) {
         if (content == saved && revision == base) return
         if (!dirty || draft.sameAs(content)) seed(content, revision)
-        else if (base == revision || (savedKnown && saved.sameAs(content))) keepMine(content, revision)
+        else if (base == revision || (base != null && revision == DAMAGED_REVISION + base) || (savedKnown && saved.sameAs(content))) keepMine(content, revision)
     }
 
     /** The typed words replace [content], now that the person has seen it. */
@@ -187,9 +187,15 @@ internal class JournalEditorState {
 
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while its
  *  sealed text is still locked, so words typed before that never replace it unseen. A damaged entry
- *  has its own notice and its own question before a save replaces it. */
+ *  has its own notice and its own question before a save replaces it, and is marked: should it open
+ *  later under the same revision, its words are still unseen. TWIN: web, iOS `seenRevision`. */
 internal fun seenRevision(entry: JournalEntryOut?): String? =
-    entry?.takeUnless { it.sealedHere || it.keyMissing }?.updated_at
+    entry?.takeUnless { it.sealedHere || it.keyMissing }?.updated_at?.let { if (entry.isDamaged) DAMAGED_REVISION + it else it }
+
+private const val DAMAGED_REVISION = "damaged:"
+
+/** [seenRevision] as the server knows it. */
+internal fun sentRevision(seen: String?): String? = seen?.removePrefix(DAMAGED_REVISION)
 
 /** The author's sealed text, which this device has not opened. */
 internal val JournalEntryOut.sealedHere: Boolean get() = text.isEmpty() && !encrypted_text.isNullOrBlank()

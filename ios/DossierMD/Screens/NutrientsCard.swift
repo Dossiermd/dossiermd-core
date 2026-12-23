@@ -34,11 +34,12 @@ struct NutrientsCard: View {
     @State private var source = "combined"
     @State private var showPlanned = false
 
-    @State private var foods: LoadState<[FoodEntryOut]> = .loading
+    @State private var foods: LoadState<FoodHistoryRead> = .loading
     @State private var supplements: LoadState<[SupplementOut]> = .loading
     @State private var intakes: LoadState<IntakeHistoryRead> = .loading
     @State private var person: LoadState<MemberDto> = .loading
     @State private var goalRes: LoadState<NutritionGoalOut> = .loading
+    @StateObject private var captures = PendingCaptures()
 
     init(
         repo: DossierMDRepository,
@@ -98,7 +99,7 @@ struct NutrientsCard: View {
                                               taken_on: row.taken_on, taken_at: row.taken_at, dose: row.dose))
             }
         }
-        let foodRows = (foods.value ?? []).map {
+        let foodRows = (foods.value?.rows ?? []).map {
             FoodEvidence(member_id: $0.member_id, logged_on: $0.logged_on,
                          nutrients: $0.nutrients.byKey().mapValues { Optional($0) })
         }
@@ -131,7 +132,7 @@ struct NutrientsCard: View {
         let values = Dictionary(uniqueKeysWithValues: TRACKED_NUTRIENT_KEYS.map { ($0, sourceVal($0)) })
         let plannedKeys = MICRO_KEYS.filter { (evidence.planned_supplements[$0] ?? 0) > 0 }
         let hasRecorded = !evidence.recorded_supplements.isEmpty
-        let isEmpty = (foods.value ?? []).isEmpty && !hasRecorded && plannedKeys.isEmpty
+        let isEmpty = (foods.value?.rows ?? []).isEmpty && !hasRecorded && plannedKeys.isEmpty
             && evidence.unquantified_doses == 0
         let sourceLabel: String = {
             switch source {
@@ -140,6 +141,8 @@ struct NutrientsCard: View {
             default: return "Food + recorded supplement doses"
             }
         }()
+
+        let waiting = foodWaiting(captures.current(repo).writes, familyId, memberId, day...day, foods.value)
 
         return SectionCard("Nutrients") {
             HStack {
@@ -158,8 +161,12 @@ struct NutrientsCard: View {
                 SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
             }
             if readFailed { MutedText(NUTRIENT_COPY.incompleteRead) }
+            if waiting { MutedText(FOOD_WAITING) }
             if foods.isLoading || supplements.isLoading || intakes.isLoading {
                 ProgressView().controlSize(.small)
+            } else if isEmpty && (foods.error != nil || waiting) {
+                // Unread or waiting food is not an empty day; the lines above say which it is.
+                EmptyView()
             } else if isEmpty {
                 EmptyState(
                     icon: "fork.knife",
@@ -207,8 +214,10 @@ struct NutrientsCard: View {
                     + "medical advice. Ask a clinician or dietitian about your own targets."
             )
         }
-        .loadTask(id: readKey, into: $foods) { [api = repo.api, familyId, memberId, day] in
-            try await api.foodEntryHistory(familyId, memberId: memberId, start: day, end: day).completeOrThrow()
+        .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
+        .onFoodConfirmed(captures) { refresh += 1 }
+        .loadTask(id: readKey, into: $foods) { [repo, familyId, memberId, day] in
+            try await repo.foodHistory(familyId, memberId: memberId, start: day, end: day)
         }
         // Stopped items too: a dose recorded on a stopped regimen still counts as recorded.
         .loadTask(id: readKey, into: $supplements) { [api = repo.api, familyId, memberId] in

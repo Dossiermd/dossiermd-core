@@ -468,6 +468,21 @@ import XCTest
         XCTAssertTrue(draftWorthRestoring(JournalDraft(text: "Slept badly", mood: 4, tags: saved.tags, conditions: saved.conditions), saved))
     }
 
+    func testADamagedDayThatOpensAgainIsStillUnseen() throws {
+        func row(_ json: String) throws -> JournalEntryOut { try JSONDecoder().decode([JournalEntryOut].self, from: Data(json.utf8))[0] }
+        let damaged = seenRevision(try row(unreadable("damaged"))), opened = seenRevision(try row(entry("Readable after all.", "r1")))
+        var editor = JournalEditorState()
+        editor.follow(JournalDraft(), damaged)
+        XCTAssertEqual(sentRevision(editor.base), "r1")
+        editor.text = "Written again."
+        editor.follow(JournalDraft(text: "Readable after all."), opened)
+        XCTAssertTrue(editor.moved(opened))
+        // The other way round the person has seen the words: only the question before a save is new.
+        editor.keepMine(JournalDraft(text: "Readable after all."), opened)
+        editor.follow(JournalDraft(), damaged)
+        XCTAssertFalse(editor.moved(damaged))
+    }
+
     func testTypedWordsNeverBorrowANewerRevision() {
         var editor = JournalEditorState()
         editor.follow(JournalDraft(text: "one"), "r1")

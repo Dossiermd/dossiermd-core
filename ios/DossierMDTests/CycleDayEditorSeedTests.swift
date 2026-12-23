@@ -271,4 +271,115 @@ import CryptoKit
         // The stored day was private, and the editor kept it so.
         XCTAssertEqual(saved["exclude_from_processing"] as? Bool, true)
     }
+
+    // The list read holds the newest days only (two years, 2,000 rows). A day from before it is
+    // read by itself when it is opened. TWIN: web CyclePage.test.tsx, Android CycleOlderDayTest.
+
+    /// The 15th of last month, with a list that reaches back to today only.
+    private var oldDay: String {
+        YearMonth.from(LocalDate.parse(cycleTodayIso())!).minusMonths(1).atDay(15).description
+    }
+
+    /// `oldDay` is answered only by a read of that one day, from `replies` in order.
+    private func scriptOldDay(_ replies: [RepoStubURLProtocol.Reply]) {
+        let day = oldDay
+        let script = Script(["/cycle-logs": replies])
+        let recent = #"[{"id":"c-new","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":false,"updated_at":"r0"}]"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            let body: String
+            if path.hasSuffix("/cycle-logs") {
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let bounds = ["since", "until"].map { name in query.first { $0.name == name }?.value }
+                if request.httpMethod == "GET", bounds == [day, day], let reply = script.next("/cycle-logs") { return reply }
+                body = request.httpMethod == "POST"
+                    ? #"{"id":"c1","member_id":"m1","logged_on":"\#(day)","symptoms":[],"exclude_from_processing":true,"updated_at":"r2"}"# : recent
+            } else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"# }
+            else if path.hasSuffix("/cycle-preference") { body = #"{"member_id":"m1"}"# }
+            else if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
+            else { body = "[]" }
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+    }
+
+    private var oldDayReply: RepoStubURLProtocol.Reply {
+        ok(#"[{"id":"c1","member_id":"m1","logged_on":"\#(oldDay)","flow":"light","notes":"years ago","symptoms":[],"exclude_from_processing":true,"updated_at":"\#(revision)"}]"#)
+    }
+
+    private func openOldDay(in host: DecimalFormHost<CycleScreen>) async throws {
+        try await host.activate("Previous month")
+        let label = fmtDate(oldDay)
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.hasPrefix(label) == true } }
+        let cell = try XCTUnwrap(host.accessibleObjects.compactMap(\.accessibilityLabel).first { $0.hasPrefix(label) })
+        try await host.activate(cell)
+    }
+
+    private func updateAndCheckOldDay(in host: DecimalFormHost<CycleScreen>) async throws {
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let saved = try posted()
+        XCTAssertEqual(saved["logged_on"] as? String, oldDay)
+        XCTAssertEqual(saved["flow"] as? String, "light")
+        XCTAssertEqual(saved["notes"] as? String, "years ago")
+        XCTAssertEqual(saved["expected_updated_at"] as? String, revision)
+        XCTAssertEqual(saved["exclude_from_processing"] as? Bool, true)
+    }
+
+    func testADayFromBeforeTheListSavesUnderItsRevisionAndStaysPrivate() async throws {
+        scriptOldDay([oldDayReply])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await openOldDay(in: host)
+        try await updateAndCheckOldDay(in: host)
+    }
+
+    func testAFailedReadOfADayFromBeforeTheListHoldsSaveUntilARetryLands() async throws {
+        scriptOldDay([refused, oldDayReply])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await openOldDay(in: host)
+        try await host.reveal("Load this day again")
+        XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        try await host.activate("Load this day again")
+        try await updateAndCheckOldDay(in: host)
+    }
+
+    /// A capture reviewed over a day saved private stays private unless the person chooses
+    /// otherwise. Same vectors: Android CycleOlderDayTest.
+    func testAReviewedCaptureNeverUndoesASavedDaysPrivacy() {
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: false, stored: true, familyDefault: false), true)
+        XCTAssertEqual(cycleDayPrivacy(chosen: false, reviewed: false, stored: true, familyDefault: false), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: true, stored: false, familyDefault: false), true)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: false, stored: nil, familyDefault: true), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: false, familyDefault: true), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: nil, familyDefault: false), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: nil, familyDefault: nil), true)
+    }
+
+    /// A refused capture fills only the person and day it was made for. TWIN: Android RefusedReviewScopeTest.
+    func testAReviewedCaptureNeverFillsAnotherDay() {
+        let write = OfflineQueue.PendingWrite(idempotencyKey: "refused-day-aaaa", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs",
+            bodyJson: #"{"member_id":"m1","logged_on":"2023-05-04","symptoms":[]}"#, capturedAtEpochMs: 1, failureStatus: 409)
+        XCTAssertEqual(reviewDayFor(write, memberId: "m1", date: "2023-05-04")?.idempotencyKey, "refused-day-aaaa")
+        XCTAssertNil(reviewDayFor(write, memberId: "m1", date: "2023-05-05"))
+        XCTAssertNil(reviewDayFor(write, memberId: "m2", date: "2023-05-04"))
+        XCTAssertNil(reviewDayFor(nil, memberId: "m1", date: "2023-05-04"))
+    }
+
+    /// Same vectors: web cycle.test.ts, Android CycleOlderDayTest.
+    func testOnlyADayTheListCannotSpeakForIsReadByItself() throws {
+        let listed = try JSONDecoder().decode([CycleLogOut].self, from: Data("""
+        [{"id":"a","member_id":"m1","logged_on":"2026-08-30","symptoms":[],"exclude_from_processing":false},
+         {"id":"b","member_id":"m1","logged_on":"2026-08-10","symptoms":[],"exclude_from_processing":false}]
+        """.utf8))
+        let today = "2026-08-30"
+        XCTAssertTrue(cycleDayNeedsRead("2023-05-04", listed, today))
+        XCTAssertTrue(cycleDayNeedsRead("2026-08-09", listed, today))
+        XCTAssertFalse(cycleDayNeedsRead("2026-08-10", listed, today))
+        XCTAssertFalse(cycleDayNeedsRead("2026-08-20", listed, today))
+        XCTAssertFalse(cycleDayNeedsRead("2026-08-30", [], today))
+        XCTAssertTrue(cycleDayNeedsRead("2026-08-29", [], today))
+    }
 }

@@ -29,6 +29,18 @@ export function isCycleDayConflict(err: unknown): boolean {
   return e?.status === 409 && e.isApiResponse === true && d?.code === "cycle_day_conflict";
 }
 
+/** Whether the day editor must read `day` itself. The list read holds the newest days only (two
+ * years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
+ * list says that of any day before today. TWIN: Android `ui/CycleScreen.kt` / iOS
+ * `Screens/CycleScreen.swift` `cycleDayNeedsRead`. */
+export function cycleDayNeedsRead(day: string, listed: readonly { logged_on: string }[], today: string): boolean {
+  return listed.every((row) => day < row.logged_on) && day < today;
+}
+
+/** TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`. */
+export const CYCLE_DAY_UNREAD = "Couldn't load this day, so it can't be saved yet.";
+export const LOAD_CYCLE_DAY_AGAIN = "Load this day again";
+
 export const FLOW_OPTIONS: Flow[] = ["spotting", "light", "medium", "heavy"];
 
 export const FLOW_LABEL: Record<Flow, string> = {

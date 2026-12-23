@@ -848,7 +848,7 @@ fun JournalScreen(
                             mood = sent.mood,
                             tags = sent.tags,
                             record_ids = sent.conditions,
-                            expected_updated_at = base,
+                            expected_updated_at = sentRevision(base),
                             replace_unreadable = replacesDamaged,
                         )
                     // SAVED_OFFLINE is a success: the day is durable, and the queued row below

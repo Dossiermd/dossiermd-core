@@ -465,6 +465,18 @@ it("deleting a listed cycle day that changed closes the question and asks again 
   await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]));
 });
 
+it("nothing can be typed into a day while it is being cleared", async () => {
+  let refuse!: (e: Error) => void;
+  vi.spyOn(api, "deleteCycle").mockReturnValue(new Promise((_, reject) => { refuse = reject; }) as never);
+  mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  const cramps = await screen.findByRole("button", { name: /^cramps$/i });
+  fireEvent.click(screen.getByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(cramps.matches(":disabled")).toBe(true));
+  await act(async () => { refuse(new ApiError(409, "x", { code: "cycle_day_conflict" }, true)); });
+  await waitFor(() => expect(screen.getByRole("button", { name: /^cramps$/i }).matches(":disabled")).toBe(false));
+});
+
 it("a refused clear leaves the form of another day alone", async () => {
   let refuse!: (e: Error) => void;
   vi.spyOn(api, "deleteCycle").mockReturnValue(new Promise((_, reject) => { refuse = reject; }) as never);

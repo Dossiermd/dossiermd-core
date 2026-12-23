@@ -281,6 +281,7 @@ async def get_cycle(
     family_id: uuid.UUID,
     member_id: uuid.UUID | None = Query(default=None),
     since: datetime.date | None = Query(default=None),
+    until: datetime.date | None = Query(default=None),
     limit: int = Query(default=DEFAULT_LIST_LIMIT, ge=1, le=10000),
     intimacy_only: bool = Query(default=False),
     _flag: CurrentUser = Depends(_require_history_flag),
@@ -288,11 +289,12 @@ async def get_cycle(
     session: AsyncSession = Depends(get_session),
 ) -> list[CycleLogOut]:
     """Newest-first and bounded — every row is decrypted server-side, so the read is windowed
-    (default two years) rather than reaching back over a whole history on every page load."""
+    (default two years) rather than reaching back over a whole history on every page load.
+    `since` and `until` (both inclusive) set to one day read that day, however old it is."""
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
     rows = await list_cycle_logs(
-        session, family_id, member_id, current.principal, since=since, limit=limit
+        session, family_id, member_id, current.principal, since=since, until=until, limit=limit
     )
     if intimacy_only:
         return [

@@ -52,8 +52,8 @@ fun LeaveFamilyDialog(
     var stays by remember { mutableStateOf("everything") }
     var takeCopy by remember { mutableStateOf(false) }
     var newOwner by remember { mutableStateOf<String?>(null) }
-    var password by remember { mutableStateOf("") }
-    var totpCode by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var totpCode by rememberUntilLock { "" }
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true
     val missingOwner = current?.is_last_owner == true && current.candidates.none { it.user_id == newOwner }
     FormDialog(
