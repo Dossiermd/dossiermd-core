@@ -1,6 +1,7 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.DevLog
+import com.dossiermd.data.AppGson
 import java.security.MessageDigest
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -271,7 +272,7 @@ class OfflineVault(
         val now = System.currentTimeMillis()
         if (stored.fetched_at > mine.fetched_at && stored.fetched_at <= now) return null
         val since = stored.edits.orEmpty().filter { it.at > mine.fetched_at && it.at <= now }
-        return if (since.isEmpty()) json else com.google.gson.Gson().toJson(since.fold(mine) { copy, edit -> copy.with(edit) })
+        return if (since.isEmpty()) json else AppGson.toJson(since.fold(mine) { copy, edit -> copy.with(edit) })
     }
 
     /** Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
@@ -282,7 +283,7 @@ class OfflineVault(
         val (json, syncedAt) = read(userId, familyId, VaultDatasets.FOOD_ENTRIES) ?: return
         val edited = foodSnapshot(json)?.with(edit) ?: return
         // Nothing was read again, so the copy keeps the time it was last synced.
-        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, com.google.gson.Gson().toJson(edited), syncedAt)
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, AppGson.toJson(edited), syncedAt)
     }
 
     /**

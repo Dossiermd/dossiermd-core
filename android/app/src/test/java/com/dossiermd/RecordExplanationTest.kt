@@ -31,7 +31,7 @@ class RecordExplanationTest {
     private fun vault() = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }.also { it.setActiveScope("user", out().result!!.sources.first().family_id) }
     private fun api(server: MockWebServer, callTimeoutSeconds: Long = 1) = Retrofit.Builder().baseUrl(server.url("/"))
         .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(callTimeoutSeconds, TimeUnit.SECONDS).build())
-        .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     private fun response(value: Any) = MockResponse().setBody(gson.toJson(value)).addHeader("Content-Type", "application/json")
     // DossierMD's own refusal is JSON (FastAPI); only that may evict a saved copy (OfflinePolicy.isApiRejection).
     // A 404 is an answer only with the explanation routes' own detail (explanationAnswered).

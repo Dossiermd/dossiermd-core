@@ -47,8 +47,9 @@ def test_the_test_shards_compile_and_test_in_separate_gradle_runs() -> None:
 
 def test_lint_and_assemble_run_in_their_own_jobs() -> None:
     assert _gradle_runs("lint", "Lint (debug)") == ["./gradlew --no-daemon --build-cache lintDebug"]
-    assert _gradle_runs("assemble", "Assemble (debug)") == [
-        "./gradlew --no-daemon --build-cache assembleDebug"
+    assert _gradle_runs("assemble", "Assemble (debug and release)") == [
+        "./gradlew --no-daemon --build-cache assembleDebug",
+        "./gradlew --no-daemon --build-cache assembleRelease",
     ]
 
 

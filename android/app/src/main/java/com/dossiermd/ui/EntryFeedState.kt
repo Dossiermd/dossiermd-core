@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.dossiermd.data.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.theme.Tone
 import com.google.gson.Gson
@@ -205,7 +206,7 @@ private val QUEUED_KINDS: Map<String, QueuedKind> = listOf(
 internal fun projectQueuedEntries(
     pending: List<OfflineQueue.PendingWrite>, session: Session, regimens: Map<String, SupplementOut>,
 ): PendingFeedProjection {
-    val gson = Gson()
+    val gson = AppGson
     var undisplayed = 0
     val stranded = mutableListOf<UndisplayedRefusal>()
 
@@ -307,7 +308,7 @@ internal data class QueuedWrite<T>(
 private inline fun <reified T> queuedWrites(
     pending: List<OfflineQueue.PendingWrite>, kind: String, familyId: String,
 ): List<QueuedWrite<T>> {
-    val gson = Gson()
+    val gson = AppGson
     return pending.filter { it.kind == kind && it.familyId == familyId }.mapNotNull { w ->
         // Gson answers a literal `null` body — or an unparseable one — with null, and every caller
         // then reads a field off it. A body we cannot decode stays in the durable queue for its

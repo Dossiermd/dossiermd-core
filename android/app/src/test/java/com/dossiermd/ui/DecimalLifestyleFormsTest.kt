@@ -73,7 +73,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D16.alcohol
     @Test fun commaAndDotReachTheRealSaveAndMalformedNonblankBlocksTheRealSave() {
         val path = "members/mem-1/social-history"
-        val fixture = """{"smoking_status":"current","drug_use_notes":"Private fictional note"}"""
+        val fixture = """{"member_id":"mem-1","smoking_status":"current","drug_use_notes":"Private fictional note"}"""
         api.on("$base/$path", fixture).onMethod("$base/$path", "PUT", fixture)
         val scenario = mutableStateOf(0); val repo = api.repository()
         compose.renderScreen { key(scenario.value) { SocialHistorySection(repo, FAMILY_ID, "mem-1", true) } }
@@ -114,7 +114,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D17.target
     @Test fun goalPreservesBothTargetWritesAndTheSelectedUnit() {
         val path = "members/mem-1/weight-goal"
-        val goal = """{"target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"""
+        val goal = """{"member_id":"mem-1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"""
         api.on("$base/$path", goal).onMethod("$base/$path", "PUT", goal)
             .onMethod("$base/metric-ranges", "PUT", """{"id":"r","member_id":"mem-1","metric_type":"weight","unit":"lb"}""")
         val scenario = mutableStateOf(0); val repo = api.repository()
@@ -269,7 +269,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D21.bbt
     @Test fun cycleCommaIsNeverFilteredIntoDigits() {
         api.on("$base/cycle-logs", "[]").on("$base/pregnancies", "[]")
-            .on("$base/cycle-preference", "{}")
+            .on("$base/cycle-preference", """{"member_id":"mem-1"}""")
             .on("$base/usage", """{"default_private":true}""")
             .onMethod("$base/cycle-logs", "POST", """{"id":"c","member_id":"mem-1","logged_on":"2026-10-01","symptoms":[]}""")
         val repo = api.repository(); sessionRepo = repo; val vm = compose.loggedInTestViewModel(repo)

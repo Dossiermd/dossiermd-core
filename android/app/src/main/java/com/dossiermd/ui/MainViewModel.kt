@@ -2538,7 +2538,7 @@ class MainViewModel(
             } catch (error: Exception) {
                 signinCode.clear()
                 authRetries.record(action, error)
-                signInFailed(heldBefore, error, error.message ?: "Could not sign in.")
+                signInFailed(heldBefore, error, error.message.takeIf { error !is com.google.gson.JsonParseException } ?: "Could not sign in.")
                 return@startSignIn
             }
             when (outcome) {

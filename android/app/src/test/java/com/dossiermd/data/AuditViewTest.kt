@@ -15,7 +15,7 @@ class AuditViewTest {
     private val server = MockWebServer()
     private fun api(): ApiService = Retrofit.Builder()
         .baseUrl(server.url("/"))
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 

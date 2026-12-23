@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.OfflineQueue
@@ -41,7 +42,7 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
     visible.forEach { write ->
         key(queue, write.idempotencyKey) {
             val body = remember(write.bodyJson) { runCatching {
-                com.google.gson.Gson().fromJson(write.bodyJson, com.dossiermd.data.MeasurementCreate::class.java)
+                AppGson.fromJson(write.bodyJson, com.dossiermd.data.MeasurementCreate::class.java)
             }.getOrNull() }
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()
@@ -250,7 +251,7 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
     body: Any, sourceDocumentId: String? = previous?.sourceDocumentId,
     write: suspend (idempotencyKey: String) -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
     val queue = repo.offlineQueue()
-    val unchanged = previous != null && com.google.gson.Gson().toJsonTree(body) ==
+    val unchanged = previous != null && AppGson.toJsonTree(body) ==
         com.google.gson.JsonParser.parseString(previous.bodyJson)
     val key = if (unchanged) previous!!.idempotencyKey else java.util.UUID.randomUUID().toString()
     suspend fun dropRefused() {
@@ -274,7 +275,7 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
 }
 
 /** A reviewed capture's stored body as its DTO, to reopen its editor. */
-internal inline fun <reified T> OfflineQueue.PendingWrite.decodedBody(): T = com.google.gson.Gson().fromJson(bodyJson, T::class.java)
+internal inline fun <reified T> OfflineQueue.PendingWrite.decodedBody(): T = AppGson.fromJson(bodyJson, T::class.java)
 
 /** Canonical-form twin of [recaptureReviewed]: the keyed runner's CaptureIdentity already carries
  *  this NEW intent's key and frozen bytes, so nothing is re-keyed here. Once the replacement is

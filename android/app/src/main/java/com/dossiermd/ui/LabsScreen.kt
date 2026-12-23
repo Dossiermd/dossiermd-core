@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.labPanelHistory
 import com.dossiermd.data.analyteTrendHistory
 import com.dossiermd.data.sortTrendPoints
@@ -69,7 +70,6 @@ import com.dossiermd.data.ExtractedLabResult
 import com.dossiermd.data.LabPanelCreate
 import com.dossiermd.data.LabPanelOut
 import com.dossiermd.data.LabPanelUpdate
-import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -713,13 +713,9 @@ internal data class LabTrendChart(
 )
 
 internal fun labTrendChart(analyte: String, memberId: String, plot: LabTrendSeries): LabTrendChart {
-    val points = plot.points.mapIndexed { i, (p, v) ->
-        // `id` is required now, but Gson (Unsafe) leaves it null in an older payload: such
-        // a point falls back to its panel id and position, still unique within this trend.
-        @Suppress("USELESS_ELVIS")
-        val key = p.id ?: "${p.panel_id}#$i"
+    val points = plot.points.map { (p, v) ->
         MeasurementOut(
-            id = key,
+            id = p.id,
             member_id = memberId,
             metric_type = analyte,
             unit = plot.unit,
@@ -1034,7 +1030,7 @@ data class LabPanelSeed(
 // Twins: web AddLabPanelDialog edit body ↔ iOS LabPanelUpdate's clear-set encoder.
 // Write the tree as raw JSON: Retrofit's default Gson converter also omits JsonNull members.
 internal fun LabPanelUpdate.toBody(clear: Set<String> = emptySet()): RequestBody {
-    val body = Gson().toJsonTree(this).asJsonObject
+    val body = AppGson.toJsonTree(this).asJsonObject
     for (key in clear) if (!body.has(key)) body.add(key, JsonNull.INSTANCE)
     return GsonBuilder().serializeNulls().create().toJson(body)
         .toRequestBody("application/json; charset=utf-8".toMediaType())

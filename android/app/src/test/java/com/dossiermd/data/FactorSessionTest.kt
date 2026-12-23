@@ -56,7 +56,7 @@ class FactorSessionTest {
             }
         }
         servers += server
-        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build()
+        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build()
             .create(ApiService::class.java)
         return DossierMDRepository(api, tokens, HealthConnectManager(RuntimeEnvironment.getApplication())) to server
     }

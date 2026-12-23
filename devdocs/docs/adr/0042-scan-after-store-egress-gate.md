@@ -59,7 +59,7 @@ We store first, scan in the background, and gate every egress on the stored verd
   clamd finds a signature, and also when the scan hits a scanner limit or is interrupted too
   many times: the scan fails closed. A blocked file's bytes are deleted; the row stays as a tombstone, the family gets a
   notification, and the event is audited.
-- [`require_servable`](gh:app/services/scan_gate.py#L39-L50) is the one egress predicate. A
+- [`require_servable`](gh:app/services/scan_gate.py#require_servable) is the one egress predicate. A
   signed-in caller gets `409 file_scan_pending` while a scan is pending and `410 file_blocked`
   once the file is blocked. Once a scanner is configured, a `not_scanned` file counts as
   pending: only a self-hosted install with no scanner serves it. A public share-link holder gets the route's ordinary `404`, so a link never
