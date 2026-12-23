@@ -2672,6 +2672,21 @@ data class InboundAddressOut(
     val setup_available: Boolean? = null,
 )
 
+data class InboundDropCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val reason: String,
+)
+
+data class InboundHealthOut(
+    val configured: Boolean,
+    val drops: List<InboundDropCount>? = null,
+    val receipts: List<InboundReceiptOut>,
+    val scanner: InboundScannerOut,
+    val statuses: List<InboundStatusCount>,
+    val switched_on: Boolean,
+)
+
 data class InboundProcessorConsent(
     val accepted: Boolean,
     val fingerprint: String? = null,
@@ -2687,6 +2702,27 @@ data class InboundProcessorPolicyOut(
     val retention_days: Int,
     val version: String,
 )
+
+data class InboundReceiptOut(
+    val configured: Boolean,
+    val last_received_at: String? = null,
+    val via: InboundVia,
+)
+
+data class InboundScannerOut(
+    val checked_at: String? = null,
+    val state: String,
+)
+
+typealias InboundStatus = String // enum: received | processing | policy_paused | ready | held | failed | filed | discarded | expired
+
+data class InboundStatusCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val status: InboundStatus,
+)
+
+typealias InboundVia = String // enum: postmark | imap | cli
 
 data class InboxAcceptRequest(
     val always_trust: Boolean? = null,

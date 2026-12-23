@@ -4397,19 +4397,23 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         None,
         None,
         tuple(
-            ref(admit_privileged, (f"app.api.admin.{endpoint}", admit_privileged), "handler", node)
+            ref(admit_privileged, (f"app.api.{endpoint}", admit_privileged), "handler", node)
             for endpoint, node in (
                 (
-                    "reset_admin_factor",
+                    "admin.reset_admin_factor",
                     "tests/test_admin_step_up.py::test_factor_reset_budget_denies_before_effects",
                 ),
                 (
-                    "admin_ownerless_families",
+                    "admin.admin_ownerless_families",
                     "tests/test_family_owner.py::test_budget_denies_before_effects",
                 ),
                 (
-                    "admin_assign_family_owner",
+                    "admin.admin_assign_family_owner",
                     "tests/test_family_owner.py::test_budget_denies_before_effects",
+                ),
+                (
+                    "observability.email_in",
+                    "tests/test_inbound_health.py::test_budget_denies_before_any_read",
                 ),
             )
         ),

@@ -57,8 +57,7 @@ class SharePasswordsTest {
         val reports = java.io.File(ui, "ReportsScreen.kt").readText()
         val documentLink = java.io.File(ui, "ShareLinkForm.kt").readText()
         assertFalse(reports.contains("SelectionContainer"))
-        assertFalse(documentLink.contains("SelectionContainer { Text(password) }"))
-        assertTrue(documentLink.contains("SelectionContainer { Text(url) }"))
+        assertFalse(documentLink.contains("SelectionContainer"))
         // These shared result rows and the recovery word grid already use plain Text.
         assertFalse(java.io.File(ui, "IntakeWizard.kt").readText().contains("SelectionContainer"))
         assertFalse(java.io.File(ui, "PersonScreen.kt").readText().contains("SelectionContainer"))

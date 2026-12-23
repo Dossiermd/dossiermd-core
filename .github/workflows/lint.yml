@@ -15,6 +15,9 @@ name: Lint
 #     viewer, devdocs, scripts), configured once in biome.json at the root. Rules the code did not
 #     yet meet when Biome was added are listed there as "off"; every other recommended rule fails
 #     the lane, warnings included. Formatting is off: CSS stays with stylelint.
+#   - The client input boundaries: decimal numbers go through the shared decimal control
+#     (scripts/check_decimal_inputs.py), dates and clocks through the account formatters
+#     (scripts/check_patient_formatting.py), on web, the viewer, Android and iOS.
 #
 # actionlint and zizmor are pinned by version and checksum, Biome by the root package-lock.json.
 # To run them locally, from the repository root:
@@ -22,6 +25,7 @@ name: Lint
 #     SHELLCHECK_OPTS=--severity=warning actionlint
 #     zizmor .                           # GH_TOKEN set enables the online audits too
 #     npm ci --ignore-scripts && npm run lint:js
+#     python3 scripts/check_decimal_inputs.py && python3 scripts/check_patient_formatting.py
 on:
   workflow_call: {}
   workflow_dispatch: {}
@@ -41,6 +45,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The extension tree this checkout holds, if any: its web code is checked too.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - name: Check decimal input boundary
+        run: python3 scripts/check_decimal_inputs.py
+      - name: Patient date and clock formatting boundary
+        run: python3 scripts/check_patient_formatting.py
       - name: actionlint
         env:
           SHELLCHECK_OPTS: --severity=warning

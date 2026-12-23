@@ -36,9 +36,7 @@ struct DayRowDraft: Equatable, Identifiable {
     private var boundary: NSObjectProtocol?
 
     init() {
-        boundary = NotificationCenter.default.addObserver(forName: TokenStore.sessionBoundaryChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clearAll() }
-        }
+        boundary = TokenStore.onSessionBoundary { [weak self] in self?.clearAll() }
     }
 
     func clearAll() { dayRows = [:]; dayDates = [:]; dispositions = [:] }

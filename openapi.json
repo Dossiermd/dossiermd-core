@@ -17182,6 +17182,98 @@
         "title": "InboundAddressOut",
         "type": "object"
       },
+      "InboundDropCount": {
+        "properties": {
+          "last_24h": {
+            "title": "Last 24H",
+            "type": "integer"
+          },
+          "last_7d": {
+            "title": "Last 7D",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "too_large",
+              "unknown_address",
+              "not_accepted",
+              "rate_limited",
+              "inbox_full",
+              "unscanned",
+              "infected",
+              "blocked_type",
+              "blocked_container",
+              "too_many_parts",
+              "logo",
+              "tracking_pixel",
+              "signature",
+              "vcard"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "last_24h",
+          "last_7d"
+        ],
+        "title": "InboundDropCount",
+        "type": "object"
+      },
+      "InboundHealthOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "drops": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InboundDropCount"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drops"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/InboundReceiptOut"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "scanner": {
+            "$ref": "#/components/schemas/InboundScannerOut"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/InboundStatusCount"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "switched_on",
+          "statuses",
+          "receipts",
+          "drops",
+          "scanner"
+        ],
+        "title": "InboundHealthOut",
+        "type": "object"
+      },
       "InboundProcessorConsent": {
         "properties": {
           "accepted": {
@@ -17268,6 +17360,116 @@
         ],
         "title": "InboundProcessorPolicyOut",
         "type": "object"
+      },
+      "InboundReceiptOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Received At"
+          },
+          "via": {
+            "$ref": "#/components/schemas/InboundVia"
+          }
+        },
+        "required": [
+          "via",
+          "configured",
+          "last_received_at"
+        ],
+        "title": "InboundReceiptOut",
+        "type": "object"
+      },
+      "InboundScannerOut": {
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "checking",
+              "verified",
+              "unverified",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "checked_at"
+        ],
+        "title": "InboundScannerOut",
+        "type": "object"
+      },
+      "InboundStatus": {
+        "enum": [
+          "received",
+          "processing",
+          "policy_paused",
+          "ready",
+          "held",
+          "failed",
+          "filed",
+          "discarded",
+          "expired"
+        ],
+        "title": "InboundStatus",
+        "type": "string"
+      },
+      "InboundStatusCount": {
+        "description": "Emails received in the window, by the status they have now.",
+        "properties": {
+          "last_24h": {
+            "title": "Last 24H",
+            "type": "integer"
+          },
+          "last_7d": {
+            "title": "Last 7D",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InboundStatus"
+          }
+        },
+        "required": [
+          "status",
+          "last_24h",
+          "last_7d"
+        ],
+        "title": "InboundStatusCount",
+        "type": "object"
+      },
+      "InboundVia": {
+        "enum": [
+          "postmark",
+          "imap",
+          "cli"
+        ],
+        "title": "InboundVia",
+        "type": "string"
       },
       "InboxAcceptRequest": {
         "properties": {
@@ -55724,6 +55926,50 @@
           }
         },
         "summary": "Live",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/observability/email-in": {
+      "get": {
+        "description": "Whether forwarded mail arrives, what is dropped and why, and the scanner's limits check.\nCounts, times and fixed codes across the whole installation: never a family, an address\nor anything from an email.",
+        "operationId": "email_in_admin_observability_email_in_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email In",
         "tags": [
           "admin"
         ]

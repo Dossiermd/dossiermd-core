@@ -27,7 +27,6 @@ enum PinLock {
     // OWASP-2023 floor for PBKDF2-HMAC-SHA256. It's a one-off cost per unlock (~100-300ms on a
     // phone) that also slows brute force against the at-rest blob.
     private static let ITERATIONS = 210_000
-    private static let KEY_BITS = 256
     private static let GCM_TAG_BITS = 128
     private static let SALT_LEN = 16
     private static let IV_LEN = 12
@@ -49,30 +48,27 @@ enum PinLock {
 
     private static func deriveKey(_ pin: String, _ salt: Data) -> SymmetricKey {
         // JCA's PBKDF2WithHmacSHA256 encodes the char[] password as UTF-8 — Data(pin.utf8) matches.
-        SymmetricKey(data: pbkdf2HmacSha256(password: Data(pin.utf8), salt: salt,
-                                            iterations: ITERATIONS, keyLength: KEY_BITS / 8))
+        SymmetricKey(data: pbkdf2HmacSha256(password: Data(pin.utf8), salt: salt, iterations: ITERATIONS))
     }
 
     /// PBKDF2-HMAC-SHA256 (RFC 8018) over CryptoKit's HMAC — CryptoKit has no PBKDF2 of its
     /// own and CommonCrypto is off-limits by the porting rules. One 32-byte block covers the
-    /// 256-bit key, so the loop is a single block computation.
-    private static func pbkdf2HmacSha256(password: Data, salt: Data, iterations: Int, keyLength: Int) -> Data {
-        let key = SymmetricKey(data: password)
-        var derived = Data()
-        var blockIndex: UInt32 = 1
-        while derived.count < keyLength {
-            var block = Data(salt)
-            withUnsafeBytes(of: blockIndex.bigEndian) { block.append(contentsOf: $0) }
-            var u = [UInt8](HMAC<SHA256>.authenticationCode(for: block, using: key))
-            var t = u
-            for _ in 1 ..< iterations {
-                u = [UInt8](HMAC<SHA256>.authenticationCode(for: u, using: key))
-                for i in 0 ..< t.count { t[i] ^= u[i] }
-            }
-            derived.append(contentsOf: t)
-            blockIndex += 1
+    /// 256-bit key. The loop keys the HMAC once and allocates nothing: a PIN unlock derives this key
+    /// several times inside the 4 s session deadline.
+    private static func pbkdf2HmacSha256(password: Data, salt: Data, iterations: Int) -> Data {
+        let keyed = HMAC<SHA256>(key: SymmetricKey(data: password))
+        var first = keyed
+        first.update(data: salt)
+        withUnsafeBytes(of: UInt32(1).bigEndian) { first.update(data: $0) }
+        var u = first.finalize()
+        var t = u.withUnsafeBytes { $0.loadUnaligned(as: SIMD4<UInt64>.self) }
+        for _ in 1 ..< iterations {
+            var next = keyed
+            u.withUnsafeBytes { next.update(data: $0) }
+            u = next.finalize()
+            t ^= u.withUnsafeBytes { $0.loadUnaligned(as: SIMD4<UInt64>.self) }
         }
-        return derived.prefix(keyLength)
+        return withUnsafeBytes(of: t) { Data($0) }
     }
 
     /// Seal [plaintext] under a key derived from [pin]. Self-contained: "b64(salt):b64(iv):b64(ct)"

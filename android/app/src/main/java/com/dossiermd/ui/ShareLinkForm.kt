@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -239,7 +238,8 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
         created?.let { link ->
             SectionCard("Link created") {
                 MutedText("Copy these details now. They are only returned once; if lost, revoke the link and create another.")
-                link.url?.let { url -> SelectionContainer { Text(url) }; TextButton(onClick = { copyShareLink(context, "Link", url); message = "Link copied" }) { Text("Copy link") } }
+                // Plain text: a long-press copy from selectable text would not be marked sensitive.
+                link.url?.let { url -> Text(url); TextButton(onClick = { copyShareLink(context, "Link", url); message = "Link copied" }) { Text("Copy link") } }
                 link.password?.let { password -> Text(password); TextButton(onClick = { copy("Password", password, sensitive = true) }) { Text("Copy password") } }
                 if (sealed && link.password != null) MutedText(OutwardSharingCopy.PASSWORD_ONCE)
                 if (link.emailed && link.password_protected) MutedText(SHARE_PASSWORD_EMAIL_NOTE)

@@ -8,6 +8,7 @@ import { CalendarPlus, Check, FileUp, Syringe, Trash2 } from "lucide-react";
 import { useId, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { PageSetup } from "@/components/PageSetup";
 import { WriteGate } from "@/components/WriteGate";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ import {
   type Tone,
 } from "@/components/ui/section";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { hasDiedLine } from "@/lib/age";
 import { IMMUNIZATION_TEXT_FIELDS, clinicalTextFieldErrors } from "@/lib/clinicalText";
 import { useMemberRoute } from "@/lib/memberRoute";
 import {
@@ -45,6 +47,7 @@ import {
   summarize,
   vaccineName,
 } from "@/lib/immunizations";
+import { useShouldShowSetup } from "@/lib/onboarding";
 import type { Immunization } from "@/lib/types";
 import { cn, formatDate, today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
@@ -99,7 +102,12 @@ export function ImmunizationsPage() {
   });
 
   const ageMonths = member ? ageInMonths(member, today()) : null;
-  const schedule = useMemo(() => scheduleStatus(imms.data ?? [], ageMonths), [imms.data, ageMonths]);
+  // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
+  const deceased = !!member?.is_deceased;
+  const schedule = useMemo(
+    () => (deceased ? [] : scheduleStatus(imms.data ?? [], ageMonths)),
+    [imms.data, ageMonths, deceased],
+  );
   const summary = summarize(schedule, imms.data ?? []);
 
   const invalidate = () =>
@@ -119,6 +127,15 @@ export function ImmunizationsPage() {
   const [scheduleTarget, setScheduleTarget] = useState<ScheduleDose | null>(null);
   const [confirmDel, setConfirmDel] = useState<Immunization | null>(null);
   const [certOpen, setCertOpen] = useState(false);
+
+  // Either answer on the setup card opens the page at once, also when it can't be saved (the
+  // schedule must never stay behind the card); "Record a dose" opens it on its form.
+  const [setupAnswer, setSetupAnswer] = useState<"record" | "skip" | null>(null);
+  const setupEmpty = imms.isSuccess && imms.data.length === 0 && !!member && !deceased;
+  const firstRun = useShouldShowSetup("immunizations", setupEmpty) && !setupAnswer;
+  useEffect(() => {
+    if (setupAnswer === "record") document.getElementById("im-vaccine")?.focus();
+  }, [setupAnswer]);
 
   if (!activeUnit) return <LoadingScreen />;
   return <>
@@ -160,26 +177,47 @@ export function ImmunizationsPage() {
         }
       />
 
-      {!member?.birth_date && (
+      {!setupAnswer && (
+        <PageSetup
+          pageKey="immunizations"
+          icon={<Syringe />}
+          title="Record a vaccination"
+          description="Add the doses already given and see what's due next — the schedule fills in like the preview behind this."
+          sample="list"
+          empty={setupEmpty}
+          onSkip={() => setSetupAnswer("skip")}
+          action={(markDone) => (
+            <Button onClick={() => { markDone(); setSetupAnswer("record"); }}>Record a dose</Button>
+          )}
+        />
+      )}
+
+      {!firstRun && (
+      <>
+      {deceased && (
+        <p className="mb-4 text-sm text-muted-foreground">{hasDiedLine(member.display_name)}</p>
+      )}
+
+      {!deceased && !member.birth_date && (
         <p className="mb-4 rounded-lg border border-ochre/30 bg-ochre-tint px-3 py-2 text-xs text-ochre">
           Add this person's date of birth (on their profile) to see which vaccines are due or
           overdue by age.
         </p>
       )}
 
-      <div className="mb-4 grid grid-cols-3 gap-3.5">
+      {!deceased && <div className="mb-4 grid grid-cols-3 gap-3.5">
         {/* "Recorded" counts RECORDS, not credited schedule rows — the tile and the list of
             recorded doses on the same screen must not disagree. */}
         <Stat label="Recorded" value={String(summary.recorded)} />
         <Stat label="Due now" value={String(summary.due)} tone="text-ochre" />
         <Stat label="Overdue" value={String(summary.overdue)} tone="text-destructive" />
-      </div>
+      </div>}
 
       {/* `grid-cols-1` (minmax(0,1fr)) below lg: without a template the implicit column
           sized itself to the longest vaccine name / <select> option and widened the page on
           a phone. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-4">
+        {!deceased && <div className="flex flex-col gap-4">
           {(overdue.length > 0 || due.length > 0) && (
             <SectionCard label="Needs attention">
               <DividedList>
@@ -228,7 +266,7 @@ export function ImmunizationsPage() {
               })}
             </div>
           </SectionCard>
-        </div>
+        </div>}
 
         <div className="flex flex-col gap-4">
           <WriteGate>
@@ -281,11 +319,13 @@ export function ImmunizationsPage() {
         </div>
       </div>
 
-      <p className="mt-6 text-xs text-muted-foreground">
+      {!deceased && <p className="mt-6 text-xs text-muted-foreground">
         The schedule shown is a general routine guide, not medical advice — vaccine timing varies by
         country and individual circumstances. Follow your clinician and national immunisation
         schedule.
-      </p>
+      </p>}
+      </>
+      )}
 
       {schedule.map((entry) => (
         <ScheduleDoseDialog key={`${activeUnit.id}|${activeMember}|${entry.vaccine.code}|${entry.dose.dose}`}
