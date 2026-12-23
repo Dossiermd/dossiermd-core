@@ -103,9 +103,9 @@ content key described below.
 
 ## Where it lives
 
-- [`app/security/boundary.py`](gh:app/security/boundary.py#L1345): `open_family_cipher`,
+- [`app/security/boundary.py`](gh:app/security/boundary.py#open_family_cipher): `open_family_cipher`,
   `family_cipher_scope` and `validate_family_cipher`
-- [`app/security/envelope.py`](gh:app/security/envelope.py#L67): `FamilyCipher`, its lease
+- [`app/security/envelope.py`](gh:app/security/envelope.py#FamilyCipher): `FamilyCipher`, its lease
   and `close`
 - [`app/security/principal.py`](gh:app/security/principal.py): user and worker principals
 - [`app/security/locks.py`](gh:app/security/locks.py): the exclusive and shared family
