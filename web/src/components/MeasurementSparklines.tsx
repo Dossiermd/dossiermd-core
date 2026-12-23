@@ -148,7 +148,7 @@ export function MeasurementSparklines({
   const heads = source === "buckets" && latestReadings.data ? latestReadings.data
     : headlineRefused ? lastBucketPerSeries(drawn?.days ?? [])
       // Without the buckets or the raw window, a dense series still has its latest figure.
-      : index.data?.complete === false && (bucketsDraw || (raw.isError && !raw.data)) ? index.data.readings : null;
+      : index.data?.complete === false && (bucketsDraw || (!raw.data && raw.errorUpdateCount > 0)) ? index.data.readings : null;
   const all = heads ? [] : (index.data?.complete ? index.data.readings : raw.data) ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
@@ -171,9 +171,10 @@ export function MeasurementSparklines({
     return {
       key,
       label: tileLabel(key, latest),
-      unavailable: !checkedLatest || (accountDayTotal && values.length === 0), excluded,
+      unavailable: !checkedLatest || (accountDayTotal && bucketsDraw && values.length === 0), excluded,
       values,
-      count: Math.max(count, 1),
+      // Unknown without buckets: the index holds only part of a dense series.
+      count: bucketsDraw ? Math.max(count, 1) : null,
       original: row,
       latest,
       latestT: new Date(latest.measured_at).getTime(),

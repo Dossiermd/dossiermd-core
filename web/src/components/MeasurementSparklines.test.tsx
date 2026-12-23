@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
 import { ApiError, NetworkError, api } from "@/lib/api";
-import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
+import { tileBucketsKey, tileFetchWindow, tileLatestKey, tileRawKey } from "@/lib/tileSeries";
 import type { Me, Measurement, MeasurementDaily, MeasurementDailyResponse, MetricRange, SeriesSummary } from "@/lib/types";
 import type { ResolvedRange } from "@/lib/measurementSummary";
 import { resolvedBand, seedReadingPolicy, summaryCase } from "@/test/measurementSummaryFixtures";
@@ -547,16 +547,27 @@ describe("MeasurementSparklines over rollup buckets", () => {
   });
 
   it("still shows each latest figure when neither the buckets nor the raw window answer", async () => {
-    vi.spyOn(api, "listMeasurements").mockRejectedValue(new ApiError(422, "too large", { code: "raw_window_too_large" }));
-    renderBuckets({
+    const refused = new ApiError(422, "too large", { code: "raw_window_too_large" });
+    const raw = vi.spyOn(api, "listMeasurements").mockRejectedValue(refused);
+    const steps = reading("steps", "steps", 200);
+    const { qc } = renderBuckets({
       days: [bucket("weight", "kg"), bucket("weight", "kg", { day: "2026-09-02" })], coverage: { ...covered, complete: false },
-      index: [reading("weight", "kg", 71.5, { id: "older", measured_at: new Date(Date.now() - 60_000).toISOString() }), reading("weight", "kg", 72.5)],
+      index: [reading("weight", "kg", 71.5, { id: "older", measured_at: new Date(Date.now() - 60_000).toISOString() }), reading("weight", "kg", 72.5), steps],
       complete: false,
+      policy: [steps, { daily_totals: summaryCase("cumulative_steps").daily_totals }],
     });
 
     expect(await screen.findByText("72.5")).toBeTruthy();
-    // Buckets that cannot be trusted draw nothing.
+    expect(screen.getByText("80")).toBeTruthy(); // the account day's steps, from the summary
+    // Buckets that cannot be trusted draw nothing, and part of a series is no count of it.
     expect(document.querySelector("svg polyline")).toBeNull();
+    expect(screen.queryByText(/1 reading/)).toBeNull();
+
+    // Asking for the raw window again does not take the tiles away meanwhile.
+    raw.mockReturnValue(new Promise(() => {}));
+    act(() => { void qc.invalidateQueries({ queryKey: tileRawKey(FAM, MEM) }); });
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("72.5")).toBeTruthy();
   });
 
   it("keeps a sparse person's lines while a busy server refuses the index, and asks again", async () => {
