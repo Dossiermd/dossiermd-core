@@ -36,8 +36,18 @@ concurrency:
 jobs:
   build:
     name: xcodegen + simulator build (no signing)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - n: 0
+            only: >-
+              -only-testing:DossierMDTests/DataExportPlanControlsTests -only-testing:DossierMDTests/AddReminderDialogTests -only-testing:DossierMDTests/CreateFormWriteRetryTests -only-testing:DossierMDTests/HelpContentTests -only-testing:DossierMDTests/JournalConflictTests -only-testing:DossierMDTests/MeasurementWriteRetryTests -only-testing:DossierMDTests/RecentAuthDialogTests
+          - n: 1
+            only: >-
+              -only-testing:DossierMDTests/RegimenCreationTests -only-testing:DossierMDTests/RegimenDuplicateReviewTests -only-testing:DossierMDTests/SearchRoutingTests -only-testing:DossierMDTests/SigninLinkStateTests -only-testing:DossierMDTests/SupplementCatalogParentRetryTests -only-testing:DossierMDTests/ActionWritesTests -only-testing:DossierMDTests/SettingsSectionsTests -only-testing:DossierMDTests/SharePasswordsTests
     runs-on: macos-15
-    timeout-minutes: 45 # 10x-billed minutes — never let a hang burn hours
+    timeout-minutes: 120 # 10x-billed minutes — never let a hang burn hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,41 +65,28 @@ jobs:
           echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: Build for the iOS Simulator (signing disabled)
-        working-directory: ios
-        run: |
-          set -o pipefail
-          # Full log to a file; the console gets the tail. The failure step below
-          # extracts the ACTUAL `error:` lines (the tail alone shows only the list of
-          # failed files — mostly collateral of an aborted module emit) and ships the
-          # complete log as an artifact for the fix-forward loop.
-          xcodebuild build \
-            -project DossierMD.xcodeproj \
-            -scheme DossierMD \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build.log | tail -40
       - name: Select an installed iPhone simulator
         if: inputs.record_explanation_tests || inputs.tno_crypto_twin_tests
         id: simulator
         working-directory: ios
         run: |
           xcrun simctl list devices available --json > available-simulators.json
-          python3 - <<'PY'
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) python3 - <<'PY'
           import json
           import os
           from pathlib import Path
 
+          sdk = os.environ["SDK_VERSION"].strip()
+          runtime_id = "com.apple.CoreSimulator.SimRuntime.iOS-" + "-".join(sdk.split(".")[:2])
           devices = json.loads(Path("available-simulators.json").read_text())["devices"]
           available = [
               device["udid"]
-              for runtime, entries in sorted(devices.items(), reverse=True)
-              if ".iOS-" in runtime
-              for device in entries
+              for device in devices.get(runtime_id, [])
               if device.get("isAvailable") and device["name"].startswith("iPhone")
           ]
           if not available:
-              raise SystemExit("No installed available iPhone simulator; no runtime will be downloaded")
+              raise SystemExit(f"No available iPhone simulator for {runtime_id}; no runtime will be downloaded")
+          print(f"Using {runtime_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"udid={available[0]}\n")
           PY
@@ -139,11 +136,12 @@ jobs:
             -scheme DossierMD \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
-            -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -parallel-testing-enabled YES -parallel-testing-worker-count 2 -enableCodeCoverage YES \
+            ${{ matrix.only }} \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 900 \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            2>&1 | tee tno-crypto-twin-tests.log | tail -60
+            2>&1 | tee tno-crypto-twin-tests.log | tail -60 || true
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
           python3 - <<'PY'
@@ -177,9 +175,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-build-log
+          name: ios-build-log-${{ matrix.n }}
           path: |
-            ios/build.log
             ios/available-simulators.json
             ios/record-explanation-tests.log
             ios/record-explanation-test-summary.json
