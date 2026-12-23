@@ -104,6 +104,14 @@ jobs:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
+          # Record about once a minute what the app's main thread is doing. When a test runs out of
+          # time, the samples tell an app hang from a stalled simulator; Xcode's own record is empty.
+          mkdir -p samples
+          (while sleep 45; do for pid in $(pgrep -x DossierMD); do
+            sudo sample "$pid" 1 -mayDie 2>/dev/null | head -400 > "samples/$(date -u +%H%M%S)-$pid.txt" || true
+          done; done) &
+          sampler=$!
+          trap 'kill "$sampler"' EXIT
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -129,6 +137,8 @@ jobs:
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
+          # The listing fails when it finds the simulator shut down.
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -238,6 +248,7 @@ jobs:
             ios/left-out-results.json
             ios/unit-test-report.md
             ios/coverage.txt
+            ios/samples
             ios/UnitTests.xcresult
             ios/LeftOut.xcresult
           if-no-files-found: ignore

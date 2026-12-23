@@ -198,7 +198,8 @@ both called from `ci.yml`, on macOS runners.
     also stall for minutes, so a test stopped only by its time limit runs once more too. If it then
     passes, the summary names it as "timed out once, passed on re-run" and it does not fail the job.
     When more than two tests hit the limit, none of them is run again, because that points to a
-    hang. A test that is named twice needs a look at whether the app itself hangs.
+    hang. A test that is named twice needs a look at whether the app itself hangs: the `samples`
+    folder in the run's artifact shows what its main thread was doing, about once a minute.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
     **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
