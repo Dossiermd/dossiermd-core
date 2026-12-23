@@ -241,8 +241,8 @@ async def test_a_forwarded_email_opens_and_folds_after_the_storage_backend_chang
         assert (await s.get(InboundMessage, msg_id)).raw_storage_backend == "db"
 
 
-@pytest.mark.parametrize("failure", ["missing", "store down"])
-async def test_a_forwarded_email_that_cannot_be_read_keeps_its_batch(
+@pytest.mark.parametrize("failure", ["missing", "store down", "new store down"])
+async def test_a_forwarded_email_that_cannot_be_folded_keeps_its_batch(
     client, monkeypatch, tmp_path, failure
 ):
     """Before the fix a missing file lost its batch, so the email stayed sealed even once the
@@ -265,18 +265,27 @@ async def test_a_forwarded_email_that_cannot_be_read_keeps_its_batch(
         async with open_public_family_cipher(s, fid, outsider=True) as intake:
             intake._vault_batch.created_at -= datetime.timedelta(days=1)
         await s.commit()
-    reads = []
+    calls = []
 
-    async def unreadable(ref):
-        reads.append(ref)
+    async def fail(ref, data=None):
+        calls.append(ref)
         raise BlobNotFound(ref) if failure == "missing" else OSError("store down")
 
+    if failure != "missing":
+        # Any time lost on a failed call is too much, as a real timeout would be.
+        monkeypatch.setattr(_boundary, "_FOLD_STORE_WAIT_S", 0.0)
     with monkeypatch.context() as during:
-        during.setattr(store, "get", unreadable)
-        with pytest.raises((LookupError, OSError)):
-            await _open_and_read(uid, fid, dk_std, vault_kp, msg_id)
-    # The fold gives a store that is down one try, not one per email; the last read is ours.
-    assert len(reads) == (3 if failure == "missing" else 2)
+        if failure == "new store down":
+            during.setattr(store, "put", fail)
+            assert await _open_and_read(uid, fid, dk_std, vault_kp, msg_id) == b"mail"
+        else:
+            during.setattr(store, "get", fail)
+            with pytest.raises((LookupError, OSError)):
+                await _open_and_read(uid, fid, dk_std, vault_kp, msg_id)
+            calls.pop()  # that read, not the fold's
+    # A missing file does not stop the next email; a store that is down is tried once per fold
+    # (opening the email after a failed write folds again).
+    assert len(calls) == {"missing": 2, "store down": 1, "new store down": 2}[failure]
     async with _db.SessionLocal() as s:
         assert set(await s.scalars(select(VaultBatch.id))) == email_batches
 
