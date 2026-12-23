@@ -51,7 +51,10 @@ leaves out and counts malformed, future-dated and out-of-range points.
 not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
 and the day can be read again. A sync leaves the row: a correction has to compare the old value and
 carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
-unreadable one is never matched and the upload is stored beside it. A file import leaves out, and
+unreadable one is never matched and the upload is stored beside it. Its `custom_metric` index keeps
+the exact spelling (`_index_input` in `app/security/tno_metadata.py`), so two series that differ
+only in case stay apart. A typed name takes the stored spelling before it is indexed, which needs
+the keys: `custom_metric_names` opens one reading per index. A file import leaves out, and
 reports, every file reading that unreadable stored data may already hold (`UnreadableStored`).
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`

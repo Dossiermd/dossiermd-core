@@ -47,7 +47,7 @@ from app.security.boundary import family_cipher_scope, open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import blind_if_strict, is_blinded
+from app.security.tno_metadata import blind_if_strict, is_blinded, is_tno_v3_family
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
@@ -564,6 +564,8 @@ async def create_event(
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await validate_record_link(session, family_id, record_id)
     raw_cm = custom_metric if metric_type == MetricType.other else None
+    if raw_cm:
+        raw_cm = await reminder_series_name(session, family_id, member_id, raw_cm, principal)
     raw_qk = questionnaire_key if event_type == EventType.assessment else None
     sched_active = True
     if event_type == EventType.assessment and raw_qk is not None:
@@ -668,6 +670,43 @@ def _encrypt_into(
         if content.location
         else None
     )
+
+
+async def reminder_series_name(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    name: str,
+    principal: Principal,
+    *,
+    editing: bool = False,
+) -> str:
+    """The series name to store on a reminder. The bell matches it to readings whatever the case,
+    but on a ``tno_v3`` family it only has their indexes, one per spelling, so there the reminder
+    takes the spelling its readings already have, and a new one also that of other reminders. An
+    edit may correct a spelling that only reminders have."""
+    from app.services.measurement import custom_metric_names, stored_spelling
+
+    if not await is_tno_v3_family(session, family_id):
+        return name
+    names = await custom_metric_names(
+        session, family_id, member_id, principal, reminders=not editing
+    )
+    return stored_spelling(names, name)
+
+
+async def respell_reminder(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    event: CalendarEvent,
+    content: EventContent,
+    name: str,
+) -> None:
+    """Give a reminder of a ``tno_v3`` family another spelling of its series name."""
+    event.custom_metric = blind_if_strict(cipher, "custom_metric", name)
+    _encrypt_into(cipher, event, content, raw_custom_metric=name)
+    await session.flush()
+    set_committed_value(event, "custom_metric", name)
 
 
 def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:

@@ -209,6 +209,7 @@ REFERENCES = {
     "app.services.measurement:overwrite_chunk_readings",
     "app.services.measurement:read_series",
     "app.services.measurement:rewrite_chunk",
+    "app.services.measurement:sealed_series_names",
     "app.services.measurement:write_measurement_value",
     "app.services.measurement_compaction:_compact_group",
     "app.services.measurement_compaction:_sibling_chunks",

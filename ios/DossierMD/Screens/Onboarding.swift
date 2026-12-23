@@ -4,10 +4,9 @@ import UniformTypeIdentifiers
 // Port of android ui/Screens.kt — the getting-started welcome wizard (GettingStartedCard +
 // the inline Onboard* quick-add forms). Hosted by DashboardScreen (Screens/DashboardScreen.swift).
 //
-// Presentation: the Compose ModalBottomSheet (with an OPAQUE scrim) becomes a `.sheet` whose
-// presentation background is the opaque theme background — a brand-new user never sees the
-// empty app behind the wizard (CLAUDE.md "Architecture: onboarding"). Each step renders its
-// minimal quick-add form INLINE inside the sheet — never a nested sheet, never a navigate.
+// Presentation: a full page of its own (`.fullScreenCover`), never a sheet that can be swiped away
+// (app/guide/onboarding.md). Each step renders its minimal quick-add form INLINE on the page —
+// never a nested sheet, never a navigate.
 
 /// One step of the getting-started checklist.
 private struct StartStep {
@@ -20,12 +19,13 @@ private struct StartStep {
 
 /**
  * Warm, one-time stepped welcome wizard for a brand-new account — mirrors the web
- * GettingStartedWizard. Auto-opens once while the account is essentially empty; its dismissal
+ * GettingStartedWizard. It opens on the measurement units (`WelcomeUnits`), which are required:
+ * until they are saved the only way out is signing out.
+ * Auto-opens once while the account is essentially empty; its dismissal
  * is the SYNCED `onboarding.welcome` field (finishing → "done", skipping → "skipped"), so it
  * never re-opens on any device once dismissed. [forceOpen] (Settings → "Replay setup") re-opens
  * it regardless of that state. Read-only viewers are excluded. Each step's quick-add form is
- * rendered inline; "Skip step" skips only the current step — the sheet's swipe-dismiss is the
- * single exit-the-wizard control.
+ * rendered inline; "Skip step" skips only the current step — "Finish later" leaves the wizard.
  */
 struct GettingStartedCard: View {
     @ObservedObject var vm: MainViewModel
@@ -40,9 +40,12 @@ struct GettingStartedCard: View {
     /// Open an in-app route (the recap's Open buttons); the wizard closes first.
     var onOpen: (String) -> Void = { _ in }
 
-    // Local guard so the sheet drops immediately on finish/skip; the synced write + session
+    // Local guard so the page drops immediately on finish/skip; the synced write + session
     // reload then keeps it closed on every device. Reset when a replay is requested.
     @State private var closed = false
+    /// Saved in this run: the page moves on without waiting for the session to be read again.
+    @State private var unitsSaved = false
+    private var unitsNeeded: Bool { session.me.unit_system == nil && !unitsSaved }
     // A one-time, step-by-step wizard. Finishing records `onboarding.welcome = "done"`,
     // dismissing records "skipped" — both synced across devices.
     @State private var step = 0
@@ -50,7 +53,7 @@ struct GettingStartedCard: View {
     @StateObject private var recordDraft = OnboardRecordDraft()
     @StateObject private var documentDraft = OnboardDocumentDraft()
     // The follow-up steps that save inline each hold their keyed write here, in the card (not in the
-    // step), so an unconfirmed save is guarded and survives the sheet being left and reopened.
+    // step), so an unconfirmed save is guarded and survives the page being left and reopened.
     // TWIN: Android `followUpWrites`.
     @StateObject private var medicationWrite = FollowUpWrite()
     /// The record step's own attempt for its Medication type (a real medication, not a record).
@@ -145,7 +148,7 @@ struct GettingStartedCard: View {
         default: return formDirty
         }
     }
-    /// ONE guard for every way out of a form: Skip/Next, and the sheet's dismiss. The unconfirmed-save
+    /// ONE guard for every way out of a form: Skip/Next, and "Finish later". The unconfirmed-save
     /// prompt (`leaving`) wins over the discard prompt.
     private func guarded(_ key: String?, _ leave: @escaping () -> Void) {
         if needsDiscardConfirm(dirty: isDirty(key), unresolved: unresolved) { pendingDiscard = leave } else { leave() }
@@ -155,9 +158,9 @@ struct GettingStartedCard: View {
         if key == RECAP_KEY { finish("done") } else { finish(nil) }
     }
     private func requestDismiss() {
-        // SwiftUI can report the sheet's dismissal after `finish` closed it: asking then would leave
+        // SwiftUI can report the page's dismissal after `finish` closed it: asking then would leave
         // the prompt armed, to pop up over the next replay.
-        guard !busy, !closed else { return }
+        guard !busy, !closed, !unitsNeeded else { return }
         if unresolved { leaving = true; return }
         let key = currentKey
         guarded(key) { dismissFrom(key) }
@@ -198,7 +201,7 @@ struct GettingStartedCard: View {
         // An account with any real health activity is clearly already in use — auto-open is for
         // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay
         // setup" (forceOpen) ignores this gate. Mirrors the web `hasRealActivity` gate.
-        // Once the sheet has been shown (`begun`), saving data must not retire it from under the
+        // Once the page has been shown (`begun`), saving data must not retire it from under the
         // user: this gate decides whether to OPEN, not whether to stay open.
         if !forceOpen && !begun && (membersDone || recordDone || measurementDone || documentDone) { return nil }
 
@@ -313,7 +316,7 @@ struct GettingStartedCard: View {
     }
 
     var body: some View {
-        // The card itself renders nothing in the dashboard column — it only hosts the sheet.
+        // The card itself renders nothing in the dashboard column — it only hosts the page.
         Color.clear
             .frame(height: 0)
             .accessibilityHidden(true)
@@ -331,19 +334,17 @@ struct GettingStartedCard: View {
             }
             .onChange(of: step) { _, _ in fixDocumentsPage() }
             .onChange(of: session.flagResolution) { _, _ in fixDocumentsPage() }
-            .sheet(
+            .fullScreenCover(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    // Only a dismiss the person started asks first: the sheet closing after
+                    // Only a dismiss the person started asks first: the page closing after
                     // `finish` reports here too, and must not leave a stale prompt for a reopen.
                     set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {
-                    // A swipe has no hook on iOS, so while a form holds typed input the sheet cannot
-                    // be swiped away: "Cancel" (below) asks "Discard what you've typed?" instead.
-                    wizardSheet(data)
-                        .interactiveDismissDisabled(unresolved || busy || isDirty(currentKey))
+                    wizardPage(data)
+                        .environmentObject(vm)
                         .onAppear { begun = true }
                         .leaveFormPrompt($leaving) { finish(nil) }
                         .alert(DISCARD_TITLE, isPresented: discardOpen) {
@@ -359,15 +360,37 @@ struct GettingStartedCard: View {
             }
             .onChange(of: session.activeFamilyId) { _, _ in memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true }
             .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
-                memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true
+                memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true; unitsSaved = false
             }
-            .onDisappear { memberDraft.reset(); resetRecordStep() }
     }
 
-    @ViewBuilder private func wizardSheet(_ data: WizardData) -> some View {
+    @ViewBuilder private func wizardPage(_ data: WizardData) -> some View {
+        let key = currentKey
+        VStack(spacing: 0) {
+            HStack {
+                BrandMark(height: 40, boxed: true)
+                Spacer(minLength: 0)
+                if unitsNeeded {
+                    WelcomeSignOut(vm: vm)
+                } else if key != RECAP_KEY {
+                    Button("Finish later", action: requestDismiss).disabled(busy)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            if unitsNeeded {
+                ScrollView { ContentColumn { WelcomeUnits(vm: vm) { unitsSaved = true }.padding(20) } }
+            } else {
+                wizardSteps(data)
+            }
+        }
+        .background(Color.brandBackground.ignoresSafeArea())
+    }
+
+    @ViewBuilder private func wizardSteps(_ data: WizardData) -> some View {
         let steps = data.steps
         // Defensive: the step list can shrink between renders (usage arriving with a
-        // session reload while the sheet is open) — never index past the end.
+        // session reload while the page is open) — never index past the end.
         let stepIndex = min(step, steps.count - 1)
         let s = steps[stepIndex]
         let repo = vm.repo
@@ -375,13 +398,12 @@ struct GettingStartedCard: View {
         ScrollView {
             ContentColumn {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Welcome to DossierMD")
-                        .font(.system(.title3, design: .serif))
-                        .fontWeight(.bold)
+                    WelcomeTitle()
                     MutedText("A few quick steps to set up your private health space. Step \(stepIndex + 1) of \(steps.count).")
                     Text(s.title)
                         .font(.headline)
                         .fontWeight(.semibold)
+                        .accessibilityAddTraits(.isHeader)
                     MutedText(s.blurb)
                     // The step's quick-add form is rendered INLINE right here (no dialog, no
                     // navigation). `.id(s.key)` resets the field state between steps (Compose
@@ -410,7 +432,7 @@ struct GettingStartedCard: View {
                             }
                         case "measurement":
                             if let selfMember = data.selfMember {
-                                OnboardMeasurementForm(repo: repo, fid: fid, memberId: selfMember.id, onDirty: { formDirty = $0 }, onRecap: { recapItems.append($0) }, onSaved: advance)
+                                OnboardMeasurementForm(repo: repo, fid: fid, memberId: selfMember.id, me: session.me, onDirty: { formDirty = $0 }, onRecap: { recapItems.append($0) }, onSaved: advance)
                             }
                         case "document":
                             if let selfMember = data.selfMember {
@@ -447,8 +469,8 @@ struct GettingStartedCard: View {
                     .onChange(of: s.key) { _, _ in formDirty = false }
                     HStack {
                         // "Skip step" skips only THIS step (never the whole setup); once a step
-                        // is done it reads "Next". The sheet's swipe dismiss is the only
-                        // exit-the-wizard control. Skipping over typed input asks first (`guarded`).
+                        // is done it reads "Next". "Finish later" (above) leaves the wizard.
+                        // Skipping over typed input asks first (`guarded`).
                         switch s.key {
                         case RECAP_KEY:
                             Button("Finish") { finish("done") }
@@ -458,18 +480,74 @@ struct GettingStartedCard: View {
                             Button(s.done ? "Next" : "Skip step") { guarded(s.key) { step = stepIndex + 1 } }.disabled(unresolved)
                         }
                         Spacer(minLength: 0)
-                        if unresolved || isDirty(s.key) { Button("Cancel", action: requestDismiss).disabled(busy) }
                     }
                 }
                 .padding(20)
             }
         }
-        // Opaque presentation surface (theme background, not a translucent material) so the
-        // empty app behind is fully hidden — a brand-new user isn't visually confused. Mirrors
-        // the Android opaque scrim / the web wizard's opaque overlay.
-        .presentationBackground(Color.brandBackground)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct WelcomeTitle: View {
+    var body: some View {
+        Text("Welcome to DossierMD")
+            .font(.system(.largeTitle, design: .serif))
+            .fontWeight(.semibold)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Until the units are saved the page cannot be closed, so it offers the account's way out.
+private struct WelcomeSignOut: View {
+    let vm: MainViewModel
+    @State private var asked = false
+
+    var body: some View {
+        Button("Sign out") { asked = true }.signOutConfirm($asked) { vm.logout() }
+    }
+}
+
+/// The setup's one required choice. TWIN: web GettingStartedWizard's first screen / Android `WelcomeUnits`.
+private struct WelcomeUnits: View {
+    let vm: MainViewModel
+    let onSaved: () -> Void
+    @State private var picked = ""
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WelcomeTitle()
+            MutedText("Let's set up your private health space. Choose your units first. You can skip any step after that, and come back anytime.")
+            Text("Measurement units").font(.headline).accessibilityAddTraits(.isHeader)
+            MutedText("What weight, height and temperature are logged in. You can change this later in Settings.")
+            ChipRow(options: [("metric", "Metric (kg, cm, °C)"), ("imperial", "Imperial (lb, in, °F)")], selected: picked) {
+                picked = $0; failed = false
+            }
+            .disabled(saving)
+            if failed { WriteErrorText(message: "Couldn't save your units. Try again.") }
+            if picked.isEmpty { MutedText("Choose your measurement units to continue.") }
+            OnboardSaveButton(enabled: !picked.isEmpty && !saving, label: saving ? "Saving…" : "Get started", onClick: saveUnits)
+        }
+    }
+
+    private func saveUnits() {
+        let units = picked
+        saving = true
+        failed = false
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                _ = try await boundedFormWrite { @MainActor in
+                    try await vm.saveSettingsProfile(
+                        ProfileUpdate(temperature_unit: units == "imperial" ? "f" : "c", unit_system: units), expected: units
+                    ) { $0.unit_system ?? "" }
+                }
+                onSaved()
+            } catch {
+                failed = true
+            }
+        }
     }
 }
 
@@ -483,10 +561,10 @@ private let ONBOARD_RECORD_TYPES: [(String, String)] = [
     ("note", "Note"),
 ]
 
-// Curated metrics for the onboarding quick-log (metric -> unit); blood_pressure is paired.
-private let ONBOARD_METRICS: [(String, String)] = [
+// Curated metrics for the onboarding quick-log; blood_pressure is paired.
+private let ONBOARD_METRICS = [
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
-].map { key in (key, METRIC_OPTIONS.first(where: { $0.0 == key })?.1 ?? "") }
+]
 
 
 /// Shared "Save" button for the inline onboarding forms (the follow-up steps reuse it).
@@ -812,11 +890,12 @@ private struct OnboardMeasurementForm: View {
     let repo: DossierMDRepository
     let fid: String
     let memberId: String
+    let me: Me
     let onDirty: (Bool) -> Void
     let onRecap: (RecapItem) -> Void
     let onSaved: () -> Void
 
-    @State private var metric = ONBOARD_METRICS.first!.0
+    @State private var metric = ONBOARD_METRICS.first!
     @State private var value = ""
     @State private var value2 = ""
     // ONE retained keyed attempt: a lost answer locks the reading as sent and Retry resends it.
@@ -844,14 +923,14 @@ private struct OnboardMeasurementForm: View {
     } }
 
     var body: some View {
-        let unit = ONBOARD_METRICS.first { $0.0 == metric }!.1
+        let unit = accountDisplayUnit(metric, me) ?? "" // the units chosen on the first screen
         let paired = metric == "blood_pressure"
         FormActionMessage(error: submit.error,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
             retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         ChipRow(
-            options: ONBOARD_METRICS.map { ($0.0, prettyMetric($0.0, nil)) },
+            options: ONBOARD_METRICS.map { ($0, prettyMetric($0, nil)) },
             selected: metric
         ) { m in
             guard !submit.editsLocked else { return }

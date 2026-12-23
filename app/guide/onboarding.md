@@ -12,8 +12,8 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
 (the "Protect your health records" card, `MfaPromptCard` on web Home, Android and iOS Today).
 
 - **App-level welcome wizard** — a stepped, re-launchable flow over the 5 essentials
-  (`buildStarterSteps`): web `components/GettingStartedWizard.tsx` (a stepped Dialog) ↔ Android
-  `GettingStartedCard` in `ui/Screens.kt` (a stepped ModalBottomSheet) ↔ iOS `Screens/Onboarding.swift`.
+  (`buildStarterSteps`): web `components/GettingStartedWizard.tsx` (a page of its own over the hidden app) ↔ Android
+  `GettingStartedCard` in `ui/OnboardingScreens.kt` (a full-screen page) ↔ iOS `Screens/Onboarding.swift` (a `fullScreenCover`).
   Auto-opens **once** for a fresh, editable, empty account when `onboarding.welcome` is unset (+ the
   `hasRealActivity` gate); marks `welcome` `done`/`skipped`; re-launchable from Settings → "Getting
   started → Replay setup". Viewers excluded. **The trigger is app-level, NOT tied to one page (binding).**
@@ -26,15 +26,19 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
   `User.disclaimer_acknowledged_at`): the auto-open is **gated on the disclaimer being acknowledged**, so
   accepting the tickbox flows straight into onboarding and the two modals never stack (web
   `disclaimerAcked` gate; Android/iOS `if (session.me.disclaimer_acknowledged_at == null) return` in the
-  card). When you move the landing screen again, keep the wizard trigger landing-independent. **Blocking + self-contained flow (binding):** the wizard has an
-  **opaque backdrop** (web `DialogContent overlayClassName="bg-background"`; Android `ModalBottomSheet
-  scrimColor = colorScheme.background`) so the empty app never shows behind it, and each step renders
+  card). When you move the landing screen again, keep the wizard trigger landing-independent. **Required basics (binding):** the
+  first screen asks for the measurement units (`User.unit_system`, null until chosen, saved with the
+  matching `temperature_unit`) and cannot be skipped, closed or swiped away on any client: until a
+  choice is saved the only way out is "Sign out", and nothing is recorded in `onboarding.welcome`, so
+  the next visit opens on the same screen. Everything after it is optional. **Full page +
+  self-contained flow (binding):** the wizard is a page, never a dialog or a sheet, so the empty app
+  never shows behind it, and each step renders
   a **minimal quick-add form INLINE inside the wizard itself** (never a second modal, never a
   navigate) — profile/member/record/measurement/document, saving via the same API the full editors
   use, then auto-advancing. The full page editors stay canonical for detailed edits; these are
   intentionally-minimal onboarding inputs (curated field/option subsets, no logic to drift). "Skip
-  step" skips only the current step (never the whole setup); the ✕ / scrim-dismiss is the single
-  exit-the-wizard control. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
+  step" skips only the current step (never the whole setup); "Finish later" (and Android Back)
+  leaves the wizard. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
   setup" button. The record step uses the app's catalogue pickers (condition/allergy: the coded
   `ConditionCodingField` on web / `ConditionCatalogSelection` on mobile, stored with
   `code_system`/`code`/`code_display`). Its Medication type saves a REAL medication (`POST
@@ -55,7 +59,7 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
   vectors `tests/fixtures/onboarding_goals_v1.json`): manager-only steps (device, invite, Email-in),
   invite needs a free login seat, "family" hides on a 1-seat unit. Follow-up steps write to the user's
   OWN profile only (no person picker). One discard guard (`Discard what you've typed?`) covers Skip,
-  Back, ✕ and sheet dismiss; the unconfirmed-save prompt wins. The run ends on a recap of what was
+  Back and "Finish later"; the unconfirmed-save prompt wins. The run ends on a recap of what was
   saved. Web "Connect a device" leaves for the provider's sign-in, so it saves a resume marker
   (`lib/onboardingResume.ts`, sessionStorage `dm_onboarding_resume`, step keys + recap items only,
   1 hour, same user) and `/integrations/callback` returns to `/` where the wizard reopens on that step.

@@ -30,16 +30,10 @@ fun toggleGoal(selected: List<String>, id: String, ctx: GoalContext): List<Strin
 fun goalsChanged(stored: Any?, selected: List<String>): Boolean =
     normalizeGoals(stored).toSet() != selected.toSet()
 
-/** Leaving the current form (Skip, Next over typed input, sheet dismiss) asks "Discard what you've
+/** Leaving the current form (Skip, Next over typed input, Finish later) asks "Discard what you've
  *  typed?" only when the form holds unsaved input. An unconfirmed save has its own, higher-priority
  *  prompt (`FormLeaveConfirmation`), so the discard prompt never shows beside it. */
 fun needsDiscardConfirm(dirty: Boolean, unresolved: Boolean): Boolean = dirty && !unresolved
-
-/** May the sheet slide away (swipe, back, scrim)? Not while the current form holds typed input, an
- *  unconfirmed save is open, or a save is in flight: Material3 hides the sheet BEFORE it tells us,
- *  so "Keep editing" would otherwise leave the sheet gone with the typed text inside. Such an exit
- *  is refused and routed through the wizard's guard instead. */
-fun sheetHideBlocked(dirty: Boolean, unresolved: Boolean, busy: Boolean): Boolean = dirty || unresolved || busy
 
 /** Where Replay setup starts: on the screen holding an unresolved attempt ([heldKey], its locked
  *  form and Retry), else the first screen. A key that is not on the list falls back to the first. */

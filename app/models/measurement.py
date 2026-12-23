@@ -252,7 +252,8 @@ class MeasurementRollupState(UUIDPrimaryKey, Timestamps, Base):
     ``GET /measurements/daily`` answer ``coverage.complete`` honestly and the clients
     fall back to raw instead of drawing a lie.
 
-    ``version`` is the payload schema the cache was built at (``ROLLUP_PAYLOAD_VERSION``);
+    ``version`` is the payload schema the cache was built at (``ROLLUP_PAYLOAD_VERSION``), or
+    that version negated while the cache is stale but right up to ``built_through``;
     ``built_through`` is the newest day known to be aggregated; ``rebuilding`` is set for
     the duration of a backfill. No row at all ⇒ incomplete, which is the correct default
     for every family that predates this table.
