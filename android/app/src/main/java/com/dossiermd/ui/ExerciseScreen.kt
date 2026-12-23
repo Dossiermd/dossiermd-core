@@ -1321,7 +1321,7 @@ private fun GpsRecorderCard(
     SectionCard {
         if (!connected) MutedText("Connect to start a recording or save a finished track. Local recording controls stay available.")
         saveError?.let { FormActionMessage(it) }
-        FormActionMessage(saveWrite.error, onRetry = saveWrite.retryAction,
+        FormActionMessage(saveWrite.error, onRetry = saveWrite.replayAction,
             failureRevision = saveWrite.failureRevision, onStartNewAfterReview = saveWrite.startNewAction)
         val unsaved = pending
         if (pending == null && stashState?.isFailure == true && !recording) {

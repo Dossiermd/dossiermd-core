@@ -452,7 +452,7 @@ struct TriggersPanel: View {
                     "to your own typical days."
             )
             FormActionMessage(error: episodeSubmit.error,
-                onRetry: episodeSubmit.canRetry ? { if let snapshot = episodeSubmit.snapshot { dispatchEpisode(snapshot) } } : nil,
+                onRetry: episodeSubmit.canReplay ? { if let snapshot = episodeSubmit.snapshot { dispatchEpisode(snapshot) } } : nil,
                 retryEnabled: !episodeSubmit.saving, failureRevision: episodeSubmit.failureRevision,
                 onStartNewAfterReview: episodeSubmit.phase == .PARKED ? { episodeSubmit.startNewAfterReview() } : nil)
             if canEdit(session), let pack {

@@ -326,7 +326,8 @@ class LabPanelWriteRetryTest {
         compose.onNodeWithText("Retained synthetic notes").assertExists()
         assertEquals(readsBefore, api.requests.count { it == "GET $base/lab-panels" })
         compose.onNodeWithText("Cancel", substring = false).assertIsEnabled()
-        compose.onNodeWithText(if (create) "Retry" else save).assertIsEnabled().performClick()
+        // A 422 unlocks the form, so its own button sends it again; Retry is for a locked attempt.
+        compose.onNodeWithText(if (create && firstStatus != 422) "Retry" else save).assertIsEnabled().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(10_000) { api.requests.count { it == "GET $base/lab-panels" } > readsBefore }
         val writes = api.requestBodies.filter { it.first == method && it.second == path }

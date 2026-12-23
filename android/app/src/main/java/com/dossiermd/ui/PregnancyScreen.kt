@@ -626,9 +626,9 @@ private fun ThisWeekCard(ga: GestAge) {
 private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave: (PregnancyLogCreate, onSaved: () -> Unit) -> Unit) {
     var startedAt by remember { mutableStateOf<Long?>(null) }
     var count by remember { mutableStateOf(0) }
-    // The frozen session while its save is in flight or unresolved; the timer stops on it.
-    val pending = write.snapshot?.decoded<PregnancyLogCreate>()
     val locked = write.editsLocked
+    // The frozen session while its save is in flight or unresolved; the timer stops on it.
+    val pending = write.snapshot?.takeIf { locked }?.decoded<PregnancyLogCreate>()
     val now = rememberTicker(startedAt != null && pending == null, nowMillis)
 
     SectionCard(title = "Kick counter") {
@@ -704,7 +704,7 @@ private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> L
                 }) { Text(if (write.busy) "Saving…" else "Stop") }
             }
         }
-        FormActionMessage(write.error, onRetry = write.retryAction,
+        FormActionMessage(write.error, onRetry = write.replayAction,
             failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
         if (stats.count > 0) {
             Column(

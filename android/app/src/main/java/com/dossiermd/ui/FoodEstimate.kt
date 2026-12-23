@@ -311,7 +311,7 @@ internal fun EstimateTab(
 
     // Each attempt offers Retry only while it can be retried, so the photo's and the batch's
     // recovery lines never show two Retry buttons at once.
-    FormActionMessage(error = photoWrite.error, onRetry = photoWrite.retryAction,
+    FormActionMessage(error = photoWrite.error, onRetry = photoWrite.replayAction,
         failureRevision = photoWrite.failureRevision, onStartNewAfterReview = photoWrite.startNewAction)
     FormActionMessage(error = write.error, onRetry = write.retryAction,
         failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
