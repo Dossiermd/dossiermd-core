@@ -2294,6 +2294,7 @@ class MainViewModel(
         biometricEnabled = false
         pinLockEnabled = false
         locked = false
+        lockedOverShell = false
         unlocking = false
         invalidateUploadPresentation()
         forgetDoseLog()
