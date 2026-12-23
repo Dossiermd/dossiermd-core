@@ -377,7 +377,7 @@ internal fun GettingStartedCard(
                         // The record draft reports its own unsaved input.
                         followUpScope(it.id, recordWrite, onDone = { recordDraft.reset(); currentAdvance() }, markDirty = {}),
                         { item -> recapItems.add(item) }, ::advance) }
-                    "measurement" -> self?.let { OnboardMeasurementForm(repo, fid, it.id, { d -> formDirty = d }, { item -> recapItems.add(item) }, ::advance) }
+                    "measurement" -> self?.let { OnboardMeasurementForm(repo, fid, it.id, session.me, { d -> formDirty = d }, { item -> recapItems.add(item) }, ::advance) }
                     "document" -> self?.let { OnboardDocumentForm(vm, session, it.id, documentDraft, { item -> recapItems.add(item) }, ::advance) }
                     GOAL_GATE_KEY -> {
                         OnboardGoalGate(availableGoals(goalCtx), effectiveGoals, enabled = !savingGoals) { id ->
@@ -523,10 +523,10 @@ private val ONBOARD_RECORD_TYPES = listOf(
     "note" to "Note",
 )
 
-// Curated metrics for the onboarding quick-log (metric -> unit); blood_pressure is paired.
+// Curated metrics for the onboarding quick-log; blood_pressure is paired.
 private val ONBOARD_METRICS = listOf(
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
-).map { key -> key to (METRIC_OPTIONS.firstOrNull { it.first == key }?.second ?: "") }
+)
 
 /** Shared "Save" button for the inline onboarding forms. */
 @Composable
@@ -714,7 +714,7 @@ private fun OnboardRecordForm(repo: DossierMDRepository, fid: String, memberId: 
 }
 
 @Composable
-private fun OnboardMeasurementForm(repo: DossierMDRepository, fid: String, memberId: String, onDirty: (Boolean) -> Unit, onRecap: (RecapItem) -> Unit, onSaved: () -> Unit) {
+private fun OnboardMeasurementForm(repo: DossierMDRepository, fid: String, memberId: String, me: com.dossiermd.data.Me, onDirty: (Boolean) -> Unit, onRecap: (RecapItem) -> Unit, onSaved: () -> Unit) {
     // One retained keyed attempt: the reading (and its moment) freeze once Save is pressed, every
     // control locks while it is in flight or unresolved, and Retry resends that exact reading.
     // TWIN: web GettingStartedWizard MeasurementForm.
@@ -722,13 +722,13 @@ private fun OnboardMeasurementForm(repo: DossierMDRepository, fid: String, membe
     val locked = write.editsLocked
     FormActionMessage(write.error, onRetry = write.retryAction,
         failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
-    var metric by remember { mutableStateOf(ONBOARD_METRICS.first().first) }
+    var metric by remember { mutableStateOf(ONBOARD_METRICS.first()) }
     var value by remember { mutableStateOf("") }
     var value2 by remember { mutableStateOf("") }
-    val unit = ONBOARD_METRICS.first { it.first == metric }.second
+    val unit = accountDisplayUnit(metric, me).orEmpty() // the units chosen on the first screen
     val paired = metric == "blood_pressure"
     androidx.compose.runtime.SideEffect { onDirty(value.isNotBlank() || value2.isNotBlank()) }
-    ChipRow(ONBOARD_METRICS.map { it.first to prettyMetric(it.first, null) }, metric, enabled = !locked) {
+    ChipRow(ONBOARD_METRICS.map { it to prettyMetric(it, null) }, metric, enabled = !locked) {
         if (!locked) { metric = it; value = ""; value2 = "" }
     }
     val parsed = parseNumber(value)

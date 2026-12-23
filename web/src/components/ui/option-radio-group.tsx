@@ -27,6 +27,7 @@ export function OptionRadioGroup<T extends string | number>({
   options,
   value,
   onChange,
+  disabled = false,
   className,
 }: {
   /** Accessible name for the group. Omit when `labelledBy` points at a visible legend. */
@@ -35,6 +36,7 @@ export function OptionRadioGroup<T extends string | number>({
   options: { label: string; value: T }[];
   value: T | undefined;
   onChange: (next: T) => void;
+  disabled?: boolean;
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -94,13 +96,14 @@ export function OptionRadioGroup<T extends string | number>({
             type="button"
             role="radio"
             aria-checked={selected}
+            disabled={disabled}
             tabIndex={i === tabStop ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={onKeyDown}
             className={cn(
               "flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-              "focus-visible:ring-offset-background",
+              "focus-visible:ring-offset-background disabled:opacity-60",
               selected
                 ? "border-primary bg-primary/10 font-medium"
                 : "bg-card hover:bg-accent",

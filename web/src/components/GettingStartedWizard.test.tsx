@@ -1,6 +1,6 @@
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { onlineManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { indexBounds } from "@/lib/measurementBounds";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Member, MetricBounds } from "@/lib/types";
+import { RouteFocusFallback, RouteFocusProvider } from "./RouteFocus";
 import { GettingStartedWizard, MeasurementForm, MemberForm, OnboardingProvider } from "./GettingStartedWizard";
 import { RESUME_KEY, RESUME_MAX_AGE_MS, saveResume } from "@/lib/onboardingResume";
 import type { RecapItem } from "@/lib/onboardingRecap";
@@ -59,6 +60,7 @@ vi.mock("@/providers/AuthProvider", async original => ({
   useAuth: () => ({
     user: { id: "u1", unit_system: "metric", ...authState.user },
     refreshUser: vi.fn(),
+    saveSettingsProfile: (patch: Parameters<typeof mockedApi.updateProfile>[0]) => mockedApi.updateProfile(patch),
     logout: authState.logout,
   }),
 }));
@@ -1281,6 +1283,32 @@ describe("GettingStartedWizard required basics", () => {
     expect(await screen.findByText("Complete your profile")).toBeTruthy();
   });
 
+  it("keeps the choice fixed while it is being saved", async () => {
+    vi.mocked(mockedApi.updateProfile).mockReturnValueOnce(new Promise(() => {}));
+    renderProvider();
+    fireEvent.click(await screen.findByRole("radio", { name: /Metric/ }));
+    fireEvent.click(start());
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Imperial/ })).toHaveProperty("disabled", true));
+  });
+
+  it("asks for the first reading in the chosen units", async () => {
+    Object.assign(authState.user, { unit_system: "imperial", temperature_unit: "f" });
+    renderProvider();
+    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    for (let i = 0; i < 3; i++) fireEvent.click(await screen.findByRole("button", { name: /skip step/i }));
+    expect(await screen.findByLabelText(/\(lb\)/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Metric"), { target: { value: "temperature" } });
+    expect(await screen.findByLabelText(/\(°F\)/)).toBeTruthy();
+    delete authState.user.temperature_unit;
+  });
+
+  it("moves focus to the app's heading when nothing opened the page", async () => {
+    authState.user.unit_system = "metric";
+    renderProvider("/", undefined, <RouteFocusFallback label="Home" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Finish later" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Home" })));
+  });
+
   it("brings the app back on Finish later once units are chosen", async () => {
     authState.user.unit_system = "metric";
     renderProvider();
@@ -1297,13 +1325,13 @@ afterEach(() => vi.useRealTimers());
 
 const ASTHMA: RecapItem = { kind: "record", id: "r1", label: "Asthma", href: "/history/self-1" };
 
-function renderProvider(path = "/", flags?: Record<string, boolean>) {
+function renderProvider(path = "/", flags?: Record<string, boolean>, page: ReactNode = <p>page</p>) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   render(
     <MemoryRouter initialEntries={[path]}><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
-      <OnboardingProvider><p>page</p></OnboardingProvider>
+      <RouteFocusProvider><OnboardingProvider>{page}</OnboardingProvider></RouteFocusProvider>
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>,
   );
 }

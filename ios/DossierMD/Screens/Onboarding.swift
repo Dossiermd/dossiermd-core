@@ -362,7 +362,6 @@ struct GettingStartedCard: View {
             .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
                 memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true; unitsSaved = false
             }
-            .onDisappear { memberDraft.reset(); resetRecordStep() }
     }
 
     @ViewBuilder private func wizardPage(_ data: WizardData) -> some View {
@@ -433,7 +432,7 @@ struct GettingStartedCard: View {
                             }
                         case "measurement":
                             if let selfMember = data.selfMember {
-                                OnboardMeasurementForm(repo: repo, fid: fid, memberId: selfMember.id, onDirty: { formDirty = $0 }, onRecap: { recapItems.append($0) }, onSaved: advance)
+                                OnboardMeasurementForm(repo: repo, fid: fid, memberId: selfMember.id, me: session.me, onDirty: { formDirty = $0 }, onRecap: { recapItems.append($0) }, onSaved: advance)
                             }
                         case "document":
                             if let selfMember = data.selfMember {
@@ -562,10 +561,10 @@ private let ONBOARD_RECORD_TYPES: [(String, String)] = [
     ("note", "Note"),
 ]
 
-// Curated metrics for the onboarding quick-log (metric -> unit); blood_pressure is paired.
-private let ONBOARD_METRICS: [(String, String)] = [
+// Curated metrics for the onboarding quick-log; blood_pressure is paired.
+private let ONBOARD_METRICS = [
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
-].map { key in (key, METRIC_OPTIONS.first(where: { $0.0 == key })?.1 ?? "") }
+]
 
 
 /// Shared "Save" button for the inline onboarding forms (the follow-up steps reuse it).
@@ -891,11 +890,12 @@ private struct OnboardMeasurementForm: View {
     let repo: DossierMDRepository
     let fid: String
     let memberId: String
+    let me: Me
     let onDirty: (Bool) -> Void
     let onRecap: (RecapItem) -> Void
     let onSaved: () -> Void
 
-    @State private var metric = ONBOARD_METRICS.first!.0
+    @State private var metric = ONBOARD_METRICS.first!
     @State private var value = ""
     @State private var value2 = ""
     // ONE retained keyed attempt: a lost answer locks the reading as sent and Retry resends it.
@@ -923,14 +923,14 @@ private struct OnboardMeasurementForm: View {
     } }
 
     var body: some View {
-        let unit = ONBOARD_METRICS.first { $0.0 == metric }!.1
+        let unit = accountDisplayUnit(metric, me) ?? "" // the units chosen on the first screen
         let paired = metric == "blood_pressure"
         FormActionMessage(error: submit.error,
             onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
             retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         ChipRow(
-            options: ONBOARD_METRICS.map { ($0.0, prettyMetric($0.0, nil)) },
+            options: ONBOARD_METRICS.map { ($0, prettyMetric($0, nil)) },
             selected: metric
         ) { m in
             guard !submit.editsLocked else { return }

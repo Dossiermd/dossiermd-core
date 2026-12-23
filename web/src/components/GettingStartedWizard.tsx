@@ -15,6 +15,8 @@ import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { BrandMark } from "@dossiermd/shared/brand/BrandMark";
 import { AuthHalo } from "@/components/AuthLayout";
+import { useRouteFocus } from "@/components/RouteFocus";
+import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { Button } from "@/components/ui/button";
 import { OptionRadioGroup } from "@/components/ui/option-radio-group";
@@ -72,7 +74,7 @@ import {
   relationshipRefusal,
   UNSELECTED_RELATIONSHIP,
 } from "@/lib/relationships";
-import { METRICS, glucoseDefaultUnit } from "@/lib/schedule";
+import { METRICS, accountDisplayUnit } from "@/lib/schedule";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
 import type {
   BiologicalSex,
@@ -338,7 +340,7 @@ const UNIT_OPTIONS: { value: UnitSystem; label: string }[] = [
   { value: "imperial", label: "Imperial (lb, in, °F)" },
 ];
 
-function PreferencesSection({ units, onUnits }: { units: UnitSystem | undefined; onUnits: (u: UnitSystem) => void }) {
+function PreferencesSection({ units, onUnits, saving }: { units: UnitSystem | undefined; onUnits: (u: UnitSystem) => void; saving: boolean }) {
   const nutrition = useFeatureFlags()("nutrition");
   const { activeUnit } = useUnit();
   const qc = useQueryClient();
@@ -369,7 +371,7 @@ function PreferencesSection({ units, onUnits }: { units: UnitSystem | undefined;
       <p className="text-xs text-muted-foreground">
         What weight, height and temperature are logged in. You can change this later in Settings.
       </p>
-      <OptionRadioGroup labelledBy="ob-units" options={UNIT_OPTIONS} value={units} onChange={onUnits} className="sm:grid-cols-2" />
+      <OptionRadioGroup labelledBy="ob-units" options={UNIT_OPTIONS} value={units} onChange={onUnits} disabled={saving} className="sm:grid-cols-2" />
     </div>
     {nutrition && <div className="flex items-center justify-between gap-3 rounded-lg border bg-card p-4">
       <div className="min-w-0">
@@ -756,8 +758,9 @@ export function MeasurementForm({ familyId, self, onDone, renderContent = (form)
   const addRecap = useContext(StarterRecapContext);
   const m = METRICS.find((x) => x.value === metric);
   const paired = !!m?.paired;
-  // Glucose follows the account country, as in the main Log dialog.
-  const unit = metric === "blood_glucose" ? glucoseDefaultUnit(user?.country) : (m?.unit ?? "");
+  // The units chosen on the setup's first screen (glucose follows the account country), as in the
+  // main Log dialog.
+  const unit = accountDisplayUnit(metric, user) ?? "";
   // The shared plausibility bounds, as in the main Log dialog: the hard limits become
   // domain validation limits; an unusual value is confirmed, never refused — the first Save
   // acknowledges the note, the second ("Save anyway") saves. Any edit asks again.
@@ -1007,8 +1010,10 @@ export function GettingStartedWizard({
   const docSubmit = useRef<(() => void) | null>(null);
   const docCtx = useMemo(() => ({ setState: setDocState, submit: docSubmit }), []);
   const { activeUnit } = useUnit();
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, saveSettingsProfile, logout } = useAuth();
   const { askSignOut, signOutConfirm } = useSignOutConfirm();
+  const draftGuard = useSettingsDraftGuard();
+  const { requestHeadingFocus } = useRouteFocus();
   // The one required answer: null until chosen. Picked here, saved by "Get started".
   const savedUnits = user?.unit_system ?? undefined;
   const [pickedUnits, setPickedUnits] = useState<UnitSystem | undefined>(undefined);
@@ -1187,8 +1192,8 @@ export function GettingStartedWizard({
       try {
         // Temperature has its own °C/°F setting, so imperial implies °F here — otherwise picking
         // "Imperial" would still offer °C on the first temperature reading.
-        await api.updateProfile({ unit_system: units, temperature_unit: units === "imperial" ? "f" : "c" });
-        await refreshUser();
+        if (!saveSettingsProfile) throw new Error("Settings owner unavailable");
+        await saveSettingsProfile({ unit_system: units, temperature_unit: units === "imperial" ? "f" : "c" });
       } catch (e) {
         setUnitsError(e instanceof ApiError ? e.message : "Couldn't save your units. Try again.");
         return;
@@ -1252,7 +1257,8 @@ export function GettingStartedWizard({
     } else if (shown.current) {
       shown.current = false;
       const back = opener.current;
-      if (back && back !== document.body && back.isConnected) back.focus();
+      if (back !== document.body) back?.focus();
+      if (back === document.body || document.activeElement !== back) requestHeadingFocus();
     }
   }, [open, screen]);
 
@@ -1264,7 +1270,10 @@ export function GettingStartedWizard({
       <header className="relative mx-auto flex max-w-xl items-center justify-between px-6 pt-6">
         <BrandMark boxed size={40} />
         {!savedUnits ? (
-          <Button variant="ghost" onClick={() => askSignOut(logout)}>Sign out</Button>
+          <Button variant="ghost" onClick={() => askSignOut(() => {
+            // A replay from Settings can have unsaved edits waiting behind this page.
+            if (draftGuard) draftGuard.requestLeave(logout); else logout();
+          })}>Sign out</Button>
         ) : !onRecap && (
           <Button variant="ghost" onClick={() => close()}>Finish later</Button>
         )}
@@ -1304,7 +1313,7 @@ export function GettingStartedWizard({
 
         {screen === 0 ? (
           <div className="space-y-3">
-            <PreferencesSection units={units} onUnits={pickUnits} />
+            <PreferencesSection units={units} onUnits={pickUnits} saving={savingUnits} />
             {unitsError && <p role="alert" className="text-sm text-destructive">{unitsError}</p>}
             {!units && (
               <p id="ob-units-needed" className="text-sm text-muted-foreground">

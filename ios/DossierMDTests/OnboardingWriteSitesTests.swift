@@ -198,6 +198,10 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains(".fullScreenCover("), "the setup can be swiped away")
         XCTAssertFalse(source.contains(".sheet("), "the setup can be swiped away")
         XCTAssertTrue(source.contains("guard !busy, !closed, !unitsNeeded else { return }"), "the units can be dismissed")
+        // A full-screen cover makes the page behind it disappear: clearing drafts there would drop a
+        // held save as the setup reopens on it.
+        XCTAssertFalse(source.contains(".onDisappear { memberDraft.reset()"), "reopening the setup drops an unconfirmed save")
+        XCTAssertTrue(source.contains("let unit = accountDisplayUnit(metric, me)"), "the first reading ignores the chosen units")
     }
 
     /// Skip, Next over typed input and Finish later all go through ONE guard; the unconfirmed-save

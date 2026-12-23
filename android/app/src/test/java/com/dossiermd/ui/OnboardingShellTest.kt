@@ -554,6 +554,20 @@ class OnboardingWizardShellTest {
         compose.waitUntilShowing(10_000) { patchBodies().any { it.contains("\"welcome\":\"skipped\"") } }
     }
 
+    @Test fun theFirstReadingIsAskedForInTheChosenUnits() {
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = emptyMap(), unitSystem = "imperial")
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", temperature_unit = "f")) }
+        compose.renderScreen {
+            GettingStartedCard(vm, session, true, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Value (lb)")
+        compose.onNodeWithText("Temperature").performScrollTo().performClick()
+        compose.awaitText("Value (°F)")
+    }
+
     @Test fun aFailedUnitsSaveStaysOnTheUnits() {
         unitsNotChosen()
         api.onMethod("me", "PATCH", "{}", statusCode = 503)
