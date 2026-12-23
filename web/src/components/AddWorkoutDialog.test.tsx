@@ -299,6 +299,8 @@ it("edits a workout whose only duration is its recorded start and end", async ()
   // A stored zero is the duration: saving would drop it and let the span take over.
   editor({ session: { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], duration_min: 0, ...span } as never });
   expect(button("Save changes").disabled).toBe(true);
+  replace("Duration (mm:ss or minutes, optional)", "");
+  expect(button("Save changes").disabled).toBe(false);
 });
 
 it("protects a live workout that only has its clock, and resumes it", () => {

@@ -795,8 +795,8 @@ export function AddWorkoutDialog({
     ? "Correct the highlighted numbers before saving."
     : workoutSaveRequirement(
         activity,
-        // An edit carries a recorded span through, which is the duration when none was stored.
-        liveMode ? elapsed : durationSeconds || (session && session.duration_min == null ? sessionElapsedSeconds(session) : 0),
+        // An edit carries a recorded span through, which is the duration when the field is empty.
+        liveMode ? elapsed : session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds,
         setCounts,
         !!routineEdit,
       );
