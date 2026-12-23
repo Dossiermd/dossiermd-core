@@ -1152,9 +1152,7 @@ def test_every_export_job_error_writer_is_reviewed():
     writers = []
     for path in sorted((_ROOT / "app").rglob("*.py")):
         text = path.read_text()
-        if path.name == "route_policy.py" or (
-            "export_jobs" not in text and "ExportJob" not in text
-        ):
+        if "export_jobs" not in text and "ExportJob" not in text:
             continue
         for line in text.splitlines():
             match = _ERROR_WRITER.search(line)

@@ -416,10 +416,9 @@ export const components = [
     layer: 0,
     name: "Application and middleware",
     summary:
-      "Start-up, the middleware stack, the route policy table, request metrics, and the loader for extension packages named in configuration with the runner for their schema migrations. Every request passes through here first.",
+      "Start-up, the middleware stack, request metrics, and the loader for extension packages named in configuration with the runner for their schema migrations. Every request passes through here first.",
     code: [
       "app/main.py",
-      "app/route_policy.py",
       "app/route_freeze.py",
       "app/process_guard.py",
       "app/extensions.py",

@@ -99,7 +99,7 @@ def assert_strip_admitted(evidence, request, method: str, path: str) -> None:
     """The reviewed parser controls ran for this exact operation (route-policy evidence)."""
     if evidence is None:
         return
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
 
     observed = evidence.observations[request.node.nodeid]
     for control in ("parser.admission", "parser.image_strip"):

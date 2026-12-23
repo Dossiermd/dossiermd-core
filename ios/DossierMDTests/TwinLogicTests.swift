@@ -2787,9 +2787,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testSessionDurationPrefillPreservesKnownZero() {
         // TWIN: web CatalogueTypeahead.test.tsx / Android TwinLogicTest.kt.
-        XCTAssertEqual("0:00", sessionDurationInputW(0))
-        XCTAssertEqual("", sessionDurationInputW(nil))
-        XCTAssertEqual("30:30", sessionDurationInputW(30.5))
+        XCTAssertEqual("0:00", sessionDurationInputW(nil, nil, 0, "manual"))
+        XCTAssertEqual("", sessionDurationInputW(nil, nil, nil, "manual"))
+        XCTAssertEqual("30:30", sessionDurationInputW(nil, nil, 30.5, "manual"))
     }
 
     func testPaceFormatsPreRoundTotalSeconds() {

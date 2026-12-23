@@ -888,7 +888,7 @@ func sessionDurationSecondsK(
     return Double(max(0, completedSetSeconds))
 }
 
-private func workoutInstantMillisW(_ value: String) -> Int64? {
+func workoutInstantMillisW(_ value: String) -> Int64? {
     var instant = value
     if instant.range(of: "(?:Z|[+-][0-9]{2}:?[0-9]{2})$", options: [.regularExpression, .caseInsensitive]) == nil {
         instant += "Z"

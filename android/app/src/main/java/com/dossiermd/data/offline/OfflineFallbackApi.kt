@@ -32,6 +32,7 @@ import com.dossiermd.ui.ReadObservation
 import com.dossiermd.ui.ReadFailure
 import com.dossiermd.ui.ReadFailureKind
 import com.dossiermd.ui.readFailure
+import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
 import com.google.gson.Gson
@@ -90,6 +91,8 @@ class OfflineFallbackApi(
 
     private val gson = Gson()
 
+    /** The saved copy, or null when there is none. One that is there and cannot be opened throws
+     *  [SavedCopyUnreadableException]: it is never reported as nothing saved. */
     private suspend fun <T : Any> cached(
         familyId: String?,
         dataset: String,
@@ -103,9 +106,10 @@ class OfflineFallbackApi(
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
             val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
-                ?: return@withContext null
+                ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
+                else return@withContext null
             val parsed = runCatching { gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) }.getOrNull()
-                ?: return@withContext null
+                ?: throw SavedCopyUnreadableException()
             if (vault.activeScope() != scope) return@withContext null
             Triple(filter(parsed), stored.second, stored.first)
         }
@@ -164,7 +168,11 @@ class OfflineFallbackApi(
             e
         }
         if (!allowCached) throw failure
-        val saved = cached(familyId, dataset, type, filter) ?: throw failure
+        val saved = try {
+            cached(familyId, dataset, type, filter)
+        } catch (unreadable: SavedCopyUnreadableException) {
+            throw savedCopyFailure(failure, unreadable)
+        } ?: throw failure
         OfflineState.markOffline(saved.second)
         onCached?.invoke(saved.second, saved.third)
         currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), saved.second)

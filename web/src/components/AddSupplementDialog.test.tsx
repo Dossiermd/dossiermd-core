@@ -1047,6 +1047,53 @@ describe("Keep private while the family's default loads", () => {
     },
   );
 
+  it.each([
+    ["Custom", fillCustom, 0, undefined], ["Search", pickFromCatalogue, 0, undefined],
+    ["Custom", fillCustom, 2, false], ["Search", pickFromCatalogue, 2, false],
+  ] as const)(
+    "%s tab: an untouched off is left to the server, a chosen one is sent",
+    async (_tab, fill, presses, sent) => {
+      state.unitUsage.mockResolvedValue({ default_private: false });
+      const user = userEvent.setup();
+      openAdd("medication");
+      await fill(user);
+      await waitFor(() => expect(add().disabled).toBe(false));
+      for (let i = 0; i < presses; i++) await user.click(toggle());
+      expect(isOn()).toBe(false);
+      await user.click(add());
+      await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+      expect(createBody().exclude_from_processing).toBe(sent);
+    },
+  );
+
+  it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
+    "%s tab: a lost add shows what Retry sends, also after the form is opened again",
+    async (tab, fill) => {
+      state.unitUsage.mockResolvedValueOnce({ default_private: false }).mockRejectedValue(new Error("offline"));
+      state.addSupplement.mockRejectedValue(new Error("response lost"));
+      const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+      const view = (open: boolean) => (
+        <QueryClientProvider client={client}>
+          <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open={open} onOpenChange={() => {}} />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(view(true));
+      const user = userEvent.setup();
+      await fill(user);
+      await waitFor(() => expect(add().disabled).toBe(false));
+      await user.click(add());
+      await screen.findByRole("button", { name: "Retry" });
+      expect(isOn()).toBe(false);
+
+      rerender(view(false));
+      rerender(view(true));
+      if (tab === "Custom") await user.click(screen.getByRole("tab", { name: "Custom" }));
+      await screen.findByRole("button", { name: "Retry" });
+      await waitFor(() => expect(state.unitUsage).toHaveBeenCalledTimes(2));
+      expect([isOn(), createBody().exclude_from_processing]).toEqual([false, undefined]);
+    },
+  );
+
   it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
     "%s tab: a failed default leaves the medication private",
     async (_tab, fill) => {
@@ -1063,6 +1110,23 @@ describe("Keep private while the family's default loads", () => {
     },
   );
 
+  it("holds an out-of-date cached default until it is read again", async () => {
+    const usage = deferred();
+    state.unitUsage.mockReturnValue(usage.promise);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["usage", "family-1"], { default_private: false });
+    render(
+      <QueryClientProvider client={client}>
+        <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    await fillCustom(userEvent.setup());
+    expect([isOn(), toggle().disabled, add().disabled]).toEqual([true, true, true]);
+    await act(async () => usage.resolve({ default_private: true }));
+    await waitFor(() => expect(add().disabled).toBe(false));
+    expect(isOn()).toBe(true);
+  });
+
   it("never turns off by itself once it settled on private", async () => {
     state.unitUsage.mockRejectedValue(new Error("offline"));
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
@@ -1076,9 +1140,7 @@ describe("Keep private while the family's default loads", () => {
     await waitFor(() => expect(add().disabled).toBe(false));
 
     // A later read (a reconnect) answers "not private": the person has already seen it on.
-    state.unitUsage.mockResolvedValue({ default_private: false });
-    await act(async () => { await client.refetchQueries({ queryKey: ["usage", "family-1"] }); });
-    expect(client.getQueryData(["usage", "family-1"])).toEqual({ default_private: false });
+    await act(async () => { client.setQueryData(["usage", "family-1"], { default_private: false }); });
     expect(isOn()).toBe(true);
     expect(toggle().disabled).toBe(false);
     // The person can still turn it off.
@@ -1320,7 +1382,8 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
 
     expect(onSubmitDraft).toHaveBeenCalledTimes(1);
     const body = onSubmitDraft.mock.calls[0][0];
-    expect(body).toEqual(sent);
+    // The Inbox's own Keep private decides, so a collected body always says.
+    expect(body).toEqual({ ...sent, exclude_from_processing: false });
     expect(body).toMatchObject({
       member_id: "person-1",
       kind: "medication",

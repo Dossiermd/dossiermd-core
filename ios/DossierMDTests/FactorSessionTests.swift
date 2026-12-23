@@ -31,7 +31,8 @@ final class FactorSessionTests: XCTestCase {
         let signedIn = try XCTUnwrap(tokens.refreshOwner()).generation
         RecoveryURLProtocol.route("/auth/2fa/enable", .init(
             body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":\#(Self.replacement)}"#))
-        let out = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let enabled = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let out = try XCTUnwrap(enabled)
         XCTAssertEqual(["rc-one"], out.recovery_codes)
         XCTAssertEqual("g2", out.recovery_generation)
         let owner = try XCTUnwrap(tokens.refreshOwner())
@@ -60,7 +61,8 @@ final class FactorSessionTests: XCTestCase {
         RecoveryURLProtocol.route("/auth/2fa/enable", .init(body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2"}"#))
         RecoveryURLProtocol.route("/auth/2fa/disable", .init(status: 204, body: ""))
         let repo = repository()
-        let out = try await repo.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let enabled = try await repo.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let out = try XCTUnwrap(enabled)
         XCTAssertEqual("g2", out.recovery_generation)
         try await repo.twofaDisable(TwoFACodeRequest(code: "123456", current_password: "pw"))
         XCTAssertEqual(NativeRefreshFixtures.legacyPair().refresh_token, tokens.refreshToken())
@@ -73,7 +75,8 @@ final class FactorSessionTests: XCTestCase {
         let signedIn = try XCTUnwrap(tokens.refreshOwner()).generation
         RecoveryURLProtocol.route("/auth/2fa/enable", .init(
             body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":{"access_token":"prepare-access","refresh_token":"prepare.legacy.refresh","token_type":"bearer"}}"#))
-        let out = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let enabled = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+        let out = try XCTUnwrap(enabled)
         XCTAssertEqual("g2", out.recovery_generation)
         let owner = try XCTUnwrap(tokens.refreshOwner())
         XCTAssertEqual(signedIn, owner.generation, "the same login goes on")

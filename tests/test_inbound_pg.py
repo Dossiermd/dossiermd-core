@@ -1024,6 +1024,7 @@ async def test_pg_concurrent_filing_creates_one_collection_and_purges_raw_once(
     await _enable(client, ctx)
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await trust(ctx.user_id, SENDER)
     patch_trust(monkeypatch)

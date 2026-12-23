@@ -93,7 +93,7 @@ A stored file is not encrypted again: only its file key is wrapped under the new
 ### Limits of this mode
 
 - **Keys can be generated on the server.** When the server itself creates a family (`POST /units`, a move-out, re-provisioning a survivor after an erasure), it generates the keys with `os.urandom`, writes them and discards them ([`build_tno_family_key`](gh:app/security/rotation.py#L1000-L1072)).
-- **Only an owner can change the keys.** `rotate-dek` refuses a `tno_v3` family ([`app/security/rotation.py`](gh:app/security/rotation.py#L887-L890)). Removing a member does not revoke the keys that member's devices already hold; see [Changing the keys](#changing-the-keys).
+- **Only an owner can change the keys.** `rotate-dek` refuses a `tno_v3` family ([`app/security/rotation.py`](gh:app/security/rotation.py#L888-L891)). Removing a member does not revoke the keys that member's devices already hold; see [Changing the keys](#changing-the-keys).
 - **The apps trust the server's keys on first use.** The server keys the apps check against are not pinned yet.
 - **Metadata stays readable.** See [What is encrypted, and what is not](#what-is-encrypted-and-what-is-not).
 - **The phone apps cannot create such an account** or complete the password-confirmed forms yet.

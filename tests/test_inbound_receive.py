@@ -224,6 +224,7 @@ async def test_fs_backend_keeps_the_raw_email_off_the_row(client, monkeypatch, t
     ctx, address = await _address(client, monkeypatch, "fs@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
@@ -320,6 +321,7 @@ async def test_unique_constraint_handles_a_delivery_that_loses_the_insert_race(
     """Enter the insert path after the winner committed, bypassing the optimistic check."""
     ctx, address = await _address(client, monkeypatch, "race@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [winner] = await _messages(ctx["unit_id"])
@@ -348,6 +350,7 @@ async def test_failed_receive_transaction_rolls_back(
     ctx, address = await _address(client, monkeypatch, "failure@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     error = asyncio.CancelledError if failure == "cancel" else RuntimeError
 
     async def fail(*args, **kwargs):
@@ -398,6 +401,7 @@ async def test_raw_purge_rollback_keeps_the_committed_blob_readable(
 ) -> None:
     ctx, address = await _address(client, monkeypatch, "rollback@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
@@ -470,6 +474,7 @@ async def test_db_raw_stays_readable_after_switching_to_fs(client, monkeypatch, 
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     async with _db.SessionLocal() as session:
         assert await storage.decrypt_raw(session, msg, reason="test") == raw
 
@@ -479,6 +484,7 @@ async def test_missing_offloaded_blob_reports_purged(client, monkeypatch, tmp_pa
     ctx, address = await _address(client, monkeypatch, "missing@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     assert (await _receive(plain_trusted_forward(sender=SENDER), [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
     await store.delete(msg.raw_storage_ref)
@@ -512,6 +518,7 @@ async def test_other_integrity_failure_is_not_acknowledged_as_a_duplicate(
 
     ctx, address = await _address(client, monkeypatch, "integrity@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
 
     async def failed_commit():
         raise IntegrityError("commit", {}, RuntimeError("other constraint"))
@@ -590,6 +597,7 @@ async def test_receipt_requires_current_write_membership(client, monkeypatch, tm
 
     ctx, address = await _address(client, monkeypatch, "revoked@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     async with _db.SessionLocal() as session:
         member = (
             await session.execute(
@@ -620,6 +628,7 @@ async def test_real_commit_then_exception_keeps_readable_committed_blob(
 ):
     ctx, address = await _address(client, monkeypatch, "committed@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     async with _db.SessionLocal() as session:
         original_commit = session.commit

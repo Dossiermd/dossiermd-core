@@ -63,7 +63,7 @@ class CgmLiveService : Service() {
                     runCatching {
                         repo.tokens.duringLogin {
                             if (runCatching { repo.hasSession() }.getOrDefault(false)) {
-                                val session = runCatching { repo.loadSession() }.getOrNull()
+                                val session = runCatching { repo.loadSession(background = true) }.getOrNull()
                                 if (session != null) {
                                     val result = runCatching { repo.syncCgm(session) }.getOrNull()
                                     // Same rule as CgmSyncWorker: only pay for the glance refresh when a

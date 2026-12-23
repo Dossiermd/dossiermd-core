@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,11 +104,12 @@ internal fun medicationBody(
 internal fun medicationRecap(id: String, name: String) = RecapItem("medication", id, name.trim(), "medications")
 
 /** Quick add of one REAL medication for the signed-in person: a name from the catalogue typeahead and
- *  a schedule from the dose-schedule presets. Same `addSupplement` call as the Add dialog. */
+ *  a schedule from the dose-schedule presets. Same `addSupplement` call as the Add dialog. The
+ *  wizard's record step shows it for its Medication type, over the name typed there. */
 @Composable
-internal fun MedicationStep(scope: FollowUpScope) {
+internal fun MedicationStep(scope: FollowUpScope, nameState: MutableState<String> = remember { mutableStateOf("") }) {
     val write = requireNotNull(scope.write) { "MedicationStep needs the wizard's write" }
-    var name by remember { mutableStateOf("") }
+    var name by nameState
     var preset by remember { mutableStateOf(MEDICATION_DEFAULT_PRESET) }
     val typed = name.trim()
     val search = rememberCatalogueSearch<SupplementCatalogItemOut>(name, scope.familyId, "onboard-medication") { q ->

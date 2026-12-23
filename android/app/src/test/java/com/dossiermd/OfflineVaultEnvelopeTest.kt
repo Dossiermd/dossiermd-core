@@ -427,7 +427,7 @@ class OfflineVaultEnvelopeTest {
         file.writeBytes(file.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() })
         val tampered = file.readBytes()
         val q = OfflineQueue(tmp.root, counting, "user-1")
-        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen, q.open())
+        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen(com.dossiermd.data.offline.QueueDamage.FILE), q.open())
         assertTrue(runCatching { q.enqueue(entry(2)) }.exceptionOrNull() is com.dossiermd.data.offline.QueueCannotOpenException)
         assertArrayEquals(tampered, file.readBytes())
 

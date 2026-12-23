@@ -52,8 +52,8 @@ import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
 import { canVerify, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
 import { readState, type ReadState } from "@/lib/readState";
 import { securityActivityLabel } from "@/lib/securityActivity";
-import { acknowledgeBody, afterAcknowledge, canFinish, recoveryStepFrom, type RecoveryStep } from "@/lib/twoFactorRecovery";
-import { RECOVERY_ACK_RETRY, RECOVERY_FINISH, RECOVERY_GET_NEW, RECOVERY_REISSUE_WARNING, RECOVERY_REPLACED, RECOVERY_SAVED_LABEL } from "@/lib/authMessages";
+import { acknowledgeBody, afterAcknowledge, canFinish, recoveryStepFrom, recoveryStepNotShown, type RecoveryStep } from "@/lib/twoFactorRecovery";
+import { RECOVERY_ACK_RETRY, RECOVERY_FINISH, RECOVERY_GET_NEW, RECOVERY_NOT_SHOWN, RECOVERY_REISSUE_WARNING, RECOVERY_REPLACED, RECOVERY_SAVED_LABEL, SECRET_KEY_SAVED, SECRET_KEY_UNCONFIRMED } from "@/lib/authMessages";
 import { useUnitRole } from "@/lib/roles";
 import { holdBanner, RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
 import { useAuthRetry } from "@/lib/useAuthRetry";
@@ -527,7 +527,7 @@ export function TwoFactorCard() {
     onSuccess: (r) => {
       retry.clear("enable");
       setEnableUnknown(false);
-      setRecovery(recoveryStepFrom(r.recovery_codes, r.recovery_generation));
+      setRecovery(r ? recoveryStepFrom(r.recovery_codes, r.recovery_generation) : recoveryStepNotShown());
       setSetup(null);
       setCode("");
       setPassword("");
@@ -573,7 +573,7 @@ export function TwoFactorCard() {
     mutationFn: async () => api.twofaEnable({ code: reissueCode.trim(), ...await prove("current_password", password), ...owner.take() }),
     onSuccess: (r) => {
       retry.clear("reissue");
-      setRecovery(recoveryStepFrom(r.recovery_codes, r.recovery_generation));
+      setRecovery(r ? recoveryStepFrom(r.recovery_codes, r.recovery_generation) : recoveryStepNotShown());
       setReissueCode("");
       setPassword("");
       qc.invalidateQueries({ queryKey: ["2fa-status"] });
@@ -630,6 +630,9 @@ export function TwoFactorCard() {
         )}
         {recovery && recovery.phase === "replaced" && (
           <p role="alert" className="text-sm">{RECOVERY_REPLACED}</p>
+        )}
+        {recovery && recovery.phase === "not_shown" && (
+          <p role="alert" className="text-sm">{RECOVERY_NOT_SHOWN}</p>
         )}
         {recovery && recovery.codes.length > 0 && (
           <div className="rounded-md border border-primary/40 bg-primary/5 p-3">
@@ -1210,6 +1213,7 @@ export function ZeroKnowledgeCustodyCard() {
   const qc = useQueryClient();
   const owner = sessionIdentity();
   const [mintedSecretKey, setMintedSecretKey] = useState<string | null>(null);
+  const [keyUnconfirmed, setKeyUnconfirmed] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [currentSecretKey, setCurrentSecretKey] = useState("");
   // The strict-mode value being confirmed in the password prompt; null = prompt closed.
@@ -1416,7 +1420,7 @@ export function ZeroKnowledgeCustodyCard() {
         vaultKeys: vaultKeys.data,
       });
       try {
-        const out = await api.setStrictTno({
+        await api.activateSecretKey({
           family_id: activeUnit.id,
           strict_tno: fk.strict_tno,
           rebind_ceremony_id: rebindCeremonyId,
@@ -1424,6 +1428,10 @@ export function ZeroKnowledgeCustodyCard() {
           ...rebind,
           wrapped_vk_journal: rebind.wrapped_vk_journal,
           ...await keyFactor.fields(),
+        }).catch((err: unknown) => {
+          if (!outcomeUnknown(err)) throw err;
+          setKeyUnconfirmed(true);
+          throw new Error(SECRET_KEY_UNCONFIRMED);
         });
         await unlockFromVaultKeys(
           {
@@ -1434,7 +1442,6 @@ export function ZeroKnowledgeCustodyCard() {
           },
           newMuk,
         );
-        return out;
       } finally {
         newMuk.fill(0);
         ke3.fill(0);
@@ -1445,11 +1452,13 @@ export function ZeroKnowledgeCustodyCard() {
       setConfirmPassword("");
       setCurrentSecretKey("");
       setMintedSecretKey(null);
+      setKeyUnconfirmed(false);
       keyFactor.reset();
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
     onError: (err) => {
       toast.error(keyFactor.message(err) ?? (err instanceof Error ? err.message : "Could not activate Client Secret Key."));
+      void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
   });
 
@@ -1530,6 +1539,7 @@ export function ZeroKnowledgeCustodyCard() {
             <p className="font-mono text-xs select-all break-all rounded bg-background px-2 py-1.5 border border-border">
               {mintedSecretKey}
             </p>
+            {keyUnconfirmed && <p role="alert" className="text-sm">{SECRET_KEY_UNCONFIRMED}</p>}
             {vaultKeys.data?.has_secret_key && (
               <Field label="Current Secret Key" htmlFor="strict-sk-current">
                 <Input
@@ -1576,12 +1586,13 @@ export function ZeroKnowledgeCustodyCard() {
                 disabled={enrollSecretKey.isPending}
                 onClick={() => {
                   setMintedSecretKey(null);
+                  setKeyUnconfirmed(false);
                   setConfirmPassword("");
                   setCurrentSecretKey("");
                   keyFactor.reset();
                 }}
               >
-                Cancel
+                {keyUnconfirmed ? SECRET_KEY_SAVED : "Cancel"}
               </Button>
             </div>
           </div>

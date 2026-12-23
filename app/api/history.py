@@ -65,7 +65,7 @@ async def get_policy(
     family_id: uuid.UUID,
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
-):
+) -> SharingPolicy:
     return await get_or_create_policy(session, family_id)
 
 

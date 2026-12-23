@@ -56,6 +56,12 @@ def test_browser_runner_keeps_focus_geometry_and_cleanup_in_the_blocking_path():
         "quick-add-dose",
         "accessibility-appearance",
         "shared-consumers",
+        "measurement-back-entry",
+        "family-history-context",
+        "empty-state",
+        "schedule",
+        "measurements",
+        "create-form-retry",
     ]:
         assert f"tests/{suite}.spec.ts" in script
     assert "set -euo pipefail" in script

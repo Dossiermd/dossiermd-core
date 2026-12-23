@@ -202,7 +202,7 @@ def _merged(docs, dropped: set[str]):
 
 
 def pg_races_operation(method: str, path: str):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
 
     return OperationKey(method, path)
 

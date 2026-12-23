@@ -51,7 +51,7 @@ for (const site of createRetryCases) it(`${site.group}/${site.id} recovers the c
 it("covers every adopted source-site ID without missing or extra cases", () => {
   const ids = createRetryCases.map((site) => site.id);
   expect(new Set(ids).size).toBe(ids.length);
-  const adopted = new Set(manifest.sites.filter((site) => site.platform === "web" && ["form", "queue", "batch"].includes(site.mode)).map((site) => site.testCaseId));
+  const adopted = new Set(manifest.sites.filter((site) => site.mode === "form" && site.id.startsWith("web:")).map((site) => site.testCaseId));
   expect(new Set(ids)).toEqual(adopted);
 });
 
