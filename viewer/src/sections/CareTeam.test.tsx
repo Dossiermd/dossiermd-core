@@ -53,12 +53,13 @@ describe("the care team", () => {
     expect(screen.getByText("No care team in this archive")).toBeTruthy();
   });
 
-  it("draws the app's provider avatar: no title initials, the full name as its name and seed", () => {
+  it("draws the app's provider avatar: no title initials, the full name as its seed, and no second reading of the name", () => {
     deliverFixtureArchive();
     const [provider] = FIXTURES.care_providers;
     ingest(["care_providers", 0, { rows: [provider, { ...provider, id: "prov-2", name: "pRoF. DR. Élodie Noël" }] }]);
     show();
-    const avatar = (name: string) => screen.getByRole("img", { name });
+    const avatar = (name: string) => screen.getByText(name).parentElement!.querySelector("svg")!;
+    expect(screen.queryByRole("img", { name: "Dr Anwar Hassan" })).toBeNull();
     expect(avatar("Dr Anwar Hassan").textContent).toBe("AH");
     expect(avatar("pRoF. DR. Élodie Noël").textContent).toBe("ÉN");
     // The colour seed is the unmodified full name — the same gradient the app draws.

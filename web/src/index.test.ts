@@ -17,6 +17,7 @@ describe("theme contrast", () => {
     const checked = stdout.match(/^Accent .+$/gm);
     expect(checked).toEqual(accents.flatMap((accent) =>
       ["", " (dark)", " (high contrast)", " (dark, high contrast)"].map((mode) => `Accent ${accent}${mode}`)));
+    expect(stdout.match(/^(Dark|Operator) .+$/gm)).toEqual(["Dark band", "Operator console", "Operator console (dark)"]);
   });
 
   it("prints readable text on white paper from every theme", () => {
@@ -26,6 +27,8 @@ describe("theme contrast", () => {
       const theme = tokens(dark, highContrast, accent, printed);
       for (const [ink, paper] of [
         ["foreground", "card"], ["muted-foreground", "card"], ["ink-3", "card"], ["success", "card"],
+        ["destructive", "card"], ["destructive-foreground", "destructive"],
+        ...["sage", "clay", "ochre", "plum", "steel"].flatMap((status) => [[status, "card"], [status, `${status}-tint`]]),
         ["primary", "card"], ["primary", "accent"], ["primary-foreground", "primary"],
       ]) {
         expect(contrast(theme[ink], theme[paper]), `${ink} on ${paper}: ${accent}, dark ${dark}, high contrast ${highContrast}`)

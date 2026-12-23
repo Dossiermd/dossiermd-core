@@ -115,7 +115,7 @@ export function Badge({
     success: "bg-success/15 text-success",
     destructive: "bg-destructive/15 text-destructive",
     primary: "bg-primary/15 text-primary",
-    warning: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+    warning: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
   };
   return (
     <span

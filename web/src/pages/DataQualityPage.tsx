@@ -191,7 +191,7 @@ export function DataQualityPage() {
                           to={`/people/${m.member_id}`}
                           className="flex items-center gap-2 font-medium text-ink-1 hover:underline"
                         >
-                          <MemberAvatar familyId={familyId} memberId={person.id} name={person.display_name} hasPhoto={person.has_photo} photoScanStatus={person.photo_scan_status} className="size-6 text-[10px]" />
+                          <MemberAvatar familyId={familyId} memberId={person.id} name={person.display_name} hasPhoto={person.has_photo} photoScanStatus={person.photo_scan_status} className="size-6 text-[10px]" decorative />
                           {person.display_name}
                           {m.is_deceased && (
                             <span className="text-xs text-muted-foreground">(deceased)</span>
