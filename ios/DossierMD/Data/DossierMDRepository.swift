@@ -2535,6 +2535,11 @@ final class DossierMDRepository: @unchecked Sendable {
         try await api.cycleLogs(familyId, memberId: memberId)
     }
 
+    /// One day however old, nil when none is saved: `cycleLogs` holds only the latest days.
+    func cycleDay(_ familyId: String, _ memberId: String, _ day: String) async throws -> CycleLogOut? {
+        try await api.cycleLogs(familyId, memberId: memberId, since: day, until: day).first { $0.logged_on == day }
+    }
+
     func deleteCycle(_ familyId: String, _ entryId: String) async throws {
         try await api.deleteCycle(familyId, entryId)
     }
