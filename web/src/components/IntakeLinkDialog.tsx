@@ -1,7 +1,7 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Lock, Mail, Send, Trash2 } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,10 +76,6 @@ export function IntakeLinkDialog({
   useFormatPreferences();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  // Radix hears Escape on the document before the field does, so while the suggestions show,
-  // Escape must close them and not the dialog.
-  const suggestionsOpen = useRef(false);
-  const trackSuggestions = useCallback((o: boolean) => { suggestionsOpen.current = o; }, []);
   const [days, setDays] = useState(14);
   const [email, setEmail] = useState("");
   const [recipients, setRecipients] = useState<string[]>(getShareRecipients);
@@ -158,10 +154,7 @@ export function IntakeLinkDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent
-        className="max-w-lg"
-        onEscapeKeyDown={(event) => { if (suggestionsOpen.current) event.preventDefault(); }}
-      >
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Send {member.display_name}'s intake questionnaire</DialogTitle>
           <DialogDescription>
@@ -221,7 +214,6 @@ export function IntakeLinkDialog({
                       .map((label) => ({ label }))}
                     filter={false}
                     highlightFirst={false}
-                    onOpenChange={trackSuggestions}
                     className="pl-8"
                   />
                 </div>

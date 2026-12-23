@@ -24,7 +24,6 @@ from app.services.measurement_import import (
     get_or_create_file_import_source,
     normalise_and_validate_sample,
     plan_import,
-    prune_pending_import_runs,
     reading_key,
     series_summaries,
     stage_import,
@@ -596,63 +595,15 @@ async def test_prune_removes_expired_pending_runs_only(client):
         completed.expires_at = now - datetime.timedelta(days=400)
         await session.commit()
 
-    async with _appdb.SessionLocal() as session:
-        deleted = await prune_pending_import_runs(session, now=now)
+    from app.services.retention import run_retention_sweep
+
+    deleted = (await run_retention_sweep(now=now))["import_runs"]
 
     async with _appdb.SessionLocal() as session:
         assert deleted == 1
         assert await session.get(ImportRun, stale.run_id) is None
         assert await session.get(ImportRun, fresh.run_id) is not None
         assert await session.get(ImportRun, done.run_id) is not None
-
-
-@pytest.mark.asyncio
-async def test_prune_import_runs_job_reaps_only_expired_pending_rows(client):
-    """The cron behind staging expiry. There is no discard endpoint, so this job is the ONLY
-    thing that clears a preview the user walked away from — and it must never touch a
-    completed run, however old, because that is the user's import history."""
-    import app.db as _appdb
-    from app.models.import_run import ImportRun
-    from app.worker.main import prune_import_runs_job
-
-    token, unit, self_id = await _ctx(client, "cron-prune@example.com")
-    user_id = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
-    now = datetime.datetime.now(tz=datetime.UTC)
-    start = datetime.datetime(2024, 3, 1, tzinfo=datetime.UTC)
-
-    async with _appdb.SessionLocal() as session:
-        stale = await _stage(
-            session, unit, self_id, user_id, _samples(1, start=start), [], _limits(), now
-        )
-        old_completed = await _stage(
-            session, unit, self_id, user_id, _samples(1, start=start), [], _limits(), now
-        )
-        (await session.get(ImportRun, stale.run_id)).expires_at = now - datetime.timedelta(days=2)
-        done = await session.get(ImportRun, old_completed.run_id)
-        done.status = "completed"
-        done.expires_at = now - datetime.timedelta(days=900)
-        await session.commit()
-
-    assert await prune_import_runs_job({}) == 1
-
-    async with _appdb.SessionLocal() as session:
-        assert await session.get(ImportRun, stale.run_id) is None
-        assert await session.get(ImportRun, old_completed.run_id) is not None
-
-
-def test_prune_import_runs_job_is_registered_on_the_worker():
-    """Registered in BOTH lists: the cron runs it nightly, and `functions` makes it
-    enqueue-able so an operator can pace a cleanup on demand."""
-    from app.worker.main import WorkerSettings, prune_import_runs_job
-
-    assert any(
-        getattr(f, "__name__", getattr(f, "name", "")) == prune_import_runs_job.__name__
-        for f in WorkerSettings.functions
-    )
-    assert any(
-        getattr(job.coroutine, "__name__", "") == prune_import_runs_job.__name__
-        for job in WorkerSettings.cron_jobs
-    )
 
 
 @pytest.mark.asyncio

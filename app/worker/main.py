@@ -26,7 +26,7 @@ from arq.connections import RedisSettings
 from arq.typing import WorkerCoroutine
 from arq.worker import Retry
 from arq.worker import func as arq_func
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,7 +39,6 @@ from app.models.family import FamilyMember
 from app.models.instance_setting import InstanceSetting
 from app.models.integration import Integration
 from app.models.medical_code import CodeSourceStatus
-from app.models.metric_snapshot import MetricSnapshot
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
@@ -49,7 +48,7 @@ from app.rag.indexer import families_with_index_work, reindex_family
 from app.realtime import publish_change
 from app.security import exec_guard
 from app.security.kms import KMSBusy
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services import audit_repair, oauth_health
 from app.services.api_key import rollup_usage_for_day
@@ -85,6 +84,8 @@ from app.services.integrations import (
     provider_enabled,
     sync_integration,
 )
+from app.services.key_change import TRIES as KEY_CHANGE_TRIES
+from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key_changes
 from app.services.measurement import backfill_rollups, families_needing_rollups
 from app.services.measurement_compaction import compact_family, families_with_compaction_work
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
@@ -635,11 +636,13 @@ async def tick_reminders(ctx: dict[str, Any]) -> int:
             for fid in pending:
                 try:
                     outcome = await _reminder_family_tick(ctx, fid, today, now, fid in deferred)
-                except KMSBusy:
+                except (KMSBusy, FamilyKeyChangeRunning) as exc:
                     # This family's phase rolled back (its session closed); the next
                     # tick retries it from its committed cursor. Keep serving the others.
                     logging.getLogger("mm.worker").warning(
-                        "Reminder tick deferred family=%s: kms_busy", fid
+                        "Reminder tick deferred family=%s: %s",
+                        fid,
+                        "kms_busy" if isinstance(exc, KMSBusy) else "key_change",
                     )
                     continue
                 if outcome is None:
@@ -1099,39 +1102,6 @@ async def caregiver_digest(ctx: dict[str, Any]) -> int:
     return total
 
 
-#: Persisted observability snapshots are chart fodder for the admin console; keep ~90
-#: days (at ~1 row/min/process they'd otherwise grow >1M rows/yr with no prune).
-_METRIC_SNAPSHOT_RETENTION_DAYS = 90
-_PRUNE_BATCH = 10_000
-
-
-async def prune_metric_snapshots_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): delete metric_snapshots older than the retention window in bounded
-    batches, committing between batches so no single giant DELETE blocks the table."""
-    cutoff = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(
-        days=_METRIC_SNAPSHOT_RETENTION_DAYS
-    )
-    deleted = 0
-    while True:
-        async with SessionLocal() as session:
-            ids = list(
-                (
-                    await session.execute(
-                        select(MetricSnapshot.id)
-                        .where(MetricSnapshot.captured_at < cutoff)
-                        .limit(_PRUNE_BATCH)
-                    )
-                ).scalars()
-            )
-            if ids:
-                await session.execute(delete(MetricSnapshot).where(MetricSnapshot.id.in_(ids)))
-                await session.commit()
-        deleted += len(ids)
-        if len(ids) < _PRUNE_BATCH:
-            break
-    return deleted
-
-
 # How early a row counts as due: absorb quarter-hour cron jitter between successive sweeps.
 _SWEEP_SLACK = datetime.timedelta(minutes=5)
 _SYNC_STAMP_CHUNK_SIZE = 500
@@ -1263,9 +1233,12 @@ async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     retired = 0
     for iid, family_id in ids:
         async with SessionLocal() as session:
-            if await _retire_switched_off_integration(session, iid, family_id, providers):
-                await session.commit()
-                retired += 1
+            try:
+                if await _retire_switched_off_integration(session, iid, family_id, providers):
+                    await session.commit()
+                    retired += 1
+            except FamilyKeyChangeRunning:
+                continue  # the next run retires it
     return retired
 
 
@@ -1977,6 +1950,25 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     return 1
 
 
+async def change_family_keys(ctx: dict[str, Any], family_id: str, attempt_id: str) -> int:
+    """Carry out an owner's key change (app/services/key_change.py)."""
+    last_try = ctx.get("job_try", 1) >= KEY_CHANGE_TRIES
+    try:
+        await run_key_change_job(
+            uuid.UUID(family_id), uuid.UUID(attempt_id), redis=ctx.get("redis"), last_try=last_try
+        )
+    except KeyChangeBusy:
+        raise Retry(defer=60) from None
+    # Stored exports of the family expired with its old keys: delete them now, not tonight.
+    await prune_export_jobs_job(ctx)
+    return 1
+
+
+async def sweep_key_changes_job(ctx: dict[str, Any]) -> int:
+    """End key changes whose worker stopped, so no family stays locked out of its data."""
+    return await sweep_key_changes()
+
+
 async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
     """Cron (daily): delete the transient at-rest copies of finished exports past their TTL and
     mark those jobs expired (see app/models/export_job.py for the storage/privacy tradeoff)."""
@@ -2002,28 +1994,6 @@ async def prune_idempotency_keys_job(ctx: dict[str, Any]) -> int:
 
     async with SessionLocal() as session:
         return await prune_idempotency_keys(session)
-
-
-async def prune_email_challenges_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): drop consumed and long-dead email challenges (signup payloads hold an
-    Argon2 hash; nothing should linger)."""
-    from app.services.email_verification import prune_email_challenges
-
-    async with SessionLocal() as session:
-        n = await prune_email_challenges(session)
-        await session.commit()
-    return n
-
-
-async def prune_account_rescue_links_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): drop rescue links seven days past expiry."""
-    from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.account_rescue import prune_rescue_links
-
-    async with SessionLocal() as session:
-        n = await prune_rescue_links(session)
-        await session.commit()
-    return n
 
 
 async def release_password_reset_holds(ctx: dict[str, Any]) -> int:
@@ -2089,21 +2059,6 @@ async def prune_operator_security_state_job(ctx: dict[str, Any]) -> int:
 
     async with SessionLocal() as session:
         return await prune_operator_security_state(session, now=datetime.now(UTC))
-
-
-async def prune_import_runs_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): delete abandoned `pending` file-import staging rows past their 24h TTL.
-
-    There is deliberately no discard endpoint — a wrong format guess just
-    re-uploads a <=25 MB file and the superseded staging row is abandoned. This job is what
-    makes abandonment mean something. Completed/failed runs are the user's import history
-    and are never touched.
-    """
-    from app.db import SessionLocal  # late-bind (the test harness rebinds this)
-    from app.services.measurement_import import prune_pending_import_runs
-
-    async with SessionLocal() as session:
-        return await prune_pending_import_runs(session, now=datetime.datetime.now(tz=datetime.UTC))
 
 
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
@@ -2433,9 +2388,6 @@ class WorkerSettings:
         arq_func(instrument(prune_audit_log_job), keep_result=0),
         # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
         arq_func(instrument(repair_audit_log_job), keep_result=0),  # type: ignore[arg-type]
-        # Enqueue-able so an operator can clear abandoned import staging on demand rather
-        # than waiting for the 04:35 cron.
-        arq_func(instrument(prune_import_runs_job), keep_result=0),
         # Enqueue-able so operators can expire unfiled mail on demand.
         arq_func(instrument(prune_inbound_messages_job), keep_result=0),
         # Enqueue-able so an operator can pace historical packing on demand (CLI/admin
@@ -2450,6 +2402,7 @@ class WorkerSettings:
         arq_func(cast(WorkerCoroutine, instrument(condition_catalog_repair)), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
+        arq_func(instrument(change_family_keys), keep_result=0, max_tries=KEY_CHANGE_TRIES),
         # Jobs of the extensions named in DM_EXTENSIONS (app/extensions.py).
         *_EXTENSION_JOBS.functions,
     ]
@@ -2516,20 +2469,12 @@ class WorkerSettings:
         cron(instrument(prune_audit_log_job), hour=4, minute=45),
         cron(instrument(enqueue_audit_repair), minute=set(range(0, 60, 5))),  # type: ignore[arg-type]
         cron(instrument(retention_sweep), hour=4, minute=50),  # type: ignore[arg-type]
-        # Prune observability snapshots past their retention window, daily.
-        cron(instrument(prune_metric_snapshots_job), hour=4, minute=15),
         cron(instrument(prune_export_jobs_job), hour=4, minute=50),
         cron(instrument(end_stale_exports_job), minute=set(range(3, 60, 5))),
         # Offline-replay idempotency keys expire after 7 days.
         cron(instrument(prune_idempotency_keys_job), hour=4, minute=40),
-        # Spent and stale email-verification challenges; 04:25 belongs to Email in's prune.
-        cron(instrument(prune_email_challenges_job), hour=4, minute=20),
-        cron(instrument(prune_account_rescue_links_job), hour=4, minute=22),
         # Expired operator ceremony state, hourly at :17 (bounded batches).
         cron(instrument(prune_operator_security_state_job), minute=17),
-        # Abandoned file-import staging expires after 24h. 04:35 is a free slot
-        # in the 04:15-04:50 prune cluster.
-        cron(instrument(prune_import_runs_job), hour=4, minute=35),
         # Unfiled mail expires after 30 days; tombstones after 30 more.
         cron(instrument(prune_inbound_messages_job), hour=4, minute=25),
         # Meal photos whose estimate card was abandoned before confirming (24h grace).
@@ -2554,6 +2499,7 @@ class WorkerSettings:
         cron(instrument(api_usage_rollup_job), hour=4, minute=55),
         # Persist worker metrics for the observability console, every minute.
         cron(capture_worker_metrics, minute=set(range(0, 60, 1))),
+        cron(instrument(sweep_key_changes_job), minute=set(range(60)), max_tries=1),
         # Security operations (no-ops unless DM_SECOPS_ENABLED).
         cron(instrument(secops_tick), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_notify), minute=set(range(60)), timeout=55, max_tries=1),

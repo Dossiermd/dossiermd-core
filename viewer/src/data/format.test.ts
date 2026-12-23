@@ -10,7 +10,7 @@ import vectors from "../../../tests/fixtures/account_format_v1.json";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 function Probe() { useFormatPreferences(); return createElement("output", null, `${formatDate("2026-06-22")} ${formatClock("08:05")}`); }
-describe("legacy v1 viewer formatting", () => {
+describe("viewer formatting", () => {
   it("installs the country policy before mounting with inaccessible storage and no network", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new Error("opaque origin"); });
     const fetch = vi.fn(() => { throw new Error("no network"); }); vi.stubGlobal("fetch", fetch);
@@ -45,12 +45,28 @@ describe("legacy v1 viewer formatting", () => {
       expect(formatDate("2026-06-22", undefined, fallback)).toBe("06/22/2026"); expect(fallback.timezone).toBe("UTC");
     }
   });
+  it("uses the account's chosen styles over its country's convention", () => {
+    const base = FIXTURE_MANIFEST.viewer_context!;
+    const user = { ...base.user, country: "GB", timezone: "Europe/London", date_style: "ymd" as const, time_style: "h12" as const };
+    const boot = { manifest: FIXTURE_MANIFEST, viewer_context: { ...base, version: 2, user } } as unknown as BootPayload;
+    initializeViewerFormat(archiveFormatSource(boot), { locale: "en-GB", timezone: "UTC" });
+    render(createElement(Probe)); expect(screen.getByText("2026-06-22 8:05 AM")).toBeTruthy();
+  });
+  it("reads null and absent styles as Automatic", () => {
+    const { user } = FIXTURE_MANIFEST.viewer_context!;
+    const runtime = { locale: "en-US", timezone: "UTC" };
+    expect("date_style" in user).toBe(false);
+    const older = viewerFormatContext(user, runtime);
+    expect(older).toMatchObject({ dateStyle: "auto", timeStyle: "auto", dateOrder: "dmy", hourCycle: "h24" });
+    expect(viewerFormatContext({ ...user, date_style: null, time_style: null }, runtime)).toEqual(older);
+  });
   it("formats a CLI archive (no exporting user) in the family owner's country", () => {
     // Regression: an archive built with `python -m app.cli archive` showed US dates to a UK account.
     const boot = { manifest: { ...FIXTURE_MANIFEST, viewer_context: null,
-      display_format: { country: "GB", timezone: "Europe/London" } }, viewer_context: null } as unknown as BootPayload;
+      display_format: { country: "GB", timezone: "Europe/London", time_style: "h12" } }, viewer_context: null } as unknown as BootPayload;
     initializeViewerFormat(archiveFormatSource(boot), { locale: "en-US", timezone: "America/New_York" });
     expect(formatDate("2026-06-22")).toBe("22/06/2026");
+    expect(formatClock("08:05")).toBe("8:05 AM");
     expect(getFormatContext().timezone).toBe("Europe/London");
   });
   it("prefers the exporting user's snapshot over the manifest's owner format", () => {
@@ -62,8 +78,7 @@ describe("legacy v1 viewer formatting", () => {
     expect(archiveFormatSource(null)).toBeNull();
   });
   it.each(vectors.rows)("shares the canonical renderer vector $id", row => {
-    // All renderers consume the same literals; explicit styles are tested in the shared core,
-    // while the v1 adapter deliberately supplies Automatic only.
+    // All renderers consume the same literals.
     const p = row.preferences as AccountFormatPreferences;
     const context = resolveFormatContext(p, row.runtime);
     const value = row.value ?? "";
@@ -80,7 +95,7 @@ describe("legacy v1 viewer formatting", () => {
 });
 import { resolveFormatContext, setUserFormatPreferences } from "@/lib/utils";
 
-it("the real viewer entry point installs v1 preferences before rendering", async () => {
+it("the real viewer entry point installs the archive's preferences before rendering", async () => {
   const { deliverFixtureArchive, resetArchive } = await import("~/test/archive");
   resetArchive();
   const base = FIXTURE_MANIFEST.viewer_context!;

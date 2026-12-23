@@ -110,7 +110,7 @@ export function ReportView({
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b pb-5">
         <div className="flex min-w-0 items-center gap-3.5">
           {/* Name-seeded generated avatar — works on the public no-token page too. */}
-          <GeneratedAvatar name={r.member_name} className="size-12" />
+          <GeneratedAvatar name={r.member_name} className="size-12" decorative />
           <div className="min-w-0">
             <h1 className="font-serif text-[28px] font-semibold leading-tight tracking-tight">
               {r.member_name}
@@ -659,7 +659,7 @@ function RecordRow({ rec }: { rec: ReportRecord }) {
           </Badge>
         )}
       </div>
-      <p className={cn("text-xs", isAllergy ? "text-destructive/80" : "text-muted-foreground")}>
+      <p className={cn("text-xs", isAllergy ? "text-destructive" : "text-muted-foreground")}>
         {titleCase(rec.record_type)}
         {date ? ` · ${date}` : ""}
       </p>
@@ -680,7 +680,7 @@ function AllergyRow({ rec }: { rec: ReportRecord }) {
           </Badge>
         )}
       </div>
-      <p className="text-xs text-destructive/80">
+      <p className="text-xs text-destructive">
         {titleCase(rec.record_type)}
         {det.reaction ? ` · ${det.reaction}` : ""}
       </p>

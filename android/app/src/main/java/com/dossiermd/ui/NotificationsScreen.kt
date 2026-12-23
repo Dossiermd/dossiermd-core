@@ -438,9 +438,7 @@ private fun SupplementTakeDialog(
     var adjust by remember(memory) { memory.state("adjust") { false } }
     var dose by remember(memory) { memory.state("dose") { "" } }
     var time by remember(memory) { memory.state("time") { nowClock() } }
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
 
     // Prefill the dose field from the regimen once the supplement loads.
     androidx.compose.runtime.LaunchedEffect(supplement?.id) {

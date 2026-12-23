@@ -102,7 +102,7 @@ encryption:
   `require_family_member`, `require_family_admin`
 - [`app/services/members.py`](gh:app/services/members.py#L37): `get_member`, scoped to the
   path family
-- [`app/services/units.py`](gh:app/services/units.py#L323): `create_unit`
+- [`app/services/units.py`](gh:app/services/units.py#L330): `create_unit`
 - [`app/services/invitations.py`](gh:app/services/invitations.py): the one-family rule on
   acceptance
 - [`tests/test_cross_tenant_member.py`](gh:tests/test_cross_tenant_member.py),
