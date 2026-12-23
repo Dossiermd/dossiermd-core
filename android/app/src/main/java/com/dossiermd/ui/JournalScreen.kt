@@ -433,19 +433,21 @@ fun JournalScreen(
     val locked = journalWrite.editsLocked
 
     // Unsaved words from an earlier visit come back first; the editor waits for that read, so
-    // nothing typed can overwrite them. [draftUnopened]: they are sealed and the key is not here.
+    // nothing typed can overwrite them. [unreadable]: days whose words are there but do not open.
+    // Nothing writes over or removes those; only a confirmed discard does.
     var draftRound by remember(editor) { mutableStateOf(0) }
     var draftReady by remember(editor) { mutableStateOf(false) }
-    var draftUnopened by remember(editor) { mutableStateOf(false) }
+    var unreadable by remember(editor) { mutableStateOf<List<UnreadableJournalDraft>>(emptyList()) }
+    fun draftUnopened() = unreadable.any { it.day == day }
     LaunchedEffect(editor, editable, draftRound) {
         // A refresh reads the people again, which switches [editable] off and on: words on screen stay.
         if (!editable || memberId == null || draftReady) return@LaunchedEffect
-        val kept = repo.journalDraft(session.me.id, fid, memberId)
-        val words = kept?.let { (keptDay, stored) -> stored.open(session.me.id, keptDay) }
-        draftUnopened = kept != null && words == null
-        if (kept != null && words != null && !words.isEmpty) {
-            day = kept.first
-            editor.restore(words, kept.second.base)
+        val found = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id)
+        unreadable = found.unreadable
+        val kept = found.newest
+        if (kept != null) {
+            day = kept.day
+            editor.restore(kept.words, kept.base)
         } else if (day != todayIso) {
             day = todayIso
             editor.seed(JournalDraft(), null)
@@ -453,7 +455,7 @@ fun JournalScreen(
         draftReady = true
     }
     fun forgetDraft() {
-        if (memberId != null && !draftUnopened) repo.keepJournalDraft(session.me.id, fid, memberId, day, null)
+        if (memberId != null && !draftUnopened()) repo.keepJournalDraft(session.me.id, fid, memberId, day, null)
     }
     /** The words of [day] are saved, or given up: back to today, or to an older draft. */
     fun finishDay() {
@@ -479,7 +481,7 @@ fun JournalScreen(
     SideEffect {
         // While the people are read again whose journal this is, and so whether its text must be
         // sealed, is unknown: the last answer stands.
-        if (!draftReady || draftUnopened || memberId == null) flushDraft[0] = null
+        if (!draftReady || draftUnopened() || memberId == null) flushDraft[0] = null
         else if (activeMemberDto != null) {
             flushDraft[0] = {
                 if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day)
@@ -487,7 +489,7 @@ fun JournalScreen(
             }
         }
     }
-    LaunchedEffect(editor, day, draftReady, editor.draft, editor.dirty, editor.base) {
+    LaunchedEffect(editor, day, draftReady, draftUnopened(), editor.draft, editor.dirty, editor.base) {
         if (!draftReady) return@LaunchedEffect
         if (!editor.dirty) forgetDraft()
         else { kotlinx.coroutines.delay(500); flushDraft[0]?.invoke() }
@@ -566,6 +568,20 @@ fun JournalScreen(
             }
         }
 
+        if (editable && draftReady) {
+            unreadable.forEach { draft ->
+                androidx.compose.runtime.key(draft.day) {
+                    UnreadableJournalDraftNotice(draft, editing = draft.day == day) {
+                        val gone = memberId != null && repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        if (gone) unreadable = unreadable - draft
+                        // They may open again: read them, unless that would replace words on screen.
+                        else if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
+                        gone || !editor.dirty
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
         if (editable && !draftReady) {
             CenteredLoader()
         } else if (editable) {

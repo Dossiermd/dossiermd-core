@@ -66,6 +66,36 @@ struct StoredJournalDraft: Codable, Equatable {
     }
 }
 
+/// One day whose unsaved words are on this device and do not open. `damaged`: they never will.
+struct UnreadableJournalDraft: Equatable, Identifiable {
+    let day: String
+    let damaged: Bool
+    var id: String { day }
+}
+
+/// What this device keeps for one person, newest day first. TWIN: Android `StoredJournalDrafts`.
+struct StoredJournalDrafts {
+    var kept: [(day: String, draft: StoredJournalDraft)] = []
+    var unreadable: [UnreadableJournalDraft] = []
+}
+
+struct RestoredJournalDraft: Equatable {
+    let day: String
+    let words: JournalDraft
+    let base: String?
+}
+
+/// Every day's words that open, newest first, and every day whose words do not. Sealed text whose
+/// journal key is not here may open later, so it is never damaged. TWIN: Android `openJournalDrafts`.
+func openJournalDrafts(_ stored: StoredJournalDrafts, _ userId: String) -> (opened: [RestoredJournalDraft], unreadable: [UnreadableJournalDraft]) {
+    var opened: [RestoredJournalDraft] = [], unreadable = stored.unreadable
+    for (day, draft) in stored.kept {
+        if let words = draft.open(userId, day) { opened.append(RestoredJournalDraft(day: day, words: words, base: draft.base)) }
+        else { unreadable.append(UnreadableJournalDraft(day: day, damaged: false)) }
+    }
+    return (opened.filter { !$0.words.isEmpty }, unreadable.sorted { $0.day > $1.day })
+}
+
 /// What the editor holds and what it was filled from. TWIN: web EntryEditor's `savedDraft`/`base` ↔
 /// Android `JournalEditorState`. `saved` and `base` stay put while the person types: a read of a
 /// newer entry must never lend its revision to words written before it.
@@ -256,5 +286,47 @@ struct JournalConflictNotice: View {
             .disabled(!enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Byte-identical with Android `UnreadableDraftCopy`.
+enum UnreadableDraftCopy {
+    static let DISCARD = "Discard unreadable words"
+    static let DISCARD_TITLE = "Discard unreadable words?"
+    static let DISCARD_FAILED = "Couldn't discard the unreadable words. Try again."
+    static let NOT_KEPT = "What you type for this day isn't kept on this device until you save it."
+    static func line(_ date: String, damaged: Bool) -> String {
+        damaged ? "Unsaved words for \(date) can't be opened on this device any more. They are kept until you discard them."
+            : "Unsaved words for \(date) can't be opened on this device right now. They are kept."
+    }
+    static func discardBody(_ date: String) -> String {
+        "The unsaved words for \(date) can never be opened again. Discarding deletes them from this device, and they can't be " +
+            "recovered. If you saved an entry for that day, it stays as it is."
+    }
+}
+
+/// Unsaved words of one day that do not open: never read as "no draft". The way to discard them shows
+/// only when they never will. `onDiscard` answers false when it failed. TWIN: Android.
+struct UnreadableJournalDraftNotice: View {
+    let draft: UnreadableJournalDraft
+    let editing: Bool
+    let onDiscard: () async -> Bool
+    @State private var confirming = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MutedText(UnreadableDraftCopy.line(fmtDate(draft.day), damaged: draft.damaged) + (editing ? " " + UnreadableDraftCopy.NOT_KEPT : ""))
+            if failed { WriteErrorText(message: UnreadableDraftCopy.DISCARD_FAILED) }
+            if draft.damaged {
+                Button(UnreadableDraftCopy.DISCARD) { failed = false; confirming = true }.frame(minHeight: 44)
+            }
+        }
+        .alert(UnreadableDraftCopy.DISCARD_TITLE, isPresented: $confirming) {
+            Button("Discard", role: .destructive) { Task { @MainActor in failed = !(await onDiscard()) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(UnreadableDraftCopy.discardBody(fmtDate(draft.day)))
+        }
     }
 }

@@ -32,6 +32,12 @@ internal const val DISCARD_UNREADABLE = "Discard unreadable entries"
 internal const val DISCARD_UNREADABLE_TITLE = "Discard unreadable entries?"
 internal const val DISCARD_UNREADABLE_FAILED = "Couldn't discard the unreadable entries. Try again."
 
+// Android only: nothing is waiting, but the key that seals the offline copy will never open again.
+internal const val UNREADABLE_COPY = "The offline copy on this device can't be opened any more, so new entries can't be saved here."
+internal const val DISCARD_UNREADABLE_COPY = "Discard the unreadable copy"
+internal const val DISCARD_UNREADABLE_COPY_TITLE = "Discard the unreadable copy?"
+internal const val DISCARD_UNREADABLE_COPY_FAILED = "Couldn't discard the unreadable copy. Try again."
+
 internal fun unreadableEntriesLine(count: Int): String =
     if (count == 1) "1 entry waiting to be sent can't be read by this app. It is kept."
     else "$count entries waiting to be sent can't be read by this app. They are kept."
@@ -45,6 +51,9 @@ internal fun discardUnreadableBody(damage: QueueDamage): String = when (damage) 
     QueueDamage.FILE -> "$DISCARD_ALL_UNREADABLE $CHECK_HISTORY_FIRST"
     // Android only: the key that no longer opens also sealed the journal drafts.
     QueueDamage.KEY -> "$DISCARD_ALL_UNREADABLE Journal words you haven't saved yet are lost too. $CHECK_HISTORY_FIRST"
+    QueueDamage.KEY_ONLY -> "It can never be opened again. It holds what DossierMD saved on this device for use without a " +
+        "connection, and any journal words you haven't saved yet; those words can't be recovered. No entries are " +
+        "waiting to be sent, and nothing is deleted from your account. DossierMD saves a new copy the next time it connects."
 }
 
 private const val DISCARD_ALL_UNREADABLE =
@@ -61,11 +70,13 @@ internal fun unreadableEntryLabel(entry: UnreadableEntry): String = listOfNotNul
 /**
  * Entries waiting to be sent that cannot be read, online and offline alike: the one line saying they
  * are kept, and, only when they can never be read again ([QueuedWrites.damage]), the way to discard
- * them. A phone that is still locked or a key store that did not answer shows the line alone.
+ * them. With nothing waiting it shows only for a vault key that will never open again
+ * ([QueueDamage.KEY_ONLY]), which stops every new entry. A phone that is still locked or a key store that did not answer shows the line alone.
  */
 @Composable
 internal fun UnreadableQueueNotice(queue: OfflineQueue?, writes: QueuedWrites) {
-    if (queue == null || (!writes.cannotOpen && writes.unreadable.isEmpty())) return
+    val keyOnly = writes.damage == QueueDamage.KEY_ONLY
+    if (queue == null || (!writes.cannotOpen && writes.unreadable.isEmpty() && !keyOnly)) return
     val scope = rememberCoroutineScope()
     // What the open dialog named; the discard deletes nothing else.
     var confirming by remember(queue) { mutableStateOf<QueueDamage?>(null) }
@@ -73,17 +84,19 @@ internal fun UnreadableQueueNotice(queue: OfflineQueue?, writes: QueuedWrites) {
     Surface(color = toneTint(Tone.OCHRE)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp).testTag("unreadable-queue")) {
             Text(
-                if (writes.cannotOpen) QUEUE_CANNOT_OPEN_MESSAGE else unreadableEntriesLine(writes.unreadable.size),
+                if (keyOnly) UNREADABLE_COPY else if (writes.cannotOpen) QUEUE_CANNOT_OPEN_MESSAGE else unreadableEntriesLine(writes.unreadable.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (failed) FormActionMessage(error = DISCARD_UNREADABLE_FAILED)
-            if (writes.damage != null) TextButton(onClick = { failed = false; confirming = writes.damage }) { Text(DISCARD_UNREADABLE) }
+            if (failed) FormActionMessage(error = if (keyOnly) DISCARD_UNREADABLE_COPY_FAILED else DISCARD_UNREADABLE_FAILED)
+            if (writes.damage != null) TextButton(onClick = { failed = false; confirming = writes.damage }) {
+                Text(if (keyOnly) DISCARD_UNREADABLE_COPY else DISCARD_UNREADABLE)
+            }
         }
     }
     confirming?.let { damage ->
         ConfirmDialog(
-            title = DISCARD_UNREADABLE_TITLE,
+            title = if (damage == QueueDamage.KEY_ONLY) DISCARD_UNREADABLE_COPY_TITLE else DISCARD_UNREADABLE_TITLE,
             body = discardUnreadableBody(damage),
             confirmLabel = "Discard",
             destructive = true,

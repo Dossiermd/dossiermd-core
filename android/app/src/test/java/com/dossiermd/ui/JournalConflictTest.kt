@@ -292,11 +292,96 @@ class JournalConflictTest {
                 Gson().fromJson(raw, StoredJournalDraft::class.java).open("user-1", day)?.text == "Half a thought more"
         }
         // Another login never sees it, and giving it up removes it and returns to today.
-        assertNull(runBlocking { repo.journalDraft("user-2", FAMILY_ID, "mem-1") })
+        assertEquals(StoredJournalDrafts(), runBlocking { repo.journalDrafts("user-2", FAMILY_ID, "mem-1") })
         tap(JournalConflictCopy.DISCARD_DRAFT)
         compose.awaitText("Today's entry")
         holds("")
         until { vault.read("user-1", FAMILY_ID, dataset) == null }
+    }
+
+    private fun draftFile(day: String) =
+        tmp.root.walk().single { it.name == VaultDatasets.journalDraft("mem-1", day) + ".bin" }
+
+    @Test fun wordsThatCanNeverOpenAreKeptUntilDiscarded() {
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Lost words"))
+        assertEquals(1, runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.size)
+        val file = draftFile(today.toString())
+        // The list of files counts, not the manifest: a lost stamp must not hide the words.
+        java.io.File(file.parentFile, "manifest.json").delete()
+        file.writeBytes(file.readBytes().also { it[it.lastIndex] = (it.last() + 1).toByte() })
+        val bytes = file.readBytes()
+        val date = fmtDate(today.toString())
+        render(repo)
+        compose.awaitText(UnreadableDraftCopy.line(date, damaged = true) + " " + UnreadableDraftCopy.NOT_KEPT)
+
+        // Neither typing, emptying the editor nor saving the day touches the file.
+        type("New words.")
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        type("")
+        savesAre { stored = entry("New words.", "r1"); json("""{"id":"j1"}""") }
+        type("New words.")
+        tap("Save today's entry")
+        until { puts.isNotEmpty() && runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty() }
+        runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") } // after every earlier write
+        org.junit.Assert.assertArrayEquals(bytes, file.readBytes())
+
+        tap(UnreadableDraftCopy.DISCARD)
+        compose.awaitText(UnreadableDraftCopy.discardBody(date))
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(file.exists())
+        tap(UnreadableDraftCopy.DISCARD)
+        compose.onNodeWithText("Discard").performClick()
+        until { !file.exists() }
+        until { compose.onAllNodes(hasText(UnreadableDraftCopy.DISCARD)).fetchSemanticsNodes().isEmpty() }
+        // Words typed for the day are kept again.
+        type("Later words.")
+        until { file.exists() }
+    }
+
+    @Test fun wordsThatMayOpenLaterAreKeptAndNotOfferedForDeletion() {
+        var answers = true
+        val key = SecretKeySpec(ByteArray(32) { 7 }, "AES")
+        val fragile = OfflineVault(tmp.newFolder("fragile")) { if (answers) key else throw java.security.ProviderException("busy") }
+            .also { it.setActiveScope("user-1", FAMILY_ID) }
+        val repo = api.signedInRepository(fragile)
+        val older = "2026-09-01"
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", older, StoredJournalDraft("Half a thought"))
+        assertEquals(older, runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().first)
+        answers = false
+        fragile.forgetOpened()
+        render(repo)
+        compose.awaitText(UnreadableDraftCopy.line(fmtDate(older), damaged = false))
+        compose.onNodeWithText(UnreadableDraftCopy.DISCARD).assertDoesNotExist()
+        assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
+        answers = true
+        assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
+        // Words that open are never discarded either.
+        assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
+    }
+
+    @Test fun aNewerBuildsWordsAndUnknownShapesAreNotDamage() {
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-05", StoredJournalDraft("Newer"))
+        vault.write("user-1", FAMILY_ID, VaultDatasets.journalDraft("mem-1", "2026-09-04"), "[1]")
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-03", StoredJournalDraft("Older"))
+        runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
+        draftFile("2026-09-05").let { it.writeBytes(it.readBytes().also { b -> b[0] = 9 }) }
+        val found = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1")
+        assertEquals(listOf(UnreadableJournalDraft("2026-09-05", false), UnreadableJournalDraft("2026-09-04", false)), found.unreadable)
+        assertEquals("an older readable draft still comes back", "Older", found.newest?.words?.text)
+    }
+
+    /** Byte-identical with iOS JournalConflictTests. */
+    @Test fun theUnreadableDraftCopy() {
+        assertEquals("Unsaved words for 5 Sep 2026 can't be opened on this device right now. They are kept.", UnreadableDraftCopy.line("5 Sep 2026", false))
+        assertEquals("Unsaved words for 5 Sep 2026 can't be opened on this device any more. They are kept until you discard them.", UnreadableDraftCopy.line("5 Sep 2026", true))
+        assertEquals("The unsaved words for 5 Sep 2026 can never be opened again. Discarding deletes them from this device, and they can't be recovered. If you saved an entry for that day, it stays as it is.", UnreadableDraftCopy.discardBody("5 Sep 2026"))
+        assertEquals("What you type for this day isn't kept on this device until you save it.", UnreadableDraftCopy.NOT_KEPT)
+        assertEquals("Discard unreadable words", UnreadableDraftCopy.DISCARD)
+        assertEquals("Discard unreadable words?", UnreadableDraftCopy.DISCARD_TITLE)
+        assertEquals("Couldn't discard the unreadable words. Try again.", UnreadableDraftCopy.DISCARD_FAILED)
     }
 
     @Test fun aRestoredDraftOfAnotherVersionAsksWhichToKeep() {

@@ -221,12 +221,12 @@ import XCTest
         let kept = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Half a thought", mood: 4, tags: ["work"]), base: nil, sealAuthor: "user-1", day: day))
         XCTAssertEqual(kept.text, "")
         repo.keepJournalDraft("user-1", "family-1", "m1", day, kept)
-        let stored = await repo.journalDraft("user-1", "family-1", "m1")
+        let stored = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         XCTAssertEqual(stored?.day, day)
         XCTAssertEqual(stored?.draft.open("user-1", day)?.text, "Half a thought")
         // Another login or family never sees it.
-        let other = await repo.journalDraft("user-2", "family-1", "m1")
-        XCTAssertNil(other)
+        let other = await repo.journalDrafts("user-2", "family-1", "m1")
+        XCTAssertTrue(other.kept.isEmpty && other.unreadable.isEmpty)
 
         let host = render()
         defer { host.close() }
@@ -234,8 +234,94 @@ import XCTest
         try await holds("Half a thought", host)
         try await host.activate(JournalConflictCopy.DISCARD_DRAFT)
         try await shows("Today's entry", host)
-        let after = await repo.journalDraft("user-1", "family-1", "m1")
+        let after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         XCTAssertNil(after)
+    }
+
+    private func draftFile(_ day: String) throws -> URL {
+        let name = VaultDatasets.journalDraft("m1", day) + ".bin"
+        let all = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        return try XCTUnwrap(all.first { $0.lastPathComponent == name })
+    }
+
+    func testWordsThatCanNeverOpenAreKeptUntilDiscarded() async throws {
+        repo.keepJournalDraft("user-1", "family-1", "m1", today, StoredJournalDraft(text: "Lost words"))
+        let written = await repo.journalDrafts("user-1", "family-1", "m1")
+        XCTAssertEqual(written.kept.count, 1)
+        let file = try draftFile(today)
+        // The list of files counts, not the manifest: a lost stamp must not hide the words.
+        try FileManager.default.removeItem(at: file.deletingLastPathComponent().appendingPathComponent("manifest.json"))
+        var bytes = try Data(contentsOf: file)
+        bytes[bytes.count - 1] ^= 1
+        try bytes.write(to: file)
+        let date = fmtDate(today)
+        let host = render()
+        defer { host.close() }
+        try await shows(UnreadableDraftCopy.line(date, damaged: true) + " " + UnreadableDraftCopy.NOT_KEPT, host)
+
+        // Neither typing nor saving the day touches the file.
+        try await type("New words.", host)
+        try await Task.sleep(nanoseconds: 900_000_000)
+        server.entries = entry("New words.", "r1")
+        try await host.activate("Save today's entry")
+        try await host.waitFor { (try? self.puts().count) == 1 }
+        try await shows("Edit today's entry", host)
+        _ = await repo.journalDrafts("user-1", "family-1", "m1") // after every earlier write
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        try await shows(UnreadableDraftCopy.DISCARD, host)
+
+        let gone = await repo.discardJournalDraft("user-1", "family-1", "m1", today)
+        XCTAssertTrue(gone)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testWordsThatMayOpenLaterAreKeptAndNeverDamaged() async throws {
+        var answers = true
+        let key = SymmetricKey(size: .bits256)
+        let fragile = OfflineVault(baseDir: directory.appendingPathComponent("fragile")) { answers ? key : nil }
+        fragile.setActiveScope("user-1", "family-1")
+        XCTAssertTrue(fragile.write("user-1", "family-1", "journal_draft_m1_2026-09-01", "words"))
+        answers = false
+        XCTAssertEqual(fragile.open("user-1", "family-1", "journal_draft_m1_2026-09-01"), .cannotOpen(damaged: false))
+        answers = true
+        XCTAssertEqual(fragile.open("user-1", "family-1", "journal_draft_m1_2026-09-01"), .opened("words"))
+        XCTAssertEqual(fragile.open("user-1", "family-1", "journal_draft_m1_2026-09-02"), .absent)
+        // Words that open are never discarded.
+        repo.keepJournalDraft("user-1", "family-1", "m1", "2026-09-01", StoredJournalDraft(text: "Half a thought"))
+        let gone = await repo.discardJournalDraft("user-1", "family-1", "m1", "2026-09-01")
+        XCTAssertFalse(gone)
+        let kept = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
+        XCTAssertEqual(kept?.draft.text, "Half a thought")
+    }
+
+    func testANewerBuildsWordsAndUnknownShapesAreNotDamage() async throws {
+        repo.keepJournalDraft("user-1", "family-1", "m1", "2026-09-05", StoredJournalDraft(text: "Newer"))
+        vault.write("user-1", "family-1", VaultDatasets.journalDraft("m1", "2026-09-04"), "[1]")
+        repo.keepJournalDraft("user-1", "family-1", "m1", "2026-09-03", StoredJournalDraft(text: "Older"))
+        _ = await repo.journalDrafts("user-1", "family-1", "m1")
+        let file = try draftFile("2026-09-05")
+        var bytes = try Data(contentsOf: file)
+        bytes[0] = 9
+        try bytes.write(to: file)
+        let found = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
+        XCTAssertEqual(found.unreadable, [UnreadableJournalDraft(day: "2026-09-05", damaged: false), UnreadableJournalDraft(day: "2026-09-04", damaged: false)])
+        XCTAssertEqual(found.opened.first?.words.text, "Older", "an older readable draft still comes back")
+        // Nothing offers to discard them.
+        let host = render()
+        defer { host.close() }
+        try await shows(UnreadableDraftCopy.line(fmtDate("2026-09-05"), damaged: false), host)
+        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == UnreadableDraftCopy.DISCARD })
+    }
+
+    // Byte-identical with Android JournalConflictTest.
+    func testTheUnreadableDraftCopy() {
+        XCTAssertEqual(UnreadableDraftCopy.line("5 Sep 2026", damaged: false), "Unsaved words for 5 Sep 2026 can't be opened on this device right now. They are kept.")
+        XCTAssertEqual(UnreadableDraftCopy.line("5 Sep 2026", damaged: true), "Unsaved words for 5 Sep 2026 can't be opened on this device any more. They are kept until you discard them.")
+        XCTAssertEqual(UnreadableDraftCopy.discardBody("5 Sep 2026"), "The unsaved words for 5 Sep 2026 can never be opened again. Discarding deletes them from this device, and they can't be recovered. If you saved an entry for that day, it stays as it is.")
+        XCTAssertEqual(UnreadableDraftCopy.NOT_KEPT, "What you type for this day isn't kept on this device until you save it.")
+        XCTAssertEqual(UnreadableDraftCopy.DISCARD, "Discard unreadable words")
+        XCTAssertEqual(UnreadableDraftCopy.DISCARD_TITLE, "Discard unreadable words?")
+        XCTAssertEqual(UnreadableDraftCopy.DISCARD_FAILED, "Couldn't discard the unreadable words. Try again.")
     }
 
     func testTypedWordsAreKeptUntilSaved() async throws {
@@ -243,7 +329,7 @@ import XCTest
         defer { host.close() }
         try await type("All done.", host)
         try await Task.sleep(nanoseconds: 900_000_000)
-        let kept = await repo.journalDraft("user-1", "family-1", "m1")
+        let kept = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         XCTAssertEqual(kept?.draft.text, "All done.")
         server.entries = entry("All done.", "r1")
         try await host.activate("Save today's entry")
@@ -251,10 +337,10 @@ import XCTest
         XCTAssertNil(try puts().first?.expected_updated_at, "the first save of a day says that none was saved")
         try await shows("Edit today's entry", host)
         // The day shows a captured save before the server has answered it; the draft goes after the answer.
-        var after = await repo.journalDraft("user-1", "family-1", "m1")
+        var after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         for _ in 0..<250 where after != nil {
             try await Task.sleep(nanoseconds: 20_000_000)
-            after = await repo.journalDraft("user-1", "family-1", "m1")
+            after = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
         }
         XCTAssertNil(after)
     }

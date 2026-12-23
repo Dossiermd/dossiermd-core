@@ -54,6 +54,14 @@ object VaultDatasets {
  *  Still "unreachable" to [OfflinePolicy.isTransportFailure]. TWIN: iOS `SavedCopyUnreadableError`. */
 class SavedCopyUnreadableException : java.io.IOException("The copy saved on this device can't be opened")
 
+/** What [OfflineVault.open] found. TWIN: iOS `SavedFile`. */
+sealed interface SavedFile {
+    data object Absent : SavedFile
+    data class Opened(val json: String) : SavedFile
+    /** [damaged]: no later read can succeed, so the person may be offered to discard it. */
+    data class CannotOpen(val damaged: Boolean) : SavedFile
+}
+
 /** Ids are server-issued UUIDs, but never trust them as path segments — anything outside
  *  the safe set is replaced so a hostile value can't traverse out of the vault dir. */
 internal fun safeSegment(s: String): String = s.map { c ->
@@ -251,6 +259,34 @@ class OfflineVault(
             .map { it to manifest.optLong(it, 0L) }
             .sortedWith(compareBy<Pair<String, Long>>({ it.second }, { it.first }))
             .toList()
+    }
+
+    /** The dataset files on disk whose name starts with [prefix]. Read from the directory, not the
+     *  manifest: a file whose stamp was lost is still there. TWIN: iOS `datasetFiles(withPrefix:)`. */
+    fun datasetFiles(userId: String, familyId: String, prefix: String): List<String> =
+        familyDir(userId, familyId).list().orEmpty()
+            .filter { it.startsWith(prefix) && it.endsWith(".bin") }.map { it.removeSuffix(".bin") }
+
+    /** What opening one dataset found, for data that exists only on this device: a file that cannot
+     *  be opened is never "nothing there" ([read] says null for both). Damaged only when no later
+     *  read can succeed: it fails its check under the right key, or its key is gone or will never
+     *  open. Never cached. TWIN: iOS `OfflineVault.open`. */
+    fun open(userId: String, familyId: String, dataset: String): SavedFile {
+        val file = File(familyDir(userId, familyId), "$dataset.bin")
+        val blob = try { file.readBytes() } catch (_: Exception) {
+            return if (file.exists()) SavedFile.CannotOpen(damaged = false) else SavedFile.Absent
+        }
+        val plain = try {
+            VaultCodec.open(blob, VaultCodec.aad(userId, familyId, dataset), key) { dataKey.get(mintIfAbsent = false) }
+        } catch (error: VaultKeyCannotOpenException) {
+            return SavedFile.CannotOpen(damaged = !error.newer)
+        } catch (_: VaultKeyAbsentException) {
+            return SavedFile.CannotOpen(damaged = true)
+        } catch (_: Exception) {
+            return SavedFile.CannotOpen(damaged = false)
+        }
+        return if (plain != null) SavedFile.Opened(plain.toString(Charsets.UTF_8))
+        else SavedFile.CannotOpen(damaged = !VaultCodec.isNewer(blob, VaultCodec.VERSION))
     }
 
     // One counter per (user, family), bumped whenever that family's saved summaries are

@@ -471,10 +471,14 @@ private struct JournalDayEditor: View {
     /// unsaved draft of an earlier day is offered back under that day.
     @State private var day: String
     // Unsaved words from an earlier visit come back first; the editor waits for that read, so
-    // nothing typed can overwrite them. `draftUnopened`: they are sealed and the key is not here.
+    // nothing typed can overwrite them. `unreadable`: days whose words are there but do not open.
+    // Nothing writes over or removes those; only a confirmed discard does.
     @State private var draftRound = 0
     @State private var draftReady = false
-    @State private var draftUnopened = false
+    @State private var unreadable: [UnreadableJournalDraft] = []
+    /// An unresolved save whose text cannot be opened here: the editor lacks it.
+    @State private var sentUnopened = false
+    private var draftUnopened: Bool { sentUnopened || unreadable.contains { $0.day == day } }
     @State private var condQuery = ""
     @State private var error: String? = nil
 
@@ -532,11 +536,18 @@ private struct JournalDayEditor: View {
     private struct DraftKey: Equatable {
         let day: String
         let ready: Bool
+        let unopened: Bool
         let editor: JournalEditorState
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if draftReady {
+                ForEach(unreadable) { draft in
+                    UnreadableJournalDraftNotice(draft: draft, editing: draft.day == day) { await discardDraft(draft) }
+                        .padding(.bottom, 12)
+                }
+            }
             if draftReady { card } else { ProgressView().frame(maxWidth: .infinity) }
         }
         .task(id: draftRound) { await loadDraft() }
@@ -548,7 +559,7 @@ private struct JournalDayEditor: View {
             if now.waiting.contains(where: { editor.draft.sameAs($0) }) { editor.seed(now.content, now.revision) }
             else { editor.follow(now.content, now.revision) }
         }
-        .task(id: DraftKey(day: day, ready: draftReady, editor: editor)) {
+        .task(id: DraftKey(day: day, ready: draftReady, unopened: draftUnopened, editor: editor)) {
             guard draftReady else { return }
             guard editor.dirty else { forgetDraft(); return }
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -697,24 +708,23 @@ private struct JournalDayEditor: View {
 
     private func loadDraft() async {
         guard !draftReady else { return }
-        let kept = await repo.journalDraft(session.me.id, fid, memberId)
+        let stored = await repo.journalDrafts(session.me.id, fid, memberId)
         guard !Task.isCancelled else { return }
-        let words = kept.flatMap { $0.draft.open(session.me.id, $0.day) }
+        let found = openJournalDrafts(stored, session.me.id)
+        unreadable = found.unreadable
+        sentUnopened = false
         if let sent = try? journalSubmit.snapshot?.decoded(JournalEntryUpsert.self) {
             // An unresolved save shows exactly the whole day it sent.
             day = sent.entry_date
-            let opened = sentJournalDraft(sent, session.me.id, fid, [syncedId]) ?? (kept?.day == day ? words : nil)
-            draftUnopened = opened == nil
+            let opened = sentJournalDraft(sent, session.me.id, fid, [syncedId]) ?? found.opened.first { $0.day == sent.entry_date }?.words
+            sentUnopened = opened == nil
             editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids), sent.expected_updated_at)
-        } else {
-            draftUnopened = kept != nil && words == nil
-            if let kept, let words, !words.isEmpty {
-                day = kept.day
-                editor.restore(words, kept.draft.base)
-            } else if day != todayIso {
-                day = todayIso
-                editor.seed(JournalDraft(), nil)
-            }
+        } else if let kept = found.opened.first {
+            day = kept.day
+            editor.restore(kept.words, kept.base)
+        } else if day != todayIso {
+            day = todayIso
+            editor.seed(JournalDraft(), nil)
         }
         draftReady = true
     }
@@ -727,6 +737,18 @@ private struct JournalDayEditor: View {
 
     private func forgetDraft() {
         if !draftUnopened { repo.keepJournalDraft(session.me.id, fid, memberId, day, nil) }
+    }
+
+    /// False when it failed. They may open again: read them, unless that would replace words on screen.
+    private func discardDraft(_ draft: UnreadableJournalDraft) async -> Bool {
+        if await repo.discardJournalDraft(session.me.id, fid, memberId, draft.day) {
+            unreadable.removeAll { $0.day == draft.day }
+            return true
+        }
+        guard !editor.dirty, !locked else { return false }
+        draftReady = false
+        draftRound += 1
+        return true
     }
 
     /// The words of `day` are saved, or given up: back to today, or to an older draft.

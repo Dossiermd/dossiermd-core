@@ -185,6 +185,30 @@ class OfflineBannerTest {
         compose.waitUntil(5_000) { compose.countOf(com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE) == 0 }
     }
 
+    /** Nothing waits, but a dead vault key stops every new entry: the strip says so and offers the way out. */
+    @Test fun aDeadVaultKeyWithNothingWaitingIsDiscardedAfterAConfirmation() {
+        com.dossiermd.data.offline.VaultDataKey(tmp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 3 }, "AES") }.get()
+        val keyFile = java.io.File(tmp.root, "vault.key")
+        val queue = queue()
+        compose.renderScreen {
+            androidx.compose.foundation.layout.Column {
+                ShellOfflineBanner(queue, retrying = false, onRetry = {})
+                val queued = rememberQueuedWriteCount(queue)
+                if (queued.read) androidx.compose.material3.Text("confirm:${queued.needsSignOutConfirm}")
+            }
+        }
+        compose.awaitText(UNREADABLE_COPY)
+        compose.awaitText("confirm:false")
+        compose.onNodeWithText(DISCARD_UNREADABLE_COPY).performClick()
+        compose.awaitText(discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.KEY_ONLY))
+        compose.onNodeWithText("Cancel").performClick()
+        assertTrue(keyFile.exists())
+        compose.onNodeWithText(DISCARD_UNREADABLE_COPY).performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitUntil(5_000) { compose.countOf(UNREADABLE_COPY) == 0 }
+        assertFalse(keyFile.exists())
+    }
+
     /** A key store that does not answer right now is not damage: the line, and no way to delete. */
     @Test fun aQueueThatMayOpenLaterOffersNoDiscard() {
         runBlocking { queue().enqueue(entry(1)) }
