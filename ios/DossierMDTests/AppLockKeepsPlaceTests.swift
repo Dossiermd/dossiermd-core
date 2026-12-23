@@ -314,7 +314,7 @@ import XCTest
     /// The reset screen stands in front of the lock, so a lock must not start it again.
     func testAnOpenResetLinkStaysWhereItIs() async throws {
         show(AppRoot().environmentObject(h.vm))
-        PendingReset.shared.open(ResetLink(token: "synthetic", env: .EU))
+        PendingReset.shared.open(ResetLink(token: "synthetic", env: nil))
         defer { PendingReset.shared.close() }
         h.vm.onAppBackgrounded()
         h.vm.onAppForegrounded()
