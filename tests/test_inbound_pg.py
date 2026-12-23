@@ -703,8 +703,8 @@ async def test_pg_rotation_waits_until_receipt_commits_then_reencrypts(
     encrypted, release = asyncio.Event(), asyncio.Event()
     original = receive.put_raw
 
-    async def pause_after_encrypt(msg, ciphertext):
-        await original(msg, ciphertext)
+    async def pause_after_encrypt(session, msg, ciphertext):
+        await original(session, msg, ciphertext)
         encrypted.set()
         await release.wait()
 
