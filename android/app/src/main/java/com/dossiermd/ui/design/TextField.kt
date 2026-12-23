@@ -92,7 +92,8 @@ fun DossierTextField(
         onValueChange = onChange,
         enabled = enabled,
         readOnly = readOnly,
-        singleLine = true,
+        // A chosen value wraps: nobody can scroll along it to read the rest.
+        singleLine = !readOnly,
         textStyle = (if (LocalOnCover.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium).copy(color = if (enabled) scheme.onSurface else disabledContent),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
