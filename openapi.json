@@ -101260,7 +101260,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Keep private. Omitted: the family's 'Private by default' setting.",
+                "description": "Keep private. Omitted: the family's 'Private by default' setting. In a family that holds its own keys an API key can't save a private document: the answer is 409.",
                 "title": "Exclude From Processing"
               },
               "file": {
