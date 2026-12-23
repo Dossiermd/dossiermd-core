@@ -310,7 +310,8 @@ fun InsuranceScreen(
     session: Session,
     /** Opens a document by id — the "Attached file" on a claim or expense row. */
     onOpenDocument: (String) -> Unit = {},
-    today: java.time.LocalDate = todayDate(),
+    /** Read at each use, so a screen left open past midnight moves on. */
+    today: () -> java.time.LocalDate = ::todayDate,
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session)
@@ -369,7 +370,7 @@ fun InsuranceScreen(
                     sample = SampleKind.LIST)
             else -> {
                 if (!totalsComplete) MutedText(HISTORY_TOTALS_INCOMPLETE)
-                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList, today.year,
+                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList, today().year,
                     totalsComplete = totalsComplete, onOpenDocument = onOpenDocument))
                 HistoryContinuation(policyHistory)
                 HistoryContinuation(claimHistory)
@@ -383,7 +384,7 @@ fun InsuranceScreen(
             ClaimsTab(repo, fid, editable, claimList, policyList, memberList, claims == null, ::memberName, onChanged, claimMemory, onOpenDocument)
         }
         ExpandSection("Expenses & spending") {
-            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, today.year, totalsComplete)
+            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, today().year, totalsComplete)
             ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument, today)
         }
     }
@@ -910,7 +911,7 @@ private fun ExpensesTab(
     onChanged: () -> Unit,
     createMemory: CreateFormMemory,
     onOpenDocument: (String) -> Unit,
-    today: java.time.LocalDate,
+    today: () -> java.time.LocalDate,
 ) {
     val scope = rememberCoroutineScope()
     // Held with the attempt: see ClaimsTab.
@@ -994,7 +995,7 @@ private fun ExpensesTab(
         members = members,
         busy = formWrite.busy, error = formWrite.error,
         createWrite = formWrite, visible = addOpen, memory = createMemory,
-        defaultDate = today.toString(),
+        defaultDate = today().toString(),
         onDismiss = { if (!formWrite.busy) addOpen = false },
         onSave = { body ->
             formWrite.runKeyed(repo, fid, "", "medical-expenses", body,

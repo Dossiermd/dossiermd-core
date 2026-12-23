@@ -46,7 +46,7 @@ class InsuranceHubsScreenshotTest {
     @Test fun insuranceSummaryAndPolicyEditor() {
         insuranceFixtures()
         val repo = api.repository()
-        compose.renderScreen { InsuranceScreen(repo, testSession(), today = java.time.LocalDate.of(2026, 9, 7)) }
+        compose.renderScreen { InsuranceScreen(repo, testSession(), today = { java.time.LocalDate.of(2026, 9, 7) }) }
         compose.awaitText("Meridian Health — Family")
         compose.shows("70%")
         compose.shows("MRI lumbar spine")
@@ -60,7 +60,7 @@ class InsuranceHubsScreenshotTest {
     @Test fun insuranceDarkSummary() {
         insuranceFixtures()
         val repo = api.repository()
-        compose.renderScreen(theme = ThemeMode.DARK) { InsuranceScreen(repo, testSession(), today = java.time.LocalDate.of(2026, 9, 7)) }
+        compose.renderScreen(theme = ThemeMode.DARK) { InsuranceScreen(repo, testSession(), today = { java.time.LocalDate.of(2026, 9, 7) }) }
         compose.awaitText("Meridian Health — Family")
         compose.shows("Paid")
         compose.capture("insurance-redesign-dark")
