@@ -375,7 +375,7 @@ func inboxWriteFailureMessage(_ error: Error) -> String {
 }
 
 private func inboxScopeKey(_ repo: DossierMDRepository, _ session: Session) -> String {
-    "\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(session.featureReadKey)"
+    "\(ObjectIdentifier(repo))|\(repo.tokens.formEpoch())|\(session.featureReadKey)"
 }
 
 /// "Deletes in N days" for an ISO `expires_at`; nil when it won't parse.
@@ -605,6 +605,9 @@ private struct InboxItemContent: View {
                 }
             }
         }
+        // Typed passwords go at the app lock; the rest of the form waits for the unlock.
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens)
+            .receive(on: DispatchQueue.main)) { _ in itemState.passwords = [:] }
         .onChange(of: itemState.previewPart) { _, part in
             if part == nil {
                 itemState.previewTask?.cancel()

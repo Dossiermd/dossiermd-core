@@ -41,7 +41,7 @@ struct AcceptedLeave {
 
 /// What the form says when the device refused before any request; nil when one was sent.
 func departureNotSent(_ error: Error) -> String? {
-    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    if error is KnownOfflineError { return isAppLocked(error) ? APP_LOCKED_WRITE_MESSAGE : OFFLINE_WRITE_MESSAGE }
     return (error as? OpaqueAccount.Refusal)?.message
 }
 
@@ -104,8 +104,8 @@ struct LeaveFamilyDialog: View {
     @State private var stays = "everything"
     @State private var takeCopy = false
     @State private var newOwner: String?
-    @State private var password = ""
-    @State private var totpCode = ""
+    @UntilLock private var password = ""
+    @UntilLock private var totpCode = ""
     @State private var busy = false
     @State private var error: String?
     @StateObject private var ownerCode = SigninLinkState()

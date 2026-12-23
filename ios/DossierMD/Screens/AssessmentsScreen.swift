@@ -238,8 +238,8 @@ struct AssessmentsScreen: View {
         ScreenColumn("Assessments") {
             if let notice {
                 Text(notice)
-                    .onAppear { AccessibilityNotification.Announcement(notice).post() }
-                    .onChange(of: notice) { _, new in AccessibilityNotification.Announcement(new).post() }
+                    .onAppear { announce(notice) }
+                    .onChange(of: notice) { _, new in announce(new) }
             }
             if membersState.state.error != nil {
                 ReadFactSection(membersState.state, subject: "people", onRetry: { retryRead { refresh += 1 } }) { _ in }
@@ -389,7 +389,7 @@ struct AssessmentsScreen: View {
             promptGeneration += 1
             showTake = false; scheduleRetake = nil; pendingRetake = nil; retakeOpen = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             promptGeneration += 1
             showTake = false; scheduleRetake = nil; pendingRetake = nil; retakeOpen = false
         }
@@ -418,7 +418,7 @@ struct AssessmentsScreen: View {
                         try formWriteCheckCurrent(repo)
                     },
                     onSaved: { create in
-                        guard generation == promptGeneration, repo.tokens.refreshOwner()?.generation == promptOwner.epoch else { return }
+                        guard generation == promptGeneration, repo.tokens.formEpoch() == promptOwner.epoch else { return }
                         showTake = false
                         let sn = catalog.first { $0.key == create.questionnaire_key }?.short_name
                             ?? create.questionnaire_key
@@ -754,7 +754,7 @@ private struct AssessmentReminderDialog: View {
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.
         .retainsCreateSubmit(owner: writeOwner, onShow: { _ in picked = nil })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in picked = nil }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in picked = nil }
     }
 }
 
@@ -1150,7 +1150,7 @@ struct TakeAssessmentDialog: View {
         // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
         // which this form observes, and the re-render that follows resubscribed and dropped a
         // queued delivery (the form stayed open with the old entries).
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo?.tokens)) { _ in
             let close = { attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today(); isPresented?.wrappedValue = false }
             if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
@@ -1278,7 +1278,7 @@ struct TakeAssessmentDialog: View {
         }
         // The warning appears without moving focus, so VoiceOver has to be told.
         .onChange(of: riskAnnouncement(fired: fired, bandSeverity: band?.severity)) { _, text in
-            if !text.isEmpty { AccessibilityNotification.Announcement(text).post() }
+            if !text.isEmpty { announce(text) }
         }
     }
 
@@ -1442,7 +1442,7 @@ private struct ScopedAssessmentsPersonSection: View {
             promptGeneration += 1
             showTake = false; scheduleRetake = nil; pendingRetake = nil; retakeOpen = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             promptGeneration += 1
             showTake = false; scheduleRetake = nil; pendingRetake = nil; retakeOpen = false
         }
@@ -1471,7 +1471,7 @@ private struct ScopedAssessmentsPersonSection: View {
                         try formWriteCheckCurrent(repo)
                     },
                     onSaved: { create in
-                        guard generation == promptGeneration, repo.tokens.refreshOwner()?.generation == promptOwner.epoch else { return }
+                        guard generation == promptGeneration, repo.tokens.formEpoch() == promptOwner.epoch else { return }
                         showTake = false
                         let sn = catalog.first { $0.key == create.questionnaire_key }?.short_name
                             ?? create.questionnaire_key
@@ -1739,7 +1739,7 @@ private struct MoodCheckinCard: View {
             awaitingRows = [:]; queuedScales = []
         }
         .retainsCreateSubmit(owner: scaleOwner)
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             awaitingRows = [:]; queuedScales = []
         }
     }

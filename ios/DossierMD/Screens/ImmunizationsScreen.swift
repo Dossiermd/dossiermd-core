@@ -562,7 +562,7 @@ struct ImmunizationsScreen: View {
             recordCode = VACCINES.first!.code
             recordDose = "1"; recordGivenOn = today(); recordProvider = ""; recordLot = ""
         })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             recordProvider = ""; recordLot = ""
         }
         .task(id: "members|\(accountScope)|\(refresh)") {

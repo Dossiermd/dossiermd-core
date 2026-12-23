@@ -142,7 +142,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
                 throw CancellationError()
             }
-            guard OfflinePolicy.isUnreachable(error) else { throw error }
+            guard OfflinePolicy.isUnreachable(error), !isAppLocked(error) else { throw error }
             failure = error
         }
         // Deliberately NOT falling back on DecodingError (isUnreachable is false for it). `execute`
@@ -733,7 +733,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
                 throw CancellationError()
             }
-            guard OfflinePolicy.isUnreachable(error) else { throw error }
+            guard OfflinePolicy.isUnreachable(error), !isAppLocked(error) else { throw error }
             failure = error
         }
         try Task.checkCancellation()

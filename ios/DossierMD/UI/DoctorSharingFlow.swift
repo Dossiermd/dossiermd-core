@@ -438,7 +438,7 @@ private struct DoctorSharingFlowBody: View {
             .accessibilityIdentifier("doctor.person")
             if let personError {
                 Text(personError).font(.footnote).foregroundStyle(Color.brandDestructive)
-                    .onAppear { AccessibilityNotification.Announcement(personError).post() }
+                    .onAppear { announce(personError) }
             }
         }
     }

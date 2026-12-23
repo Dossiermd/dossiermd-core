@@ -235,7 +235,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         }
     }
 }
-@MainActor func announceRecentAuth(_ message:String){UIAccessibility.post(notification: .announcement, argument: message)}
+@MainActor func announceRecentAuth(_ message:String){announce(message)}
 private struct RecentAuthHost:ViewModifier {
     @ObservedObject var state:RecentAuthState
     let repo:DossierMDRepository
@@ -246,6 +246,8 @@ private struct RecentAuthHost:ViewModifier {
         content.sheet(isPresented:$state.open){
             RecentAuthProofSheet(state:state,repo:repo,passkeys:passkeys,description:description).interactiveDismissDisabled()
         }.onAppear{state.setFamily(familyId)}.onChange(of:familyId){state.setFamily($0)}.onDisappear{state.dispose()}
+        // A proof belongs to the unlocked session that asked for it, so a prompt does not outlive a lock.
+        .onReceive(NotificationCenter.default.publisher(for:TokenStore.sessionBoundaryChanged,object:repo.tokens).receive(on:DispatchQueue.main)){_ in if state.open{state.cancel()}}
     }
 }
 private struct RecentAuthProofSheet:View {

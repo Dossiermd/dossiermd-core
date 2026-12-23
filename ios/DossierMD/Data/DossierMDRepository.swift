@@ -1147,7 +1147,7 @@ final class DossierMDRepository: @unchecked Sendable {
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
-            flagResolution: .resolved, sessionEpoch: preferenceGeneration
+            flagResolution: .resolved, sessionEpoch: tokens.formEpoch()
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1252,7 +1252,7 @@ final class DossierMDRepository: @unchecked Sendable {
             role: unit.role ?? "member",
             usage: nil,
             featureFlagsLive: false,
-            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: preferenceGeneration
+            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: tokens.formEpoch()
         )
     }
 
@@ -1901,7 +1901,8 @@ final class DossierMDRepository: @unchecked Sendable {
 
     func logWorkout(_ familyId: String, _ bodyJson: String, _ idempotencyKey: String) async throws -> QuickLogOutcome {
         let owner = offlineScope()
-        guard let authOwner = tokens.refreshOwner()?.generation else { throw CancellationError() }
+        guard tokens.refreshOwner() != nil else { throw CancellationError() }
+        let authOwner = tokens.formEpoch()
         if let supplied = CaptureIdentity.ownerGeneration, supplied != authOwner { throw CancellationError() }
         let publication = withSweepState { vaultPublication }
         let queue = offlineQueue()
@@ -1919,7 +1920,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // content type this closure cannot. The whole answer goes back, content type included.
         func current() -> Bool {
             self.offlineScope()?.user == owner?.user && self.offlineScope()?.family == owner?.family &&
-                self.offlineQueue() === queue && self.tokens.refreshOwner()?.generation == authOwner && publication.active
+                self.offlineQueue() === queue && self.tokens.formEpoch() == authOwner && publication.active
         }
         let outcome = try await captureWorkout(queue, entry, online, current, capture: { [self] in
             if let queue {
@@ -2165,7 +2166,7 @@ final class DossierMDRepository: @unchecked Sendable {
 
     // TWIN: Android enqueueCaptured. Synchronous queue core stays inside the scope/wipe boundary.
     private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
-                                 _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
+                                 _ generation: Int, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
         var result: Result<Void, Error> = .failure(CancellationError())
         // The session store's lock first (see `withSessionLock`): a claim of held data holds it when
         // it asks for the guard and the vault, and the other order would lock both up.
@@ -2173,7 +2174,7 @@ final class DossierMDRepository: @unchecked Sendable {
             publication.publish {
                 _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
                     result = Result {
-                        guard self.tokens.refreshOwner()?.generation == generation else { throw CancellationError() }
+                        guard self.tokens.formEpoch() == generation else { throw CancellationError() }
                         try queue.enqueueNow(entry, replaceRefused: replaceRefused)
                     }
                 }
@@ -2194,7 +2195,7 @@ final class DossierMDRepository: @unchecked Sendable {
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
-        let generation = tokens.refreshOwner()?.generation
+        let generation = tokens.formEpoch()
         if let supplied = CaptureIdentity.ownerGeneration, supplied != generation { throw CancellationError() }
         let owner = offlineScope(), queue = offlineQueue()
         let publication = withSweepState { vaultPublication }
@@ -2215,14 +2216,14 @@ final class DossierMDRepository: @unchecked Sendable {
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
             method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId,
             sealedEntryId: sealedEntryId)
-        guard tokens.refreshOwner()?.generation == generation, publication.active else { throw CancellationError() }
+        guard tokens.formEpoch() == generation, publication.active else { throw CancellationError() }
         guard let queue else {
             guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
-            guard tokens.refreshOwner()?.generation == generation, publication.active else { throw CancellationError() }
+            guard tokens.formEpoch() == generation, publication.active else { throw CancellationError() }
             return .SYNCED
         }
         guard let user = owner?.user else { throw CancellationError() }
-        func current() -> Bool { publication.active && tokens.refreshOwner()?.generation == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == familyId }
+        func current() -> Bool { publication.active && tokens.formEpoch() == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == familyId }
         // Disk capture outlives the editor, but never its original owner or publication epoch.
         // A keyed form's correction after a live refusal replaces the refused capture.
         let replaceRefused = explicitKey != nil
@@ -2264,9 +2265,9 @@ final class DossierMDRepository: @unchecked Sendable {
         return offline ? .SAVED_OFFLINE : .CAPTURED
     }
 
-    private func sendCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String, _ generation: Int?, _ publication: VaultRefreshGuard, _ headless: Bool, _ confirmOffline: Bool,
+    private func sendCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String, _ generation: Int, _ publication: VaultRefreshGuard, _ headless: Bool, _ confirmOffline: Bool,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String) async -> Error? {
-        func current() -> Bool { publication.active && tokens.refreshOwner()?.generation == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == entry.familyId }
+        func current() -> Bool { publication.active && tokens.formEpoch() == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == entry.familyId }
         let queued = await queue.snapshot()
         guard current(), let pending = queued.first(where: { $0.idempotencyKey == entry.idempotencyKey }) else { return nil }
         // A refusal replay parked before this sender reached the lease is still this editor's verdict.
@@ -2292,7 +2293,8 @@ final class DossierMDRepository: @unchecked Sendable {
         } catch {
             guard current() else { return nil }
             if OfflinePolicy.isUnreachable(error) {
-                if !headless { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
+                // Refused by the app lock: the entry waits, and the connection is not to blame.
+                if !headless, !isAppLocked(error) { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
             } else if !(error is CancellationError) {
                 // TWIN: Android quickLog. An undecodable 2xx never becomes a server refusal.
                 if !(error is ApiError) { return nil }

@@ -240,6 +240,6 @@ struct AllergiesScreen: View {
             existing: rec,
             onDelete: { deleteAllergy(rec) }
         )
-        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.formEpoch())")
     }
 }

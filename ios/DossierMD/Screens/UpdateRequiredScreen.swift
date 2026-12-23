@@ -18,6 +18,7 @@ struct UpdateRequiredScreen: View {
     let check: () async -> Bool?
     /// There is a signed-in session with a saved offline copy (`repo.canViewOfflineCopy`).
     let canViewOffline: Bool
+    @Environment(\.overAppLock) private var overLock
 
     init(canViewOffline: Bool = false, check: @escaping () async -> Bool?) {
         self.canViewOffline = canViewOffline
@@ -63,7 +64,7 @@ struct UpdateRequiredScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("update.required")
         .onChange(of: state.message) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
+            if let message { announce(message, overLock: overLock) }
         }
     }
 }

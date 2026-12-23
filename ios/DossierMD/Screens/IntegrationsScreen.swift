@@ -252,6 +252,9 @@ struct IntegrationsScreen: View {
         else { return }
         Task {
             do {
+                // The code works once, so it is not spent behind the app lock.
+                try await HiddenShell.awaitShown()
+                guard pendingOAuth.code == code else { return }
                 let r = try await vm.repo.api.completeOauth(
                     fid, provider, OAuthComplete(member_id: memberId, code: code, state: state)
                 )
@@ -688,7 +691,7 @@ private struct ConnectLibreViewDialog: View {
 
     @State private var memberId: String
     @State private var email = ""
-    @State private var password = ""
+    @UntilLock private var password = ""
     @State private var region = ""
     @State private var error: String?
 

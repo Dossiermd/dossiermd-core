@@ -27,8 +27,8 @@ struct SupplementsScreen: View {
                              preselectMemberId: preselectMemberId, preselectItemId: preselectItemId,
                              onOpenTreatments: onOpenTreatments,
                              onOpenItem: onOpenItem)
-            .id("\(session.me.id)|\(session.activeFamilyId)|\(preselectMemberId ?? activePerson.memberId ?? session.selfMemberId ?? "")|\(kind)|\(preselectItemId ?? "")|\(vm.repo.tokens.displayGeneration())|\(boundary)")
-            .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            .id("\(session.me.id)|\(session.activeFamilyId)|\(preselectMemberId ?? activePerson.memberId ?? session.selfMemberId ?? "")|\(kind)|\(preselectItemId ?? "")|\(vm.repo.tokens.formEpoch())|\(boundary)")
+            .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
                 boundary += 1
             }
     }
@@ -464,7 +464,7 @@ private struct RegimenScreenContent: View {
             logEarlierTarget = nil
             stockTarget = nil
         })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             logEarlierTarget = nil
             stockTarget = nil
         }

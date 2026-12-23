@@ -370,7 +370,7 @@ private struct SharingAccessContent: View {
                 }
                 guard currentOwner, !Task.isCancelled else { return }
                 notKept = linksNotKeptMessage(ended.relationships_not_kept ?? 0)
-                if let notKept { UIAccessibility.post(notification: .announcement, argument: notKept) }
+                if let notKept { announce(notKept) }
                 disconnectFor = nil; refresh += 1
             } catch { connectionFailure(error, fallback: "Couldn't disconnect. Try again.") }
         }

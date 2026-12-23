@@ -239,7 +239,7 @@ struct NewHubDialog: View {
         .onChange(of: currentSession()?.featureReadKey(["hub_builder"])) { _, _ in
             submit.clear(); title = ""; templateKey = nil; recordId = nil; isPresented?.wrappedValue = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             title = ""; templateKey = nil; recordId = nil; isPresented?.wrappedValue = false
         }
         .presentationDetents([.large])

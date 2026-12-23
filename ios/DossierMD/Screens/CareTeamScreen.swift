@@ -415,7 +415,7 @@ private struct ProviderDialog: View {
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = [] }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = []; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])

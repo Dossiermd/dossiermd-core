@@ -779,6 +779,8 @@ enum VaultCustody {
         rebindCeremonyId: String? = nil,
         rebindKe3: String? = nil
     ) throws -> StrictTnoIn {
+        // The server cannot see it: an empty password would silently become the account's password.
+        guard !password.isEmpty else { throw TnoCryptoError.invalidInput("No password") }
         guard let wrappedUk = vaultKeys.wrapped_user_keys, !wrappedUk.isEmpty else {
             throw TnoCryptoError.invalidInput("No TNO v3 user key bundle")
         }

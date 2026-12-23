@@ -1040,7 +1040,7 @@ struct MeasurementsScreen: View {
             fittedKey = probeKey
             if windowSel.preset != next { windowSel = TimeRangeSel(preset: next) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
             noteText = ""; noteDate = today()
         }
         // A person switch hides that person's notes (CreateSubmitStore); the shown person's held
@@ -2154,10 +2154,10 @@ struct EditRangeDialog: View {
                     .padding(16)
                     // Announced as it appears (web: role="alert"; Android: a polite live region).
                     .onChange(of: bandError) { _, error in
-                        if let error { AccessibilityNotification.Announcement(error).post() }
+                        if let error { announce(error) }
                     }
                     .onChange(of: saveError) { _, error in
-                        if let error { AccessibilityNotification.Announcement(error).post() }
+                        if let error { announce(error) }
                     }
                 }
             }

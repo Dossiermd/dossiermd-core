@@ -141,7 +141,7 @@ struct ExerciseScreen: View {
         }
         .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [repo] in try await repo.api.members(fid) }
         .onChange(of: fid) { _, _ in clearClassAttempts() }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearClassAttempts() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearClassAttempts() }
     }
 
     private func clearClassAttempts() {

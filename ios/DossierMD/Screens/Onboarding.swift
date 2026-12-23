@@ -359,7 +359,7 @@ struct GettingStartedCard: View {
                 }
             }
             .onChange(of: session.activeFamilyId) { _, _ in memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true }
-            .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
                 memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true; unitsSaved = false
             }
     }

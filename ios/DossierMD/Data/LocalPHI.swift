@@ -57,7 +57,7 @@ enum LocalPHI {
         }
     }
 
-    /// The app locked: the pages showing opened originals are gone, so their files go as well. A
+    /// The app locked: the opened originals behind the lock go, and are read again after the unlock. A
     /// download that finishes later can't write one again. The session and its other content stay.
     static func clearDocuments() {
         lock.lock(); defer { lock.unlock() }

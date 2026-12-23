@@ -217,7 +217,7 @@ struct FoodEstimatePanel: View {
             if let restored, reseed(from: restored) { return }
             retryAction = nil; reset()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in retryAction = nil; reset() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in retryAction = nil; reset() }
         .sheet(isPresented: $capturing) {
             MealPhotoCaptureDialog(
                 onCaptured: { bytes in

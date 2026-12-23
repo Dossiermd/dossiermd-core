@@ -320,6 +320,9 @@ class ApiService: @unchecked Sendable {
         switch tokens.credentialState() {
         case let .present(owner), let .refreshOnly(owner): return owner
         case .unavailable: throw URLError(.notConnectedToInternet)
+        // The screens behind the app lock stay mounted. Without this their requests would go out with
+        // no session, and the refusals would replace what the person was doing.
+        case .locked where tokens.lockedInPlace: throw KnownOfflineError(appLocked: true)
         default: return nil
         }
     }
