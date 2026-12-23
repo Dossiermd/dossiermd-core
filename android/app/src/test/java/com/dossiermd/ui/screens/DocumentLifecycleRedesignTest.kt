@@ -38,7 +38,8 @@ class DocumentLifecycleRedesignTest {
             compose.awaitText("1 file across 1 person")
             compose.awaitText("Robert")
         }
-        compose.waitForIdle()
+        // A read that redraws the row in the middle of the long press cancels it.
+        compose.settleFakeApi()
         compose.onNodeWithText(if (libraryHost) libraryTitle else filename).performTouchInput { longClick() }
         compose.awaitText("Delete document")
         compose.onNodeWithText("Delete document").performScrollTo().performClick()

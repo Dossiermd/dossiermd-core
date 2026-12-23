@@ -18,10 +18,9 @@ another unit.
 
 from __future__ import annotations
 
-import datetime
 import uuid
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -38,11 +37,6 @@ class ArchiveImportRecord(UUIDPrimaryKey, Timestamps, Base):
     # Who imported it first; SET NULL so closing an account keeps the guard working.
     requested_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
-    )
-    # Most recent import of this archive (``created_at`` stays the first one, which is what
-    # the 409 reports).
-    last_imported_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
     )
 
     __table_args__ = (

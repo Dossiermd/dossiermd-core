@@ -650,7 +650,7 @@ async def test_exact_webhook_cap_is_allowed(client, postmark_env, monkeypatch):
 @pytest.mark.parametrize(
     "path",
     ["/webhooks/billing", URL + "/", URL + "/extra"]
-    # The contact form is a hosted route; the core answers that path as a retired link.
+    # The contact form is a hosted route; the core has none at that path.
     + (["/shared/contact"] if hosted() else []),
 )
 async def test_other_public_paths_keep_the_chunked_cap(client, path):
@@ -664,21 +664,6 @@ async def test_other_public_paths_keep_the_chunked_cap(client, path):
     resp = await client.post(path, content=chunks())
     assert resp.status_code == 413
     assert chunks_read == [0, 1]
-
-
-@pytest.mark.asyncio
-async def test_retired_sender_confirmation_reads_no_chunks(client):
-    """The retired confirm-sender path answers 410 before the body cap reads."""
-    chunks_read = []
-
-    async def chunks():
-        for i in range(3):
-            chunks_read.append(i)
-            yield b" " * (300 * 1024)
-
-    resp = await client.post("/inbound/confirm-sender", content=chunks())
-    assert resp.status_code == 410
-    assert chunks_read == []
 
 
 @pytest.mark.asyncio

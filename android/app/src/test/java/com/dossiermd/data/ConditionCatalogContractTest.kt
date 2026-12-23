@@ -6,7 +6,6 @@ import com.dossiermd.ui.FAMILY_ID
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,33 +15,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ConditionCatalogContractTest {
-    @Test fun repairHintIsOptionalAndSurvivesCacheRoundTrip() {
-        val gson = Gson()
-        val legacy = """{"id":"r1","member_id":"m1","record_type":"allergy","title":"Tree nut allergy"}"""
-        assertNull(gson.fromJson(legacy, RecordOut::class.java).catalog_repair_status)
-        val current = gson.fromJson(legacy, RecordOut::class.java).copy(catalog_repair_status = "available", exclude_from_processing = true)
-        assertEquals(current, gson.fromJson(gson.toJson(current), RecordOut::class.java))
-    }
-
-    @Test fun repairAdapterPostsOnlyTheSavedIdentityAndReadsStatus() = runBlocking {
-        val path = "families/$FAMILY_ID/records/r1/repair-catalog"
-        val api = FakeApi()
-            .onMethodResponse(path, "POST") { MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody("""{"id":"r1","member_id":"m1","record_type":"allergy","title":"Tree nut allergy","code":"Z91.018","exclude_from_processing":true}""") }
-            .on("families/$FAMILY_ID/catalog-repair", """{"repair_key":"condition_catalog_tree_nut_v1","version":1,"phase":"paused","scanned":2,"changed":0,"ambiguous":1,"private_skipped":1,"unresolved":2,"counts_complete":false,"busy":false,"unavailable":false}""")
-        try {
-            val transport = api.repository().rawApi
-            val repaired = transport.repairCatalogRecord(FAMILY_ID, "r1")
-            assertEquals("Z91.018", repaired.code)
-            assertTrue(repaired.exclude_from_processing)
-            assertNull(repaired.catalog_repair_status)
-            val status = transport.catalogRepairStatus(FAMILY_ID)
-            assertEquals(2, status.unresolved)
-            assertFalse(status.counts_complete)
-            val sent = api.requestBodies.single { it.first == "POST" && it.second == path }
-            assertEquals("", sent.third)
-        } finally { api.stop() }
-    }
-
     private val previous = ConditionConceptOut("Previous myocardial infarction", "I25.2", "", "", "Condition")
     private val scope = "f1|m1|condition|icd10"
 

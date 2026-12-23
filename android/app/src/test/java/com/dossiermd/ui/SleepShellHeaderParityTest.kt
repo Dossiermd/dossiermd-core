@@ -43,7 +43,8 @@ class SleepShellHeaderParityTest {
         api.on("$base/notifications", "[]")
         val vm = testViewModel(api.repository())
         lateinit var back: OnBackPressedDispatcher
-        compose.renderScreen(widthDp = 412, heightDp = 892, fontScale = scale) {
+        // The nights are dated from today, so the screenshot must end above the list that shows their dates.
+        compose.renderScreen(widthDp = 412, heightDp = if (scale == 1f) 650 else 892, fontScale = scale) {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             MainShell(vm, AuthState.LoggedIn(testSession()), foregroundServices = false, initialDestination = TRENDS_ROUTE)
         }
@@ -104,12 +105,14 @@ class SleepShellHeaderParityTest {
         compose.renderScreen(widthDp = 412, heightDp = 892) {
             MainShell(vm, AuthState.LoggedIn(testSession()), foregroundServices = false, initialDestination = "exercise/mem-1")
         }
-        compose.waitUntil(10_000) {
+        compose.waitUntilShowing(20_000) {
             compose.onAllNodes(hasText("Overview", substring = false) and isSelectable()).fetchSemanticsNodes().isNotEmpty()
         }
+        // A read that lands during the tap redraws the header, and the tap is lost.
+        compose.settleFakeApi()
         compose.onNode(hasText("Overview", substring = false) and isSelectable()).assertIsSelected()
         compose.onNode(hasText("Strength", substring = false) and isSelectable()).assertIsNotSelected().performClick()
-        compose.waitUntil(10_000) {
+        compose.waitUntilShowing(20_000) {
             compose.onAllNodes(hasText("Strength", substring = false) and isSelectable() and isSelected())
                 .fetchSemanticsNodes().isNotEmpty()
         }

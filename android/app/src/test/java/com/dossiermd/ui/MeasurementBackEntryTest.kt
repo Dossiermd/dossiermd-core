@@ -165,7 +165,9 @@ class MeasurementBackEntryTest {
         repeat(2) { tap("Add row") }
         listOf("70", "71", "72").forEachIndexed { i, v -> fillRow(i + 1, v) }
         tap("Save readings")
+        // The summary already says one saved while the second row is on its way; the Retry button says it was lost.
         compose.awaitText(measurementDaySummary(3, 1, 0))
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Retry", substring = false).fetchSemanticsNodes().isNotEmpty() }
         Assert.assertEquals("the cursor stops at the unresolved row", 2, posts().size)
         tap("Retry")
         compose.awaitText(measurementDaySummary(3, 3, 0))

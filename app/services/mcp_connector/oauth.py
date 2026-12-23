@@ -578,7 +578,7 @@ async def refresh(
             dk_std[:] = b"\x00" * len(dk_std)
         if pv_seed is not None:
             pv_seed[:] = b"\x00" * len(pv_seed)
-    row.used_at, row.revoked_at, row.replaced_by = now, now, replacement.id
+    row.used_at = row.revoked_at = now
     row.wrapped_dk_standard = None
     await session.flush()
     return _token_response(access, refresh_raw, scopes)

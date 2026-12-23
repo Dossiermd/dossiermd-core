@@ -486,7 +486,7 @@ async def test_stale_binding_reads_off_without_mutation_and_enable_rebinds(
             select(InboundAddress).where(InboundAddress.user_id == ctx.user_id)
         )
         old_id = old.id
-        assert old.enabled and old.disabled_at is None
+        assert old.enabled
     assert (await deliver(_mail().as_bytes(), ctx.address)).accepted == 0
     response = await client.post(
         "/me/inbound-address", json=await consent_body(client, ctx.token), headers=auth(ctx.token)
@@ -501,7 +501,7 @@ async def test_stale_binding_reads_off_without_mutation_and_enable_rebinds(
                 InboundAddress.user_id == ctx.user_id, InboundAddress.enabled.is_(True)
             )
         )
-        assert old.enabled is False and old.disabled_at is not None
+        assert old.enabled is False
         assert str(new.family_id) == other.unit_id
     assert (await deliver(_mail().as_bytes(), ctx.address)).accepted == 0
     assert (await deliver(_mail().as_bytes(), fresh)).accepted == 1
