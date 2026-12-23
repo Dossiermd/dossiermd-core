@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.SectionReadError
@@ -911,7 +912,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
     refused: com.dossiermd.data.offline.OfflineQueue.PendingWrite,
     onDismiss: () -> Unit, onSaved: (CaptureReceipt) -> Unit,
 ) {
-    val original = remember(refused.idempotencyKey) { com.google.gson.Gson().fromJson(refused.bodyJson, PregnancyLogCreate::class.java) }
+    val original = remember(refused.idempotencyKey) { AppGson.fromJson(refused.bodyJson, PregnancyLogCreate::class.java) }
     fun local(iso: String) = java.time.Instant.ofEpochMilli(measuredMillis(iso)).atZone(displayZone())
     val start = local(original.started_at)
     val end = local(original.ended_at ?: original.started_at)

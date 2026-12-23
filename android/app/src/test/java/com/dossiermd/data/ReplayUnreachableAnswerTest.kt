@@ -59,7 +59,7 @@ class ReplayUnreachableAnswerTest {
         vault.setActiveScope("user-1", FAMILY)
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()
@@ -150,7 +150,7 @@ class ReplayUnreachableAnswerTest {
             val secret = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
             val vault = OfflineVault(root, { secret }, retryClock = clock)
             vault.setActiveScope("user-1", FAMILY)
-            val api = Retrofit.Builder().baseUrl(local.url("/")).addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            val api = Retrofit.Builder().baseUrl(local.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val subject = DossierMDRepository(api, tokens, HealthConnectManager(RuntimeEnvironment.getApplication()), vault = vault)
             try {
                 val q = subject.offlineQueue()!!

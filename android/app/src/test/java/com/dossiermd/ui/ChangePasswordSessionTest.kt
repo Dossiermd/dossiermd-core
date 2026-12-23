@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.ChangePasswordRequest
 import com.dossiermd.data.DossierMDRepository
@@ -111,7 +112,7 @@ class ChangePasswordSessionTest {
                     json(200, """{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}""")
                 "/me" ->
                     if (request.getHeader("Authorization") == "Bearer new-access") {
-                        json(200, """{"id":"user-1","email":"robert@example.com","display_name":"Robert Ellison"}""")
+                        json(200, """{"id":"user-1","email":"robert@example.com","display_name":"Robert Ellison","units":[]}""")
                     } else {
                         json(401, """{"detail":"session expired, please sign in again"}""")
                     }
@@ -126,7 +127,7 @@ class ChangePasswordSessionTest {
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val repo = DossierMDRepository(service, tokens, HealthConnectManager(ctx)).also { SessionHarnessCleanupRule.own(it) }
@@ -235,7 +236,7 @@ class ChangePasswordSessionTest {
         }
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val tokens = TokenStore(ctx, apiBase = { server.url("/").toString() })

@@ -221,7 +221,7 @@ class QuickLogCaptureTest {
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(okhttp3.OkHttpClient.Builder().retryOnConnectionFailure(false).build())
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()

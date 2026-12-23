@@ -17,7 +17,7 @@ class SigninCodeFlowTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var api: FakeApi
     private var signedInModel: MainViewModel? = null
-    @Before fun setup() { api = FakeApi().on("me", """{"id":"owner","email":"person@example.test","display_name":"Person"}""") }
+    @Before fun setup() { api = FakeApi().on("me", """{"id":"owner","email":"person@example.test","display_name":"Person","units":[]}""") }
     @After fun cleanup() {
         signedInModel?.let { it.onAppBackgrounded(); compose.clearSessionStore(it.repo.tokens) }
         api.stop()

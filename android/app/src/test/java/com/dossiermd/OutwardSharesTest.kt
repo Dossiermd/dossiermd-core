@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.EmergencyReleaseOut
 import com.dossiermd.data.OutwardShares
@@ -64,7 +65,7 @@ class OutwardSharesTest {
         server = MockWebServer().also { it.start() }
         api = Retrofit.Builder().baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(5, TimeUnit.SECONDS).build())
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     }
 
     @After
@@ -363,7 +364,8 @@ class OutwardSharesTest {
         val secret = OutwardShares.newScheduleSecret()
         assertEquals(14, secret.password.length)
         // The password is set on the existing schedule: keys wrapped for its real id, no password.
-        server.enqueue(json("{}"))
+        server.enqueue(json("""{"id":"$sid","member_id":"$mid","template_id":"template-1","template_name":"Monthly","recipient_email":"reader@example.test",
+            "cadence":"monthly","next_run_at":"2026-12-06","created_at":"2026-11-06"}"""))
         OutwardShares.bindScheduleKeys(api, fid, sid, secret)
         val patch = requests().single()
         assertEquals("PATCH", patch.method)

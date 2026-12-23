@@ -580,11 +580,11 @@ class HealthSyncCursorTest {
                 sleepLookupFailure?.let { throw it }
                 return emptyList()
             }
-            override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): SleepEntryOut {
+            override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): CreateReceipt {
                 received("sleep") { sleepBodies += body; sleepPosts++ }
                 if (body.source_app == sleepCloudOrigin && sleepCloudOrigin != null) throw cloudConflict()
                 sleepFailure?.let { throw it }
-                return SleepEntryOut("s1", body.member_id, body.night_of, source = "health_app")
+                return CreateReceipt("s1")
             }
             override suspend fun workoutSessions(
                 familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?,
@@ -592,11 +592,11 @@ class HealthSyncCursorTest {
                 workoutLookupFailure?.let { throw it }
                 return retrofit2.Response.success(emptyList())
             }
-            override suspend fun logWorkout(familyId: String, body: WorkoutSessionCreate, idempotencyKey: String?): WorkoutSessionOut {
+            override suspend fun logWorkout(familyId: String, body: WorkoutSessionCreate, idempotencyKey: String?): CreateReceipt {
                 received("workout") { workoutBodies += body; workoutPosts++ }
                 if (body.source_app == workoutCloudOrigin && workoutCloudOrigin != null) throw cloudConflict()
                 workoutFailure?.let { throw it }
-                return WorkoutSessionOut("w1", body.member_id, body.performed_on, source = "health_app")
+                return CreateReceipt("w1")
             }
         })
     }

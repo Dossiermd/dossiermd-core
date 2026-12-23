@@ -28,7 +28,7 @@ class QueuedDomainHelpersTest {
     private val fid = "fam-1"
     private val otherFamily = "fam-2"
     private val captured = 1_788_851_100_000L
-    private val session = Session(Me("user-1", "robert@example.com", "Robert Ellison"), fid, "m1", featureFlags = TEST_FEATURE_FLAGS, flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
+    private val session = Session(Me("user-1", "robert@example.com", "Robert Ellison", units = emptyList()), fid, "m1", featureFlags = TEST_FEATURE_FLAGS, flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
 
     private fun write(kind: String, key: String, body: String, family: String = fid, failure: Int? = null) =
         OfflineQueue.PendingWrite(key, kind, family, kind, body, captured, failureStatus = failure)

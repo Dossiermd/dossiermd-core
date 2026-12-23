@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Me
@@ -131,7 +132,7 @@ class RealScreenScreenshotTest {
         val ctx: Context = RuntimeEnvironment.getApplication()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         return DossierMDRepository(api, TokenStore(ctx), HealthConnectManager(ctx))
@@ -349,7 +350,7 @@ class RealScreenScreenshotTest {
             // The screen is one person's, so it opens on their trend section; answer its read so
             // the capture shows a settled state rather than whenever "Loading trend…" clears.
             "families/$FID/lab-results" to """
-                [{"panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
+                [{"id":"lr-1","panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
             """.trimIndent(),
             "families/$FID/lab-panels" to """
                 [
