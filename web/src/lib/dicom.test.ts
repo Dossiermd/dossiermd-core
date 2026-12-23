@@ -133,9 +133,13 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
     }
   });
 
-  it("keeps an RGB JPEG that says how its colours are stored", async () => {
-    const jfif = [0xff, 0xe0, 0, 16, ...encoder.encode("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0];
-    const jpeg = Uint8Array.from([0xff, 0xd8, ...jfif, ...sofJpeg(2, 2).slice(2)]);
+  it.each([
+    { label: "a JFIF marker", header: [0xff, 0xe0, 0, 16, ...encoder.encode("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0], ids: [1, 2, 3] },
+    { label: "an Adobe marker", header: [0xff, 0xee, 0, 14, ...encoder.encode("Adobe"), 0, 100, 0, 0, 0, 0, 0], ids: [1, 2, 3] },
+    { label: "components named R, G and B", header: [], ids: [0x52, 0x47, 0x42] },
+  ])("keeps an RGB JPEG that states its colours by $label", async ({ header, ids }) => {
+    const frame = [0xff, 0xc0, 0, 17, 8, 0, 2, 0, 2, 3, ...ids.flatMap((id) => [id, 0x11, 0])];
+    const jpeg = Uint8Array.from([0xff, 0xd8, ...header, ...frame, 0xff, 0xd9]);
     expect((await renderDicomToPng(jpegDicom(2, 2, jpeg, { photometric: "RGB " })))?.type).toBe("image/jpeg");
   });
 

@@ -175,9 +175,10 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null
           : dicomParser.readEncapsulatedImageFrame(ds, el, 0);
         const size = jpegFrameSize(frame);
         if (!size || size.rows !== rows || size.cols !== cols) return null;
-        // Without a JFIF or Adobe marker the browser guesses the colours, wrongly for RGB.
-        const start = String.fromCharCode(...frame.subarray(0, 1024));
-        if (ds.string("x00280004") === "RGB" && start.slice(6, 10) !== "JFIF" && !start.includes("Adobe")) return null;
+        // Without a JFIF or Adobe marker, or a frame header naming its three components R, G and
+        // B, the browser guesses the colours, wrongly for RGB.
+        const start = String.fromCharCode(...frame.subarray(0, 4096));
+        if (ds.string("x00280004") === "RGB" && !/^.{6}JFIF|Adobe|\x03R..G..B/s.test(start)) return null;
         // .slice() copies into a fresh, plain ArrayBuffer (satisfies BlobPart).
         const jpeg = frame.slice().buffer as ArrayBuffer;
         return new Blob([jpeg], { type: "image/jpeg" });
