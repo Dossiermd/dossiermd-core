@@ -400,7 +400,7 @@ let IMMUNIZATIONS_ONBOARDING_KEY = "immunizations"
 private struct DoseMark: Identifiable {
     let dose: ScheduleDose
     let memberId: String
-    var givenOn: String
+    let givenOn: String
     var id: String { "\(memberId)|\(dose.vaccine.code)/\(dose.dose.dose)" }
 }
 
@@ -631,15 +631,9 @@ struct ImmunizationsScreen: View {
             }
         }
         .sheet(item: $marking) { mark in
-            DialogSheet(title: "Record \(mark.dose.vaccine.name) — \(mark.dose.dose.label)", saveLabel: "Record dose",
-                        valid: !(marking?.givenOn ?? "").isEmpty,
-                        blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline), onDismiss: { marking = nil }, onSave: {
-                guard let givenOn = marking?.givenOn else { return }
+            DoseMarkDialog(mark: mark, onDismiss: { marking = nil }) { givenOn in
                 marking = nil
                 markGiven(mark.dose, givenOn: givenOn, fid: fid, memberId: mark.memberId)
-            }) {
-                MutedText("When was this dose given?")
-                DateField("Date given", value: marking?.givenOn ?? mark.givenOn, max: today()) { marking?.givenOn = $0 }
             }
         }
         .onChange(of: requestedDosesScope) { marking = nil }
@@ -723,6 +717,32 @@ struct ImmunizationsScreen: View {
             guard formWriteCurrent(frozen, repo: repo),
                   submitStore.settle(frozen, row: row, attempt: attempt, result) else { return }
             if result.outcome == .SYNCED { submitStore.clear(frozen.owner, row: row); refresh += 1 }
+        }
+    }
+}
+
+/// Asks for the day a scheduled dose was given. The date is this view's own state: a sheet's content
+/// can be built from the screen's state before the tap, which left "Record dose" disabled.
+private struct DoseMarkDialog: View {
+    let mark: DoseMark
+    let onDismiss: () -> Void
+    let onSave: (String) -> Void
+    @ObservedObject private var offlineState = OfflineState.shared
+    @State private var givenOn: String
+
+    init(mark: DoseMark, onDismiss: @escaping () -> Void, onSave: @escaping (String) -> Void) {
+        self.mark = mark
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+        _givenOn = State(initialValue: mark.givenOn)
+    }
+
+    var body: some View {
+        DialogSheet(title: "Record \(mark.dose.vaccine.name) — \(mark.dose.dose.label)", saveLabel: "Record dose",
+                    valid: !givenOn.isEmpty, blockedReason: networkFormBlockReason(offline: offlineState.offline),
+                    onDismiss: onDismiss, onSave: { onSave(givenOn) }) {
+            MutedText("When was this dose given?")
+            DateField("Date given", value: givenOn, max: today()) { givenOn = $0 }
         }
     }
 }
