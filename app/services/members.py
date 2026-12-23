@@ -71,6 +71,12 @@ async def get_member(
     return member
 
 
+def readable_name(member: FamilyMember) -> str | None:
+    """The person's name when anyone may read it here; None when it is sealed under keys only the
+    family's devices hold. For a caller outside the family, such as an invited login."""
+    return None if member.display_name_ciphertext else member.display_name
+
+
 async def require_member_present(
     session: AsyncSession,
     family_id: uuid.UUID,
