@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { cn } from "@/lib/utils";
 
 export interface ComboboxItem {
@@ -34,10 +35,6 @@ interface ComboboxProps {
    *  `false` where a wrong pick is worse than no pick, such as an address health data is sent
    *  to: only an arrow key highlights a suggestion, and Enter keeps what was typed until then. */
   highlightFirst?: boolean;
-  /** Notified when the suggestion popover becomes VISIBLE or hidden — so a parent dialog can
-   *  guard its own Escape handling (a stray Escape must close the popover, not the whole
-   *  dialog). Reports false on unmount, so a guard never outlives the field. */
-  onOpenChange?: (open: boolean) => void;
   /** An inline field error owned by the caller (the input is marked invalid and
    *  described by it). */
   "aria-invalid"?: boolean;
@@ -65,7 +62,6 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   filter = true,
   hideExactMatch = true,
   highlightFirst = true,
-  onOpenChange,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }, ref) {
@@ -92,14 +88,10 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   const keys = shown.map((it, i) => `${shown.slice(0, i).filter((o) => o.label === it.label).length}:${it.label}`);
   const chosenIndex = chosen === null ? -1 : keys.indexOf(chosen);
   const active = chosenIndex === -1 ? unset : chosenIndex;
-  // What the user can SEE: `open` alone turns true on focus even with nothing to suggest, and a
-  // parent guarding on it swallowed every later Escape.
+  // What the user can SEE: `open` alone turns true on focus even with nothing to suggest, and
+  // Escape must then reach the enclosing dialog.
   const visible = open && shown.length > 0;
-  useEffect(() => {
-    onOpenChange?.(visible);
-  }, [visible, onOpenChange]);
-  // A field that unmounts while open (the parent switched it away) must not leave the guard on.
-  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
+  useEscapeToClose(visible, wrapRef, () => setOpen(false));
 
   // A new text or a reopened list starts over.
   useEffect(() => setChosen(null), [value, open]);
@@ -146,21 +138,6 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         // lands: the list takes mousedown with preventDefault, so pressing in it fires no blur.
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          // Escape closes a VISIBLE popover first — and must not also reach an enclosing dialog
-          // (a stray Escape in the custom-name field used to close the whole Add-measurement
-          // dialog and discard everything typed).
-          if (e.key === "Escape") {
-            if (visible) {
-              // stopImmediatePropagation, not just React's stopPropagation: an enclosing Radix
-              // dialog listens for Escape on the document, so only stopping the native event
-              // reaches it. With nothing showing we let Escape bubble so it can close
-              // the dialog as usual.
-              e.stopPropagation();
-              e.nativeEvent.stopImmediatePropagation();
-              setOpen(false);
-            }
-            return;
-          }
           if (shown.length === 0) {
             if (e.key === "ArrowDown") setOpen(true);
             return;

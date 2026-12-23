@@ -1041,7 +1041,7 @@ extension View {
             if let file = url.wrappedValue {
                 VStack {
                     Text(UNSUPPORTED_PREVIEW_COPY)
-                    ShareLink(item: file) { Label("Save or share original", systemImage: "square.and.arrow.up") }
+                    ShareButton(item: file) { Label("Save or share original", systemImage: "square.and.arrow.up") }
                     Button("Close") { url.wrappedValue = nil }
                 }.padding()
             }

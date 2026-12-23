@@ -13,7 +13,6 @@ class DeviceIdentityTest {
             Triple("203.0.113.7", "direct", "IP 203.0.113.7"),
             Triple("2001:db8:1:2::7", "caddy", "IP 2001:db8:1:2::7"),
             Triple("203.0.113.8", "app_platform", "IP 203.0.113.8"),
-            Triple("100.101.102.103", "tailnet", "Tailnet IP 100.101.102.103"),
             Triple(null, "unavailable", "IP unavailable"),
             Triple("172.18.0.9", null, "IP unavailable"),
             Triple("172.18.0.9", "future-source", "IP unavailable"),

@@ -15,7 +15,9 @@ import { DataQualityPage } from "./DataQualityPage";
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({ activeUnit: { id: "f1", name: "Doe", role: "owner" } }),
 }));
-vi.mock("@/components/MemberAvatar", () => ({ MemberAvatar: () => null }));
+vi.mock("@/components/MemberAvatar", () => ({
+  MemberAvatar: ({ name, decorative }: { name: string; decorative?: boolean }) => (decorative ? null : <span>{name}</span>),
+}));
 vi.mock("@/lib/api", async (original) => {
   const actual = await original<typeof import("@/lib/api")>();
   return { ...actual, api: { ...actual.api, listMembers: vi.fn(), getDataQuality: vi.fn() } };
@@ -102,4 +104,11 @@ describe("DataQualityPage over failed reads", () => {
       );
     expect(screen.queryByText(/is missing/)).toBeNull();
   });
+});
+
+it("reads each person's name once in their row's link", async () => {
+  vi.mocked(api.listMembers).mockResolvedValue([jane] as never);
+  vi.mocked(api.getDataQuality).mockResolvedValue(quality as never);
+  page();
+  expect(await screen.findByRole("link", { name: "Jane Doe" })).toBeTruthy();
 });
