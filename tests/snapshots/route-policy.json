@@ -12061,6 +12061,7 @@
       ],
       "direct_calls": [
         "app.api.data._job_out",
+        "app.api.data._require_private_keys",
         "app.api.data._throttle_export",
         "app.deps.refresh_current_user",
         "app.deps.user_is_admin",
@@ -12123,6 +12124,7 @@
         "app.api.data._ensure_capacity",
         "app.api.data._job_out",
         "app.api.data._require_archive_import_enabled",
+        "app.api.data._require_private_keys",
         "app.api.data._scan_archive_if_warm",
         "app.api.data._throttle_export",
         "app.api.data._unwrap_admitted",
@@ -12170,6 +12172,7 @@
       "direct_calls": [
         "app.api.data._load_export_job_metadata",
         "app.api.data._ready_artifact_response",
+        "app.api.data._require_private_keys",
         "app.deps.note_foreign_refusal",
         "app.deps.refresh_current_user",
         "app.security.locks.acquire_family_crypto_lock",

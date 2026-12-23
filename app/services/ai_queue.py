@@ -566,12 +566,14 @@ async def _fail_parse(session: AsyncSession, family_id: uuid.UUID, payload: dict
 
     try:
         document_id = uuid.UUID(payload["document_id"])
+        version = int(payload["content_version"])
     except (KeyError, TypeError, ValueError):
         return
     await session.execute(
         update(Document)
         .where(
             Document.id == document_id,
+            Document.content_version == version,  # a newer read may be queued
             Document.family_id == family_id,
             Document.parse_status == ParseStatus.pending,
         )

@@ -18,7 +18,6 @@ from app.config import get_settings
 from app.models.ai_job import AiJob
 from app.models.document import Document, DocumentType, ParseStatus, ScanStatus
 from app.models.export_job import ExportJob
-from app.models.family import FamilyMember
 from app.security import worker_ticket as wt
 from app.security.grant_context import (
     EPOCH_STORE,
@@ -35,6 +34,7 @@ from app.services.file_scan import scan_stored_file
 from app.tasks import ArqDispatcher
 from tests.session_cases import issue_access
 from tests.test_auth_step_up import MemoryRedis
+from tests.test_export_jobs import _allow_archive_import
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 pytestmark = pytest.mark.asyncio
@@ -155,46 +155,51 @@ async def test_a_worker_without_a_grant_epoch_still_reports_a_locked_vault(monke
     assert caught.value.status_code == 503
 
 
-@pytest.mark.parametrize("path", ["exports", "exports/import"])
-async def test_a_background_archive_asks_for_the_private_key_before_it_queues(
-    client, monkeypatch, path
-):
+@pytest.mark.parametrize("path", ["exports", "exports/import", "exports/{job}/download"])
+async def test_a_background_archive_asks_for_the_private_key_up_front(client, path):
+    """Ordering, importing and downloading: a 428 the device answers, never a failed job or a
+    server error."""
     uid, fid, _mid, _tv, dk_std, dk_priv, _vkp, _vpkp = await _seed_tno_family(
         email=f"handover-{uuid.uuid4().hex}@example.com"
     )
-    if path == "exports/import":
-        from tests.test_export_jobs import _allow_archive_import
-
-        await _allow_archive_import(fid)
-        body = {"files": {"file": ("a.zip", b"not a zip", "application/zip")}}
-    else:
-        body = {"json": {"kind": "archive"}}
-    url = f"/families/{fid}/{path}"
+    await _allow_archive_import(fid)
+    async with _appdb.SessionLocal() as session:
+        job = ExportJob(family_id=fid, requested_by=uid, kind="archive", status="ready")
+        session.add(job)
+        await session.commit()
+        url = f"/families/{fid}/{path.format(job=job.id)}"
+    method, body = {
+        "exports": ("POST", {"json": {"kind": "archive"}}),
+        "exports/import": ("POST", {"files": {"file": ("a.zip", b"no", "application/zip")}}),
+        "exports/{job}/download": ("GET", {}),
+    }[path]
     token = await issue_access(uid)
 
-    async def send(private: bool):
-        grant = seal_vault_grant(
-            epoch=EPOCH_STORE.current_epoch(),
-            bundle=VaultKeyBundle(
-                family_id=fid,
-                key_epoch=1,
-                dk_standard=bytearray(dk_std),
-                dk_private=bytearray(dk_priv) if private else None,
-            ),
-            bearer_token=token,
-            method="POST",
-            path=url,
-            timestamp=int(time.time()),
-        )
-        response = await client.post(
-            url, headers={"Authorization": f"Bearer {token}", "X-Vault-Grant": grant}, **body
-        )
-        detail = response.json().get("detail")
-        return response.status_code, detail.get("code") if isinstance(detail, dict) else detail
+    async def send(*, standard: bool, private: bool) -> tuple[int, str]:
+        headers = {"Authorization": f"Bearer {token}"}
+        if standard:
+            headers["X-Vault-Grant"] = seal_vault_grant(
+                epoch=EPOCH_STORE.current_epoch(),
+                bundle=VaultKeyBundle(
+                    family_id=fid,
+                    key_epoch=1,
+                    dk_standard=bytearray(dk_std),
+                    dk_private=bytearray(dk_priv) if private else None,
+                ),
+                bearer_token=token,
+                method=method,
+                path=url,
+                timestamp=int(time.time()),
+            )
+        response = await client.request(method, url, headers=headers, **body)
+        detail = response.json()["detail"]
+        return response.status_code, detail["code"] if isinstance(detail, dict) else detail
 
-    assert await send(False) == (428, "vault_private_key_required")
-    status, code = await send(True)  # past the key check, to the route's next one
-    assert code != "vault_private_key_required" and status != 500, (status, code)
+    assert await send(standard=False, private=False) == (428, "vault_locked")
+    assert await send(standard=True, private=False) == (428, "vault_private_key_required")
+    # With both keys it goes on to the route's next check.
+    status, code = await send(standard=True, private=True)
+    assert not code.startswith("vault_") and status < 500, (status, code)
     async with _appdb.SessionLocal() as session:
-        assert await session.scalar(select(ExportJob.id).where(ExportJob.family_id == fid)) is None
-        assert await session.scalar(select(FamilyMember.id).where(FamilyMember.family_id == fid))
+        jobs = await session.scalars(select(ExportJob.id).where(ExportJob.family_id == fid))
+        assert len(jobs.all()) == 1

@@ -62,6 +62,7 @@ from app.export.portable import (
     prepare_portable_import,
 )
 from app.models.export_job import ExportJob
+from app.models.family_key import FamilyKey
 from app.schemas import ArchiveImportResult, ExportJobOut, ExportRequest
 from app.schemas.foreground import (
     FOREGROUND_ARCHIVE_RESPONSES,
@@ -70,8 +71,10 @@ from app.schemas.foreground import (
 )
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import BULK_RESPONSES
+from app.security.boundary import CUSTODY_TNO_V3
 from app.security.grant_context import (
     peek_vault_bundle_for_family,
+    vault_locked_exception,
     vault_private_key_required_exception,
 )
 from app.security.locks import acquire_family_crypto_lock
@@ -603,13 +606,18 @@ def _job_out(job: ExportJob) -> ExportJobOut:
     return ExportJobOut.model_validate(job)
 
 
-def _require_private_keys(family_id: uuid.UUID) -> None:
+async def _require_private_keys(session: AsyncSession, family_id: uuid.UUID) -> None:
     """An archive or import job reads, writes and stores private entries, so its keys must
     include the private one. A device first sends the standard key only: this 428 makes it
-    re-send with both, where the worker could only fail the job. Families whose keys the server
-    holds send none."""
+    re-send with both, where the worker could only fail the job. A family whose keys the
+    server holds sends none."""
     bundle = peek_vault_bundle_for_family(family_id)
     if bundle is None:
+        custody = await session.scalar(
+            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
+        )
+        if custody == CUSTODY_TNO_V3:
+            raise vault_locked_exception(family_id=family_id)
         return
     has_private = bundle.dk_private is not None
     bundle.zeroize()
@@ -639,7 +647,7 @@ async def request_export(
     if req.kind == "backup" and not await user_is_admin(session, current.user.id, family_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin role")
     if req.kind == "archive":
-        _require_private_keys(family_id)
+        await _require_private_keys(session, family_id)
     await _throttle_export(current, request, redis)
     grant = await admit_bulk_egress(
         session,
@@ -715,7 +723,7 @@ async def request_import(
     hand, so "already imported" can be answered with an "Import anyway" retry instead of a
     failed job the user has to re-upload for."""
     await _require_archive_import_enabled(session, current, family_id=family_id)
-    _require_private_keys(family_id)
+    await _require_private_keys(session, family_id)
     await _throttle_export(current, request, redis)
     from app.services.export_jobs import ArtifactTooLarge, max_import_bytes
 
@@ -914,6 +922,8 @@ async def download_export(
     if job.kind == "import":
         raise HTTPException(409, "import source is not downloadable")
     kind = job.kind
+    if kind == "archive":
+        await _require_private_keys(session, family_id)
     await session.commit()  # Release metadata authority locks before receipt-store I/O.
     grant = await admit_bulk_egress(
         session,
