@@ -732,7 +732,8 @@ class OfflineFallbackApi(
                 .also { first = it }.items
         }
         val copy = stored
-        if (copy != null) return FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt, copy.version)
+        if (copy != null) return FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt,
+            copy.edits.orEmpty().map { edit -> edit.copy(added = edit.added.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) }) })
         // The later pages, each with its own deadline: a long history on a slow link is not offline.
         val live = collectHistoryWindow<FoodEntryOut>({ it.id }) { cursor ->
             if (cursor == null) first!! else foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, cursor).historyPage()
@@ -751,9 +752,8 @@ class OfflineFallbackApi(
         removeSavedFood(familyId, entryId)
     }
 
-    private suspend fun removeSavedFood(familyId: String, entryId: String) {
-        foodChanged(familyId, removed = entryId) { copy -> copy.rows.filterNot { it.id == entryId } }
-    }
+    private suspend fun removeSavedFood(familyId: String, entryId: String) =
+        foodChanged(familyId, FoodEdit(System.currentTimeMillis(), removed = entryId))
 
     override suspend fun logFoodBatch(familyId: String, body: FoodEntryBatch, idempotencyKey: String?): FoodBatchCreateResult =
         delegate.logFoodBatch(familyId, body, idempotencyKey).also { batchLogged(familyId, it) }
@@ -761,25 +761,20 @@ class OfflineFallbackApi(
     override suspend fun logFoodBatch(familyId: String, body: RequestBody, idempotencyKey: String?): FoodBatchCreateResult =
         delegate.logFoodBatch(familyId, body, idempotencyKey).also { batchLogged(familyId, it) }
 
-    private suspend fun batchLogged(familyId: String, answer: FoodBatchCreateResult) {
-        // A replayed answer has no rows: only the next read holds them.
-        val logged = (answer as? FoodBatchCreateResult.Created)?.entries.orEmpty()
-        foodChanged(familyId) { copy ->
-            val ids = logged.map { it.id }.toSet()
-            copy.rows.filterNot { it.id in ids } + logged.filter { it.logged_on in copy.start..copy.end }
-        }
-    }
+    // A replayed answer has no rows: only the next read holds them.
+    private suspend fun batchLogged(familyId: String, answer: FoodBatchCreateResult) =
+        foodChanged(familyId, (answer as? FoodBatchCreateResult.Created)?.let { FoodEdit(System.currentTimeMillis(), added = it.entries) })
 
     /** DossierMD confirmed a food write that is not a capture: the saved copy takes it at once, then
      *  is read again. The write stands whatever happens here. */
-    private suspend fun foodChanged(familyId: String, removed: String? = null, edit: (FoodSnapshot) -> List<FoodEntryOut>) {
-        withContext(NonCancellable + Dispatchers.IO) {
+    private suspend fun foodChanged(familyId: String, edit: FoodEdit?) {
+        if (edit != null) withContext(NonCancellable + Dispatchers.IO) {
             runCatching {
                 val userId = vault.activeScope()?.takeIf { it.second == familyId }?.first ?: return@runCatching
                 val epoch = publication()
                 val write = { vault.editFood(userId, familyId, edit) }
                 if (epoch == null) write() else epoch.publish(write)
-                if (removed != null) vault.queue(userId).forgetDeleted(familyId, removed)
+                if (edit.removed != null) vault.queue(userId).forgetDeleted(familyId, edit.removed)
             }
         }
         changed(VaultDatasets.FOOD_ENTRIES)

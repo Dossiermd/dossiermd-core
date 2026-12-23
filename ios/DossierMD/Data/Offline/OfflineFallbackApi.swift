@@ -398,10 +398,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let first: FoodFirstPage = try await fallback(
             familyId, VaultDatasets.FOOD_ENTRIES,
             decode: { json in
-                self.foodCovering(json, end, end).map { copy in
-                    .saved(FoodHistoryRead(
-                        rows: copy.rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) },
-                        start: max(start, copy.start), asOf: copy.fetched_at, savedVersion: copy.version))
+                self.foodCovering(json, end, end).map { copy -> FoodFirstPage in
+                    func mine(_ rows: [FoodEntryOut]) -> [FoodEntryOut] {
+                        rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) }
+                    }
+                    return .saved(FoodHistoryRead(
+                        rows: mine(copy.rows),
+                        start: max(start, copy.start), asOf: copy.fetched_at,
+                        edits: (copy.edits ?? []).map { FoodEdit(at: $0.at, removed: $0.removed, added: mine($0.added)) }))
                 }
             },
             onCached: { stamp, _ in savedAt = stamp }
@@ -441,7 +445,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     }
 
     private func removeSavedFood(_ familyId: String, _ entryId: String) async {
-        await foodChanged(familyId, removed: entryId) { copy in copy.rows.filter { $0.id != entryId } }
+        await foodChanged(familyId, FoodEdit(at: Int64(Date().timeIntervalSince1970 * 1000), removed: entryId))
     }
 
     override func logFoodBatch(_ familyId: String, idempotencyKey: String? = nil, _ body: FoodEntryBatch) async throws -> FoodBatchCreateResult {
@@ -458,21 +462,18 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     private func batchLogged(_ familyId: String, _ answer: FoodBatchCreateResult) async {
         // A replayed answer has no rows: only the next read holds them.
-        var logged: [FoodEntryOut] = []
-        if case .created(let rows) = answer { logged = rows }
-        let ids = Set(logged.map(\.id))
-        await foodChanged(familyId) { copy in
-            copy.rows.filter { !ids.contains($0.id) } + logged.filter { $0.logged_on >= copy.start && $0.logged_on <= copy.end }
-        }
+        var edit: FoodEdit?
+        if case .created(let rows) = answer { edit = FoodEdit(at: Int64(Date().timeIntervalSince1970 * 1000), added: rows) }
+        await foodChanged(familyId, edit)
     }
 
     /// DossierMD confirmed a food write that is not a capture: the saved copy takes it at once, then
     /// is read again. The write stands whatever happens here.
-    private func foodChanged(_ familyId: String, removed: String? = nil, _ edit: @escaping (FoodSnapshot) -> [FoodEntryOut]) async {
-        if let scope = vault.activeScope(), scope.family == familyId {
+    private func foodChanged(_ familyId: String, _ edit: FoodEdit?) async {
+        if let edit, let scope = vault.activeScope(), scope.family == familyId {
             let write = { self.vault.editFood(scope.user, familyId, edit) }
             if let publication = hubPublication() { publication.publish(write) } else { write() }
-            if let removed { try? await vault.queue(scope.user).forgetDeleted(familyId, removed) }
+            if let removed = edit.removed { try? await vault.queue(scope.user).forgetDeleted(familyId, removed) }
         }
         changed(VaultDatasets.FOOD_ENTRIES)
     }

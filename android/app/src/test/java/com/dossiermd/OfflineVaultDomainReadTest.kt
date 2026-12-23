@@ -10,6 +10,7 @@ import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.FoodProjection
+import com.dossiermd.data.offline.FoodSnapshot
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
@@ -247,21 +248,24 @@ class OfflineVaultDomainReadTest {
         assertTrue("its receipt would add it back", queue.projectionSnapshot().isEmpty())
 
         assertEquals("nor was the copy synced", 1100L, vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)!!.second)
-        // A sweep sent before the delete lands after it: it still has the row, so it is not stored.
-        val edited = savedFood().edited_at!!
-        fun sweep(sentAt: Long) = seed(VaultDatasets.FOOD_ENTRIES, """{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":$sentAt}""")
-        sweep(edited - 1)
+        // A sweep sent before the delete lands after it: it still has the row, and food logged elsewhere.
+        val deletedAt = savedFood().edits!!.single().at
+        fun sweep(sentAt: Long, vararg rows: FoodEntryOut) =
+            seed(VaultDatasets.FOOD_ENTRIES, Gson().toJson(FoodSnapshot(rows.toList(), "2026-08-08", "2026-09-07", sentAt)))
+        sweep(deletedAt - 2, food("f1", 410), food("f0", 200), food("f2", 500))
         assertEquals(listOf("f0", "f2"), savedFood().rows.map { it.id })
+        assertEquals(deletedAt - 2, savedFood().fetched_at)
 
         val logged = FoodBatchCreateResult.Created(listOf(food("f0", 1), food("f7", 90), food("later", 5, day = "2026-09-08")))
         OfflineFallbackApi(liveApi(logged), vault).logFoodBatch("f", FoodEntryBatch("m1", "2026-09-06", entries = emptyList()), "batch-key-1")
         assertEquals(listOf("f2", "f0", "f7"), savedFood().rows.map { it.id })
-        // The screen's last live answer is older than this edit, so the copy replaces it.
+        // The screen's last live answer is newer than the copy but older than its edits: it keeps food
+        // the copy never held, and takes the edits.
         OfflineState.markOffline(null)
         val screen = FoodProjection()
-        screen.adopt(FoodHistoryRead(emptyList(), "2026-08-08", edited - 1), awaitingIdentity = false)
+        screen.adopt(FoodHistoryRead(listOf(food("f1", 410), food("elsewhere", 70)), "2026-08-08", deletedAt - 1), awaitingIdentity = false)
         val copy = OfflineFallbackApi(deadApi(), vault).foodHistory("f", "m1", "2026-08-08", "2026-09-06")
-        assertEquals(listOf("f0", "f7"), screen.adopt(copy, awaitingIdentity = false)!!.rows.map { it.id })
+        assertEquals(listOf("elsewhere", "f0", "f7"), screen.adopt(copy, awaitingIdentity = false)!!.rows.map { it.id })
         OfflineState.markOnline()
         // Another account's answer changes nothing here.
         vault.setActiveScope("other", "f")

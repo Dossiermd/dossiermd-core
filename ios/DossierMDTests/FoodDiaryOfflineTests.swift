@@ -211,7 +211,8 @@ import XCTest
             request.httpMethod == "DELETE" ? .init(status: 204, contentType: nil, body: "")
                 : .init(status: 201, contentType: "application/json", body: batch)
         }
-        XCTAssertTrue(vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, diary, syncedAt: 1100))
+        let syncedAt = vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.syncedAt
+        try await Task.sleep(nanoseconds: 5_000_000)
         let queue = vault.queue("u")
         try await queue.enqueue(capture("deleted-row-1"))
         try await queue.acknowledge("deleted-row-1", "f1")
@@ -222,21 +223,24 @@ import XCTest
         let receipts = await queue.projectionSnapshot()
         XCTAssertTrue(receipts.isEmpty, "its receipt would add it back")
 
-        XCTAssertEqual(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.syncedAt, 1100, "nor was the copy synced")
-        // A sweep sent before the delete lands after it: it still has the row, so it is not stored.
-        let edited = try XCTUnwrap(savedFood()?.edited_at)
-        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES,
-                    #"{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":\#(edited - 1)}"#)
+        XCTAssertEqual(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.syncedAt, syncedAt, "nor was the copy synced")
+        // A sweep sent before the delete lands after it: it still has the row, and food logged elsewhere.
+        let deletedAt = try XCTUnwrap(savedFood()?.edits?.first?.at)
+        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, #"""
+            {"rows":[\#(foodJson("f1")),\#(foodJson("f0")),\#(foodJson("f2"))],"start":"2026-08-08","end":"2026-09-07","fetched_at":\#(deletedAt - 2)}
+            """#)
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f0", "f2"])
+        XCTAssertEqual(savedFood()?.fetched_at, deletedAt - 2)
 
         _ = try await api.logFoodBatch("f", idempotencyKey: "batch-key-1", bodyJson: "{}")
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
-        // The screen's last live answer is older than this edit, so the copy replaces it.
+        // The screen's last live answer is newer than the copy but older than its edits: it keeps
+        // food the copy never held, and takes the edits.
         OfflineState.shared.markOffline(nil)
         let screen = FoodProjection()
-        _ = screen.adopt(FoodHistoryRead(rows: [], start: "2026-08-08", asOf: edited - 1), awaitingIdentity: false)
+        _ = screen.adopt(FoodHistoryRead(rows: [food("f1"), food("elsewhere")], start: "2026-08-08", asOf: deletedAt - 1), awaitingIdentity: false)
         let copy = try await api.foodHistory("f", memberId: "m1", start: "2026-08-08", end: "2026-09-06")
-        XCTAssertEqual(screen.adopt(copy, awaitingIdentity: false)?.rows.map(\.id), ["f0", "f7"])
+        XCTAssertEqual(screen.adopt(copy, awaitingIdentity: false)?.rows.map(\.id), ["elsewhere", "f0", "f7"])
         OfflineState.shared.markOnline()
         // Another account's answer changes nothing here.
         vault.setActiveScope("other", "f")

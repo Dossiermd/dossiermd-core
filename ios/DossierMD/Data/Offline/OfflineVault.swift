@@ -162,15 +162,23 @@ final class OfflineVault: @unchecked Sendable {
     /// Also false when the blob or its manifest stamp did not reach disk: the sweep counts only
     /// datasets this reports written, and the repository's throttle reads that count.
     @discardableResult
-    func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String,
-               syncedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
+    func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dataset == VaultDatasets.FOOD_ENTRIES else { return store(userId, familyId, dataset, json) }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return false }
+        // The later copy already stored is the better answer, so this one counts as written.
+        guard let merged = foodToStore(userId, familyId, json) else { return true }
+        return store(userId, familyId, dataset, merged)
+    }
+
+    @discardableResult
+    private func store(_ userId: String, _ familyId: String, _ dataset: String, _ json: String,
+                       syncedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
               let key = key() else { return false }
-        // A sweep and a top-up can be on the wire together, and the older answer can land last. The
-        // later copy already stored is the better answer, so this one counts as written.
-        if dataset == VaultDatasets.FOOD_ENTRIES, laterFoodIsStored(userId, familyId, json) { return true }
         let blob = VaultCodec.seal(key, Data(json.utf8), VaultCodec.aad(userId, familyId, dataset))
         let dir = familyDir(userId, familyId)
         guard atomicWrite(dir.appendingPathComponent("\(dataset).bin"), blob, sealedDataset: true) else { return false }
@@ -182,27 +190,31 @@ final class OfflineVault: @unchecked Sendable {
         return atomicWrite(manifestFile, data)
     }
 
-    /// A stored time ahead of the clock (the clock was moved back) never blocks a new answer.
-    private func laterFoodIsStored(_ userId: String, _ familyId: String, _ json: String) -> Bool {
-        guard let mine = foodSnapshot(json)?.version,
+    /// What a food answer becomes beside the stored copy. A sweep and a top-up can be on the wire
+    /// together and the older answer can land last: nil, the later copy stays. An answer sent before an
+    /// edit was confirmed takes the edit. A stored time ahead of the clock (the clock was moved back)
+    /// proves nothing. TWIN: Android OfflineVault.foodToStore.
+    private func foodToStore(_ userId: String, _ familyId: String, _ json: String) -> String? {
+        guard let mine = foodSnapshot(json),
               let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json,
-              let stored = foodSnapshot(saved)?.version else { return false }
-        return stored > mine && stored <= Int64(Date().timeIntervalSince1970 * 1000)
+              let stored = foodSnapshot(saved) else { return json }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if stored.fetched_at > mine.fetched_at && stored.fetched_at <= now { return nil }
+        let since = (stored.edits ?? []).filter { $0.at > mine.fetched_at && $0.at <= now }
+        guard !since.isEmpty, let merged = try? JSONEncoder().encode(since.reduce(mine) { $0.with($1) }) else { return json }
+        return String(decoding: merged, as: UTF8.self)
     }
 
     /// Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
     /// next refresh never lands. TWIN: Android OfflineVault.editFood.
-    func editFood(_ userId: String, _ familyId: String, _ edit: (FoodSnapshot) -> [FoodEntryOut]) {
+    func editFood(_ userId: String, _ familyId: String, _ edit: FoodEdit) {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
               let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES), let stored = foodSnapshot(saved.json),
-              let next = try? JSONEncoder().encode(FoodSnapshot(rows: edit(stored), start: stored.start, end: stored.end,
-                                                                fetched_at: stored.fetched_at,
-                                                                edited_at: Int64(Date().timeIntervalSince1970 * 1000)))
-        else { return }
+              let next = try? JSONEncoder().encode(stored.with(edit)) else { return }
         // Nothing was read again, so the copy keeps the time it was last synced.
-        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`

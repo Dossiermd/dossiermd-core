@@ -4,17 +4,36 @@ import Foundation
 
 /// The stored food diary: every person's entries for the days `start`..`end`, both inclusive. The
 /// bounds belong to the fetch, so a day outside them is unknown, never empty.
-/// `fetched_at` is when the fetch was SENT, `edited_at` when a delete or batch DossierMD confirmed was
-/// last applied to the rows since (epoch ms).
+/// `fetched_at` is when the fetch was SENT (epoch ms). `edits` are already in `rows`.
 struct FoodSnapshot: Codable {
-    let rows: [FoodEntryOut]
+    var rows: [FoodEntryOut]
     let start: String
     let end: String
     let fetched_at: Int64
-    var edited_at: Int64? = nil
+    var edits: [FoodEdit]? = nil
 
-    /// Any answer sent before this knows less than these rows do.
-    var version: Int64 { max(fetched_at, edited_at ?? 0) }
+    func with(_ edit: FoodEdit) -> FoodSnapshot {
+        var inside = edit
+        inside.added = edit.added.filter { $0.logged_on >= start && $0.logged_on <= end }
+        var copy = self
+        copy.rows = foodRows(rows, with: [inside])
+        copy.edits = (edits ?? []) + [inside]
+        return copy
+    }
+}
+
+/// A delete or batch DossierMD confirmed at `at` (epoch ms). An answer sent before it does not know of it.
+struct FoodEdit: Codable {
+    let at: Int64
+    var removed: String? = nil
+    var added: [FoodEntryOut] = []
+}
+
+func foodRows(_ rows: [FoodEntryOut], with edits: [FoodEdit]) -> [FoodEntryOut] {
+    edits.reduce(rows) { rows, edit in
+        let ids = Set(edit.added.map(\.id))
+        return rows.filter { $0.id != edit.removed && !ids.contains($0.id) } + edit.added
+    }
 }
 
 /// One answer to a food diary read, complete for the days from `start` to the end that was asked for.
@@ -26,12 +45,10 @@ struct FoodHistoryRead {
     var asOf: Int64
     /// When the saved copy that answered was stored (epoch ms); nil for a live answer.
     var savedAt: Int64? = nil
-    /// `FoodSnapshot.version` of a saved copy (an edited one is newer than its fetch); nil for a live answer.
-    var savedVersion: Int64? = nil
+    /// What was confirmed since the saved copy was read; already in `rows`.
+    var edits: [FoodEdit] = []
     /// The person and window the screen asked for. A retained answer outlives a change of either.
     var scope = ""
-
-    var version: Int64 { savedVersion ?? asOf }
 
     /// For a surface that shows the whole window: these rows, or the failed read they are when the
     /// saved copy does not go back to `day`.
@@ -71,14 +88,18 @@ final class FoodProjection {
     private var removed = Set<String>()
 
     /// As `PendingProjection.baseline`: a live answer may already hold a capture that has no server
-    /// identity yet, so the last answer stays. A saved copy older than that answer never replaces it.
-    /// An answer dated ahead of the clock (the clock was moved back) never blocks a new one.
+    /// identity yet, so the last answer stays. A saved copy older than that answer never replaces it:
+    /// only the edits confirmed since are taken from it. An answer dated ahead of the clock (the clock
+    /// was moved back) never blocks a new one.
     func adopt(_ incoming: FoodHistoryRead?, awaitingIdentity: Bool, failed: Bool = false) -> FoodHistoryRead? {
         if failed {
             read = nil
         } else if !awaitingIdentity, let incoming {
-            let current = read?.version ?? 0
-            if incoming.version >= current || current > Int64(Date().timeIntervalSince1970 * 1000) { read = incoming }
+            if let current = read, incoming.asOf < current.asOf, current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
+                read?.rows = foodRows(current.rows, with: incoming.edits.filter { $0.at > current.asOf })
+            } else {
+                read = incoming
+            }
         }
         guard var answer = read else { return nil }
         answer.rows.removeAll { removed.contains($0.id) }
