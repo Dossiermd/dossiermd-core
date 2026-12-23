@@ -6,8 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 import app.db as db
-from app.services import blob_mutation, documents, export_jobs, photo
+from app.services import blob_mutation, documents, exercise, export_jobs, meal_photo, photo
 from app.services.blob_mutation import run_due_blob_deletes
+from app.services.inbound_mail import storage as inbound_storage
 
 
 class _Store:
@@ -29,7 +30,7 @@ def calls(monkeypatch):
     def active():
         raise AssertionError("the active backend must not decide where an old blob lives")
 
-    for module in (documents, export_jobs, photo):
+    for module in (documents, exercise, export_jobs, inbound_storage, meal_photo, photo):
         monkeypatch.setattr(module, "get_blob_store", active)
         monkeypatch.setattr(module, "blob_store_for", lambda backend: _Store(seen, backend))
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: _Store(seen, backend))
@@ -59,3 +60,19 @@ async def test_export_artifacts_read_and_delete_on_their_recorded_backend(calls)
     assert await export_jobs.load_artifact(job) == b"ciphertext"
     await export_jobs.delete_artifact(job)
     assert calls == [("get", "s3", "fam/export"), ("delete", "s3", "fam/export")]
+
+
+@pytest.mark.parametrize(
+    ("load", "prefix"),
+    [
+        (inbound_storage.load_raw_ciphertext, "raw"),
+        (exercise.load_route_ciphertext, "route"),
+        (meal_photo.load_meal_photo_ciphertext, "image"),
+    ],
+)
+async def test_emails_routes_and_meal_photos_read_on_their_recorded_backend(calls, load, prefix):
+    row = SimpleNamespace(
+        **{f"{prefix}_storage_backend": "fs", f"{prefix}_storage_ref": "fam/file"}
+    )
+    assert await load(None, row) == b"ciphertext"
+    assert calls == [("get", "fs", "fam/file")]
