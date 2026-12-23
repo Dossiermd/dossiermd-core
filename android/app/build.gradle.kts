@@ -392,9 +392,10 @@ tasks.named("preBuild") { dependsOn(returnDestinationFixture) }
 tasks.matching { it.name.contains("UnitTest") && it.name.contains("JavaRes") }
     .configureEach { dependsOn(returnDestinationFixture) }
 
-// Canonical TNO server-key pins (shared/tno-pins.json) embedded into APK assets and JVM unit-test resources.
+// Canonical TNO server-key pins (shared/tno-pins.json) and the page that opens a protected archive
+// (shared/dossiermd-unlock.html), embedded into APK assets and JVM unit-test resources.
 val tnoPinsFixture by tasks.registering(Sync::class) {
-    from(rootProject.file("../shared")) { include("tno-pins.json") }
+    from(rootProject.file("../shared")) { include("tno-pins.json", "dossiermd-unlock.html") }
     into(layout.buildDirectory.dir("generated/tno-pins"))
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/tno-pins").get().asFile)

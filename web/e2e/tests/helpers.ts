@@ -25,7 +25,8 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
  * browser admission of 60 per minute, which a run of 2-3 s journeys exceeds: the login page then says
  * "Too many attempts" and no disclaimer ever appears. Before each new fictional account, clear ONLY
  * the per-network sign-up bucket (`auth:v1:network:register:*`, `network_guess_admit` in
- * app/services/ratelimit.py) and the patient browser-admission bucket (`rl:browser:user:network:*`,
+ * app/services/ratelimit.py), the key-read bucket (`auth:v1:network:vault_epoch:*`: 120 an hour,
+ * and every journey reads the key at sign-up and again at sign-in) and the patient browser-admission bucket (`rl:browser:user:network:*`,
  * `browser_network_key`) in THIS run's disposable Compose Redis.
  * Every other limiter, application data, sessions and write receipts stay; limits are unchanged.
  * The sharing-portability gate does the same in its Redis service container
@@ -33,7 +34,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
  * Without any of them nothing happens; a malformed value or a failed reset aborts setup.
  */
 const admissionReset = (cli: string) =>
-  `for p in "auth:v1:network:register:*" "rl:browser:user:network:*"; do ${cli} --scan --pattern "$p" | xargs -r ${cli} del >/dev/null; done`;
+  `for p in "auth:v1:network:register:*" "auth:v1:network:vault_epoch:*" "rl:browser:user:network:*"; do ${cli} --scan --pattern "$p" | xargs -r ${cli} del >/dev/null; done`;
 export const ADMISSION_RESET = admissionReset("redis-cli");
 /** The sharing-portability gate's stack (`.github/workflows/sharing-portability-browser-gate.yml`)
  *  is no Compose project: its Redis is the job's service container, and the app uses db 15. */

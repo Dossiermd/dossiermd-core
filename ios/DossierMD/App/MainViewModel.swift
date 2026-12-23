@@ -1481,6 +1481,7 @@ final class MainViewModel: ObservableObject {
                 }
                 var fresh: Session?
                 var signOut = false
+                var superseded = false
                 do {
                     fresh = try await self.readRecoverySession(callDeadline: budget, current: current, preferredFamilyId: owner.familyId)
                 } catch RecoveryFailure.rejected {
@@ -1491,8 +1492,9 @@ final class MainViewModel: ObservableObject {
                     Task { if current() { await self.expireToLogin() } }
                     return
                 } catch is CancellationError {
-                    overdue.cancel()
-                    return
+                    // Another session read ended this one. Unless this attempt was retired too,
+                    // the app still has no answer, so read again after the usual delay.
+                    superseded = true
                 } catch {
                     // A bare 401 may be ApiService's original access failure after an unreachable
                     // refresh. A direct 403 has no such retry ambiguity — but only when DossierMD
@@ -1536,7 +1538,7 @@ final class MainViewModel: ObservableObject {
                     }
                     return
                 }
-                guard OfflineState.shared.offline else { return }
+                guard superseded || OfflineState.shared.offline else { return }
                 if !self.recoveryRequested { await pause(retryDelay) }
                 self.recoveryRequested = false
                 retryDelay = min(retryDelay * 2, OfflinePolicy.recoveryRetryMax)

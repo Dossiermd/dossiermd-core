@@ -16,11 +16,11 @@ it("updates the workout resume clock from account policy independently of the de
     activity: "running", title: "Run", notes: "", studio: "", instructor: "", exercises: [], routineId: null, savedAt: Date.now(),
   };
   const view = render(<ResumeWorkoutBanner draft={draft} onResume={vi.fn()} onDiscard={vi.fn()} />);
-  expect(screen.getByText("started 08:05")).toBeTruthy();
+  expect(screen.getByText("started 22/06/2026 08:05")).toBeTruthy();
   act(() => setUserFormatPreferences({ country: "US", timezone: "UTC" }, { locale: "en-GB", timezone: "Asia/Kathmandu" }));
-  expect(screen.getByText("started 8:05 AM")).toBeTruthy();
+  expect(screen.getByText("started 06/22/2026 8:05 AM")).toBeTruthy();
   view.rerender(<ResumeWorkoutBanner draft={{ ...draft, startedAtMs: null }} onResume={vi.fn()} onDiscard={vi.fn()} />);
   expect(screen.queryByText(/started /)).toBeNull();
   view.rerender(<ResumeWorkoutBanner draft={{ ...draft, startedAtMs: NaN }} onResume={vi.fn()} onDiscard={vi.fn()} />);
-  expect(screen.getByText("started Time unavailable")).toBeTruthy();
+  expect(screen.getByText("started Date unavailable")).toBeTruthy();
 });

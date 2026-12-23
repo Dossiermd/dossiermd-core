@@ -262,9 +262,11 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
 Document collections and single DICOM rows render through two viewers (the
 Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
 - `DicomSeriesViewer` — the lightweight default **scrollable series stack** that
-  renders slices on demand (current ± neighbours) via `lib/dicom.ts` (uncompressed
-  + browser-native JPEG, auto window/level) with slider/arrows/wheel; other
-  compressed/multi-frame slices fall back to download.
+  loads slices a few at a time ahead of the scroll direction, cancels the ones scrolled
+  past and keeps a bounded number of images. `lib/dicom.ts` draws them (uncompressed
+  + browser-native JPEG, auto window/level); other compressed/multi-frame slices fall
+  back to download. Pages call it through `lib/dicomRender.ts` `renderDicom`, which runs
+  it in `workers/dicomWorker.ts` (in the page when the browser can't).
 - `CornerstoneViewer` — the **advanced viewer** (`Microscope` button on a
   collection card and on single DICOM rows): embeds **Cornerstone3D** (OHIF's
   engine), **lazy-imported** so its ~3 MB of JS + WASM codecs (OpenJPEG/CharLS/

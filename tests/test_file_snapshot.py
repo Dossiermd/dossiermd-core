@@ -52,6 +52,7 @@ async def test_replacement_retires_old_ref_only_after_commit(
     from app.services.inbound_mail import storage
 
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await seed_photo(file_world)
     async with db.SessionLocal() as session:
@@ -99,6 +100,7 @@ async def test_failed_replacement_upload_never_queues_the_live_ref(
     monkeypatch.setattr(photo, "get_blob_store", lambda: store)
     monkeypatch.setattr(photo, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await seed_photo(file_world)
     async with db.SessionLocal() as session:

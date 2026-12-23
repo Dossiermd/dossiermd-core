@@ -192,4 +192,30 @@ class WorkoutDurationEntryTest {
             Assert.assertEquals(raw, filterDurationInput(raw))
         }
     }
+
+    @Test fun aLiveWorkoutLeftOvernightAsksForItsRealLengthEvenOffline() {
+        var saved = false
+        val startedAt = System.currentTimeMillis() - 23 * 3600_000L
+        val draft = WorkoutDraftData(FAMILY_ID, "mem-1", java.time.LocalDate.now().toString(), live = true, startedAtMs = startedAt,
+            activity = "yoga", submissionKey = "overnight-live-key-0001")
+        compose.renderScreen {
+            WorkoutEditorDialog(repo, FAMILY_ID, "mem-1", draft.day, null, emptyList(), live = true,
+                initialDraft = draft, historyAvailable = false, onDismiss = {}, onSaved = { saved = true })
+        }
+        compose.awaitText("Workout in progress")
+        compose.onNodeWithText("Finish", substring = false).assertIsEnabled().performClick()
+        compose.awaitText("The clock ran for 23h 0m. How long was the workout?")
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        compose.onNodeWithText("Workout length (h:mm or minutes)").performTextInput("1500")
+        compose.onNodeWithText(REAL_LENGTH_ERROR).assertExists()
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        compose.onNodeWithText("Workout length (h:mm or minutes)").performTextReplacement("40")
+        // No history was loaded, so the week's total is unknown.
+        compose.onNodeWithText("of 150 min", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Done").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { saved }
+        val pending = runBlocking { repo.offlineQueue()!!.snapshot().single() }
+        val body = Gson().fromJson(pending.bodyJson, WorkoutSessionCreate::class.java)
+        Assert.assertEquals(2400.0, sessionDurationSecondsK(body.started_at, body.ended_at, null, 0), 0.0)
+    }
 }

@@ -553,14 +553,14 @@ When a person downloads an archive from the app and sets a passphrase, the serve
 <Details>
 <Detail part="w-file" title="The wrapped file">
 
-A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. Only the direct archive download from the app writes one, when the request carries a passphrase of 8 to 256 characters in the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The offline viewer cannot open it, and the command line does not read or write it.
+A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. Only the direct archive download from the app writes one, when the request carries a passphrase of 8 to 256 characters in the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns it back into the ZIP on a computer, without a server. The offline viewer cannot open it directly, and the command line does not read or write it.
 
 <Facts>
 
 - **Plaintext:** the 28-byte header and each frame's length.
 - **Ciphertext:** the whole archive ZIP.
 - **Key:** the archive key, derived from the passphrase. No other key opens it.
-- **Code:** [`download_archive`](gh:app/api/data.py#L332-L351), [the wrap](gh:app/api/data.py#L418-L435), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
+- **Code:** [`download_archive`](gh:app/api/data.py#L332-L351), [the wrap](gh:app/api/data.py#L418-L435), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py), [the unlock page's reader](gh:viewer/unlock/unwrap.ts)
 
 </Facts>
 
@@ -613,6 +613,7 @@ Every entry in a wrapped archive, as text:
 
 - [Backup, archive and export formats](file-formats.md): every field of each format
 - [Back up and restore](../how-to/self-hosting/back-up-and-restore.md)
+- [Open a protected archive](../how-to/self-hosting/open-a-protected-archive.md)
 - [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md): why a backup is built this way
 - [The life of a reading](../explanation/security/life-of-a-reading.mdx): one measurement on its way into a backup and an archive
 - [The offline archive viewer](../explanation/architecture/offline-viewer.md)
