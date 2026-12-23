@@ -339,8 +339,7 @@ class CloseAccountRedesignTest {
             compose.waitForIdle()
             compose.waitUntil(5000) { arrived.count == 0L }
             compose.awaitText("Checking two-factor authentication…")
-            compose.onNodeWithText("Close account", substring = false).assertIsNotEnabled()
-            tapConfirm()
+            compose.onNodeWithText("Close account", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             Assert.assertTrue(payloads().isEmpty())
         } finally {
             release.countDown()

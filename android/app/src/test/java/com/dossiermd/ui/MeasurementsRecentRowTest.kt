@@ -135,6 +135,8 @@ class MeasurementsRecentRowTest {
             )
         }
         compose.awaitText("128/82 mmHg")
+        // The failed send puts the page offline: a summary or probe still on its way would then fail.
+        compose.settleFakeApi()
         val outcome = runBlocking {
             repo.logMeasurement(
                 FAMILY_ID,

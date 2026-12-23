@@ -199,7 +199,7 @@ class QuickLogRejectionTest {
             compose.waitUntil(5_000) { entered.count == 0L }
             val save = inDialog(hasText("Saving…", substring = false) and hasClickAction())
             save.assertIsNotEnabled()
-            repeat(3) { save.performClick() }
+            repeat(3) { save.tapEvenIfDisabled() }
             compose.onNode(isDialog()).assertExists()
             Assert.assertFalse(api.requests.contains("POST $base/doses"))
             release.countDown()

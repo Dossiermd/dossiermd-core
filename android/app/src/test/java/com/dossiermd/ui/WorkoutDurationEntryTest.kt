@@ -147,7 +147,8 @@ class WorkoutDurationEntryTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Resume later", substring = false).performClick()
         compose.mainClock.advanceTimeByFrame()
-        compose.waitUntil(5_000) { !open.value }
+        // The save answers on another thread; run what it queues without moving the frozen clock.
+        compose.waitUntil(5_000) { compose.mainClock.scheduler.runCurrent(); !open.value }
         val latest = runBlocking { WorkoutDraftStore.load(context) }!!
         Assert.assertEquals("Latest walk", latest.title)
         Assert.assertEquals("12:30", latest.durationInput)

@@ -170,7 +170,7 @@ class DecimalLifestyleFormsTest {
             field("Hours").assertTextContains(hours); field("Minutes").assertTextContains(minutes)
             val before = writes("sleep-entries/night").size
             replace("Hours", ""); replace("Minutes", "")
-            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             assertEquals(before, writes("sleep-entries/night").size)
             replace("Hours", hours); replace("Minutes", minutes)
             tap("Save")
@@ -205,7 +205,7 @@ class DecimalLifestyleFormsTest {
                 Triple("24", "1", ""), Triple("8", "0", "481"), Triple("0", "0", ""),
             )) {
                 replace("Hours", hours); replace("Minutes", minutes); replace("Time to fall asleep (min)", latency)
-                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
                 assertEquals(before, writes("sleep-entries").size)
                 assertTrue(kotlinx.coroutines.runBlocking { queue.snapshot() }.isEmpty())
             }
@@ -213,7 +213,7 @@ class DecimalLifestyleFormsTest {
             // The default 23:00–07:00 night is at most nine hours, even across a DST change.
             for (latency in listOf("-0.5", "600")) {
                 replace("Time to fall asleep (min)", latency)
-                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
                 assertEquals(before, writes("sleep-entries").size)
                 assertTrue(kotlinx.coroutines.runBlocking { queue.snapshot() }.isEmpty())
             }
@@ -310,7 +310,7 @@ class DecimalLifestyleFormsTest {
             compose.awaitText("Edit night"); field("Time to fall asleep (min)").assertTextContains("6.2")
             val before = writes("sleep-entries/night").size
             replace("Time to fall asleep (min)", "-0.5")
-            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             assertEquals(before, writes("sleep-entries/night").size)
             replace("Time to fall asleep (min)", "6,2"); tap("Save")
             compose.waitUntil(10_000) { writes("sleep-entries/night").size == before + 1 }

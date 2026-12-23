@@ -88,7 +88,7 @@ class LabPanelClearingTest {
         compose.awaitText("Edit test results")
         for (value in listOf("NaN", "Infinity", "1e999")) {
             compose.onNodeWithText("Value", substring = false).performScrollTo().performTextReplacement(value)
-            compose.onNodeWithText("Save changes").performClick()
+            compose.onNodeWithText("Save changes").tapEvenIfDisabled()
             compose.onNodeWithText("Edit test results").assertExists()
             compose.onNodeWithText(value, substring = false).assertExists()
             compose.onNodeWithText("Save changes").assertIsNotEnabled()
@@ -106,7 +106,7 @@ class LabPanelClearingTest {
         compose.awaitText("Edit test results")
         compose.onNodeWithText("Ref. low").performScrollTo().performTextReplacement("NaN")
         compose.onNodeWithText("Ref. high").performScrollTo().performTextReplacement("1e999")
-        compose.onNodeWithText("Save changes").performClick()
+        compose.onNodeWithText("Save changes").tapEvenIfDisabled()
         compose.onNodeWithText("NaN", substring = false).assertExists()
         compose.onNodeWithText("1e999", substring = false).assertExists()
         compose.onNodeWithText("Save changes").assertIsNotEnabled()
