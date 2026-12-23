@@ -164,6 +164,8 @@ class AssessmentCardActionsTest {
         // This error comes from the raw catalogue read; retained data must not hide it.
         compose.awaitText("We can't tell you about questionnaires yet — this didn't load. Nothing has been lost.")
         compose.onNodeWithText("Try again").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // The deleted result leaves the history on a read of its own, and its row carries the same name.
+        compose.settleFakeApi()
         compose.onNodeWithText("Take questionnaire").performScrollTo().assertIsEnabled().performClick()
         compose.awaitText("Depression · PHQ-9")
         compose.onNodeWithText("Depression · PHQ-9").performClick()

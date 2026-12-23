@@ -143,7 +143,8 @@ class NewbornWriteRetryTest {
         clock += 600_000
         api.onMethod(base, "POST", """{"id":"d1","member_id":"mem-1","kind":"diaper","started_at":"2026-08-30T12:00:00Z","diaper":"wet"}""", 200)
         compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Retry", substring = false).fetchSemanticsNodes().isEmpty() }
+        // Retry goes as soon as it is tapped, so wait for the write itself too.
+        compose.waitUntilShowing(20_000) { writes("POST").size == 2 && compose.countOf("Retry") == 0 }
         val rows = writes("POST")
         Assert.assertEquals(2, rows.size)
         Assert.assertEquals(rows[0].third, rows[1].third)
