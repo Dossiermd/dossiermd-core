@@ -3008,7 +3008,7 @@ data class SleepEntryUpdate(
     val duration_basis: String? = null,
 )
 
-private val sleepBodyGson = com.google.gson.Gson()
+private val sleepBodyGson = AppGson
 
 /**
  * This patch as a request body, writing the keys named in [clear] as explicit JSON nulls.

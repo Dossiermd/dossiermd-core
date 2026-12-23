@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MeasurementUpdate
@@ -195,7 +196,7 @@ fun AddMeasurementDialog(
     fun acknowledged(chosen: MeasurementSaveDisposition, attempt: WriteSnapshot): (com.dossiermd.data.QuickLogOutcome) -> Unit = { outcome ->
         if (chosen == MeasurementSaveDisposition.ANOTHER) {
             val savedAt = runCatching {
-                measuredMillis(com.google.gson.Gson().fromJson(attempt.bodyJson, MeasurementCreate::class.java).measured_at!!)
+                measuredMillis(AppGson.fromJson(attempt.bodyJson, MeasurementCreate::class.java).measured_at!!)
             }.getOrDefault(clock.wallMs())
             val next = nextMeasurementTime(savedAt, clock.wallMs(), displayZone())
             disposition = MeasurementSaveDisposition.CLOSE
@@ -225,7 +226,7 @@ fun AddMeasurementDialog(
                 frozenBodyJson = frozen.bodyJson, userId = frozen.owner.userId, familyId = frozen.owner.familyId, endpoint = frozen.owner.endpoint,
             )) {
                 repo!!.logMeasurement(frozen.owner.familyId,
-                    com.google.gson.Gson().fromJson(frozen.bodyJson, MeasurementCreate::class.java),
+                    AppGson.fromJson(frozen.bodyJson, MeasurementCreate::class.java),
                     confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key)
             }
         }, acknowledged(disposition, attempt))
@@ -243,7 +244,7 @@ fun AddMeasurementDialog(
                 val previous = keyed.snapshot
                 if (previous == null) disposition = chosen
                 savedNote = null
-                send(WriteSnapshot(owner, com.google.gson.Gson().toJson(body),
+                send(WriteSnapshot(owner, AppGson.toJson(body),
                     previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs()))
             }
         }

@@ -1,5 +1,6 @@
 package com.dossiermd.data.offline
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.SeriesSummaryOut
 import com.dossiermd.ui.MeasurementWindow
 import com.dossiermd.ui.SUMMARY_CANONICAL_VERSION
@@ -149,7 +150,7 @@ fun SeriesSummaryOut.seriesId() = SummarySeriesId(metric_type, custom_metric, un
  * fence (sweep, write-through) or inside the vault's own monitor; nothing here decides scope.
  */
 object MeasurementSummaryVault {
-    private val gson = com.google.gson.Gson()
+    private val gson = AppGson
 
     /**
      * Write [envelopes] — ordered LOWEST priority first — then evict beyond [SUMMARY_SNAPSHOT_CAP].

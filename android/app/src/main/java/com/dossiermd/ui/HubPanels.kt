@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.episodeHistory
 import com.dossiermd.data.foodEntryHistory
 import androidx.compose.foundation.background
@@ -189,7 +190,7 @@ internal fun StandTestPanel(
         }
         receipt?.text(captures)?.let { MutedText(it) }
         captures.filter { it.familyId == fid && it.kind == "stand_test" && it.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
+            runCatching { AppGson.fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
         }.forEach { RefusedCaptureReceipt(repo, it, "Stand test refused", "stand test") }
         queued.forEach { q ->
             HubQueuedRow(

@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.*
-import com.google.gson.Gson
+import com.dossiermd.data.AppGson
 import com.google.gson.JsonElement
 
 /** Twins: web/src/lib/recordExplanationPresentation.ts; iOS UI/RecordExplanationPresentation.swift. */
@@ -20,7 +20,7 @@ fun explanationValue(value: Any?): String = when (value) {
     }
     is Number -> if (value.toDouble().isFinite() && value.toDouble() == value.toLong().toDouble()) value.toLong().toString() else value.toString()
     is String -> value
-    else -> Gson().toJson(value)
+    else -> AppGson.toJson(value)
 }
 data class ExplanationTitle(val title: String, val exactFilename: String? = null)
 fun explanationTitle(source: SourceSnapshot): ExplanationTitle {
@@ -69,7 +69,7 @@ fun explanationFacts(source: SourceSnapshot, block: EvidenceBlock): List<Pair<St
     val key = block.field_path.orEmpty().trim('/').substringBefore('/')
     if (!showExplanationField(key)) return emptyList()
     val value = source.canonical[key]
-    if (source.source.kind != SourceKind.document && (value == null || value is Boolean) && source.canonical.containsKey(key) && block.text == "$key: ${Gson().toJson(value)}") return listOf(explanationFieldLabel(key) to explanationValue(value))
+    if (source.source.kind != SourceKind.document && (value == null || value is Boolean) && source.canonical.containsKey(key) && block.text == "$key: ${AppGson.toJson(value)}") return listOf(explanationFieldLabel(key) to explanationValue(value))
     return selectedExplanationFacts(source.source.kind, block)
 }
 fun explanationVisibleCoverage(source: SourceSnapshot): String = explanationCoverage(source.coverage.copy(method = null), source.source.kind)

@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.workoutSessionHistory
 import androidx.compose.runtime.key
 import kotlinx.coroutines.ensureActive
@@ -1273,7 +1274,7 @@ private fun GpsRecorderCard(
         // The key survives process death because the recording it is derived from does
         // (PendingTrackStore). The body is encoded once, here.
         val frozen = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(),
-            fid, memberId, "workout-sessions"), com.google.gson.Gson().toJson(body), gpsIdempotencyKey(t),
+            fid, memberId, "workout-sessions"), AppGson.toJson(body), gpsIdempotencyKey(t),
             com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())
         saveWrite.runKeyed(frozen, write = { sending ->
             repo.logWorkout(sending.owner.familyId, sending.bodyJson, idempotencyKey = sending.key)
@@ -2712,7 +2713,7 @@ internal fun WorkoutEditorDialog(
             val owner = try {
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
-                if (submissionBody == null) submissionBody = com.google.gson.Gson().toJson(buildBody())
+                if (submissionBody == null) submissionBody = AppGson.toJson(buildBody())
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
                 WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
                 val (_, generation, userId) = captureIdentity.await()

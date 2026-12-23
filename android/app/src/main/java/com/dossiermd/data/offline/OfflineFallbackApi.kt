@@ -1,5 +1,6 @@
 package com.dossiermd.data.offline
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ConditionPackCatalog
 import com.dossiermd.data.HubDataOut
 import com.dossiermd.data.HubDataRequest
@@ -34,7 +35,6 @@ import com.dossiermd.ui.ReadFailureKind
 import com.dossiermd.ui.readFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,7 +88,7 @@ class OfflineFallbackApi(
     private val publication: () -> VaultRefreshGuard? = { null },
 ) : ApiService by delegate {
 
-    private val gson = Gson()
+    private val gson = AppGson
 
     private suspend fun <T : Any> cached(
         familyId: String?,

@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.EventOut
@@ -40,7 +41,6 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.Tone
-import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import kotlinx.coroutines.CancellationException
@@ -81,7 +81,7 @@ internal val EVENT_FORM_CLEARS = setOf(
 /** An edit's PATCH body: a field in [clear] left empty is sent as null, or the server would keep
  *  the old value (Gson drops nulls). TWIN: iOS Data/ApiModelsCare.swift `EventUpdateBody`. */
 internal fun EventCreate.toUpdateBody(clear: Set<String> = emptySet()): RequestBody {
-    val body = Gson().toJsonTree(this).asJsonObject
+    val body = AppGson.toJsonTree(this).asJsonObject
     for (key in clear) if (!body.has(key)) body.add(key, JsonNull.INSTANCE)
     return GsonBuilder().serializeNulls().create().toJson(body)
         .toRequestBody("application/json; charset=utf-8".toMediaType())

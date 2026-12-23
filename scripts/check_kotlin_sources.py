@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Android Kotlin sources against four whole-class defects.
+"""Guard Android Kotlin sources against five whole-class defects.
 
 1. **Package must match directory.** A stray `package com.example.dossiermd.ui`
    left in `…/com/dossiermd/ui/DicomDecoder.kt` (a rename leftover) compiled fine on
@@ -30,8 +30,11 @@
    parameter nullable and apply the default in the body. `ClassLoadingTest` (Android unit
    tests) loads every compiled class, so it catches the same crash from any other shape.
 
+5. **No bare `Gson()` in a shipped tree.** Plain Gson puts null in a non-null Kotlin property
+   and skips declared defaults. Use `AppGson` (data/AppGson.kt).
+
 This is the cheap, no-Gradle guard (runs in the fast lane + pre-commit) that catches all
-four before the ~7-minute Android build does. Run with no args to scan the whole tree,
+five before the ~7-minute Android build does. Run with no args to scan the whole tree,
 or pass specific files (pre-commit passes staged .kt files).
 
 Usage:
@@ -80,6 +83,9 @@ _PARAMETERS_RE = re.compile(r"\bfun\b[^({=]*\(|\bclass\s+\w+[^({=]*\(|\bconstruc
 _PARAMETER_RE = re.compile(r"(\w+)\s*:")
 _LAMBDA_DEFAULT_RE = re.compile(r"(?<![=!<>])=\s*(?:\w+@\s*)?\{")
 _RETURN_KEY_RE = re.compile(r"\breturn@key\b")
+
+# Check 5. Retrofit's converter makes a plain Gson of its own when it is given none.
+_BARE_GSON_RE = re.compile(r"\bGson\(\)|\bGsonConverterFactory\s*\.\s*create\(\s*\)")
 
 
 def _strip_comments(text: str) -> str:
@@ -195,7 +201,17 @@ def _check_file(path: Path) -> list[str]:
 
     problems.extend(_check_logging(path, text))
     problems.extend(_check_first_load(path, text))
+    problems.extend(_check_gson(path, text))
     return problems
+
+
+def _check_gson(path: Path, text: str) -> list[str]:
+    """Check 5: one Gson for the whole app. See the module docstring."""
+    if _UNSHIPPED_TREE_RE.search(path.as_posix()):
+        return []
+    code = _code_only(text)
+    lines = [str(code.count("\n", 0, m.start()) + 1) for m in _BARE_GSON_RE.finditer(code)]
+    return [f"bare Gson at line {', '.join(lines)}: use AppGson (data/AppGson.kt)"] if lines else []
 
 
 def _check_logging(path: Path, text: str) -> list[str]:

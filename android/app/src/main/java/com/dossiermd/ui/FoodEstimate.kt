@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EstimatedItemOut
 import com.dossiermd.data.FoodEntryBatch
@@ -168,7 +169,7 @@ internal fun EstimateTab(
             onDiscardPhoto() // replacing a picture drops the one already uploaded
             val frozen = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
                 repo.offlineScope()?.first.orEmpty(), familyId, memberId, "meal-photos"),
-                com.google.gson.Gson().toJson(MealPhotoFields(memberId, day, meal)),
+                AppGson.toJson(MealPhotoFields(memberId, day, meal)),
                 photoWrite.snapshot?.key ?: newCreateKey(),
                 photoWrite.snapshot?.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs(),
                 WriteUpload(listOf(WriteUploadPart("file", "meal.jpg", "image/jpeg", bytes.toByteString()))))
@@ -293,7 +294,7 @@ internal fun EstimateTab(
                         val prior = write.snapshot
                         val attempt = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
                             repo.offlineScope()?.first.orEmpty(), familyId, memberId, "food-entries/batch"),
-                            com.google.gson.Gson().toJson(captured), prior?.key ?: newCreateKey(),
+                            AppGson.toJson(captured), prior?.key ?: newCreateKey(),
                             prior?.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())
                         write.runKeyed(attempt, write = { frozen ->
                             if (OfflineState.offline) throw com.dossiermd.data.offline.KnownOfflineException()

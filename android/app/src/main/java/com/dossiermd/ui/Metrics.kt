@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import android.content.Context
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.ResolvedRangeOut
 
@@ -1280,7 +1281,7 @@ val MEASUREMENT_REGISTRY_V1_JSON = """
 // MEASUREMENT_REGISTRY_V1_JSON_END
 private data class MeasurementRegistryDescriptor(val registry_version: Int, val metrics: Map<String, com.dossiermd.data.MetricUnitDefinitionOut>)
 private val MEASUREMENT_REGISTRY_DESCRIPTOR by lazy {
-    com.google.gson.Gson().fromJson(MEASUREMENT_REGISTRY_V1_JSON, MeasurementRegistryDescriptor::class.java)
+    AppGson.fromJson(MEASUREMENT_REGISTRY_V1_JSON, MeasurementRegistryDescriptor::class.java)
 }
 val MEASUREMENT_REGISTRY_VERSION: Int get() = MEASUREMENT_REGISTRY_DESCRIPTOR.registry_version
 val MEASUREMENT_REGISTRY_V1: Map<String, com.dossiermd.data.MetricUnitDefinitionOut> get() = MEASUREMENT_REGISTRY_DESCRIPTOR.metrics
@@ -1366,7 +1367,7 @@ fun measurementRefusalFromBody(body: String): com.dossiermd.data.MeasurementRefu
     val code = d.get("code")?.asString
     if (code !in listOf("measurement_unit_unsupported", "measurement_value_out_of_bounds")) return@runCatching null
     if (!d.has("metric_type") || !d.has("field") || !d.get("allowed_units").isJsonArray) return@runCatching null
-    com.google.gson.Gson().fromJson(d, com.dossiermd.data.MeasurementRefusalOut::class.java)
+    AppGson.fromJson(d, com.dossiermd.data.MeasurementRefusalOut::class.java)
 }.getOrNull()
 
 /** Round to ≤2 decimals (tidy converted display values). */

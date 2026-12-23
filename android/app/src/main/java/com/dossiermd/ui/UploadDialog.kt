@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -164,7 +165,7 @@ internal suspend fun readUploadPart(
 /** One frozen upload attempt: a retained attempt keeps its key and capture time (a Retry or a
  *  password correction resends under the same key); a new one mints both. */
 internal fun uploadSnapshot(prior: WriteSnapshot?, endpoint: String, fields: Any, parts: List<WriteUploadPart>): WriteSnapshot =
-    WriteSnapshot(WriteOwner(null, "", "", "", endpoint), com.google.gson.Gson().toJson(fields),
+    WriteSnapshot(WriteOwner(null, "", "", "", endpoint), AppGson.toJson(fields),
         prior?.key ?: newCreateKey(), prior?.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs(),
         WriteUpload(parts))
 

@@ -13,7 +13,6 @@ import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
-import com.google.gson.Gson
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
@@ -1652,7 +1651,7 @@ class DossierMDRepository(
             try {
                 val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
                     ?: return@withContext null
-                val rows = Gson().fromJson<List<MeasurementOut?>>(cached.first,
+                val rows = AppGson.fromJson<List<MeasurementOut?>>(cached.first,
                     object : com.google.gson.reflect.TypeToken<List<MeasurementOut?>>() {}.type)
                     ?: return@withContext null
                 if (cached.second <= 0 || rows.any { it == null || it.id.isNullOrBlank() ||
@@ -3466,5 +3465,5 @@ class DossierMDRepository(
             }
         }.flowOn(Dispatchers.IO)
 
-    private val gson = Gson()
+    private val gson = AppGson
 }

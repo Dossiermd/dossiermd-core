@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.AppLock
 import com.dossiermd.data.BackgroundLevel
 import com.dossiermd.data.BillingStatusOut
@@ -2415,7 +2416,7 @@ internal fun refusalToSupersede(refusals: List<com.dossiermd.data.offline.Offlin
 internal fun intimacyRefusals(writes: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>,
     familyId: String, memberId: String) = writes.filter {
     it.familyId == familyId && it.kind == "intimacy" && it.failureStatus != null &&
-        com.google.gson.Gson().fromJson(it.bodyJson, IntimacyLogCreate::class.java).member_id == memberId
+        AppGson.fromJson(it.bodyJson, IntimacyLogCreate::class.java).member_id == memberId
 }
 
 // TWIN: web/src/components/SecurityCards.tsx ↔ iOS Screens/TwoFactorSettings.swift twofaEnableError.

@@ -231,11 +231,12 @@ purpose, re-record and read every image in the diff before you commit it:
 
 A golden that moved without a change to that screen is a regression.
 
-The gate also runs two stdlib Python checks you can run from the repository root:
+The gate also runs three stdlib Python checks you can run from the repository root:
 
 ```bash
-python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat or unsafe default lambda in shipped code
+python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat, unsafe default lambda or bare Gson in shipped code
 python3 scripts/check_android_dtos.py     # hand-written DTOs still match the API contract
+python3 scripts/check_android_routes.py   # every endpoint the app calls is in the API contract
 ```
 
 ## iOS

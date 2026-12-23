@@ -90,7 +90,7 @@ ids. A file generated straight
 from the contract could not express those choices, so it would end up edited by hand anyway.
 
 Hand-written models carry a real risk: a backend rename that the Kotlin file misses compiles
-fine and deserialises to `null` on the device, which surfaces only at run time.
+fine and is never filled in on the device, which surfaces only at run time.
 [`scripts/check_android_dtos.py`](gh:scripts/check_android_dtos.py) closes that gap. It compares
 the file with `openapi.json`, and the [Android workflow](gh:.github/workflows/android.yml) runs it
 as a gate. For every class present in both, it flags any field the hand-written class declares
@@ -102,6 +102,16 @@ class out of the comparison.
 The guard deliberately checks only one direction. A contract field the app does not declare is
 usually intentional, and a type difference such as an enum read as `String` is by design. The
 stale field is the one comparison that is always a bug, so it is the one that blocks.
+
+[`scripts/check_android_routes.py`](gh:scripts/check_android_routes.py) does the same for the
+endpoints: every method and path in
+[`data/ApiService.kt`](gh:android/app/src/main/java/com/dossiermd/data/ApiService.kt) must be in
+the contract, or be listed in the script with a reason.
+
+At run time the app reads every answer with one Gson,
+[`AppGson`](gh:android/app/src/main/java/com/dossiermd/data/AppGson.kt). A field the answer leaves
+out takes the default its class declares. A field without a default that Kotlin says is never null
+makes the read fail there, instead of handing a hidden null to a screen.
 
 ### iOS: hand-written models that follow Android
 

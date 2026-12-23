@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.QuickLogOutcome
 import kotlinx.coroutines.*
@@ -54,7 +55,7 @@ internal class RouteImportState(
                 val part = readUploadPart(context, uri, "file", "route.gpx")
                 sourceName = part.filename
                 WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(),
-                    familyId, memberId, "workout-sessions/import"), com.google.gson.Gson().toJson(mapOf("member_id" to memberId)),
+                    familyId, memberId, "workout-sessions/import"), AppGson.toJson(mapOf("member_id" to memberId)),
                     newCreateKey(), com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs(), WriteUpload(listOf(part)))
             } catch (cancelled: CancellationException) {
                 throw cancelled

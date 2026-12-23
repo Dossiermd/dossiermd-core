@@ -1,6 +1,7 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.data.ApiService
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.PregnancyOut
 import com.dossiermd.data.Session
@@ -9,7 +10,6 @@ import com.dossiermd.data.newbornLogHistory
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.pregnancyLogHistory
 import com.dossiermd.ui.canReadJournal
-import com.google.gson.Gson
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
@@ -28,7 +28,7 @@ import retrofit2.HttpException
  * and re-written as freshly synced, silently re-stamping stale data.
  */
 object VaultSync {
-    private val gson = Gson()
+    private val gson = AppGson
 
     /** Stall backstop for ONE dataset fetch in the sweep — [OfflinePolicy.LONG_REQUEST_DEADLINE_MS],
      *  not a latency target: a big measurements dataset on a slow link that keeps moving must still

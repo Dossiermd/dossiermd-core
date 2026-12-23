@@ -1,11 +1,11 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.data.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.MeasurementWindow
 import com.dossiermd.ui.TimeRangeSel
 import com.dossiermd.ui.measurementFetchBounds
 import com.dossiermd.ui.measurementContains
-import com.google.gson.Gson
 import java.time.Instant
 
 // TWIN: iOS Data/Offline/PendingProjection.swift.
@@ -39,7 +39,7 @@ class PendingProjection<T> {
 }
 
 private inline fun <reified T> body(write: OfflineQueue.PendingWrite): T? =
-    runCatching { Gson().fromJson(write.bodyJson, T::class.java) }.getOrNull()
+    runCatching { AppGson.fromJson(write.bodyJson, T::class.java) }.getOrNull()
 
 // TWIN: iOS Data/Offline/PendingProjection.swift doseChangeCaptures.
 fun doseChangeCaptures(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String): List<OfflineQueue.PendingWrite> =
@@ -86,7 +86,7 @@ internal fun isNewerRevision(revision: String?, than: String?): Boolean {
 internal fun journalCaptureMatchesRead(write: com.dossiermd.data.offline.OfflineQueue.PendingWrite,
     saved: List<JournalEntryOut>, writes: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>): Boolean {
     fun body(w: com.dossiermd.data.offline.OfflineQueue.PendingWrite) =
-        runCatching { com.google.gson.Gson().fromJson(w.bodyJson, com.dossiermd.data.JournalEntryUpsert::class.java) }.getOrNull()
+        runCatching { AppGson.fromJson(w.bodyJson, com.dossiermd.data.JournalEntryUpsert::class.java) }.getOrNull()
     val b = body(write) ?: return false
     val sameDay = writes.filter { w -> w.familyId == write.familyId && w.kind == "journal_entry" && w.failureStatus == null &&
         body(w)?.let { it.member_id == b.member_id && it.entry_date == b.entry_date } == true

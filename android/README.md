@@ -76,6 +76,16 @@ persisted in DataStore and survives reinstalls. The 7-tap on the auth screen's v
 text opens the picker. A staging entry appears there only when the build names its host
 (`mm.stagingHost` in `local.properties`, or `-Pmm.stagingHost=...`).
 
+## The release build is shrunk
+
+`./gradlew assembleRelease` runs R8, which leaves out the library code and resources the app never
+reaches. It does not rename anything. What the app reaches only by reflection must be kept by name in
+`app/proguard-rules.pro` or `wear/proguard-rules.pro`; a missing rule compiles and passes every unit
+test, then fails on the phone. So after a change to those files, to `data/AppGson.kt`, or a new
+library that uses reflection, install the release APK and use it: sign in, open a person, log a
+reading, open a document. Crash reports need `app/build/outputs/mapping/release/mapping.txt` from the
+same build to give exact source lines (CI keeps it as `android-r8-mapping`).
+
 ## Dependency checksums
 
 Gradle checks the SHA-256 of every plugin and library it downloads against

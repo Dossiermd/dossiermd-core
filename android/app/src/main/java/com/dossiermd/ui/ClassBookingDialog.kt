@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.runtime.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.MemberDto
@@ -50,7 +51,7 @@ internal fun ClassBookingDialog(
             val base = requests.first()
             attempts = attempts.map { (attempt, write) ->
                 if (attempt.owner.subjectId in acknowledged) attempt to write
-                else attempt.copy(bodyJson = com.google.gson.Gson().toJson(base.copy(member_id = attempt.owner.subjectId))) to write
+                else attempt.copy(bodyJson = AppGson.toJson(base.copy(member_id = attempt.owner.subjectId))) to write
             }
         } else {
             val capturedAt = System.currentTimeMillis()
@@ -60,7 +61,7 @@ internal fun ClassBookingDialog(
                     repo.tokens.refreshOwner()?.generation == submitted.epoch &&
                         (repo.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
                 })
-                WriteSnapshot(owner, com.google.gson.Gson().toJson(request), newCreateKey(), capturedAt) to write
+                WriteSnapshot(owner, AppGson.toJson(request), newCreateKey(), capturedAt) to write
             }
         }
         submit(attempts.indexOfFirst { it.first.owner.subjectId !in acknowledged })
