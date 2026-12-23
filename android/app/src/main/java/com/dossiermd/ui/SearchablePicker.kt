@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,19 +56,27 @@ fun SearchablePickerField(
 ) {
     var show by remember { mutableStateOf(false) }
     val display = options.firstOrNull { it.first == value }?.second ?: value
-    Box {
-        OutlinedTextField(
-            value = display,
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
-            singleLine = true,
-            supportingText = supportingText?.let { { Text(it) } },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Box(Modifier.matchParentSize().semantics { contentDescription = "$label picker" }.clickable(enabled = enabled, role = Role.Button) { show = true })
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            DossierTextField(
+                value = display,
+                label = label,
+                onChange = {},
+                enabled = enabled,
+                readOnly = true,
+                placeholder = placeholder,
+                trailing = {
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
+                },
+            )
+            Box(Modifier.matchParentSize().semantics { contentDescription = "$label picker" }.clickable(enabled = enabled, role = Role.Button) { show = true })
+        }
+        supportingText?.let { MutedText(it) }
     }
     if (show) {
         SearchPickerDialog(

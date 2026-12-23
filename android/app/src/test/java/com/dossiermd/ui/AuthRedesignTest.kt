@@ -43,6 +43,21 @@ class AuthRedesignTest {
         compose.onNodeWithText("Server: ", substring = true).performScrollTo()
         compose.capture("screen-login-redesign-large-text-footer")
     }
+    @Test fun stepsDark() {
+        login("screen-login-redesign-dark", ThemeMode.DARK)
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.capture("login-other-ways-dark")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("server.line").performScrollTo().performClick()
+        compose.capture("login-server-dark")
+    }
+    @Test fun signUpDark() {
+        api.on("auth/account-policy", policy)
+        login("screen-login-redesign-dark", ThemeMode.DARK)
+        compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
+        compose.awaitText("Your name")
+        compose.capture("signup-form-dark")
+    }
     private val policy = """{"minimum_age":16,"terms_version":"t1","privacy_version":"p1","health_consent_version":"h1",""" +
         """"age_statement":"I am 16 or older","terms_statement":"I agree to the terms","health_consent_statement":"I consent to health data"}"""
 

@@ -58,6 +58,8 @@ fun DossierTextField(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** The value is chosen elsewhere (a picker lies over the field), never typed. */
+    readOnly: Boolean = false,
     isError: Boolean = false,
     password: Boolean = false,
     placeholder: String? = null,
@@ -84,6 +86,7 @@ fun DossierTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
+        readOnly = readOnly,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) scheme.onSurface else disabledContent),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
