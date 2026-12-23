@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "cloud_labels": ["Dexcom", "Fitbit", "Oura", "Polar", "Strava", "Withings"],
+  "typed_sources": ["assistant", "home_test", "manual", "voice"],
+  "cases": [
+    {
+      "id": "cloud_replaces_the_phone_total",
+      "readings": [
+        {"id": "phone", "at": "2026-10-08T12:00:00Z", "value": 9000, "source": "health_app", "source_app": null},
+        {"id": "oura", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "device", "source_app": "Oura"}
+      ],
+      "counted": ["oura"],
+      "totals": {
+        "2026-10-08": 8000
+      }
+    },
+    {
+      "id": "phone_only_adds_every_partial_total",
+      "readings": [
+        {"id": "a", "at": "2026-10-08T08:00:00Z", "value": 3000, "source": "health_app", "source_app": null},
+        {"id": "b", "at": "2026-10-08T18:00:00Z", "value": 4500, "source": "health_app", "source_app": null}
+      ],
+      "counted": ["a", "b"],
+      "totals": {
+        "2026-10-08": 7500
+      }
+    },
+    {
+      "id": "cloud_only_is_unchanged",
+      "readings": [
+        {"id": "oura", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "device", "source_app": "Oura"}
+      ],
+      "counted": ["oura"],
+      "totals": {
+        "2026-10-08": 8000
+      }
+    },
+    {
+      "id": "two_clouds_always_pick_the_first_label",
+      "readings": [
+        {"id": "w", "at": "2026-10-08T12:00:00Z", "value": 7000, "source": "device", "source_app": "Withings"},
+        {"id": "f", "at": "2026-10-08T12:00:00Z", "value": 8200, "source": "device", "source_app": "Fitbit"},
+        {"id": "o", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "device", "source_app": "Oura"}
+      ],
+      "counted": ["f"],
+      "totals": {
+        "2026-10-08": 8200
+      }
+    },
+    {
+      "id": "one_cloud_keeps_all_its_own_readings",
+      "readings": [
+        {"id": "a", "at": "2026-10-08T09:00:00Z", "value": 300, "source": "device", "source_app": "Fitbit"},
+        {"id": "b", "at": "2026-10-08T19:00:00Z", "value": 250, "source": "device", "source_app": "Fitbit"},
+        {"id": "p", "at": "2026-10-08T12:00:00Z", "value": 900, "source": "health_app", "source_app": null}
+      ],
+      "counted": ["a", "b"],
+      "totals": {
+        "2026-10-08": 550
+      }
+    },
+    {
+      "id": "typed_readings_are_always_added",
+      "readings": [
+        {"id": "p", "at": "2026-10-08T12:00:00Z", "value": 9000, "source": "health_app", "source_app": null},
+        {"id": "o", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "device", "source_app": "Oura"},
+        {"id": "m", "at": "2026-10-08T20:00:00Z", "value": 500, "source": "manual", "source_app": null},
+        {"id": "v", "at": "2026-10-08T20:30:00Z", "value": 200, "source": "voice", "source_app": null},
+        {"id": "h", "at": "2026-10-08T20:40:00Z", "value": 30, "source": "home_test", "source_app": null},
+        {"id": "s", "at": "2026-10-08T20:50:00Z", "value": 20, "source": "assistant", "source_app": null}
+      ],
+      "counted": ["o", "m", "v", "h", "s"],
+      "totals": {
+        "2026-10-08": 8750
+      }
+    },
+    {
+      "id": "typed_only_adds_every_entry",
+      "readings": [
+        {"id": "a", "at": "2026-10-08T08:00:00Z", "value": 250, "source": "manual", "source_app": null},
+        {"id": "b", "at": "2026-10-08T13:00:00Z", "value": 250, "source": "manual", "source_app": null}
+      ],
+      "counted": ["a", "b"],
+      "totals": {
+        "2026-10-08": 500
+      }
+    },
+    {
+      "id": "phone_total_replaces_other_devices",
+      "readings": [
+        {"id": "p", "at": "2026-10-08T12:00:00Z", "value": 9000, "source": "health_app", "source_app": null},
+        {"id": "named", "at": "2026-10-08T12:00:00Z", "value": 4000, "source": "health_app", "source_app": "Samsung Health"},
+        {"id": "band", "at": "2026-10-08T12:00:00Z", "value": 8800, "source": "device", "source_app": "My band"}
+      ],
+      "counted": ["p"],
+      "totals": {
+        "2026-10-08": 9000
+      }
+    },
+    {
+      "id": "other_devices_are_added_when_nothing_else_reported",
+      "readings": [
+        {"id": "named", "at": "2026-10-08T09:00:00Z", "value": 4000, "source": "health_app", "source_app": "Samsung Health"},
+        {"id": "band", "at": "2026-10-08T10:00:00Z", "value": 100, "source": "device", "source_app": null}
+      ],
+      "counted": ["named", "band"],
+      "totals": {
+        "2026-10-08": 4100
+      }
+    },
+    {
+      "id": "a_provider_name_written_by_the_phone_is_not_a_cloud_reading",
+      "readings": [
+        {"id": "p", "at": "2026-10-08T12:00:00Z", "value": 9000, "source": "health_app", "source_app": null},
+        {"id": "named", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "health_app", "source_app": "Oura"}
+      ],
+      "counted": ["p"],
+      "totals": {
+        "2026-10-08": 9000
+      }
+    },
+    {
+      "id": "each_day_chooses_for_itself",
+      "readings": [
+        {"id": "p1", "at": "2026-10-08T12:00:00Z", "value": 9000, "source": "health_app", "source_app": null},
+        {"id": "o1", "at": "2026-10-08T12:00:00Z", "value": 8000, "source": "device", "source_app": "Oura"},
+        {"id": "p2", "at": "2026-10-09T12:00:00Z", "value": 5000, "source": "health_app", "source_app": null}
+      ],
+      "counted": ["o1", "p2"],
+      "totals": {
+        "2026-10-08": 8000,
+        "2026-10-09": 5000
+      }
+    },
+    {
+      "id": "a_cloud_zero_still_counts_as_reported",
+      "readings": [
+        {"id": "p", "at": "2026-10-08T12:00:00Z", "value": 120, "source": "health_app", "source_app": null},
+        {"id": "o", "at": "2026-10-08T12:00:00Z", "value": 0, "source": "device", "source_app": "Oura"}
+      ],
+      "counted": ["o"],
+      "totals": {
+        "2026-10-08": 0
+      }
+    }
+  ]
+}

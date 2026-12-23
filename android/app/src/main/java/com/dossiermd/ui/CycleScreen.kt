@@ -1779,7 +1779,7 @@ private fun CycleReminderCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Daily${e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { " at ${fmtTime(it)}" } ?: ""} — “Log your cycle”",
+                            "Daily${eventTimeLabel(e)?.let { " at $it" } ?: ""} — “Log your cycle”",
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.weight(1f),
                         )
@@ -1798,6 +1798,7 @@ private fun CycleReminderCard(
                                 event_type = "cycle",
                                 scheduled_for = currentDay,
                                 scheduled_time = time.trim(),
+                                timezone = eventTimezone(time),
                                 title = "Log your cycle",
                                 recurrence_interval = 1,
                                 recurrence_unit = "day",

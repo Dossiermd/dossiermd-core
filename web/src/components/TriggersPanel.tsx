@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/ui/section";
 import { api, sessionEpoch } from "@/lib/api";
+import { eventTimezone } from "@/lib/eventActions";
 import { episodeKindLabel } from "@/lib/episodes";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -83,7 +84,7 @@ export function TriggersPanel({
   const setReminder = (on: boolean) => {
     if (!on) { if (reminder) toggleReminder.mutate(); return; }
     const body: Schemas["EventCreate"] = { member_id: member.id, event_type: "checkin", title: "Daily check-in",
-      record_id: recordId, scheduled_for: todayIso(), scheduled_time: "20:00", recurrence_interval: 1,
+      record_id: recordId, scheduled_for: todayIso(), scheduled_time: "20:00", timezone: eventTimezone("20:00"), recurrence_interval: 1,
       recurrence_unit: "day", reminder_days_before: 0 };
     reminderWrite.correct(body); void reminderWrite.submit(body);
   };

@@ -85,6 +85,7 @@ async def _rollup_cells(session, seed, *, samples=None, source="device", family_
         stamp = subset[0].measured_at.isoformat()
         payload = {
             "sum": 70.0 * count,
+            "total": 70.0 * count,
             "min": 70.0,
             "max": 70.0,
             "first": 70.0,
@@ -94,7 +95,7 @@ async def _rollup_cells(session, seed, *, samples=None, source="device", family_
             "min_at": stamp,
             "max_at": stamp,
             "count": count,
-            "v": 3,
+            "v": 4,
             "n_total": count,
             "excluded_unconvertible": 0,
             "units": {"kg": count},

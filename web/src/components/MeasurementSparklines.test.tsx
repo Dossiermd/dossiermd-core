@@ -580,4 +580,13 @@ describe("MeasurementSparklines over rollup buckets", () => {
 
     expect(screen.getByText(/^200/)).toBeTruthy();
   });
+
+  it("counts one source when a phone and a cloud wearable both report the day", () => {
+    vi.spyOn(api, "getMeasurementsSummary").mockRejectedValue(new Error("summary failed"));
+    const phone = { ...reading("steps", "steps", 9000), id: "phone", source: "health_app" as const, source_app: null };
+    const ring = { ...reading("steps", "steps", 8000), id: "ring", source: "device" as const, source_app: "Oura" };
+    renderBuckets({ days: [], coverage: { ...covered, complete: false }, raw: [phone, ring] });
+
+    expect(screen.getByText(/^8,?000/)).toBeTruthy();
+  });
 });

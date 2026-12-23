@@ -1,6 +1,7 @@
 /** Archive policy selection. Conversion stays in web's shared registry evaluator. */
 import type { Measurement } from "@/lib/types";
-import { promotedMetricFor } from "@/lib/schedule";
+import { countedInDayTotal } from "@/lib/dayTotals";
+import { isCumulativeMetric, promotedMetricFor } from "@/lib/schedule";
 import {
   MEASUREMENT_REGISTRY_V1, measurementForComputation, measurementForDisplay,
   metricDefinition, metricValueOrNull, type UnitDefinition,
@@ -86,11 +87,13 @@ export function legacyMeasurementBuckets(rows: Measurement[], policy = archiveMe
   return [...grouped.values()].map(({ original, checked }) => {
     const first = original[0];
     const values = checked.map(m => m.value);
+    const counted = isCumulativeMetric(first.metric_type, first.custom_metric)
+      ? countedInDayTotal(checked, () => "").map(m => m.value) : values;
     return { member_id: first.member_id, metric_type: first.metric_type, custom_metric: first.custom_metric,
       unit: metricDefinition(first.metric_type, policy.registry)?.canonical_unit ?? (first.unit ?? "").trim(),
       day: first.measured_at.slice(0,10), count: checked.length, n_total: original.length,
       excluded_unconvertible: original.length - checked.length,
-      total: values.length ? values.reduce((a,b) => a+b,0) : null,
+      total: counted.length ? counted.reduce((a,b) => a+b,0) : null,
       min: values.length ? values.reduce((a,b) => Math.min(a,b)) : null,
       max: values.length ? values.reduce((a,b) => Math.max(a,b)) : null,
       first: checked[0]?.value ?? null,

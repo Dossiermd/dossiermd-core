@@ -559,11 +559,13 @@ async def test_private_active_attachment_is_dropped_and_cannot_be_previewed(clie
 
 @pytest.mark.asyncio
 async def test_discard_deletes_external_blob_only_after_commit(client, monkeypatch, tmp_path):
+    from app.services import blob_mutation
     from app.services.blobstore import BlobNotFound, FsBlobStore
     from app.services.inbound_mail import storage
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _item(client, monkeypatch, "discard-blob@example.com")
     ref = msg.raw_storage_ref
     ciphertext = await store.get(ref)
@@ -580,7 +582,8 @@ async def test_discard_deletes_external_blob_only_after_commit(client, monkeypat
         f"/families/{ctx.unit_id}/inbox/{msg.id}/discard", headers=auth(ctx.token)
     )
     assert resp.status_code == 204
-    assert ciphertext
+    assert ciphertext and await store.get(ref) == ciphertext  # queued, not deleted in the request
+    await blob_mutation.run_due_blob_deletes()
     with pytest.raises(BlobNotFound):
         await store.get(ref)
     async with _db.SessionLocal() as session:

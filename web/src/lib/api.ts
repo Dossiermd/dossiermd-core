@@ -247,7 +247,8 @@ export const LOCAL_PHI_CLEARED_EVENT = "dm-local-phi-cleared";
 /** Broadcast on `window` when [clearTokens] ends a session that existed — separate from
  *  [LOCAL_PHI_CLEARED_EVENT], which fires on every PHI clear including a sign-IN. A request-level
  *  rejection clears the tokens but nothing else, so without this the app kept `user` set and
- *  looked signed in while every save failed with "missing bearer token", losing what was typed. */
+ *  looked signed in while every save failed with "missing bearer token", losing what was typed.
+ *  `detail` is true when a workout in progress was among the data just cleared. */
 export const SESSION_ENDED_EVENT = "dm-session-ended";
 
 /** Non-sensitive, process-local identity for the browser session. It advances only when a
@@ -412,12 +413,14 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   clearPendingUploads();
   // The previous account's measurement display units go too, before the next /me installs its own.
   setUserMeasurementPrefs(null, null);
+  let workoutCleared = false;
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
       const storage = window[name];
       const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(
         (k): k is string => k !== null && (LOCAL_PHI_KEYS.includes(k) || LOCAL_PHI_PREFIXES.some((p) => k.startsWith(p))),
       );
+      workoutCleared ||= keys.includes(WORKOUT_DRAFT_KEY);
       for (const key of keys) { try { storage.removeItem(key); } catch { /* mounted cleanup still runs */ } }
     } catch { /* blocked storage must not bypass mounted cleanup */ }
   }
@@ -425,7 +428,7 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   if ((event as CustomEvent<boolean>).detail) {
     // A sign-in in place keeps an opened link (gift, invite); ending the session drops it.
     dropCapability();
-    window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT, { detail: workoutCleared }));
   }
 }
 window.addEventListener(BROWSER_BOUNDARY_EVENT, clearLocalPHIForSessionBoundary);
@@ -2555,8 +2558,9 @@ export const api = {
     if (params?.start) q.set("start", params.start);
     if (params?.end) q.set("end", params.end);
     if (params?.limit != null) q.set("limit", String(params.limit));
-    const qs = q.toString();
-    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events${qs ? `?${qs}` : ""}`);
+    // The zone a reminder's time is read in when neither it nor the account names one.
+    q.set("viewer_tz", effectiveTimeZone());
+    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events?${q}`);
   },
   createEvent: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events`, {
