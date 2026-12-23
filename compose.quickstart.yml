@@ -8,8 +8,9 @@
 #
 # `server` runs the key service, the API, the worker and the edge (Caddy, HTTPS on 80 and 443,
 # and on 7402 for the operator console), each as its own user; `db`, `redis` and `parser-runner`,
-# which checks and reads uploaded files without a network, are the same as compose.selfhost.yml's. That file is the full setup, one container per part, with AI, malware
-# scanning and the 72-hour recovery service; both read the same .env, so you can move to it later.
+# which checks and reads uploaded files without a network, are the same as compose.selfhost.yml's.
+# That file is the full setup, one container per part, with AI, malware scanning and the 72-hour
+# recovery service; both read the same .env, so you can move to it later.
 #
 # Optional, with COMPOSE_PROFILES in .env:
 #   restore    restore a family from an encrypted backup: the locked-down runner checks the
