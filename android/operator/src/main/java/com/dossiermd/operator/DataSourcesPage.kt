@@ -53,6 +53,7 @@ internal fun DataSourcesPage(page: PageScope) = PageBody(
         all.forEach { SourceCard(page, SUPPLEMENT_LABELS.name(it.source), it, supplements, page.api::importSupplement) }
     }
     AssistantCard(page)
+    LocalExtension.current.dataSourceCards.forEach { it(page) }
 }
 
 @Composable
