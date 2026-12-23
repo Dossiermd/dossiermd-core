@@ -133,7 +133,7 @@ function ProfileCard() {
   return (
     <SectionCard label="Profile">
       <div className="mb-4 flex items-center gap-3.5 border-b border-border pb-4">
-        <GeneratedAvatar name={name || user?.display_name || "?"} className="size-12" />
+        <GeneratedAvatar name={name || user?.display_name || "?"} className="size-12" decorative />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold">
             {name || user?.display_name || "Your account"}

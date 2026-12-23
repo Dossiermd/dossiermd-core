@@ -32,7 +32,7 @@ function Stat({
     tone === "bad"
       ? "bg-destructive/10 text-destructive"
       : tone === "warn"
-        ? "bg-amber-500/15 text-amber-500"
+        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
         : "bg-primary/10 text-primary";
   return (
     <Card className="flex items-center gap-4">
@@ -437,7 +437,7 @@ export function ObservabilityPage() {
 }
 
 function Metric({ label, value, tone }: { label: string; value: ReactNode; tone?: "warn" | "bad" }) {
-  const cls = tone === "bad" ? "text-destructive" : tone === "warn" ? "text-amber-500" : "";
+  const cls = tone === "bad" ? "text-destructive" : tone === "warn" ? "text-amber-800 dark:text-amber-300" : "";
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>

@@ -123,7 +123,7 @@ export function CareTeamPage() {
               <DividedList>
                 {list.map((p) => (
                   <div key={p.id} className="flex items-start gap-3 py-3">
-                    <GeneratedAvatar name={p.name} provider className="size-9 text-xs" />
+                    <GeneratedAvatar name={p.name} provider className="size-9 text-xs" decorative />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-ink-1">{p.name}</p>
                       <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">

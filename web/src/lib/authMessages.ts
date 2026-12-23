@@ -41,6 +41,7 @@ export const REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records
 export const RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe.";
 export const RECOVERY_FINISH = "Finish";
 export const RECOVERY_REPLACED = "These recovery codes were replaced. Get new recovery codes to see the ones that work.";
+export const RECOVERY_NOT_SHOWN = "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work.";
 export const RECOVERY_ACK_RETRY = "We couldn't record that you saved these codes. They still work. Press Finish again.";
 export const RECOVERY_REISSUE_WARNING = "New codes replace all earlier recovery codes.";
 export const RECOVERY_GET_NEW = "Get new recovery codes";
@@ -168,3 +169,11 @@ export function normalizeSigninCode(input: string): string | null {
   const code = input.replace(/[ -]/g, "").toUpperCase();
   return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(code) ? code : null;
 }
+
+// A change that replaces the session and whose answer was lost.
+/** The server never saved it, and now never will. A password change has its own words
+ *  (`PASSWORD_NOT_CHANGED`). */
+export const CHANGE_NOT_SAVED = "The change wasn't saved. Check your connection and try again.";
+/** Still unknown: the shown key may already be the one this account needs. */
+export const SECRET_KEY_UNCONFIRMED = "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in.";
+export const SECRET_KEY_SAVED = "I've saved this key";

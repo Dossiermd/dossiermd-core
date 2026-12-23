@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from app.route_policy import OperationKey, RouteObservation, enforcement_matches
 from scripts.generate_route_policy import load_review
+from scripts.route_policy import OperationKey, RouteObservation, enforcement_matches
 
 pytestmark = pytest.mark.security_foundation
 ROOT = Path(__file__).resolve().parents[1]

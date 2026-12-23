@@ -54,7 +54,7 @@ describe("IntegrationsPage validation badge", () => {
 
     expect(badges).toHaveLength(1);
     expect(badges?.[0]).toContain("bg-muted text-muted-foreground");
-    expect(badges?.[0]).not.toContain("text-amber-600");
+    expect(badges?.[0]).not.toContain("text-amber-800");
     expect(html).toContain("Needs server config");
   });
 

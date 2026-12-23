@@ -272,11 +272,11 @@ async def test_retired_url_logs_only_registered_template(client, caplog):
 def test_guard_operations_are_exactly_the_terminal_policy_rows():
     """The routing guard and the route policy describe the same retired operations."""
     from app.api.legacy_capabilities import RETIRED_OPERATIONS
-    from app.route_policy import OPERATION_POLICIES
+    from scripts.generate_route_policy import reviewed_policies
 
     terminal = {
         (key.method, key.path)
-        for key, policy in OPERATION_POLICIES.items()
+        for key, policy in reviewed_policies().items()
         if policy.terminal_refusal is not None
     }
     # An extension's retired operations join only with the extension that registers them.

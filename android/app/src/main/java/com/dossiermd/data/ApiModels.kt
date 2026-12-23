@@ -315,8 +315,8 @@ class PasskeyFactorCompleteRequest(val challenge: String, val handle: String, va
 }
 
 data class TwoFASetupResponse(val secret: String, val uri: String)
-data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null)
-data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null)
+data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null, val change_id: String? = null)
+data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val change_id: String? = null)
 // TWIN: iOS Data/ApiModelsCore.swift. Missing additive fields mean unknown on old servers.
 data class TwoFAEnableResponse(
     val recovery_codes: List<String> = emptyList(),
@@ -6515,6 +6515,8 @@ data class StrictTnoIn(
     val totp_code: String? = null,
     val passkey_handle: String? = null,
     val passkey_assertion: com.google.gson.JsonObject? = null,
+    // Only with a rebuilt sign-in record, which replaces the session.
+    val change_id: String? = null,
 ) {
     override fun toString() = "StrictTnoIn([redacted])"
 }

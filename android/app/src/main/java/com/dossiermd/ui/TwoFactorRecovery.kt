@@ -8,7 +8,7 @@ package com.dossiermd.ui
 // vault, the queue or the session. Finish acknowledges exactly the generation that was shown, with
 // the session the same change published; nothing here retries a factor change.
 
-enum class RecoveryPhase { SHOW, SENDING, RETRY, REPLACED, DONE }
+enum class RecoveryPhase { SHOW, SENDING, RETRY, REPLACED, NOT_SHOWN, DONE }
 
 data class RecoveryStep(
     val codes: List<String>,
@@ -22,6 +22,9 @@ data class RecoveryStep(
 
 fun recoveryStepFrom(codes: List<String>, generation: String?): RecoveryStep =
     RecoveryStep(codes.toList(), generation)
+
+/** The server saved the change, but the answer with the codes was lost: only a reissue shows any. */
+fun recoveryStepNotShown(): RecoveryStep = RecoveryStep(emptyList(), null, phase = RecoveryPhase.NOT_SHOWN)
 
 fun canFinish(step: RecoveryStep): Boolean =
     step.generation != null && step.saved &&

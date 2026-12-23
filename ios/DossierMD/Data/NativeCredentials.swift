@@ -144,7 +144,7 @@ struct CredentialRecord: CustomStringConvertible, CustomDebugStringConvertible {
     var idle_expires_at: String? = nil
     var pending_request_id: String? = nil
     var refresh_superseded: Bool = false
-    /// A password change that was sent and has no known outcome yet (`TokenStore.beginPasswordChange`).
+    /// A password change that was sent and has no known outcome yet (`TokenStore.beginChange`).
     var pending_change_id: String? = nil
 
     var description: String { "CredentialRecord([redacted])" }

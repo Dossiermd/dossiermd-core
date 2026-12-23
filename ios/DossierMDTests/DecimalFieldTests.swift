@@ -18,7 +18,8 @@ import UIKit
     }
 
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 {
+        // Ten seconds, as in DecimalFormHost.waitFor.
+        for _ in 0..<500 {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -120,6 +121,14 @@ import UIKit
         XCTAssertEqual(field.text, "")
     }
 
+    /// Lets SwiftUI render the typed text before the field is left, as DecimalFormHost.settle does.
+    private func settle(_ window: UIWindow) async throws {
+        for _ in 0..<2 {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
     func testMeasurementFormRejectsNegativeTypingAndKeepsItsBlankHint() async throws {
         let host = UIHostingController(rootView: AddMeasurementDialog(memberId: "m", onDismiss: {},
             onSave: { _ in XCTFail("Opening or typing must not save") }, lockedMetric: "blood_pressure"))
@@ -139,6 +148,7 @@ import UIKit
             field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
             UIPasteboard.general.string = pasted
             field.paste(nil)
+            try await settle(window)
             field.resignFirstResponder()
             try await waitFor { field.text == expected }
             XCTAssertEqual(field.placeholder, "Tap to enter")
@@ -146,6 +156,7 @@ import UIKit
         XCTAssertTrue(field.becomeFirstResponder())
         field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         field.deleteBackward()
+        try await settle(window)
         field.resignFirstResponder()
         try await waitFor { field.text == "" }
     }

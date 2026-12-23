@@ -1,9 +1,11 @@
 """Mutation tests for exact operations, resolved response helpers and byte readers."""
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse
 from starlette.responses import Response as AliasedResponse
 
 pytestmark = pytest.mark.security_foundation
@@ -70,7 +72,7 @@ def test_framework_documentation_html_has_explicit_response_sinks(monkeypatch):
     for prefix in ("", "/api/v1"):
         for suffix in ("/docs", "/docs/oauth2-redirect", "/redoc"):
             key = f"GET {prefix}{suffix}"
-            assert any(" -> HTMLResponse" in edge for edge in rows[key]["edges"]), key
+            assert any(" -> response-shape:HTMLResponse:" in edge for edge in rows[key]), key
 
 
 @pytest.mark.parametrize(
@@ -84,6 +86,69 @@ def test_new_byte_route_is_refused(handler):
     app.get("/unreviewed-file")(handler)
     with pytest.raises(AssertionError, match="unregistered_file_egress"):
         assert_file_egress_inventory(app, reviewed={})
+
+
+def hidden_response(store):
+    return store.answer()  # a method on an instance: the walker cannot follow it
+
+
+def hidden_response_typed_any(store) -> Any:
+    return store.answer()
+
+
+def hidden_response_typed_response(store) -> Response | None:
+    return store.answer()
+
+
+async def hidden_socket(websocket: WebSocket) -> None:
+    await websocket.send_bytes(b"")
+
+
+def declared_text(store) -> str:
+    return store.path()
+
+
+def declared_json() -> dict[str, bool]:
+    return {"ok": True}
+
+
+def declared_nothing() -> None:
+    return None
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda app: app.get("/hidden")(hidden_response),
+        lambda app: app.get("/hidden")(hidden_response_typed_any),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response_typed_any),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response_typed_response),
+        lambda app: app.get("/hidden", response_class=FileResponse)(declared_text),
+        lambda app: app.get("/hidden", response_class=HTMLResponse)(declared_text),
+        lambda app: app.websocket("/hidden")(hidden_socket),
+    ],
+)
+def test_an_unlisted_route_must_declare_its_answer(add):
+    from tests.file_egress_inventory import assert_file_egress_inventory
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.get("/declared")(declared_json)
+    app.get("/nothing")(declared_nothing)
+    assert_file_egress_inventory(app, reviewed={})
+    add(app)
+    with pytest.raises(AssertionError, match=r"unregistered_file_egress: \w+ /hidden"):
+        assert_file_egress_inventory(app, reviewed={})
+
+
+def test_a_reviewed_route_that_lost_its_edges_is_refused(monkeypatch):
+    from tests import file_egress_inventory as inventory
+
+    route = "GET /api/v1/documents/{document_id}/content"
+    rows = {k: v for k, v in inventory._main_app_rows().items() if k != route}
+    monkeypatch.setattr(inventory, "_main_app_rows", lambda: rows)
+    with pytest.raises(AssertionError, match="stale_file_egress"):
+        inventory.assert_main_app_inventory()
 
 
 def test_newly_mounted_subapp_is_refused():
@@ -140,10 +205,10 @@ def test_conditional_image_helper_inventory_and_headers(route):
     from tests.file_safety_helpers import CORPUS, FILE_ID, FIXTURE_NOW
 
     reviewed = deepcopy(REVIEWED)
-    edges = reviewed[route]["edges"]
+    edges = reviewed[route]
     helper = [edge for edge in edges if "conditional_image_response" in edge]
     assert helper, route
-    reviewed[route]["edges"] = [edge for edge in edges if edge not in helper]
+    reviewed[route] = [edge for edge in edges if edge not in helper]
     with pytest.raises(AssertionError, match="unregistered_file_egress"):
         assert_main_app_inventory(reviewed=reviewed)
 
@@ -171,7 +236,7 @@ def test_stale_entry_is_rejected():
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     with pytest.raises(AssertionError, match="stale_file_egress"):
-        assert_file_egress_inventory(app, reviewed={"GET /removed": {}})
+        assert_file_egress_inventory(app, reviewed={"GET /removed": ["reader"]})
 
 
 def test_outbound_email_is_a_closed_text_only_exception(monkeypatch):

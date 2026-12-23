@@ -600,7 +600,7 @@ private struct ReferralCard: View {
                             .fontWeight(.bold)
                         if let link = r.link {
                             // A share sheet, not a purchase flow — allowed on iOS.
-                            ShareLink(
+                            ShareButton(
                                 item: "Join us on dossiermd — we both get free months: \(link)"
                             ) {
                                 Text("Share your link").frame(maxWidth: .infinity)

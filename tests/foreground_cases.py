@@ -632,7 +632,7 @@ async def _wrapped_archive(client, token, family_id, member_id):
     from app.export import archive_crypto
 
     wrapped = io.BytesIO()
-    archive_crypto.wrap_stream(io.BytesIO(b"PK synthetic"), wrapped, "phrase")  # sync utility
+    archive_crypto.wrap_stream(io.BytesIO(b"PK synthetic"), wrapped, "passphrase")  # sync utility
     return wrapped.getvalue()
 
 
@@ -645,7 +645,7 @@ async def _archive_unwrap(client, token, family_id, member_id, wrapped):
     plain = io.BytesIO()
     async with _appdb.SessionLocal() as session:
         await data._unwrap_admitted(
-            session, uuid.UUID(family_id), io.BytesIO(wrapped), plain, "phrase"
+            session, uuid.UUID(family_id), io.BytesIO(wrapped), plain, "passphrase"
         )
     assert plain.getvalue() == b"PK synthetic"
     return None
