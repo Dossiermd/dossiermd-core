@@ -481,7 +481,11 @@ async def send_due_report_schedules(
             if reservation.state in {"body", "uncertain", "accepted"}:
                 sched.next_run_at = nxt
                 sched.delivery_failures = 0
-                sched.last_status = "Link created; email delivery unconfirmed."
+                sched.last_status = (
+                    "sent"
+                    if reservation.state == "accepted"
+                    else "Link created; email delivery unconfirmed."
+                )
                 await session.commit()
                 continue
             sched.next_run_at = nxt

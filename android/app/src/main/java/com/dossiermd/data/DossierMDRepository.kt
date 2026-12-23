@@ -2857,6 +2857,10 @@ class DossierMDRepository(
     suspend fun memberMeasurementSummaries(familyId: String, memberId: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
         api.measurementsSummary(familyId, memberId, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
 
+    /** One metric's summary for everyone in the family over [window]. No saved copy: it fails offline. */
+    suspend fun familyMeasurementSummaries(familyId: String, metric: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
+        api.measurementsSummary(familyId, metricType = metric, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
+
     /** The validated state for one scope: selection by person/series/unit, then `summaryForScope`. */
     suspend fun measurementSummaryState(familyId: String, scope: com.dossiermd.ui.SummaryScope, viaRaw: Boolean = false): com.dossiermd.ui.SummaryState {
         val rows = try {

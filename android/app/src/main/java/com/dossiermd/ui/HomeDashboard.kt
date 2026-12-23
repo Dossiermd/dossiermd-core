@@ -87,15 +87,7 @@ internal fun <T> HomeResultTransition(
 
 internal data class HomeBloodPressureSignal(
     val headline: String, val evidence: String, val value: String, val points: List<Double>, val elevated: Boolean,
-    /** The latest reading is at or past 180/120: the one fixed-limit urgency path, kept beside the range wording. */
-    val urgent: Boolean = false,
 )
-
-/** The urgency words, byte-identical with web `signals.ts`. Not a range verdict: a prompt to get help. */
-internal const val HOME_BP_URGENT_HEADLINE = "Very high reading (180/120 or above). If you feel unwell, get medical help."
-
-/** The urgent prompt only speaks about a recent reading. */
-internal const val HOME_BP_URGENT_MAX_AGE_MS = 48L * 60 * 60 * 1000
 
 /** The range verdict is about the LATEST reading (web's is about the window mean, so its words differ). */
 internal const val HOME_BP_ABOVE_HEADLINE = "Latest blood pressure reading is above your range"
@@ -115,7 +107,6 @@ internal const val HOME_BP_WITHIN_HEADLINE = "Latest blood pressure reading is w
 internal fun homeBloodPressureSignal(
     readings: List<MeasurementOut>,
     personal: DrawableBand? = null,
-    nowMs: Long = System.currentTimeMillis(),
 ): HomeBloodPressureSignal? {
     val originals = readings.filter { it.metric_type == "blood_pressure" }
     val latest = latestMeasurementForComputation(originals) ?: return null
@@ -125,15 +116,6 @@ internal fun homeBloodPressureSignal(
     fun number(n: Double) = if (n == n.toLong().toDouble()) n.toLong().toString() else n.toString()
     val value = "${number(sys)}/${number(dia)}"
     val points = series.sortedBy { measuredMillis(it.measured_at) }.map { it.value }
-    // Urgency first: one reading is enough, with or without a range. A reading older than 48 hours
-    // is history, not a prompt to act on (twin: web signals.ts urgent trigger).
-    val ageMs = nowMs - measuredMillis(latest.measured_at)
-    if ((sys >= 180 || dia >= 120) && ageMs <= HOME_BP_URGENT_MAX_AGE_MS) {
-        return HomeBloodPressureSignal(
-            HOME_BP_URGENT_HEADLINE, "latest $value · ${fmtDate(latest.measured_at)}", value, points,
-            elevated = true, urgent = true,
-        )
-    }
     if (series.size < 3) return null
     val range = personal?.takeIf { it.low != null && it.high != null && it.value2Low != null && it.value2High != null }
         ?: return null
@@ -147,7 +129,7 @@ internal fun homeBloodPressureSignal(
     return HomeBloodPressureSignal(
         headline,
         "${series.size} readings · latest $value" + if(originals.size > series.size) " · ${originals.size-series.size} excluded from calculations" else "", value,
-        points, above || below, false,
+        points, above || below,
     )
 }
 

@@ -849,6 +849,26 @@ import XCTest
         for _ in 0..<40 { await Task.yield() }
         XCTAssertEqual(RecoveryURLProtocol.count("/condition-catalog"), 1)
     }
+    /// A refused read hides what the other reads brought. Twin: Android FamilyHistoryAuthorizationOwner.
+    func testARefusedFamilyHistoryReadShowsNoProtectedSection() async throws {
+        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
+        let owner = Owner(try base(shell))
+        RecoveryURLProtocol.route("/family-history", .init(status: 403, body: #"{"detail":"Forbidden"}"#))
+        await mount(shell, owner) { s in AnyView(FamilyHistoryScreen(repo: shell.fixture.repository, session: s)) }
+        try await shell.assertText("Access to this family history was rejected. Try again before showing protected family records.")
+        XCTAssertFalse(shell.containsText("Shared family history"))
+        XCTAssertFalse(shell.containsText("Your hereditary risk"))
+    }
+    /// A captive portal answers for DossierMD with its own page: one failed read, not a refusal.
+    func testACaptivePortalPageKeepsTheOtherFamilyHistorySections() async throws {
+        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
+        let owner = Owner(try base(shell))
+        RecoveryURLProtocol.route("/family-history", .init(status: 403, contentType: "text/html", body: "<html>Sign in</html>"))
+        await mount(shell, owner) { s in AnyView(FamilyHistoryScreen(repo: shell.fixture.repository, session: s)) }
+        try await shell.assertText("Your hereditary risk")
+        try await shell.assertText("Try again")
+        XCTAssertFalse(shell.containsText("Access to this family history was rejected. Try again before showing protected family records."))
+    }
     func testStandaloneFamilyHistoryRespectsFiveStates() async throws {
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
         let enabled = try base(shell); let owner = Owner(enabled)

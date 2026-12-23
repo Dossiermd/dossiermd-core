@@ -372,7 +372,8 @@ class HomeLoadingTransitionTest {
             "GET $base/events" to 1,
             // Household blood pressure for both people, then the day's steps, water and glucose.
             "GET $base/measurements" to 2 + 3 * people,
-            "GET $base/measurements/summary" to 2 + 2 * people,
+            // Two of these are the urgent check, one per metric for the whole family.
+            "GET $base/measurements/summary" to 4 + 2 * people,
             // Only this person's pinned metrics for Quick log: ranges come from the summary route.
             "GET $base/metric-ranges" to people,
             // The person's regimen, plus the one display read that titles reminders (RegimenDisplayOwner).

@@ -241,7 +241,7 @@ class OfflineResponsivenessTest {
 
         compose.renderScreen { FamilyHistoryScreen(repo, testSession()) }
 
-        compose.awaitText("Some family records could not be loaded")
+        compose.awaitText("We can't tell you about the hereditary conditions in this family yet")
         assertTrue("Known-offline family history started requests: ${api.requests}", api.requests.isEmpty())
     }
 
