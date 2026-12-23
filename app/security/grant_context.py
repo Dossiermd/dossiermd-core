@@ -639,11 +639,14 @@ def with_vault_bundle(bundle: VaultKeyBundle) -> Iterator[None]:
         _grant_ctx.reset(tok)
 
 
-def _open_grant_with_path_fallback(ctx: GrantRequestContext) -> VaultKeyBundle:
+def _open_grant_with_path_fallback(
+    ctx: GrantRequestContext, header: str | None = None
+) -> VaultKeyBundle:
+    header = ctx.grant_header if header is None else header
     keyring = EPOCH_STORE.keyring(now=ctx.received_at)
     try:
         return open_vault_grant(
-            ctx.grant_header,
+            header,
             epoch_keyring=keyring,
             bearer_token=ctx.bearer_token,
             method=ctx.method,
@@ -655,7 +658,7 @@ def _open_grant_with_path_fallback(ctx: GrantRequestContext) -> VaultKeyBundle:
     except VaultGrantError:
         if ctx.raw_path and ctx.raw_path != ctx.path:
             return open_vault_grant(
-                ctx.grant_header,
+                header,
                 epoch_keyring=keyring,
                 bearer_token=ctx.bearer_token,
                 method=ctx.method,
@@ -663,6 +666,25 @@ def _open_grant_with_path_fallback(ctx: GrantRequestContext) -> VaultKeyBundle:
                 received_at=ctx.received_at,
             )
         raise
+
+
+def open_new_keys_grant(value: str, *, family_id: uuid.UUID) -> VaultKeyBundle:
+    """Open a second grant that rides a request body: a family's new keys, sealed exactly like
+    the ``X-Vault-Grant`` header (same bearer, method, path and time). The caller owns the bundle
+    and zeroizes it. It is never put in the request's context, where it would stand for the keys
+    the family uses now."""
+    ctx = _grant_ctx.get()
+    if ctx is None or not ctx.bearer_token:
+        raise vault_locked_exception(family_id=family_id)
+    try:
+        return _open_grant_with_path_fallback(ctx, value)
+    except StaleVaultGrantError as exc:
+        raise vault_grant_stale_exception(exc.reason, family_id=family_id) from exc
+    except VaultGrantError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "vault_grant_invalid", "message": str(exc)},
+        ) from exc
 
 
 def _clone_bundle(b: VaultKeyBundle) -> VaultKeyBundle:

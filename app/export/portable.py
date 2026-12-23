@@ -2892,6 +2892,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     ),
     "audit_logs": "append-only operational log, not user data",
     "export_jobs": "transient async export/import job state + TTL'd artifacts, not user data",
+    "family_key_changes": "the state of one background key change; holds no user data",
     "ai_jobs": "transient durable-queue state for background AI work, not user data",
     "notifications": "derived reminder state; regenerated from events",
     "record_chunks": "RAG index; rebuilt by reindex",
@@ -2948,7 +2949,7 @@ ARCHIVE_EXCLUDED_TABLES.update(extension_archive_excluded(ARCHIVE_EXCLUDED_TABLE
 async def _owner_display_format(
     session: AsyncSession, family_id: uuid.UUID
 ) -> dict[str, str | None] | None:
-    """The family owner's country and zone, for an archive with no exporting user.
+    """The family owner's country, zone and date/time styles, for an archive with no exporting user.
 
     A CLI or operator archive carries no ``viewer_context``, so its viewer would otherwise
     format dates in the reader's browser locale (US dates for a UK account). Tier-0 account
@@ -2958,14 +2959,14 @@ async def _owner_display_format(
 
     row = (
         await session.execute(
-            select(User.country, User.timezone)
+            select(User.country, User.timezone, User.date_style, User.time_style)
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.family_id == family_id, Membership.role == Role.owner)
             .order_by(User.id)
             .limit(1)
         )
     ).first()
-    return None if row is None else {"country": row.country, "timezone": row.timezone}
+    return None if row is None else dict(row._mapping)
 
 
 def _build_manifest(

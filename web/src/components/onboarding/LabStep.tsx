@@ -71,10 +71,10 @@ export function LabStep({ familyId, self, onDone }: FollowUpProps) {
     : null;
   const flag = number === null ? null : autoFlag(number, range?.low ?? null, range?.high ?? null);
   const flagColor = flag && isCritical(flag)
-    ? "text-red-600 dark:text-red-400"
+    ? "text-destructive"
     : flag === "high" || flag === "low" || flag === "abnormal"
-      ? "text-amber-600 dark:text-amber-400"
-      : "text-emerald-600 dark:text-emerald-400";
+      ? "text-ochre"
+      : "text-success";
 
   // This step has no "Keep private" and sends none: the server applies the family's setting.
   const buildBody = (): PanelBody => ({

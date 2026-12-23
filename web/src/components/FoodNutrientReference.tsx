@@ -79,7 +79,7 @@ export function FoodNutrientReference({
           return (
             <div className="space-y-1 text-xs">
               {exceptions.map((e) => (
-                <p key={`${e.day}-${e.key}`} className="font-semibold text-amber-800 dark:text-amber-300">
+                <p key={`${e.day}-${e.key}`} className="font-semibold text-ochre">
                   {formatDate(e.day)} · {NUTRIENT_LABELS[e.key]} {formatNutrientValue(e.amount ?? 0)}{" "}
                   {NUTRIENT_UNITS[e.key]} — {e.message}
                 </p>

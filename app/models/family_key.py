@@ -8,8 +8,17 @@ test-harness compatibility (``custody_mode == "legacy_kms"``).
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, Integer, LargeBinary, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.expression import ColumnElement
@@ -88,6 +97,12 @@ class FamilyKey(UUIDPrimaryKey, Timestamps, Base):
     # read-only. Never serialized.
     kc_std: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     kc_priv: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+
+    # Set when a login that held these keys leaves; cleared when the keys change. Owners are
+    # then offered a key change (app/services/key_change.py).
+    rotation_recommended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
 
 
 class FamilyMemberKey(UUIDPrimaryKey, Timestamps, Base):

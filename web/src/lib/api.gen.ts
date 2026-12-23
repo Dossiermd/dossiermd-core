@@ -5594,6 +5594,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/families/{family_id}/key-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Family Key Change
+         * @description Whether a key change is recommended, and how the latest one is going. Owner only.
+         */
+        get: operations["get_family_key_change_families__family_id__key_change_get"];
+        put?: never;
+        /**
+         * Request Family Key Change
+         * @description Ask for the family's keys to be changed to the ones this device made. Owner only, with
+         *     the current password and second factor, under a full `X-Vault-Grant` for the current keys.
+         *
+         *     The work runs in the background and is all or nothing: poll the GET. Show the new recovery
+         *     phrase only once the attempt is `done`; until then the old one is still the family's.
+         */
+        post: operations["request_family_key_change_families__family_id__key_change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/lab-catalog": {
         parameters: {
             query?: never;
@@ -14757,6 +14785,94 @@ export interface components {
             /** Entries */
             entries: components["schemas"]["FamilyHistoryEntry"][];
         };
+        /** FamilyKeyChangeAttempt */
+        FamilyKeyChangeAttempt: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Error
+             * @description Why it failed: `busy`, `expired`, `owner_changed`, `members_changed`, `keys_changed`, `entries_unreadable` or `failed`. The family keeps its old keys.
+             */
+            error?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "done" | "failed";
+            /**
+             * Status At
+             * Format: date-time
+             */
+            status_at: string;
+        };
+        /**
+         * FamilyKeyChangeIn
+         * @description What the owner's device made: new keys, and a copy of them for each member who holds the
+         *     current ones. Binary values are base64url without padding.
+         */
+        FamilyKeyChangeIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
+            /**
+             * Attempt Id
+             * Format: uuid
+             * @description Made by the device. Sending the same one again returns that attempt.
+             */
+            attempt_id: string;
+            /** Member Copies */
+            member_copies: components["schemas"]["KeyChangeMemberCopy"][];
+            /**
+             * New Keys
+             * @description The full new key bundle for the next key epoch, sealed as an `X-Vault-Grant` value for this same request.
+             */
+            new_keys: string;
+            /** New Pub Vault Private Sig */
+            new_pub_vault_private_sig: string;
+            /** New Pub Vault Sig */
+            new_pub_vault_sig: string;
+            /** Opaque Ceremony Id */
+            opaque_ceremony_id?: string | null;
+            /** Opaque Ke3 */
+            opaque_ke3?: string | null;
+            /** Passkey Assertion */
+            passkey_assertion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Passkey Handle */
+            passkey_handle?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
+            /**
+             * Recovery Hsm Wrapped
+             * @description The new 72-hour recovery copy. Without it the family has none afterwards.
+             */
+            recovery_hsm_wrapped?: string | null;
+            /**
+             * Recovery Wrapped
+             * @description The new keys under the new recovery phrase.
+             */
+            recovery_wrapped: string;
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /** FamilyKeyChangeOut */
+        FamilyKeyChangeOut: {
+            /** @description The latest attempt, by any owner. */
+            attempt?: components["schemas"]["FamilyKeyChangeAttempt"] | null;
+            /**
+             * Recommended
+             * @description Somebody who held the family's keys has left since the keys were made.
+             */
+            recommended: boolean;
+        };
         /** FamilyMemberCreate */
         FamilyMemberCreate: {
             /** Birth Date */
@@ -18145,6 +18261,23 @@ export interface components {
          */
         JournalVisibilityUpdate: {
             journal_visibility: components["schemas"]["JournalVisibility"];
+        };
+        /** KeyChangeMemberCopy */
+        KeyChangeMemberCopy: {
+            /**
+             * Sealed To
+             * @description SHA-256 of the member's public key that the copy is sealed to.
+             */
+            sealed_to: string;
+            /** Signature */
+            signature: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Wrapped Vk */
+            wrapped_vk: string;
         };
         /** LabPanelCreate */
         LabPanelCreate: {
@@ -46444,6 +46577,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_family_key_change_families__family_id__key_change_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyKeyChangeOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    request_family_key_change_families__family_id__key_change_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyKeyChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyKeyChangeOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
                 };
             };
         };
