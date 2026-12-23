@@ -369,7 +369,8 @@ test("UI.md token values match web/src/index.css", async () => {
     return css.slice(start, css.indexOf("\n  }", start));
   };
   const light = block(":root");
-  const dark = block(".dark");
+  // The dark status inks share a block with the always-dark panels.
+  const dark = block(".dark") + block(".dark, .ink-band");
   const rows = [...doc.matchAll(/^\| `(--[\w-]+)` \| `([^`]+)` \| (?:`([^`]+)`|—) \|/gm)];
   const names = rows.map(([, name]) => name);
   for (const name of ["--background", "--foreground", "--primary", "--primary-foreground", "--accent",

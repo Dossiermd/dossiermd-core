@@ -820,9 +820,11 @@ class WidgetDeadlineWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
 
 /**
  * Re-render every placed widget from the CACHED snapshot — no refetch. For settings changes
- * (e.g. toggling lock-screen detail) that alter how existing data is displayed.
+ * (e.g. toggling lock-screen detail) that alter how existing data is displayed. [mayPush] is asked
+ * last, between reading the snapshot and sending it to the watch; an app lock's own push must go out
+ * even from a cancelled job, so only a caller that can be overtaken by a sign-out passes one.
  */
-suspend fun refreshWidgetsNow(context: Context) {
+suspend fun refreshWidgetsNow(context: Context, mayPush: () -> Boolean = { true }) {
     runCatching { scheduleDeadlineRender(context) }
     updateAllWidgets(context)
     // Re-push so a settings change reaches the wrist too — the widgets re-read their settings
@@ -832,7 +834,7 @@ suspend fun refreshWidgetsNow(context: Context) {
     runCatching {
         val repo = (context.applicationContext as com.dossiermd.DossierMDApp).repository
         val snap = WidgetSnapshot.parse(runCatching { repo.tokens.widgetSnapshot() }.getOrNull())
-        pushSnapshot(context, repo, snap)
+        if (mayPush()) pushSnapshot(context, repo, snap)
     }
 }
 

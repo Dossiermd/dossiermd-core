@@ -41,19 +41,15 @@ def production_settings(environment, **overrides):
     )
 
 
-@pytest.mark.parametrize(("legacy", "expected"), [(False, "direct"), (True, "unverified_proxy")])
-def test_development_legacy_never_implies_a_verified_proxy(legacy, expected):
-    settings = Settings(
-        _env_file=None, trust_proxy_headers=legacy, jwt_secret=secrets.token_urlsafe(48)
-    )
-    assert settings.effective_client_ip_mode == expected
+def test_development_reads_the_tcp_peer_when_no_mode_is_set():
+    settings = Settings(_env_file=None, jwt_secret=secrets.token_urlsafe(48))
+    assert settings.effective_client_ip_mode == "direct"
     settings.validate_for_production()
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
-@pytest.mark.parametrize("legacy", [False, True])
-def test_unselected_profile_cannot_boot_and_offers_ready_made_choices(environment, legacy):
-    settings = production_settings(environment, trust_proxy_headers=legacy)
+def test_unselected_profile_cannot_boot_and_offers_ready_made_choices(environment):
+    settings = production_settings(environment)
     with pytest.raises(RuntimeError) as error:
         settings.validate_for_production()
     message = str(error.value)
@@ -68,39 +64,23 @@ def test_unselected_profile_cannot_boot_and_offers_ready_made_choices(environmen
     assert "\n    DM_CLIENT_IP_MODE=direct\n" in message
     assert "\n    DM_CLIENT_IP_MODE=caddy\n    DM_TRUSTED_PROXY_PEERS=service:edge\n" in message
     assert "\n    DM_CLIENT_IP_MODE=unverified_proxy" in message
-    if legacy:
-        assert (
-            "DM_TRUST_PROXY_HEADERS=true requires DM_CLIENT_IP_MODE and DM_TRUSTED_PROXY_PEERS; use unverified_proxy for an unverified relay."
-            in message
-        )
-    else:
-        assert "DM_CLIENT_IP_MODE must be selected explicitly" in message
-
-
-@pytest.mark.parametrize("environment", ["production", "staging"])
-def test_legacy_true_with_explicit_direct_cannot_silence_upgrade_warning(environment):
-    settings = production_settings(environment, client_ip_mode="direct", trust_proxy_headers=True)
-    with pytest.raises(RuntimeError, match="DM_TRUST_PROXY_HEADERS=true"):
-        settings.validate_for_production()
+    assert "DM_CLIENT_IP_MODE must be selected explicitly" in message
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
 @pytest.mark.parametrize(
-    ("mode", "peers", "legacy"),
+    ("mode", "peers"),
     [
-        ("direct", [], False),
-        ("unverified_proxy", [], False),
-        ("unverified_proxy", [], True),
-        ("caddy", ["service:edge"], True),
-        ("app_platform", ["172.18.0.9/32"], True),
-        ("caddy", ["172.18.0.9"], False),
-        ("app_platform", ["service:edge.internal"], False),
+        ("direct", []),
+        ("unverified_proxy", []),
+        ("caddy", ["service:edge"]),
+        ("app_platform", ["172.18.0.9/32"]),
+        ("caddy", ["172.18.0.9"]),
+        ("app_platform", ["service:edge.internal"]),
     ],
 )
-def test_explicit_profiles_boot_with_safe_legacy_migration(environment, mode, peers, legacy):
-    settings = production_settings(
-        environment, client_ip_mode=mode, trusted_proxy_peers=peers, trust_proxy_headers=legacy
-    )
+def test_explicit_profiles_boot(environment, mode, peers):
+    settings = production_settings(environment, client_ip_mode=mode, trusted_proxy_peers=peers)
     settings.validate_for_production()
     assert settings.effective_client_ip_mode == mode
 
@@ -121,14 +101,6 @@ def test_mode_peer_contradictions_are_always_invalid(environment, mode, peers):
         Settings(
             _env_file=None, environment=environment, client_ip_mode=mode, trusted_proxy_peers=peers
         )
-
-
-@pytest.mark.parametrize("environment", ["development", "staging", "production"])
-def test_tailnet_is_reserved_but_never_verified(environment):
-    with pytest.raises(
-        ValueError, match="Verified tailnet ingress is deferred; select unverified_proxy."
-    ):
-        Settings(_env_file=None, environment=environment, client_ip_mode="tailnet")
 
 
 @pytest.mark.parametrize(

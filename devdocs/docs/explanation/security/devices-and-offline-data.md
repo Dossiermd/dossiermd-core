@@ -145,7 +145,12 @@ PIN is trial decryption: there is no stored hash to compare against. An optional
 duress PIN, opens an empty, signed-out decoy and wipes the vault and queue. Two sealed
 blobs always exist on disk, the real one and a duress one; without a duress PIN the second is sealed
 under a random, unrecoverable PIN, so the files look the same whether or not duress is set up. The
-real token is never touched by the duress path, so the real PIN still recovers the account later.
+real token is never touched by the duress path, so the real PIN still recovers the account later. What
+else the account keeps on the phone, such as a LibreView connection, waits for it too. If someone signs in
+from the decoy instead, the new session replaces the real token and deletes all of it first, so one
+login never inherits another's
+([`TokenStore.kt`](gh:android/app/src/main/java/com/dossiermd/data/TokenStore.kt),
+[`TokenStore.swift`](gh:ios/DossierMD/Data/TokenStore.swift)).
 
 A PIN lock has no server-side attempt counter, so the phone limits guessing itself. After five
 wrong PINs in a row, each further try waits 30 seconds, doubling up to an hour

@@ -190,7 +190,9 @@ both called from `ci.yml`, on macOS runners.
     ([ios_test_report.py](gh:scripts/ios_test_report.py)) gives the test counts, names any failure
     that is not in [known-test-failures.txt](gh:ios/known-test-failures.txt) apart from the known
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
-    the job, and so does a listed test that passes.
+    the job, and so does a listed test that passes. After a crash or a timeout Xcode can drop test
+    classes it had queued, so the job compares the results with the tests in the bundle and runs
+    those once more. A test that still has no result is named and fails the job.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
     **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
