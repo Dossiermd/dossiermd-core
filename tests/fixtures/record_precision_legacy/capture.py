@@ -22,7 +22,7 @@ import uuid
 import pytest
 
 from app import db
-from app.backup.archive import create_backup, create_backup_archive
+from app.backup.archive import create_backup_archive
 from app.export.exporter import export_family
 from app.export.portable import build_portable_archive
 from app.models.record import MedicalRecord
@@ -139,9 +139,7 @@ async def test_capture_legacy_record_artifacts(client):
     principal = Principal.worker("legacy-capture")
     payloads: dict[str, bytes] = {}
     async with db.SessionLocal() as session:
-        v1 = await create_backup(session, family_id, principal)
         await session.commit()
-        payloads["backup-v1.json"] = json.dumps(v1, indent=1, sort_keys=True).encode()
         spool, _ = await create_backup_archive(session, family_id, principal)
         await session.commit()
         payloads["backup-v2.zip"] = spool.read()

@@ -36,6 +36,8 @@ func notificationActionRoute(_ n: NotificationOut) -> String? {
         return "support/\(ticketId)"
     }
     if n.kind == "security" { return "security" }
+    // The other family's new safety code is confirmed in Connections.
+    if n.kind == "emergency_key_change" { return "connections" }
     // Account security notices (session reuse, two-factor changes) → Settings → Security.
     if securityNoticeCopy(n.kind) != nil { return "security" }
     if n.kind == "security_api_token" { return "api-keys" }

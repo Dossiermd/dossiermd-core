@@ -228,6 +228,8 @@ struct SecurityScreen: View {
                 .buttonStyle(.bordered)
             }
             ZeroKnowledgeCustodyCard(repo: repo, familyId: session.activeFamilyId, userEmail: session.me.email, canManage: canReissue, me: session.me)
+            FamilyKeyChangeCard(repo: repo, session: session)
+                .id(session.activeFamilyId)
         }
         .toast(message: $holdToast)
         .sheet(isPresented: $changePwOpen) {
@@ -714,6 +716,29 @@ func reissueFailureMessage(_ error: Error) -> String? {
     return "Couldn't reissue — check your password."
 }
 
+/// A new recovery phrase, shown once.
+struct NewRecoveryPhrase: View {
+    let phrase: String
+
+    var body: some View {
+        Text(
+            "Write this down and store it somewhere safe. For your security it won't " +
+            "be shown again."
+        )
+        .font(.subheadline)
+        .fontWeight(.semibold)
+        Text(phrase)
+            .font(.headline)
+            .fontWeight(.medium)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandMuted))
+        MutedText(
+            "Anyone with this phrase can restore your data — treat it like a password."
+        )
+    }
+}
+
 /**
  * Reissue the unit's recovery phrase: re-auth with the current login password, then show the
  * fresh 24-word phrase ONCE (it can't be shown again) — same framing as registration. Twin of
@@ -745,21 +770,7 @@ private struct ReissueRecoveryDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
                         if let p = phrase {
-                            Text(
-                                "Write this down and store it somewhere safe. For your security it won't " +
-                                "be shown again."
-                            )
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            Text(p)
-                                .font(.headline)
-                                .fontWeight(.medium)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandMuted))
-                            MutedText(
-                                "Anyone with this phrase can restore your data — treat it like a password."
-                            )
+                            NewRecoveryPhrase(phrase: p)
                         } else {
                             MutedText(
                                 "This replaces your recovery phrase. The current one stops working " +

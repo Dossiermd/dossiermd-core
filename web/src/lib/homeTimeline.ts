@@ -2,7 +2,7 @@ import { calendarEventPath } from "@/lib/calendarRoutes";
 import { regimenItemPath } from "@/lib/linkedItem";
 import { eventTypeLabel } from "@/lib/schedule";
 import {
-  APPOINTMENT_TYPES,
+  isAppointment,
   diffSignals,
   inputAsOf,
   shiftDate,
@@ -227,7 +227,7 @@ export function buildTimeline(
   }
 
   for (const e of input.events ?? []) {
-    if (e.status !== "scheduled" || !APPOINTMENT_TYPES.includes(e.event_type)) continue;
+    if (e.status !== "scheduled" || !isAppointment(e)) continue;
     if (e.scheduled_for < today || e.scheduled_for > to) continue;
     markers.push({
       id: `event:${e.id}`,

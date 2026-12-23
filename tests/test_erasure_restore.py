@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import io
 import uuid
-import zipfile
 
 import pytest
 from sqlalchemy import delete, func, select
 
 from app import db
-from app.backup.archive import create_backup, restore_backup, restore_backup_zip
+from app.backup.archive import restore_backup_archive
 from app.config import get_settings
 from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.family import Family, FamilyMember
@@ -39,11 +37,8 @@ async def test_restore_of_erased_family_is_refused_and_writes_nothing(client, le
         path.unlink()
     assert await read_mirror() == []
     async with recovery_scope(), db.SessionLocal() as session:
-        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            with pytest.raises(
-                ErasedFamilyError, match="erased families cannot be restored"
-            ) as exc:
-                await restore_backup_zip(session, zf, code, Principal.worker("restore"))
+        with pytest.raises(ErasedFamilyError, match="erased families cannot be restored") as exc:
+            await restore_backup_archive(session, zip_bytes, code, Principal.worker("restore"))
         assert exc.value.family_id == uuid.UUID(unit_id)
         assert not session.new
         for model in (Family, FamilyKey, FamilyMember, MedicalRecord):
@@ -68,9 +63,8 @@ async def test_restore_refused_by_mirror_only_entry(client):
         await session.execute(delete(ErasureRequest))
         await session.commit()
     async with recovery_scope(), db.SessionLocal() as session:
-        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            with pytest.raises(ErasedFamilyError, match="erased families cannot be restored"):
-                await restore_backup_zip(session, zf, code, Principal.worker("restore"))
+        with pytest.raises(ErasedFamilyError, match="erased families cannot be restored"):
+            await restore_backup_archive(session, zip_bytes, code, Principal.worker("restore"))
         assert not session.new
         assert await session.get(Family, uuid.UUID(unit_id)) is None
 
@@ -98,10 +92,9 @@ async def test_restore_of_never_erased_family_still_works(client):
 
     async with recovery_scope():
         async with db.SessionLocal() as session:
-            with zipfile.ZipFile(io.BytesIO(backup.content)) as zf:
-                restored_id = await restore_backup_zip(
-                    session, zf, code, Principal.worker("restore")
-                )
+            restored_id = await restore_backup_archive(
+                session, backup.content, code, Principal.worker("restore")
+            )
             await session.commit()
             assert restored_id == family_id
         # The fence holds until the real replay verifies this generation.
@@ -123,36 +116,6 @@ async def test_restore_of_never_erased_family_still_works(client):
                 )
                 == "Restorable"
             )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mirror_only", [False, True])
-async def test_legacy_restore_of_erased_family_is_refused(client, mirror_only):
-    reg = await _register(client, "legacy-refused@example.com")
-    token, code = reg["access_token"], reg["recovery_code"]
-    unit_id = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
-    alice = await _add_member(client, token, unit_id, "Alice")
-    await _add_record(client, token, unit_id, alice["id"], "Restorable")
-    family_id = uuid.UUID(unit_id)
-    async with db.SessionLocal() as session:
-        archive = await create_backup(session, family_id, Principal.worker("backup"))
-        await session.commit()
-    erase = await client.post(
-        f"/families/{unit_id}/erase",
-        json={"password": "correct horse battery staple", "confirm": "DELETE"},
-        headers=_auth(token),
-    )
-    assert erase.status_code == 202, erase.text
-    assert any(e["target_family_id"] == unit_id for e in await read_mirror())
-    async with recovery_scope(), db.SessionLocal() as session:
-        if mirror_only:
-            await session.execute(delete(ErasureSideEffect))
-            await session.execute(delete(ErasureRequest))
-            await session.commit()
-        with pytest.raises(ErasedFamilyError, match="erased families cannot be restored"):
-            await restore_backup(session, archive, code, Principal.worker("restore"))
-        assert not session.new
-        assert await session.get(Family, family_id) is None
 
 
 @pytest.mark.asyncio

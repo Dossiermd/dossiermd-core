@@ -659,14 +659,14 @@ async def test_exported_csv_parse_stage_commit_keeps_entered_pairs_and_rejection
     from app.models.measurement import Measurement
     from app.services.health_import import parse_csv
     from app.services.measurement import decrypt_measurement
-    from tests.test_portable import schema3_measurement_entries, zip_entries
+    from tests.test_portable import measurement_archive_entries, zip_entries
 
     token, source, _ = await _ctx(client, "csv-stage-source@example.com")
     response = await client.post(
         f"/families/{source}/archive/import",
         headers=_auth(token),
         files={
-            "file": ("legacy.zip", zip_entries(schema3_measurement_entries()), "application/zip")
+            "file": ("archive.zip", zip_entries(measurement_archive_entries()), "application/zip")
         },
     )
     assert response.status_code == 200, response.text

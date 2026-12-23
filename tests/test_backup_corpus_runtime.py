@@ -1,10 +1,9 @@
-"""Frozen pre-package and configured-largest CLI/copy-of-record release gates."""
+"""Configured-largest CLI/copy-of-record release gate."""
 
 import base64
 import hashlib
 import json
 import os
-import re
 import sys
 import uuid
 import zipfile
@@ -23,71 +22,54 @@ from tests.restore_runtime_observer import SPOOL_METADATA_SLACK_BYTES
 pytestmark = [pytest.mark.pg, pytest.mark.security_foundation]
 
 
-def frozen_corpus(version, *, required=False):
-    largest = version == "largest"
-    variable = "DM_TEST_LARGEST_BACKUP_CORPUS" if largest else "DM_TEST_FROZEN_BACKUP_CORPUS"
-    configured = os.environ.get(variable)
-    root = Path(configured) if configured else Path(__file__).parent / "fixtures/backup_corpus"
-    artifact = root / ("backup.zip" if largest else "v1.json" if version == "v1" else "v2.zip")
-    if (
-        (largest and not configured)
-        or not (root / "expected.json").is_file()
-        or not artifact.is_file()
-    ):
+def largest_corpus():
+    from app.backup.limits import BackupLimits
+
+    configured = os.environ.get("DM_TEST_LARGEST_BACKUP_CORPUS")
+    root = Path(configured or os.devnull)
+    artifact = root / "backup.zip"
+    if not (root / "expected.json").is_file() or not artifact.is_file():
         reason = (
-            f"{version} recovery corpus input is absent; run scripts/generate_backup_corpus.py "
-            f"and provision {variable} (see tests/fixtures/backup_corpus/README.md)"
+            "largest recovery corpus input is absent; run scripts/generate_backup_corpus.py and "
+            "provision DM_TEST_LARGEST_BACKUP_CORPUS (see tests/fixtures/backup_corpus/README.md)"
         )
-        flag = (
-            "DM_TEST_REQUIRE_LARGEST_BACKUP_CORPUS"
-            if largest
-            else "DM_TEST_REQUIRE_FROZEN_BACKUP_CORPUS"
-        )
-        if required or os.environ.get("DM_TEST_REQUIRE_BACKUP_CORPUS") or os.environ.get(flag):
+        if os.environ.get("DM_TEST_REQUIRE_BACKUP_CORPUS"):
             pytest.fail(reason)
         pytest.skip(reason)
     # Present but malformed metadata or digest mismatches are always failures.
     expected = json.loads((root / "expected.json").read_text())
-    if version == "largest":
-        from app.backup.limits import BackupLimits
-
-        detail = expected
-        limits = BackupLimits()
-        ceiling = {
-            name: getattr(limits, name)
-            for name in (
-                "max_members",
-                "max_manifest_bytes",
-                "max_member_bytes",
-                "max_decoded_bytes",
-            )
-        }
-        assert expected["configured_support_ceiling"] == ceiling, (
-            "require the production-profile corpus"
+    limits = BackupLimits()
+    ceiling = {
+        name: getattr(limits, name)
+        for name in (
+            "max_members",
+            "max_manifest_bytes",
+            "max_member_bytes",
+            "max_decoded_bytes",
         )
-        assert expected["actual_inventory"]["decoded_bytes"] == limits.max_decoded_bytes
-        assert expected["actual_inventory"]["largest_member_bytes"] == limits.max_member_bytes
-    else:
-        assert re.fullmatch(r"[0-9a-f]{40}", expected["source_revision"])
-        detail = expected["artifacts"][version]
+    }
+    assert expected["configured_support_ceiling"] == ceiling, (
+        "require the production-profile corpus"
+    )
+    assert expected["actual_inventory"]["decoded_bytes"] == limits.max_decoded_bytes
+    assert expected["actual_inventory"]["largest_member_bytes"] == limits.max_member_bytes
     digest = hashlib.sha256()
     with artifact.open("rb") as source:
         while raw := source.read(65536):
             digest.update(raw)
-    assert digest.hexdigest() == detail["sha256"]
-    return artifact, expected, detail
+    assert digest.hexdigest() == expected["sha256"]
+    return artifact, expected
 
 
-@pytest.mark.parametrize("version", ["v1", "v2", "largest"])
 @pytest.mark.parametrize("cli", [False, True])
-async def test_frozen_backup_restores_under_new_key_then_exports(
-    version, cli, monkeypatch, tmp_path, recovery_corpus, pg_race
+async def test_largest_backup_restores_under_new_key_then_exports(
+    cli, monkeypatch, tmp_path, recovery_corpus, pg_race
 ):
     import asyncio
 
     from app.security import boundary
 
-    artifact, expected, detail = recovery_corpus
+    artifact, expected = recovery_corpus
     destination_key = hashlib.sha256(
         b"dossiermd/backup-corpus/synthetic/destination-master/v1"
     ).digest()
@@ -138,9 +120,7 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
             from tests.restore_runtime_cases import AdversarialRestoreCase
             from tests.restore_runtime_observer import measure_adversarial_restore
 
-            case = AdversarialRestoreCase(
-                f"corpus-{version}", lambda: artifact.open("rb"), "success"
-            )
+            case = AdversarialRestoreCase("corpus-largest", lambda: artifact.open("rb"), "success")
             proof = await measure_adversarial_restore(case, entrypoint="cli")
             assert proof["exit_code"] == 0
             assert proof["parent_peak_rss_bytes"] <= 2147483648
@@ -170,18 +150,7 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
                     assert restored == family_id
         async with factory() as session:
             for model, _, _ in BACKUP_TABLES:
-                if version == "v1" and model.__tablename__ == "record_document_links":
-                    links = await session.execute(
-                        _table_select(model, family_id).with_only_columns(
-                            model.record_id, model.document_id
-                        )
-                    )
-                    assert (
-                        sorted([str(record), str(document)] for record, document in links)
-                        == detail["link_endpoints"]
-                    )
-                    continue  # v1 never serialized the link's primary key.
-                want = detail["row_ids"].get(model.__tablename__, [])
+                want = expected["row_ids"].get(model.__tablename__, [])
                 rows = set(
                     await session.scalars(
                         _table_select(model, family_id).with_only_columns(model.id)
@@ -200,7 +169,7 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
                 "export", "--family", str(family_id), "--format", fmt, "--out", str(output)
             )
             decoded = json.dumps(json.loads(output.read_text()), ensure_ascii=False)
-            assert all(value in decoded for value in detail["medical_plaintexts"])
+            assert all(value in decoded for value in expected["medical_plaintexts"])
         output = tmp_path / "portable.zip"
         await command("archive", "--family", str(family_id), "--out", str(output))
         with zipfile.ZipFile(output) as archive:
@@ -211,7 +180,7 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
                 if name.startswith("viewer/data/records-")
             ).decode()
             assert all(
-                value in records and value in shards for value in detail["medical_plaintexts"]
+                value in records and value in shards for value in expected["medical_plaintexts"]
             )
             original_found = False
             for name in archive.namelist():
@@ -221,7 +190,7 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
                 with archive.open(name) as document:
                     while raw := document.read(65536):
                         digest.update(raw)
-                if digest.hexdigest() == detail["original_document_sha256"]:
+                if digest.hexdigest() == expected["original_document_sha256"]:
                     original_found = True
                     break
             assert original_found, "recovery must retain the original private document"
@@ -235,23 +204,13 @@ async def test_frozen_backup_restores_under_new_key_then_exports(
 
 
 @pytest.fixture
-def recovery_corpus(version, request):
+def recovery_corpus(request):
     from tests.restore_prerequisites import require_runtime, unavailable_prerequisite
 
     # Resolve inputs before requesting a live DB; absent input has a useful diagnosis.
     try:
-        corpus = frozen_corpus(version)
+        corpus = largest_corpus()
     except pytest.skip.Exception as exc:
         unavailable_prerequisite(request, str(exc), required=False)
-    require_runtime(
-        request,
-        required=bool(
-            os.environ.get("DM_TEST_REQUIRE_BACKUP_CORPUS")
-            or os.environ.get(
-                "DM_TEST_REQUIRE_LARGEST_BACKUP_CORPUS"
-                if version == "largest"
-                else "DM_TEST_REQUIRE_FROZEN_BACKUP_CORPUS"
-            )
-        ),
-    )
+    require_runtime(request, required=bool(os.environ.get("DM_TEST_REQUIRE_BACKUP_CORPUS")))
     return corpus

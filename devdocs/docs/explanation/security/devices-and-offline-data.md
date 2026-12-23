@@ -56,11 +56,18 @@ them. How the app keeps them depends on the app lock
   use them while the phone is locked. Anyone who can run code as the app can use them too.
 - **App lock on.** That device key is deleted, the keys are sealed under the app lock's own key,
   and they are dropped from memory when the app locks. Background work that needs them waits until
-  the app is unlocked.
+  the app is unlocked. One exception: while an owner [changes the family's
+  keys](encryption-model.md#changing-the-keys), the new keys and recovery phrase stay in memory
+  until the owner has saved the phrase, because no other copy of the phrase exists.
 
 The keys are deleted when the session ends. Removing a person from the family stops the server
-answering their requests, but it does not take back keys their phone already held, and the family
-cannot yet be given new keys.
+answering their requests, but it does not take back keys their phone already held. An owner can
+then [change the family's keys](encryption-model.md#changing-the-keys), so that the old ones do not
+open later data.
+
+After such a change, the phone apps ask every other member for their password once, because the
+phone keeps nothing that opens the new copy. The person stays signed in, so entries that are still
+waiting to be sent are not lost.
 
 The web app keeps the keys in the memory of a shared worker. To survive a page reload it splits
 the key that protects them in two: one share in session storage, the other a non-extractable key
@@ -195,7 +202,7 @@ when the server refuses a refresh with `revoked`, `device_revoked`, `invalid` or
 code
 ([`SessionEnd.kt`](gh:android/app/src/main/java/com/dossiermd/data/SessionEnd.kt),
 [`SessionEnd.swift`](gh:ios/DossierMD/Data/SessionEnd.swift),
-[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1193)).
+[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1406)).
 A wipe also deletes the device's vault key. Switching to another family of
 the same person keeps both: each family's files stay bound to that family by their associated
 data, and the queue belongs to the person.
@@ -204,7 +211,7 @@ One refusal keeps them: `refresh_expired`, which means the session was otherwise
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
 ([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L487),
-[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1252)). If the same person signs in again, the data becomes active and
+[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1465)). If the same person signs in again, the data becomes active and
 the queue replays. If someone else signs in, it is wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
@@ -218,7 +225,7 @@ After every successful live read of `/me`, the app also checks that the vault's 
 one of the person's memberships. If it is not, because the person left or the family was erased
 on another device, the whole vault (the unsent queue included) and the app's temporary exports
 are wiped
-([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1209)). A failed or offline read
+([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1422)). A failed or offline read
 cannot prove removal and never triggers this. A phone that stays offline therefore keeps its copy
 until it next reaches the server; files the person copied elsewhere are out of the app's reach.
 

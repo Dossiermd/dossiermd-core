@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import json
 import uuid
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import db
 from app.audit.log import audit_subject_key, record_audit
 from app.config import get_settings
 from app.models.audit import ActorType, AuditAction, AuditLog
+from app.models.secops import SecopsAlert, SecopsEvent, SecopsMute
 from app.models.user import User
 from app.observability.metrics import METRICS
-from app.services import security_detection as detection
+from app.services.email import MailResult
+from app.services.secops import audit_rules as detection
+from app.services.secops import jobs, notify
 from tests.account_takeover_support import _register, account
 from tests.test_auth_step_up import MemoryRedis
 
@@ -24,43 +29,32 @@ EMAIL = "watched@example.com"
 WEBHOOK = "https://hooks.example.com/services/T/B/secret-path"
 
 
-class FakeResponse:
-    status_code = 200
+class Hook:
+    """What the shared signed delivery was given; its transport is tested in test_secops_notify."""
 
-    def raise_for_status(self) -> None:
-        return None
+    def __init__(self) -> None:
+        self.payloads: list[dict] = []
+        self.delivers = True
 
+    async def post(self, payload) -> bool:
+        self.payloads.append(payload)
+        return self.delivers
 
-class FakeHttp:
-    """Stands in for the pinned httpx client and records what it was built with."""
-
-    built: list[dict] = []
-    posts: list[dict] = []
-    fail = False
-
-    def __init__(self, url, addresses, **kwargs) -> None:
-        FakeHttp.built.append({"url": url, "addresses": addresses, **kwargs})
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc) -> None:
-        return None
-
-    async def post(self, url, *, json):
-        if FakeHttp.fail:
-            raise ConnectionError("hook down")
-        FakeHttp.posts.append({"url": url, "json": json})
-        return FakeResponse()
+    @property
+    def alerts(self) -> list[dict]:
+        return [
+            {"rule": alert["rule"], "count": alert["count"]}
+            for payload in self.payloads
+            for alert in payload["alerts"]
+        ]
 
 
 @pytest.fixture
-def webhook(monkeypatch):
-    FakeHttp.built, FakeHttp.posts, FakeHttp.fail = [], [], False
-    monkeypatch.setattr(detection, "pinned_client", FakeHttp)
-    monkeypatch.setattr(detection, "validate_public_url", lambda url: ("203.0.113.5",))
-    monkeypatch.setattr(get_settings(), "security_alert_webhook_url", SecretStr(WEBHOOK))
-    return FakeHttp
+def webhook(monkeypatch) -> Hook:
+    hook = Hook()
+    monkeypatch.setattr(notify, "post_webhook", hook.post)
+    monkeypatch.setattr(get_settings(), "secops_webhook_url", SecretStr(WEBHOOK))
+    return hook
 
 
 async def _rows(
@@ -88,7 +82,7 @@ async def _rows(
 
 
 async def _run(redis=None) -> int:
-    return await detection.run_security_detection(db.SessionLocal, redis, now=NOW)
+    return await detection.run_audit_rules(db.SessionLocal, redis, now=NOW)
 
 
 async def _alerts() -> list[AuditLog]:
@@ -114,7 +108,7 @@ async def test_account_failures_fires_at_ten_for_one_user(client, webhook, mail)
     await _rows(1, actor=user_id, subjects=False)
     assert await _run() == 1
     assert [row.reason for row in await _alerts()] == ["rule=account_failures"]
-    assert "rule=account_failures" in webhook.posts[0]["json"]["text"]
+    assert webhook.alerts == [{"rule": "account_failures", "count": 10}]
     await mail.flush()
     alerts = [m for m in mail.to(EMAIL) if "sign-in attempts" in m["subject"].lower()]
     assert len(alerts) == 1
@@ -149,10 +143,7 @@ async def test_ip_stuffing_needs_twenty_distinct_subjects_from_one_address(clien
         row.created_at = NOW - datetime.timedelta(minutes=1)
         await session.commit()
     assert await _run() == 1
-    text = webhook.posts[0]["json"]["text"]
-    assert "rule=ip_stuffing" in text
-    assert "203.0.113.0/24" in text
-    assert "203.0.113.77" not in text
+    assert webhook.alerts == [{"rule": "ip_stuffing", "count": 20}]
 
 
 async def _spread(ips: list[str]) -> None:
@@ -175,10 +166,7 @@ async def test_ip_stuffing_counts_an_ipv6_64_as_one_network(client, webhook):
     # The limiter budgets a /64 as one client, so rotating inside it must not evade the rule.
     await _spread([f"2001:db8:1234:5678::{index + 1:x}" for index in range(20)])
     assert await _run() == 1
-    text = webhook.posts[0]["json"]["text"]
-    assert "rule=ip_stuffing" in text and "count=20" in text
-    assert "2001:db8:1234::/48" in text
-    assert "5678" not in text
+    assert webhook.alerts == [{"rule": "ip_stuffing", "count": 20}]
 
 
 async def test_ip_stuffing_keeps_separate_networks_apart(client, webhook):
@@ -194,18 +182,6 @@ async def test_ip_stuffing_reads_a_bounded_number_of_rows(client, webhook, monke
     monkeypatch.setattr(detection, "STUFFING_ROW_CAP", 10)
     await _rows(20, ip="203.0.113.77")
     assert await _run() == 0
-
-
-@pytest.mark.parametrize(
-    "ip,masked",
-    [
-        ("203.0.113.77", "203.0.113.0/24"),
-        ("2001:db8:1234:5678::1", "2001:db8:1234::/48"),
-        ("not an address", "unknown"),
-    ],
-)
-def test_addresses_are_masked_in_alert_text(ip, masked):
-    assert detection.masked_ip(ip) == masked
 
 
 async def test_service_failures_fires_at_the_floor_and_not_below(client, webhook):
@@ -239,7 +215,7 @@ async def test_a_hold_refusal_alerts_the_operator_and_the_user(client, webhook, 
     await _rows(1, AuditAction.security_hold_refused, actor=await _user_id(), subjects=False)
     assert await _run() == 1
     assert [row.reason for row in await _alerts()] == ["rule=sensitive_on_new_device"]
-    assert "rule=sensitive_on_new_device" in webhook.posts[0]["json"]["text"]
+    assert webhook.alerts == [{"rule": "sensitive_on_new_device", "count": 1}]
     await mail.flush()
     assert any("new device" in m["text"] for m in mail.to(EMAIL))
 
@@ -255,7 +231,7 @@ async def test_cool_down_suppresses_a_repeat_for_an_hour(client, webhook, mail):
     await _rows(10, actor=await _user_id(), subjects=False)
     assert await _run(redis) == 1
     assert await _run(redis) == 0
-    assert len(webhook.posts) == 1
+    assert len(webhook.payloads) == 1
     assert len(await _alerts()) == 1
     assert list(redis.expirations.values()).count(3600) == 1
 
@@ -270,7 +246,7 @@ async def test_the_owner_hears_about_failures_at_most_once_a_day(client, webhook
         await redis.delete(key)  # the hour has passed
     assert await _run(redis) == 1
     assert len(await _alerts()) == 2
-    assert len(webhook.posts) == 2
+    assert len(webhook.payloads) == 2
     await mail.flush()
     alerts = [m for m in mail.to(EMAIL) if "sign-in attempts" in m["subject"].lower()]
     assert len(alerts) == 1
@@ -295,7 +271,7 @@ async def test_no_redis_suppresses_nothing(client, webhook):
     await _rows(50, subjects=False)
     assert await _run() == 1
     assert await _run() == 1
-    assert len(webhook.posts) == 2
+    assert len(webhook.payloads) == 2
 
 
 async def test_a_redis_outage_suppresses_nothing(client, webhook):
@@ -308,12 +284,12 @@ async def test_a_redis_outage_suppresses_nothing(client, webhook):
 
     await _rows(50, subjects=False)
     assert await _run(Down()) == 1
-    assert len(webhook.posts) == 1
+    assert len(webhook.payloads) == 1
 
 
 async def test_a_webhook_failure_is_counted_and_the_job_carries_on(client, webhook, mail):
     await _register(client, EMAIL, "watch-dev-005")
-    webhook.fail = True
+    webhook.delivers = False
     before = METRICS.counters.get("security_alert_failed", 0)
     await _rows(10, actor=await _user_id(), subjects=False)
     await _rows(1, AuditAction.password_reset_requested, subjects=False)
@@ -334,33 +310,8 @@ async def test_one_broken_rule_leaves_the_others_running(client, webhook, monkey
     assert [row.reason for row in await _alerts()] == ["rule=service_failures"]
 
 
-async def test_the_webhook_is_validated_with_redirects_off_and_a_short_timeout(
-    client, webhook, monkeypatch
-):
-    seen = []
-    monkeypatch.setattr(detection, "validate_public_url", seen.append)
-    await _rows(50, subjects=False)
-    assert await _run() == 1
-    assert seen == [WEBHOOK]
-    # pinned_client connects only to the checked address and keeps redirects off.
-    assert webhook.built[0]["url"] == WEBHOOK
-    assert webhook.built[0]["timeout"] <= 5
-
-
-async def test_a_private_webhook_address_is_refused_and_counted(client, webhook, monkeypatch):
-    def refuse(url):
-        raise ValueError("non-public")
-
-    monkeypatch.setattr(detection, "validate_public_url", refuse)
-    before = METRICS.counters.get("security_alert_failed", 0)
-    await _rows(50, subjects=False)
-    assert await _run() == 1
-    assert webhook.posts == []
-    assert METRICS.counters.get("security_alert_failed", 0) == before + 1
-
-
 async def test_the_operator_mailbox_gets_the_same_text(client, mail, monkeypatch):
-    monkeypatch.setattr(get_settings(), "security_alert_email", "ops@example.org")
+    monkeypatch.setattr(get_settings(), "secops_alert_emails", ["ops@example.org"])
     await _rows(50, subjects=False)
     assert await _run() == 1
     await mail.flush()
@@ -373,21 +324,93 @@ async def test_with_no_channel_an_alert_is_still_an_audit_row(client):
     assert len(await _alerts()) == 1
 
 
-async def test_alert_text_carries_no_address_name_or_full_ip(client, webhook, mail, monkeypatch):
-    monkeypatch.setattr(get_settings(), "security_alert_email", "ops@example.org")
+async def test_the_webhook_message_has_the_shape_of_the_consoles_own_alerts(client, webhook):
+    # One receiver reads both, so every field of notify._payload is here too.
+    await _rows(50, subjects=False)
+    assert await _run() == 1
+    [payload] = webhook.payloads
+    assert set(notify._payload([])) <= set(payload)
+    assert (payload["count"], payload["high"], payload["critical"], payload["more"]) == (1, 1, 0, 0)
+    assert payload["alerts"][0]["severity"] == "high" and payload["alerts"][0]["title"]
+    assert set(detection._TITLES) == set(detection._RULES)
+
+
+async def test_an_interrupted_run_has_already_sent_the_earlier_rules(client, webhook, monkeypatch):
+    # The cool-down is spent, so nothing would send them again for an hour.
+    async def interrupted(*_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setitem(detection._RULES, "reset_spike", interrupted)
+    await _rows(50, subjects=False)
+    with pytest.raises(asyncio.CancelledError):
+        await _run()
+    await asyncio.sleep(0)
+    assert webhook.alerts == [{"rule": "service_failures", "count": 50}]
+
+
+async def test_the_operator_hears_even_when_the_owners_mail_cannot_be_made(
+    client, webhook, monkeypatch
+):
+    def broken(*_):
+        raise RuntimeError("no mail")
+
+    monkeypatch.setattr(detection, "spawn_credential_alert", broken)
+    await _register(client, EMAIL, "watch-dev-010")
+    before = METRICS.counters.get("security_alert_failed", 0)
+    await _rows(10, actor=await _user_id(), subjects=False)
+    assert await _run() == 1
+    assert webhook.alerts == [{"rule": "account_failures", "count": 10}]
+    assert METRICS.counters.get("security_alert_failed", 0) == before + 1
+
+
+async def test_a_mail_that_did_not_go_out_is_counted(client, monkeypatch):
+    intents = []
+
+    async def refused(intent, **_):
+        intents.append(intent)
+        return MailResult("suppressed")
+
+    monkeypatch.setattr(detection, "send_email", refused)
+    before = METRICS.counters.get("security_alert_failed", 0)
+    await detection._mail_operator("ops@example.org", "text")
+    assert METRICS.counters.get("security_alert_failed", 0) == before + 1
+    # Neither the small pool of mail to account owners, nor the one the digests need.
+    assert intents[0].purpose == "takeover_alert"
+
+
+async def test_a_dead_webhook_does_not_hold_back_the_next_rules(client, webhook, monkeypatch):
+    released = asyncio.Event()
+
+    async def hangs(_):
+        await released.wait()
+        return False
+
+    async def last(*_):
+        released.set()
+        return []
+
+    monkeypatch.setattr(notify, "post_webhook", hangs)
+    monkeypatch.setitem(detection._RULES, "sensitive_on_new_device", last)
+    await _rows(50, subjects=False)
+    assert await asyncio.wait_for(_run(), timeout=20) == 1
+
+
+async def test_messages_carry_no_account_address_or_network(client, webhook, mail, monkeypatch):
+    monkeypatch.setattr(get_settings(), "secops_alert_emails", ["ops@example.org"])
     await _register(client, EMAIL, "watch-dev-006")
     await _rows(10, actor=await _user_id(), ip="203.0.113.77", subjects=False)
     await _rows(1, AuditAction.security_hold_refused, actor=await _user_id(), subjects=False)
     await _rows(20, ip="198.51.100.5")
     assert await _run() >= 3
     await mail.flush()
-    bodies = [post["json"]["text"] for post in webhook.posts]
-    bodies += [m["text"] for m in mail.to("ops@example.org")]
-    assert len(bodies) >= 6
-    for text in bodies:
-        assert "@" not in text
-        assert EMAIL.split("@")[0] not in text
-        assert "198.51.100.5" not in text and "203.0.113.77" not in text
+    rules = [payload["alerts"][0]["rule"] for payload in webhook.payloads]
+    assert len(rules) == len(set(rules)) >= 3  # one message for each rule
+    texts = [json.dumps(webhook.payloads), *(m["text"] for m in mail.to("ops@example.org"))]
+    assert len(texts) == len(rules) + 1
+    for text in texts:
+        assert "@" not in text and EMAIL.split("@")[0] not in text
+        assert await _user_id() not in text
+        assert "198.51.100" not in text and "203.0.113" not in text
 
 
 async def test_an_inactive_or_missing_user_gets_no_mail(client, webhook, mail):
@@ -424,6 +447,56 @@ async def test_a_held_lock_skips_the_run(client, webhook):
     await redis.set(detection.LOCK_KEY, "1")
     await _rows(50, subjects=False)
     assert await _run(redis) == 0
+
+
+async def test_the_rules_run_with_security_operations_off(client, webhook):
+    """And they store nothing in its tables, which hold no personal data while it is off."""
+    assert get_settings().secops_enabled is False
+    async with db.SessionLocal() as session:
+        for _ in range(50):
+            await record_audit(
+                session,
+                actor_type=ActorType.system,
+                actor_id="anonymous",
+                action=AuditAction.login_failed,
+            )
+        await session.commit()
+    assert await jobs.secops_audit_rules({}) == 1
+    async with db.SessionLocal() as session:
+        for table in (SecopsAlert, SecopsEvent):
+            assert await session.scalar(select(func.count()).select_from(table)) == 0
+
+
+async def test_a_mute_or_closure_does_not_silence_the_owner(client, webhook, mail):
+    await _register(client, EMAIL, "watch-dev-009")
+    async with db.SessionLocal() as session:
+        session.add(
+            SecopsMute(
+                rule_id="ato.brute_force",
+                reason="noisy_rule",
+                created_by_admin_id=uuid.uuid4(),
+                created_at=NOW - datetime.timedelta(days=1),
+                expires_at=NOW + datetime.timedelta(days=1),
+                mac=b"0" * 32,
+                key_id="k",
+            )
+        )
+        await session.commit()
+    await _rows(10, actor=await _user_id(), subjects=False)
+    assert await _run() == 1
+    await mail.flush()
+    assert [m for m in mail.to(EMAIL) if "sign-in attempts" in m["subject"].lower()]
+
+
+async def test_the_listed_mailboxes_hear_and_other_operators_do_not(client, mail, monkeypatch):
+    asked = []
+    monkeypatch.setattr(notify, "recipients", asked.append)
+    monkeypatch.setattr(get_settings(), "secops_alert_emails", ["a@example.org", "b@example.org"])
+    await _rows(50, subjects=False)
+    assert await _run() == 1
+    await mail.flush()
+    assert mail.to("a@example.org") and mail.to("b@example.org")
+    assert asked == []
 
 
 @pytest.mark.pg

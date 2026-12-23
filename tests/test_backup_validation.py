@@ -46,17 +46,17 @@ async def test_restore_rejects_graph_before_unwrap(backup_case, attack, monkeypa
     await case.rollback_and_assert_unchanged(before)
 
 
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
-async def test_legacy_connector_restores_disabled_with_empty_encrypted_bundle(
-    backup_case, monkeypatch
-):
+async def test_connector_restores_disabled_with_empty_encrypted_bundle(backup_case, monkeypatch):
     case = backup_case
-    await case.restore_legacy_connector()
+    # The backup never carries the grant itself.
+    assert "credentials_ciphertext" not in case.manifest["tables"]["integrations"][0]
+    await case.restore(case.manifest)
+    await case.destination.commit()
     row = await case.restored_integration()
     assert row.status == "disabled"
     assert row.connected_by_user_id is None
     assert await case.decrypt_bundle(row) == {}
-    assert row.credentials_ciphertext != case.legacy_credentials_ciphertext
+    assert row.credentials_ciphertext != case.source_credentials_ciphertext
     assert row.reading_count == 17
     assert row.last_error is None and row.last_attempt_at is None
     assert row.registration_confirmed_at is None
@@ -121,7 +121,7 @@ _REVIEW_STATES = {
 
 @pytest.mark.parametrize("state", sorted(_REVIEW_STATES))
 async def test_document_review_state_survives_restore(backup_case, state):
-    """Both formats carry a document's review state; restore reads a stamp without a method
+    """A backup carries a document's review state; restore reads a stamp without a method
     as ``legacy_unknown`` (never ``explicit``) and a method without a stamp as no review."""
     import uuid
 
@@ -131,8 +131,7 @@ async def test_document_review_state_survives_restore(backup_case, state):
 
     stamp, method, reviewed, expected = _REVIEW_STATES[state]
     manifest = copy.deepcopy(backup_case.manifest)
-    tables = manifest.get("tables", manifest)
-    row = tables["documents"][0]
+    row = manifest["tables"]["documents"][0]
     for field, value in (("extraction_reviewed_at", stamp), ("extraction_review_method", method)):
         if value == "absent":
             row.pop(field, None)
@@ -163,7 +162,7 @@ async def test_document_review_method_unknown_is_refused(backup_case):
     from app.backup.validation import BackupValidationError
 
     manifest = copy.deepcopy(backup_case.manifest)
-    manifest.get("tables", manifest)["documents"][0]["extraction_review_method"] = "implicit"
+    manifest["tables"]["documents"][0]["extraction_review_method"] = "implicit"
     before = await backup_case.snapshot_destination()
     with pytest.raises(BackupValidationError):
         await backup_case.restore(manifest)
@@ -179,8 +178,7 @@ async def test_document_review_method_unknown_is_refused(backup_case):
         ("hubs", "created_by_user_id"),
     ],
 )
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
-async def test_null_login_authority_is_not_a_legacy_default(backup_case, table, field):
+async def test_null_login_authority_is_refused(backup_case, table, field):
     from app.backup.validation import BackupValidationError
 
     manifest = copy.deepcopy(backup_case.manifest)
@@ -279,7 +277,6 @@ def test_hub_ancestry_normalizes_after_bounded_graph_admission(value, omit_sourc
     assert manifest == before
 
 
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
 @pytest.mark.parametrize(
     "table", ["sleep_entries", "workout_sessions", "workout_goals", "calendar_events"]
 )
@@ -619,8 +616,9 @@ def test_nonfinite_or_mistyped_numbers_refuse_before_apply(field, value):
         normalize_backup(manifest, member_names=frozenset())
 
 
-@pytest.mark.parametrize("value", [None, "!", 123, "eA==" * (1 << 19)])
-def test_legacy_connector_ciphertext_must_be_bounded_base64(value):
+@pytest.mark.parametrize("value", ["eA==", None, "!", 123, "eA==" * (1 << 19)])
+def test_connector_credentials_in_a_backup_are_refused(value):
+    """A backup never carries a connector's grant, so one that does was not written by us."""
     from app.backup.validation import BackupValidationError, normalize_backup
 
     manifest = minimal_manifest()
@@ -727,11 +725,7 @@ async def test_apply_refuses_prepared_material_for_a_different_envelope(
     await case.rollback_and_assert_unchanged(before)
 
 
-@pytest.mark.parametrize(
-    "backup_case,link_kind",
-    [("v1", "document"), ("v2", "document"), ("v2", "collection")],
-    indirect=["backup_case"],
-)
+@pytest.mark.parametrize("link_kind", ["document", "collection"])
 async def test_restore_keeps_links_valid_under_migrated_exactly_one_parent_check(
     backup_case, link_kind
 ):
@@ -905,7 +899,6 @@ def test_link_requires_exactly_one_parent_before_recovery(parents):
         normalize_backup(manifest, member_names=frozenset())
 
 
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
 @pytest.mark.parametrize(
     "attack",
     [
@@ -986,13 +979,9 @@ async def test_blocked_document_tombstones_restore_without_file_bytes(backup_cas
 
     case = backup_case
     manifest = copy.deepcopy(case.manifest)
-    if "tables" in manifest:
-        row = manifest["tables"]["documents"][0]
-        row.pop("content_path")
-        case.blobs = {}
-    else:
-        row = manifest["documents"][0]
-        row["content_ciphertext"] = ""
+    row = manifest["tables"]["documents"][0]
+    row.pop("content_path")
+    case.blobs = {}
     row.update(scan_status="blocked", storage_backend="fs", storage_ref="retired/blocked-blob")
     await case.restore(manifest)
     await case.destination.commit()
@@ -1006,43 +995,7 @@ async def test_blocked_document_tombstones_restore_without_file_bytes(backup_cas
     assert not list(case.blob_root.rglob("*"))
 
 
-def test_v1_explicit_empty_document_tombstone_keeps_blocked_state():
-    from app.backup.validation import normalize_backup
-
-    manifest = minimal_manifest()
-    tables = manifest.pop("tables")
-    manifest.update(
-        format="dossiermd.backup.v1",
-        members=tables["family_members"],
-        records=tables["medical_records"],
-        documents=[
-            {
-                "id": "00000000-0000-0000-0000-000000000004",
-                "member_id": tables["family_members"][0]["id"],
-                "filename": "legacy-blocked.txt",
-                "content_type": "text/plain",
-                "size_bytes": 18,
-                "document_type": "other",
-                "parse_status": "failed",
-                "content_ciphertext": "",
-            }
-        ],
-    )
-    # The historical v1 writer omitted scan_status, including blocked tombstones.
-    # It explicitly included empty content; this is distinct from a missing v2 member.
-    backup = normalize_backup(manifest, member_names=frozenset())
-    document = next(
-        table.rows[0] for table in backup.tables if table.model.__tablename__ == "documents"
-    )
-    assert document["content_ciphertext"] == b""
-    assert document["scan_status"] == "blocked"
-
-
-@pytest.mark.parametrize(
-    "backup_case,scan_status",
-    [("v1", None), ("v2", "not_scanned"), ("v2", "blocked")],
-    indirect=["backup_case"],
-)
+@pytest.mark.parametrize("scan_status", ["not_scanned", "blocked"])
 async def test_blobless_tombstone_survives_restore_backup_restore(backup_case, scan_status):
     import json
     import uuid
@@ -1059,15 +1012,10 @@ async def test_blobless_tombstone_survives_restore_backup_restore(backup_case, s
 
     case = backup_case
     manifest = copy.deepcopy(case.manifest)
-    if "tables" in manifest:
-        row = manifest["tables"]["documents"][0]
-        row.pop("content_path")
-        row["scan_status"] = scan_status
-        case.blobs = {}
-    else:
-        # The v1 writer omitted scan_status even for a blocked tombstone.
-        row = manifest["documents"][0]
-        row["content_ciphertext"] = ""
+    row = manifest["tables"]["documents"][0]
+    row.pop("content_path")
+    row["scan_status"] = scan_status
+    case.blobs = {}
     row["parse_status"] = "failed"
     document_id = uuid.UUID(row["id"])
     await case.restore(manifest)
@@ -1110,75 +1058,6 @@ async def test_blobless_tombstone_survives_restore_backup_restore(backup_case, s
         assert not list(case.blob_root.rglob("*"))
     finally:
         await engine.dispose()
-
-
-@pytest.mark.parametrize(
-    "field", ["text_ciphertext", "llm_candidates_ciphertext", "extraction_metadata_ciphertext"]
-)
-def test_deferred_document_overrides_belong_to_v2_only(field):
-    from app.backup.validation import BackupValidationError, normalize_backup
-
-    manifest = minimal_manifest()
-    tables = manifest.pop("tables")
-    manifest.update(
-        format="dossiermd.backup.v1",
-        members=tables["family_members"],
-        records=tables["medical_records"],
-        documents=[
-            {
-                "id": "00000000-0000-0000-0000-000000000004",
-                "member_id": tables["family_members"][0]["id"],
-                "filename": "legacy-blocked.txt",
-                "content_type": "text/plain",
-                "size_bytes": 18,
-                "document_type": "other",
-                "scan_status": "blocked",
-                "content_ciphertext": "",
-                field: "",
-            }
-        ],
-    )
-    with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
-
-
-def test_an_import_from_an_older_backup_loses_only_its_stored_messages():
-    from app.backup.validation import (
-        BackupValidationError,
-        normalize_backup,
-        restore_descriptor,
-    )
-    from restore_runner.graph import check_graph
-
-    manifest = minimal_manifest()
-    run = {
-        "id": "00000000-0000-0000-0000-000000000005",
-        "family_id": manifest["family"]["id"],
-        "member_id": manifest["tables"]["family_members"][0]["id"],
-        "format": "csv",
-        "filename": "readings.csv",
-        "status": "completed",
-        "rows": 1,
-        "created": 1,
-        "duplicates": 0,
-        "skipped": 0,
-        "truncated": 0,
-        "rejected_count": 0,
-        "expires_at": "2026-12-01T00:00:00+00:00",
-        "staged_ciphertext": "",
-        "errors_ciphertext": "AAAA",
-        "created_at": "2026-12-01T00:00:00+00:00",
-        "updated_at": "2026-12-01T00:00:00+00:00",
-    }
-    manifest["tables"]["import_runs"] = [run]
-    check_graph(manifest, set(), restore_descriptor())
-    admitted = normalize_backup(manifest, member_names=frozenset())
-    (row,) = next(t.rows for t in admitted.tables if t.model.__tablename__ == "import_runs")
-    assert "errors_ciphertext" not in row and row["filename"] == "readings.csv"
-
-    run["warnings_ciphertext"] = "AAAA"
-    with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-        normalize_backup(manifest, member_names=frozenset())
 
 
 def test_restore_descriptor_limits_provenance_discard_to_measurement_spellings():
