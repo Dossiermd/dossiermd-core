@@ -138,7 +138,8 @@ class MeasurementsRedesignTest {
         Assert.assertEquals(0, compose.countOf("No reference range"))
     }
     @Test fun `an editor logs this metric and pins it to Trends`() {
-        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT", "{}")
+        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT",
+            """{"id":"range-1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","favorite":true}""")
         render(null)
         compose.onNodeWithText("Log blood pressure", substring = false).performScrollTo().performClick()
         Assert.assertEquals(listOf("mem-1" to "blood_pressure"), logged)
@@ -151,7 +152,8 @@ class MeasurementsRedesignTest {
         Assert.assertEquals(MetricRangeFavorite("mem-1", "blood_pressure", null, true), body)
     }
     @Test fun `a pin follows the server and waits for the reload`() {
-        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT", "{}")
+        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT",
+            """{"id":"range-1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","favorite":true}""")
         render(null)
         val rangesRead = "GET families/$FAMILY_ID/metric-ranges"
         val readsBefore = api.requests.count { it == rangesRead }

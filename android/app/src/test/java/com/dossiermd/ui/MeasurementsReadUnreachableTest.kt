@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenStore
@@ -63,7 +64,7 @@ class MeasurementsReadUnreachableTest {
         vault.write(USER, FAMILY_ID, VaultDatasets.MEASUREMENTS, saved)
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()

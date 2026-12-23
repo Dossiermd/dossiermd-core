@@ -1,13 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { findCite } from "../../../../scripts/source-symbols.mjs";
 import {
   EXITS,
   GROUPS,
   OPERATOR,
   STATE_KEYS,
-  citeLabel,
+  citeKey,
   citeUrl,
   stateKey,
   summarySentence,
@@ -17,15 +18,6 @@ import {
 } from "./matrix";
 
 const repoRoot = path.resolve(__dirname, "../../../../..");
-const fileCache = new Map<string, string[]>();
-function linesOf(rel: string): string[] {
-  let lines = fileCache.get(rel);
-  if (!lines) {
-    lines = readFileSync(path.join(repoRoot, rel), "utf8").split("\n");
-    fileCache.set(rel, lines);
-  }
-  return lines;
-}
 
 const allCites: { owner: string; cite: Cite }[] = [
   ...EXITS.flatMap((e) => e.cites.map((cite) => ({ owner: e.id, cite }))),
@@ -37,25 +29,17 @@ describe("tier matrix citations", () => {
     expect(existsSync(path.join(repoRoot, "app/security/tiers.py"))).toBe(true);
   });
 
-  it.each(allCites.map(({ owner, cite }) => [`${owner} → ${citeLabel(cite)}`, cite] as const))(
-    "%s: the path exists, the lines are in range and hold the quoted code",
+  it.each(allCites.map(({ owner, cite }) => [`${owner} → ${citeKey(cite)}`, cite] as const))(
+    "%s: the definition exists and holds the quoted code",
     (_label, cite) => {
-      expect(existsSync(path.join(repoRoot, cite.path)), `${cite.path} exists`).toBe(true);
-      const lines = linesOf(cite.path);
-      const to = cite.to ?? cite.from;
-      expect(cite.from).toBeGreaterThanOrEqual(1);
-      expect(to).toBeGreaterThanOrEqual(cite.from);
-      expect(to, `${cite.path} has ${lines.length} lines`).toBeLessThanOrEqual(lines.length);
-      const span = lines.slice(cite.from - 1, to).join("\n");
-      expect(span, `${cite.path}#L${cite.from}-L${to} should contain ${cite.contains}`).toContain(cite.contains);
+      expect(findCite(cite)).toBeGreaterThan(0);
     },
   );
 
-  it("builds GitHub links with line anchors", () => {
-    expect(citeUrl({ path: "app/x.py", from: 3, contains: "" })).toBe(
+  it("builds GitHub links with a line anchor", () => {
+    expect(citeUrl({ path: "app/x.py", contains: "" }, 3)).toBe(
       "https://github.com/Dossiermd/dossiermd-core/blob/main/app/x.py#L3",
     );
-    expect(citeUrl({ path: "app/x.py", from: 3, to: 9, contains: "" })).toMatch(/#L3-L9$/);
   });
 });
 

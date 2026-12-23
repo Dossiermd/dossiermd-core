@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.replayIsPut
@@ -27,7 +28,7 @@ class ReplayDispatchTest {
 
     private fun api(): ApiService = Retrofit.Builder()
         .baseUrl(server.url("/"))
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 

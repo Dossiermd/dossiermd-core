@@ -54,7 +54,7 @@ def test_every_gradle_run_but_the_tests_uses_the_build_cache() -> None:
         for line in step.get("run", "").splitlines()
         if line.strip().startswith("./gradlew")
     ]
-    assert len(runs) == 5
+    assert len(runs) == 6
     # A test reads files its task does not declare (the web twins, fonts), so a cached pass could
     # survive a change to the file it checks: the test run never reads or writes the build cache.
     test_runs = [run for run in runs if "-Pdm.testShard=" in run]

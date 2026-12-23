@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeCreate
@@ -86,7 +87,7 @@ internal class DoseLogState(
     /** One dose as ticked: the body is frozen here, once, and is the exact request ever sent. */
     private data class ProvisionalDose(val regimen: SupplementOut, val captured: String, val bodyJson: String, val capturedAtMs: Long)
     private fun provisionalDose(regimen: SupplementOut, captured: String, body: SupplementIntakeCreate?) =
-        ProvisionalDose(regimen, captured, com.google.gson.Gson().toJson(body ?: SupplementIntakeCreate(taken_at = captured)), retryClock.wallMs())
+        ProvisionalDose(regimen, captured, AppGson.toJson(body ?: SupplementIntakeCreate(taken_at = captured)), retryClock.wallMs())
 
     /** A committed dose kept for recovery: its own keyed attempt (Retry resends exactly it). */
     internal class HeldDose(val regimen: SupplementOut, val attempt: FormWriteState) {

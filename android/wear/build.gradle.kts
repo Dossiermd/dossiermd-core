@@ -130,9 +130,10 @@ android {
             enableUnitTestCoverage = true
         }
         release {
-            optimization {
-                enable = false
-            }
+            // R8: ships only the code and resources the app reaches. A mistake in the rules shows only at run time.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }

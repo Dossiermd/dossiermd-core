@@ -4,8 +4,8 @@ The API's first client: React + TypeScript + Vite. The root CLAUDE.md's binding 
 (cross-platform parity, the twins list, contract codegen, the a11y / axis-label /
 date-input conventions, security invariants) apply here. Domain feature architecture —
 which models/endpoints power each page, and each feature's client components on all
-three clients — lives in `app/CLAUDE.md`: read the relevant "Architecture:" section
-there before feature work. `src/components/ui/*` + `src/help/*` are thin re-export
+three clients — lives in the guides in `app/guide/` (index in `app/CLAUDE.md`): read the
+subject's guide before feature work. `src/components/ui/*` + `src/help/*` are thin re-export
 shims onto `@dossiermd/shared`; build `shared` before this app and never hoist the
 workspaces — see `shared/CLAUDE.md`.
 

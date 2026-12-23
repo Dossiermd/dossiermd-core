@@ -3,7 +3,7 @@
  * so the page carries every verdict without JavaScript and a screen reader can walk it by
  * row and column. The reasons are in the lab above it.
  */
-import { EXITS, GROUPS, OPERATOR, STATE_KEYS, type Cite, type StateKey } from "./matrix";
+import { EXITS, GROUPS, OPERATOR, STATE_KEYS, citeKey, type Cite, type StateKey } from "./matrix";
 import { CiteLink, VerdictBadge } from "./parts";
 import styles from "./tiers.module.css";
 
@@ -78,7 +78,7 @@ function Cites({ cites }: { cites: readonly Cite[] }) {
   return (
     <td className={styles.citeCell}>
       {cites.map((c) => (
-        <CiteLink key={`${c.path}:${c.from}`} cite={c} />
+        <CiteLink key={citeKey(c)} cite={c} />
       ))}
     </td>
   );

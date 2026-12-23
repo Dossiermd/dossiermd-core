@@ -1,7 +1,7 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.data.*
-import com.google.gson.Gson
+import com.dossiermd.data.AppGson
 
 /** Validate typed objects too: Kotlin copy() bypasses every JSON adapter. */
 fun validExplanationResult(result: ExplanationResult): Boolean = runCatching {
@@ -44,7 +44,7 @@ class ExplanationFenceMoved : kotlinx.coroutines.CancellationException("Saved ex
 class RecordExplanationCache(private val vault: OfflineVault) {
     data class Entry(val out: ExplanationOut, val savedAt: Long)
     data class Envelope(val version: Int = 1, var revision: Long = 0, val entriesById: MutableMap<String, Entry> = linkedMapOf(), val sourceIndex: MutableMap<String, MutableList<String>> = linkedMapOf())
-    private val gson = Gson()
+    private val gson = AppGson
     private fun load(stamp: OfflineVault.ScopeStamp): Envelope {
         vault.requireScope(stamp)
         val scope = stamp.scope ?: return Envelope()

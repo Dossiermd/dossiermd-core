@@ -85,12 +85,12 @@ class CycleImportReadFailureTest {
                 onRead()
                 return existing.map { it.copy(logged_on = day) }
             }
-            override suspend fun logCycle(familyId: String, idempotencyKey: String?, body: CycleLogCreate): CycleLogOut {
+            override suspend fun logCycle(familyId: String, idempotencyKey: String?, body: CycleLogCreate): CreateReceipt {
                 // Like Retrofit, which never sends a request its coroutine was cancelled before.
                 currentCoroutineContext().ensureActive()
                 saveFailure(body.logged_on)?.let { throw it }
                 written += body
-                return CycleLogOut("c1", body.member_id, body.logged_on, flow = body.flow)
+                return CreateReceipt("c1")
             }
         })
     }

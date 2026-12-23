@@ -1,6 +1,7 @@
 /** Small pieces shared by the Tier lab and the static matrix table. */
+import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import clsx from "clsx";
-import { VERDICT_LABEL, citeDescription, citeLabel, citeUrl, type Cite, type Verdict } from "./matrix";
+import { VERDICT_LABEL, citeDescription, citeKey, citeLabel, citeUrl, type Cite, type Verdict } from "./matrix";
 import styles from "./tiers.module.css";
 
 const GLYPH: Record<Verdict | "operator", string> = {
@@ -23,9 +24,11 @@ export function VerdictBadge({ verdict, label }: { verdict: Verdict | "operator"
 }
 
 export function CiteLink({ cite }: { cite: Cite }) {
+  const { siteConfig } = useDocusaurusContext();
+  const line = (siteConfig.customFields?.citeLines as Record<string, number>)[citeKey(cite)];
   return (
-    <a href={citeUrl(cite)} aria-label={citeDescription(cite)} title={cite.path}>
-      {citeLabel(cite)}
+    <a href={citeUrl(cite, line)} aria-label={citeDescription(cite, line)} title={cite.path}>
+      {citeLabel(cite, line)}
     </a>
   );
 }
@@ -37,7 +40,7 @@ export function CiteList({ cites }: { cites: readonly Cite[] }) {
         Enforced in
       </li>
       {cites.map((c) => (
-        <li key={`${c.path}:${c.from}`}>
+        <li key={citeKey(c)}>
           <CiteLink cite={c} />
         </li>
       ))}

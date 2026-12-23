@@ -1,13 +1,12 @@
 package com.dossiermd.data
 
-import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** An updated phone must still work against a server that predates the counted
  *  receipt and answers the plain array (`skipped_cloud = 0`). */
 class MeasurementBatchOutTest {
-    private val gson = Gson() // what GsonConverterFactory.create() uses
+    private val gson = AppGson
     private val row = """{"id":"m1","member_id":"p1","metric_type":"heart_rate","value":60.0,""" +
         """"unit":"bpm","measured_at":"2026-10-01T08:00:00Z","source":"health_app"}"""
 

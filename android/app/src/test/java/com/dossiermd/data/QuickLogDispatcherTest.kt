@@ -79,7 +79,7 @@ class QuickLogDispatcherTest {
         repo = repositoryOver(
             Retrofit.Builder()
                 .baseUrl(server.url("/"))
-                .addConverterFactory(GsonConverterFactory.create())
+                .addConverterFactory(GsonConverterFactory.create(AppGson))
                 .build()
                 .create(ApiService::class.java),
         )

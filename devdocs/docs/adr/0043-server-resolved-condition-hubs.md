@@ -89,6 +89,6 @@ We resolve hub tile data on the server, and the clients only render it.
 
 ## Where it lives
 
-- [`app/services/hubs/`](gh:app/services/hubs/): [`templates.py`](gh:app/services/hubs/templates.py#L229) (matcher), [`resolve.py`](gh:app/services/hubs/resolve.py#L104) (the resolver), `egress.py` (share and print plan), `grain.py`, `analysis.py`
+- [`app/services/hubs/`](gh:app/services/hubs/): [`templates.py`](gh:app/services/hubs/templates.py#match_hubs) (matcher), [`resolve.py`](gh:app/services/hubs/resolve.py#resolve_request) (the resolver), `egress.py` (share and print plan), `grain.py`, `analysis.py`
 - [`app/api/hubs.py`](gh:app/api/hubs.py), [`app/schemas/hubs.py`](gh:app/schemas/hubs.py), [`app/models/hub.py`](gh:app/models/hub.py)
 - [`tests/test_hub_resolver.py`](gh:tests/test_hub_resolver.py), [`tests/test_hub_analysis.py`](gh:tests/test_hub_analysis.py), [`tests/test_hub_review_privacy.py`](gh:tests/test_hub_review_privacy.py)

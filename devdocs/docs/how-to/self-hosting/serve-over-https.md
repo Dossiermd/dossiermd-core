@@ -21,7 +21,7 @@ issuers. The browser enforces the rest:
 
 - Sign-in cookies are named with the `__Host-` prefix and set with `Secure`, `HttpOnly`,
   `SameSite=Strict` and `Path=/`. A browser stores a `__Host-` cookie only from an HTTPS page
-  ([`cookie_names`](gh:app/security/browser_transport.py#L66)).
+  ([`cookie_names`](gh:app/security/browser_transport.py#cookie_names)).
 - Passkeys work only on a secure origin with a domain name.
 - The operator console's origin must be `https://` with a domain name, not an IP address.
 
@@ -122,7 +122,7 @@ You see `401`. A `404` means the rewrite is missing.
 
 The API is started with `--no-proxy-headers` (see the [`Dockerfile`](gh:Dockerfile)), so uvicorn
 ignores every forwarding header. DossierMD then reads the client's address itself, in one place
-([`client_identity`](gh:app/services/ratelimit.py#L50)), according to `DM_CLIENT_IP_MODE`. The
+([`client_identity`](gh:app/services/ratelimit.py#client_identity)), according to `DM_CLIENT_IP_MODE`. The
 address is used for per-network rate limits and for the location line in sign-in alerts.
 
 | `DM_CLIENT_IP_MODE` | What the API uses |
@@ -141,7 +141,7 @@ DM_TRUSTED_PROXY_PEERS=service:edge
 
 `DM_TRUSTED_PROXY_PEERS` also takes exact IP addresses and narrow CIDR ranges, comma-separated. It
 refuses whole private ranges such as `10.0.0.0/8` and `192.168.0.0/16`
-([`parse_peer_specs`](gh:app/services/proxy_peers.py#L57)). A `service:` name is looked up in DNS
+([`parse_peer_specs`](gh:app/services/proxy_peers.py#parse_peer_specs)). A `service:` name is looked up in DNS
 again every 30 seconds, so a recreated proxy container keeps working.
 
 The proxy must replace `X-Forwarded-For` with the client's address, not append to it. A header with
@@ -202,7 +202,7 @@ host, with the port when it is not 443, no path and no trailing slash. `compose.
 
 The API compares the browser's `Origin` header with `DM_BROWSER_USER_ORIGINS` (or the admin list)
 on every browser sign-in and session request, and refuses a request that carries the `Origin`, `Cookie` or
-`Authorization` header twice ([`require_browser_origin`](gh:app/security/browser_transport.py#L73)).
+`Authorization` header twice ([`require_browser_origin`](gh:app/security/browser_transport.py#require_browser_origin)).
 Pass these headers through unchanged. A mismatch shows up as `csrf_failed`; see
 [Troubleshooting](troubleshooting.md#sign-in-fails-with-csrf_failed).
 

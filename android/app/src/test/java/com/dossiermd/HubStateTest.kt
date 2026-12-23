@@ -352,7 +352,7 @@ class HubStateTest {
     }
 
     private fun sessionWith(flags: Map<String, Boolean>) = Session(
-        me = Me(id = "u1", email = "a@example.com", display_name = "A"),
+        me = Me(id = "u1", email = "a@example.com", display_name = "A", units = emptyList()),
         activeFamilyId = "f1",
         selfMemberId = null,
         featureFlags = flags,

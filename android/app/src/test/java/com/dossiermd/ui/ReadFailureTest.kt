@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenStore
 import com.dossiermd.health.HealthConnectManager
@@ -49,7 +50,7 @@ class ReadFailureTest {
     private val vault by lazy { OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") } }
     private val raw by lazy {
         Retrofit.Builder().baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     }
     @Before fun online() = OfflineState.markOnline()
     @After fun reset() { OfflineState.markOnline(); server.shutdown() }
