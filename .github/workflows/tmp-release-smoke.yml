@@ -5,6 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
+  android:
+    if: contains(github.event.head_commit.message, '[apk]')
+    uses: ./.github/workflows/android.yml
   apk:
     if: contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-latest
