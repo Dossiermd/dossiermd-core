@@ -1880,18 +1880,23 @@ final class DossierMDRepository: @unchecked Sendable {
     /// (silently). `login` is the one that signed in: nothing is put back once it ended.
     /// Twin: Android `reconcileHeldVault`.
     func reconcileHeldVault(_ userId: String, login: Int? = nil) -> HeldVault {
-        guard let v = vault, let heldUser = v.heldUser() else { return .none }
-        guard heldUser == userId else {
-            wipeOfflineVault()
-            return .discarded
+        guard let v = vault else { return .none }
+        let login = login ?? tokens.loginGeneration()
+        var released = false
+        if let heldUser = v.heldUser() {
+            guard heldUser == userId else {
+                wipeOfflineVault()
+                return .discarded
+            }
+            guard tokens.loginGeneration() == login else { return .none }
+            released = v.release(userId)
+            if released { withSweepState { claimedHold = userId } }
         }
-        if let kept = v.heldUnsentWork() {
-            do { try tokens.withLogin(login ?? tokens.loginGeneration()) { WorkoutDraftStore.restore(from: kept) } }
-            catch { return .none }
+        // Whether or not anything was held: a draft that could not be given back is tried again.
+        if let kept = v.unsentWork(of: userId) {
+            try? tokens.withLogin(login) { WorkoutDraftStore.restore(from: kept) }
         }
-        guard v.release(userId) else { return .none }
-        withSweepState { claimedHold = userId }
-        return .resumed
+        return released ? .resumed : .none
     }
 
     /// Asks the replay worker to send a held queue its owner just claimed. A property so a test can

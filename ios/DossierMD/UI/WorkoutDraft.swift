@@ -94,22 +94,24 @@ enum WorkoutDraftStore {
         UserDefaults.standard.removeObject(forKey: key)
     }
 
-    /// A session expired: move the draft into the vault with the unsent queue, replacing an older copy
-    /// even when there is no draft now. A move keeps the file's protection and, unlike a read, works
-    /// while the device is locked. TWIN: Android keeps it as a vault dataset (`VaultDatasets.WORKOUT_DRAFT`).
+    /// A session expired: move the draft into the vault with the unsent queue. With no draft now, a copy
+    /// already there stays: it may be this one, moved by a hold that was cut short. A move keeps the file's protection and, unlike a read, works
+    /// while the device is locked; that is why it is not sealed with the vault key. TWIN: Android keeps it as a vault dataset (`VaultDatasets.WORKOUT_DRAFT`).
     static func keep(at kept: URL) {
         lock.lock(); defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
         try? FileManager.default.removeItem(at: kept)
         try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.moveItem(at: file, to: kept)
     }
 
-    /// The same user signed back in: put the kept draft back.
+    /// The same user signed back in: put the kept draft back, never over a newer one. A move that
+    /// fails leaves it where it is, for the next session read.
     static func restore(from kept: URL) {
         lock.lock(); defer { lock.unlock() }
-        guard FileManager.default.fileExists(atPath: kept.path) else { return }
+        guard FileManager.default.fileExists(atPath: kept.path),
+              !FileManager.default.fileExists(atPath: file.path) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: file)
         try? FileManager.default.moveItem(at: kept, to: file)
     }
 

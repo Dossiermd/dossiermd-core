@@ -807,8 +807,15 @@ class TokenStore(
     private var credentialDeviceLocked = false
     // A session that ended while its stored credential could not be removed. Every read of the store
     // tries the removal again first ([credentialPrefs]), so it is never opened again; a new sign-in
-    // replaces it. TWIN: iOS `removalPending`.
+    // replaces it. A file, so that it outlives the process and does not depend on the store that
+    // failed; the field covers a phone that cannot write the file either. TWIN: iOS `removalPending`.
+    private val removalMarker = java.io.File(context.noBackupFilesDir, "session_removal_pending")
     private var removalPending = false
+        get() = field || removalMarker.exists()
+        set(value) {
+            runCatching { if (value) removalMarker.createNewFile() else removalMarker.delete() }
+            field = value && !removalMarker.exists()
+        }
 
     init {
         val left = runBlocking(Dispatchers.IO) { loadFlags(); clearLeftNotices() }

@@ -807,8 +807,12 @@ final class TokenStore: @unchecked Sendable {
     private var credentialDeviceLocked = false
     // A session that ended while its stored credential could not be removed. Every read of the store
     // tries the removal again first (``readItem(_:)``), so it is never opened again; a new sign-in
-    // replaces it. TWIN: Android `removalPending`.
-    private var removalPending = false
+    // replaces it. Kept outside the Keychain, which is what failed, so that it outlives the process.
+    // TWIN: Android `removalPending`.
+    private var removalPending: Bool {
+        get { defaults.bool(forKey: "session_removal_pending") }
+        set { if newValue { defaults.set(true, forKey: "session_removal_pending") } else { defaults.removeObject(forKey: "session_removal_pending") } }
+    }
 
     // TWIN: Android credentialFailureMessage. Keep both copy lines byte-identical.
     func credentialFailureMessage() -> String {

@@ -254,6 +254,8 @@ class NextLoginTest {
             assertTrue(store.credentialState() is CredentialLoadState.Unavailable)
             assertTrue(store.loadCredentials() is CredentialLoadState.Unavailable)
             assertFalse(store.hasSession())
+            val restarted = TokenStore(app).also { it.beforeCredentialRemoval = { throw IOException("fixture") } }
+            assertTrue("a restart opened it", restarted.loadCredentials() is CredentialLoadState.Unavailable)
 
             store.beforeCredentialRemoval = {}
             assertTrue(store.credentialState() is CredentialLoadState.Absent)

@@ -433,6 +433,23 @@ class SignInDeadlineTest {
         assertEquals("the user stays on the 2FA step", "fixture-challenge", vm.twofaChallenge)
     }
 
+    /** The code was answered and the round then ran out fetching its keys: the code is spent, so the
+     *  round starts again from the password. */
+    @Test fun aSecondStepThatRunsOutFetchingItsKeysStartsAgain() {
+        compose.runOnIdle {
+            passwordStepLeft("fixture-challenge")
+            api.on("auth/2fa/verify", tokens).on("auth/vault-keys", "{}", bodyDelayMs = 9_000)
+            vm.twofaChallenge = "fixture-challenge"
+            vm.verifyTwofa("123456")
+        }
+        awaitOrFail(5_000, scale = 1, what = "the code was never answered") { api.requests.contains("GET auth/vault-keys") }
+        lastClockTick = System.nanoTime()
+        awaitOrFail(6_000, scale = 8, what = "a stalled key read held the form") { !vm.loggingIn }
+        assertNull(vm.twofaChallenge)
+        assertTrue(vm.loginError.orEmpty().startsWith("Can't reach DossierMD"))
+        assertFalse(runBlocking { vm.repo.hasSession() })
+    }
+
     /** The 2FA step's Back used to return to a password form still busy with the verification. */
     @Test fun backFromAStalledTwoFactorStepGivesThePasswordFormBack() {
         api.on("auth/2fa/verify", tokens, bodyDelayMs = 9_000)

@@ -366,8 +366,10 @@ final class OfflineVault: @unchecked Sendable {
         familyDir(userId, familyId).appendingPathComponent("workout-draft.json")
     }
 
-    /// Where the held user's unsaved work is kept, or nil when nothing is held.
-    func heldUnsentWork() -> URL? { held().map { unsentWorkFile($0.user, $0.family) } }
+    /// Where this user's unsaved work is kept, or nil when the active vault is not theirs.
+    func unsentWork(of userId: String) -> URL? {
+        activeScope().flatMap { $0.user == userId ? unsentWorkFile($0.user, $0.family) : nil }
+    }
 
     /// Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
     /// nothing to hold: an existing hold is kept, and anything else is wiped as before; so is a hold

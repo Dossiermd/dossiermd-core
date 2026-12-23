@@ -2350,6 +2350,12 @@ final class MainViewModel: ObservableObject {
     private func signInTimedOut(_ heldBefore: String?) async {
         guard !Task.isCancelled else { return }
         guard signInSaved(heldBefore) else {
+            // The second step was answered and its session given up: its code and key are spent, so
+            // the round starts again from the password. TWIN: Android signInTimedOut.
+            if let challenge = twofaChallenge ?? passkeyChallenge, !VaultCustody.hasPendingTwofaMuk(challenge: challenge) {
+                twofaChallenge = nil
+                passkeyChallenge = nil
+            }
             loginError = Self.cannotReach
             return
         }

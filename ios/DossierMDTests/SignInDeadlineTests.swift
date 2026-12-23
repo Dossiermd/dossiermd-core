@@ -509,6 +509,23 @@ final class SignInDeadlineTests: XCTestCase {
         guard case .LoggedOut = vm.auth else { return XCTFail("a session without its keys opened: \(vm.auth)") }
     }
 
+    /// The same with a code: it is spent, so the round starts again from the password.
+    @MainActor func testASecondStepThatTimesOutFetchingItsKeysStartsAgain() async throws {
+        try await signedOut()
+        RecoveryURLProtocol.route("/auth/2fa/verify", .init(body: #"{"access_token":"a","refresh_token":"r","token_type":"bearer"}"#))
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(delay: 30))
+        vm.deadlines.signIn = 5
+        VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
+        vm.twofaChallenge = "fixture-challenge"
+        vm.verifyTwofa("123456")
+        try await waitUntil(timeout: 30) { !self.vm.loggingIn }
+
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), 1, "the round never reached its keys")
+        XCTAssertNil(vm.twofaChallenge)
+        XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+        XCTAssertFalse(fixture.repository.hasSession())
+    }
+
     /// A wrong password is caught on the device (the server's OPAQUE answer does not verify) and
     /// reads as the sign-in refusal, not as a raw error.
     @MainActor func testAWrongPasswordCaughtOnTheDeviceSaysInvalidSignin() async throws {

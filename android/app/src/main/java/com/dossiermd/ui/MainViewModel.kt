@@ -2689,6 +2689,11 @@ class MainViewModel(
     private suspend fun signInSaved(heldBefore: String?): Boolean =
         repo.tokens.accessToken().let { it != null && it != heldBefore }
 
+    /** The second step was answered and its session given up: its code and key are gone, so the round
+     *  starts again from the password. TWIN: iOS `vaultUnlockFailed` and `signInTimedOut`. */
+    private fun secondStepSpent(): Boolean = (twofaChallenge ?: passkeyChallenge)
+        ?.let { !com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(it) } == true
+
     /**
      * A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
      * and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
@@ -2708,7 +2713,7 @@ class MainViewModel(
             passkeyChallenge = null
             openWithoutLiveSession(error)
         } else {
-            if (restartTwofa) { twofaChallenge = null; passkeyChallenge = null }
+            if (restartTwofa || secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = authRetryMessage(error) ?: if (OfflinePolicy.isUnreachable(error)) CANNOT_REACH else refused
         }
     }
@@ -2725,6 +2730,7 @@ class MainViewModel(
      */
     private suspend fun signInTimedOut(heldBefore: String?) {
         if (!signInSaved(heldBefore)) {
+            if (secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = CANNOT_REACH
             return
         }

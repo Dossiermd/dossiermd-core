@@ -126,6 +126,35 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(WorkoutDraftStore.load(), draft)
     }
 
+    /// A hold cut short after the draft moved is run again: the draft it already moved stays kept.
+    func testASecondHoldKeepsTheDraftTheFirstOneMoved() async throws {
+        let draft = try leaveADraft()
+        WorkoutDraftStore.keep(at: keptDraft)
+        try await refreshRefusedAs("refresh_expired")
+
+        RecoveryURLProtocol.route("/me", .init())
+        _ = try await fixture.repository.loginStubbed()
+
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+    }
+
+    /// A draft left behind by a sign-in that could not give it back comes with the next session read,
+    /// and never replaces a newer one.
+    func testADraftLeftInTheVaultIsGivenBackLaterButNeverOverANewerOne() throws {
+        let draft = try leaveADraft()
+        WorkoutDraftStore.keep(at: keptDraft)
+        XCTAssertNil(WorkoutDraftStore.load())
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .none)
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+
+        WorkoutDraftStore.keep(at: keptDraft)
+        var newer = draft
+        newer.title = "Pull day"
+        try WorkoutDraftStore.save(XCTUnwrap(WorkoutDraftStore.toJson(newer)), generation: LocalPHI.generation)
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .none)
+        XCTAssertEqual(WorkoutDraftStore.load(), newer)
+    }
+
     func testADifferentUserSigningInNeverSeesTheDraft() async throws {
         _ = try leaveADraft()
         try await refreshRefusedAs("refresh_expired")

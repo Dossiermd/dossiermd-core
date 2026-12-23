@@ -174,6 +174,7 @@ final class NextLoginTests: XCTestCase {
             XCTAssertEqual(store.credentialState(), .unavailable)
             XCTAssertEqual(store.loadCredentials(), .unavailable)
             XCTAssertFalse(store.hasSession())
+            XCTAssertEqual(TokenStore(credentialRemover: { _ in false }).loadCredentials(), .unavailable, "a restart opened it")
 
             stuck = false
             XCTAssertEqual(store.credentialState(), .absent)

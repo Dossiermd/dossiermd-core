@@ -706,6 +706,15 @@ enum VaultCustody {
         }
     }
 
+    /// Whether ``consumePendingTwofaMuk`` would still hand over the key for `challenge`; consumes nothing.
+    /// TWIN: Android hasPendingTwofaMuk.
+    static func hasPendingTwofaMuk(challenge: String, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+        lock.withLock {
+            pendingTwofaMuk != nil && now <= pendingTwofaExpiresAt &&
+                (pendingTwofaChallenge == nil || pendingTwofaChallenge == challenge)
+        }
+    }
+
     static func consumePendingTwofaMuk(challenge: String? = nil, now: TimeInterval = Date().timeIntervalSince1970) -> Data? {
         lock.withLock {
             guard let held = pendingTwofaMuk else { return nil }

@@ -498,15 +498,13 @@ class OfflineVault(
     // SAME user's next sign-in. Held data sits on disk under its user's directory with no active
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
 
-    /** What this phone holds unsaved outside the vault: dataset to JSON, null when there is none, no
-     *  entry when it could not be read. The sign-out that follows a hold wipes those stores, so they
+    /** What this phone holds unsaved outside the vault: dataset to JSON. The sign-out that follows a hold wipes those stores, so they
      *  are kept here with the unsent queue. Runs under this monitor: it must take no other lock. */
-    @Volatile var unsentWork: (() -> Map<String, String?>)? = null
+    @Volatile var unsentWork: (() -> Map<String, String>)? = null
 
     private fun keepUnsentWork(userId: String, familyId: String) {
         runCatching { unsentWork?.invoke() }.getOrNull().orEmpty().forEach { (dataset, json) ->
-            // None now: an older copy must not come back at the next sign-in.
-            runCatching { if (json == null) remove(userId, familyId, dataset) else write(userId, familyId, dataset, json) }
+            runCatching { write(userId, familyId, dataset, json) }
         }
     }
 

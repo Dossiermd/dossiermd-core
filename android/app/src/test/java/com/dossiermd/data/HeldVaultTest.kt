@@ -192,6 +192,43 @@ class HeldVaultTest {
         assertEquals(route, runBlocking { PendingTrackStore.load(app) })
     }
 
+    /** Giving the route back failed once: it is still there, and the next session read brings it back. */
+    @Test fun aRouteThatCouldNotBeGivenBackIsTriedAgain() {
+        leaveWorkUnsaved()
+        runBlocking { repo.endExpiredSession() }
+        runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+        assertEquals(DossierMDRepository.HeldVault.RESUMED, runBlocking { repo.reconcileHeldVault("user-1") })
+        assertNull(runBlocking { PendingTrackStore.load(app) })
+
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
+
+        assertEquals(route, runBlocking { PendingTrackStore.load(app) })
+        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
+    }
+
+    @Test fun aKeptDraftNeverReplacesANewerOne() {
+        leaveWorkUnsaved()
+        val newer = draft.copy(title = "Pull day")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(newer)) }
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(newer, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** Signing out while the stored session cannot be removed still deletes the offline copy. */
+    @Test fun aSignOutThatCannotRemoveTheSessionStillWipesTheVault() {
+        repo.tokens.beforeCredentialRemoval = { throw java.io.IOException("fixture") }
+
+        assertTrue(runBlocking { runCatching { repo.clearLocalSession() } }.isFailure)
+
+        assertFalse(File(tmp.root, "user-1").exists())
+        repo.tokens.beforeCredentialRemoval = {}
+    }
+
     @Test fun aDifferentUserSigningInNeverSeesTheDraft() {
         leaveWorkUnsaved()
         refreshRefusedAs("refresh_expired")
