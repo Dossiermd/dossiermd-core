@@ -1144,6 +1144,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                             copiedSecretKey = true
                         }
                         .buttonStyle(.bordered)
+                        // The copy is gone after a minute, so the button must stop saying it was copied.
+                        .task(id: copiedSecretKey) {
+                            guard copiedSecretKey, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+                            copiedSecretKey = false
+                        }
                         // The key is gone after activation, so the copy's one-minute life must be said first.
                         MutedText("The copy lasts one minute and stays on this device. Paste it somewhere safe before activating.")
                         if vk.has_secret_key {
