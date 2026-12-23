@@ -88,6 +88,7 @@ final class ReplayDispatchTests: XCTestCase {
         XCTAssertTrue(replayUnreachable(403, "text/html"))
         XCTAssertTrue(replayUnreachable(401, "text/html; charset=utf-8"))
         XCTAssertTrue(replayUnreachable(404, "text/html"))
+        XCTAssertTrue(replayUnreachable(413, "text/html"))
         XCTAssertTrue(replayUnreachable(403, nil))
         XCTAssertTrue(replayUnreachable(502, "text/html"))
         XCTAssertTrue(replayUnreachable(503, "application/json"))

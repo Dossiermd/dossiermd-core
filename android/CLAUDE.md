@@ -367,6 +367,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   late outside it, so both are armed. No exact-alarm permission.
 - **Two looks per dose.** The server lists a dose on a five-minute tick, so a dose just added or just
   after midnight may be missing at its own time; a second slot six minutes later reads the feed again.
+- **Just before midnight.** An alarm that runs after midnight still reminds for yesterday's dose until two
+  hours past its time (`DOSE_LATE_MS`, the server's `DOSE_LATE_GRACE`). "Taken" files it on its own day.
 - **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
   cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
   app lock leave nothing armed.

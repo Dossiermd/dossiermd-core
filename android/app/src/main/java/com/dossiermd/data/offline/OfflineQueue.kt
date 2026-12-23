@@ -113,7 +113,7 @@ class OfflineQueue(
         // POST for every create; PUT for the per-day journal upsert. Entries persisted before the
         // field existed are read back as POST by [ensureLoaded] — Gson never runs this default.
         val method: String = "POST",
-        // How many drains this entry got a 5xx while DossierMD accepted another write — a server
+        // How many drains this entry failed in while DossierMD answered another request — an
         // error its own body causes, not an outage ([recordServerFailure]). Reset by a retry. Gson
         // leaves an entry persisted before the field existed at 0, which is the right reading.
         val serverFailures: Int = 0,
@@ -492,8 +492,8 @@ class OfflineQueue(
     }
 
     /**
-     * Count one 5xx this entry got in a drain where DossierMD then accepted another write — so the
-     * server was up, and failing THIS body (a regression that 500s one metric, a route the proxy
+     * Count one failure this entry got in a drain where DossierMD then answered another request — so
+     * the server was up, and failing THIS body (a regression that 500s one metric, a route the proxy
      * times out on). At [limit] the entry is parked as "Needs review" with that [status], through
      * [PendingWrite.failureStatus] like a refusal: kept, shown, retryable, and no longer sent. Until
      * then it stays in the drain. Returns true when this strike parked it.

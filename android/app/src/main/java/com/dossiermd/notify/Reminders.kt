@@ -643,7 +643,22 @@ private suspend fun coveredDoseReminders(
     return asked.filter { note ->
         val item = items.find { it.id == note.supplement_id } ?: return@filter false
         val day = com.dossiermd.ui.scheduleDayOf(item, today, now)
-        note.due_on == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
+        // Yesterday's late dose: the regimen counts only today's doses, so that day's are asked for.
+        val dueOn = note.due_on
+        if (dueOn != null && dueOn < day) {
+            val sent = try {
+                withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
+                    repo.rawApi.supplementIntakes(familyId, supplementId = item.id, start = dueOn, end = dueOn)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: return@filter false
+            val left = com.dossiermd.ui.scheduleOf(item, dueOn).slots.size - sent.size
+            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", left), queued)
+        }
+        dueOn == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
     }.toSet()
 }
 
