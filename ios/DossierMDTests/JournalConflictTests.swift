@@ -296,7 +296,7 @@ import XCTest
 
     func testANewerBuildsWordsAndUnknownShapesAreNotDamage() async throws {
         repo.keepJournalDraft("user-1", "family-1", "m1", "2026-09-05", StoredJournalDraft(text: "Newer"))
-        vault.write("user-1", "family-1", VaultDatasets.journalDraft("m1", "2026-09-04"), "[1]")
+        vault.write("user-1", "family-1", VaultDatasets.journalDraft("m1", "2026-09-04"), #"{"v":2,"body":"Other"}"#)
         repo.keepJournalDraft("user-1", "family-1", "m1", "2026-09-03", StoredJournalDraft(text: "Older"))
         _ = await repo.journalDrafts("user-1", "family-1", "m1")
         let file = try draftFile("2026-09-05")

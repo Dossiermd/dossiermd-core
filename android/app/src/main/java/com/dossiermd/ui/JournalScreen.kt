@@ -431,6 +431,7 @@ fun JournalScreen(
     val journalMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "journal-today"))
     val journalWrite = rememberCreateFormWrite(repo, fid, "journal-$day", memory = journalMemory)
     val locked = journalWrite.editsLocked
+    val journalLocked = androidx.compose.runtime.rememberUpdatedState(locked)
 
     // Unsaved words from an earlier visit come back first; the editor waits for that read, so
     // nothing typed can overwrite them. [unreadable]: days whose words are there but do not open.
@@ -497,7 +498,13 @@ fun JournalScreen(
     // Leaving the screen or the app inside that half second still keeps the last words.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke()
+            // Words that did not open may open now: read them again, unless that would replace words on screen.
+            if (event == Lifecycle.Event.ON_START && draftReady && unreadable.any { !it.damaged } && !editor.dirty && !journalLocked.value) {
+                draftReady = false; draftRound++
+            }
+        }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); flushDraft[0]?.invoke() }
     }
@@ -572,11 +579,15 @@ fun JournalScreen(
             unreadable.forEach { draft ->
                 androidx.compose.runtime.key(draft.day) {
                     UnreadableJournalDraftNotice(draft, editing = draft.day == day) {
-                        val gone = memberId != null && repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        val gone = repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        val still = !gone && draft in repo.journalDrafts(session.me.id, fid, memberId).unreadable
                         if (gone) unreadable = unreadable - draft
-                        // They may open again: read them, unless that would replace words on screen.
-                        else if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
-                        gone || !editor.dirty
+                        else if (!still) {
+                            // They may open again: read them, unless that would replace words on screen.
+                            unreadable = unreadable.map { if (it == draft) it.copy(damaged = false) else it }
+                            if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
+                        }
+                        !still
                     }
                     Spacer(Modifier.height(12.dp))
                 }

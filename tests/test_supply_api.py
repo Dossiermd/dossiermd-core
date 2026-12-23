@@ -1796,7 +1796,7 @@ def test_the_stock_routes_are_reviewed_with_their_own_closed_family_budget():
     from pathlib import Path
 
     from app.config import Settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     review = json.loads(Path("tests/snapshots/route-policy-review.json").read_text())
     stock = "/families/{family_id}/supplements/{supplement_id}/stock"

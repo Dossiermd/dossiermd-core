@@ -187,7 +187,7 @@ class OfflineBannerTest {
 
     /** Nothing waits, but a dead vault key stops every new entry: the strip says so and offers the way out. */
     @Test fun aDeadVaultKeyWithNothingWaitingIsDiscardedAfterAConfirmation() {
-        com.dossiermd.data.offline.VaultDataKey(tmp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 3 }, "AES") }.get()
+        com.dossiermd.data.offline.VaultDataKey(tmp.root) { SecretKeySpec(ByteArray(32) { 9 }, "AES") }.get()
         val keyFile = java.io.File(tmp.root, "vault.key")
         val queue = queue()
         compose.renderScreen {

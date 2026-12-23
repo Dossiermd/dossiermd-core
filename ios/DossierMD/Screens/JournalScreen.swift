@@ -569,7 +569,14 @@ private struct JournalDayEditor: View {
             if draftReady && day != todayIso && !editor.dirty && journalSubmit.snapshot == nil { finishDay() }
         }
         // Leaving the screen or the app inside that half second still keeps the last words.
-        .onChange(of: scenePhase) { _, phase in if phase != .active { flushDraft() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { flushDraft() }
+            // Words that did not open may open now: read them again, unless that would replace words on screen.
+            else if draftReady && unreadable.contains(where: { !$0.damaged }) && !editor.dirty && !locked {
+                draftReady = false
+                draftRound += 1
+            }
+        }
         .onDisappear { flushDraft() }
         .retainsCreateSubmit(owner: journalOwner)
     }
@@ -739,15 +746,19 @@ private struct JournalDayEditor: View {
         if !draftUnopened { repo.keepJournalDraft(session.me.id, fid, memberId, day, nil) }
     }
 
-    /// False when it failed. They may open again: read them, unless that would replace words on screen.
+    /// False when it failed.
     private func discardDraft(_ draft: UnreadableJournalDraft) async -> Bool {
         if await repo.discardJournalDraft(session.me.id, fid, memberId, draft.day) {
             unreadable.removeAll { $0.day == draft.day }
             return true
         }
-        guard !editor.dirty, !locked else { return false }
-        draftReady = false
-        draftRound += 1
+        if await repo.journalDrafts(session.me.id, fid, memberId).unreadable.contains(draft) { return false }
+        // They may open again: read them, unless that would replace words on screen.
+        unreadable = unreadable.map { $0 == draft ? UnreadableJournalDraft(day: draft.day, damaged: false) : $0 }
+        if !editor.dirty && !locked {
+            draftReady = false
+            draftRound += 1
+        }
         return true
     }
 

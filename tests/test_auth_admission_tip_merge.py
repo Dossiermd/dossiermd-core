@@ -11,6 +11,7 @@ from starlette.responses import Response
 
 from app.api import auth, units
 from app.services import ratelimit as limits
+from scripts.limiter_policy import limiter_registry
 
 
 @pytest.mark.asyncio
@@ -114,10 +115,10 @@ def tip_route_inventory():
 )
 def test_tip_invitation_registry_has_actual_call_paths(handler, controls, tip_route_inventory):
     from app.config import Settings
-    from app.route_policy import enforcement_matches
+    from scripts.route_policy import enforcement_matches
 
     observed = next(row for row in tip_route_inventory if row.endpoint == handler)
-    registry = limits.limiter_registry(Settings())
+    registry = limiter_registry(Settings())
     for control in controls:
         refs = [
             ref

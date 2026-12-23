@@ -17,7 +17,7 @@ internal fun captureStorageFailure(cause: Throwable): CaptureStorageException {
     val chain = generateSequence(cause) { it.cause }.take(8).toList()
     return when {
         chain.any { it is QueueCannotOpenException } -> CaptureStorageException(QUEUE_CANNOT_OPEN_MESSAGE)
-        chain.any { it is VaultKeyCannotOpenException && !it.newer } -> CaptureStorageException(VAULT_KEY_DAMAGED_MESSAGE)
+        chain.any { it is VaultKeyDamagedException } -> CaptureStorageException(VAULT_KEY_DAMAGED_MESSAGE)
         else -> CaptureStorageException()
     }
 }

@@ -33,7 +33,7 @@ internal const val DISCARD_UNREADABLE_TITLE = "Discard unreadable entries?"
 internal const val DISCARD_UNREADABLE_FAILED = "Couldn't discard the unreadable entries. Try again."
 
 // Android only: nothing is waiting, but the key that seals the offline copy will never open again.
-internal const val UNREADABLE_COPY = "The offline copy on this device can't be opened any more, so new entries can't be saved here."
+internal const val UNREADABLE_COPY = "The offline copy on this device can't be opened any more, so new entries and unsaved journal words can't be kept here."
 internal const val DISCARD_UNREADABLE_COPY = "Discard the unreadable copy"
 internal const val DISCARD_UNREADABLE_COPY_TITLE = "Discard the unreadable copy?"
 internal const val DISCARD_UNREADABLE_COPY_FAILED = "Couldn't discard the unreadable copy. Try again."

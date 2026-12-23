@@ -351,7 +351,16 @@ class JournalConflictTest {
         assertEquals(older, runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().first)
         answers = false
         fragile.forgetOpened()
-        render(repo)
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry(this)
+            override val lifecycle get() = registry
+        }
+        compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.renderScreen {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
+                JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today)
+            }
+        }
         compose.awaitText(UnreadableDraftCopy.line(fmtDate(older), damaged = false))
         compose.onNodeWithText(UnreadableDraftCopy.DISCARD).assertDoesNotExist()
         assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
@@ -359,18 +368,36 @@ class JournalConflictTest {
         assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
         // Words that open are never discarded either.
         assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
+        // Coming back to the app reads them again.
+        compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        holds("Half a thought")
+        compose.onNodeWithText(UnreadableDraftCopy.line(fmtDate(older), damaged = false)).assertDoesNotExist()
     }
 
     @Test fun aNewerBuildsWordsAndUnknownShapesAreNotDamage() {
         val repo = api.signedInRepository(vault)
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-05", StoredJournalDraft("Newer"))
-        vault.write("user-1", FAMILY_ID, VaultDatasets.journalDraft("mem-1", "2026-09-04"), "[1]")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.journalDraft("mem-1", "2026-09-04"), """{"v":2,"body":"Other"}""")
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-03", StoredJournalDraft("Older"))
         runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
         draftFile("2026-09-05").let { it.writeBytes(it.readBytes().also { b -> b[0] = 9 }) }
         val found = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1")
         assertEquals(listOf(UnreadableJournalDraft("2026-09-05", false), UnreadableJournalDraft("2026-09-04", false)), found.unreadable)
         assertEquals("an older readable draft still comes back", "Older", found.newest?.words?.text)
+    }
+
+    @Test fun aDiscardThatFailsSaysSo() {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        compose.renderScreen {
+            UnreadableJournalDraftNotice(UnreadableJournalDraft("2026-09-05", damaged = true), editing = false) { asked.incrementAndGet() > 1 }
+        }
+        repeat(2) { round ->
+            compose.onNodeWithText(UnreadableDraftCopy.DISCARD).performClick()
+            compose.onNodeWithText("Discard").performClick()
+            until { asked.get() == round + 1 }
+            until { compose.onAllNodes(hasText(UnreadableDraftCopy.DISCARD_FAILED)).fetchSemanticsNodes().size == 1 - round }
+        }
     }
 
     /** Byte-identical with iOS JournalConflictTests. */
