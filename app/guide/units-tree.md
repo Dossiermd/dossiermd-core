@@ -139,9 +139,9 @@ Two distinct kinds of "together":
     `POST /auth/register-and-graduate` starts independent inbox proof;
     `/auth/invitations/verify` completes it with the bound ceremony password before
     creating the login, running move-out and revealing the recovery phrase once to the
-    graduate. In an encrypted-name family the link carries the family's standard keys, always with
-    the ingest seed (`require_ingest_seed(for_later=True)` when it is made), so readings a connector
-    stores before it is used can be opened. The sender-held invitation alone authorizes none of these effects. Both optionally
+    graduate. While entries stored without the family's keys wait to be unsealed, it answers 409
+    `graduation_entries_waiting`; a member who may edit clears it by opening the person's record.
+    The sender-held invitation alone authorizes none of these effects. Both optionally
     create a **pending** `UnitConnection` and person suggestion via `connection_authority.request_bridge`.
     Self move-out proposes new→old under the actual departing login; graduation proposes
     old→new under the still-authorized inviter. Neither fills the other side's responder,

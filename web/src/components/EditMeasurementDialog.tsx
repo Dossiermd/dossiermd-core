@@ -112,6 +112,11 @@ export function EditMeasurementDialog({
     if (save.isPending) return;
     const refusal = measurementDraftError(measurement.metric_type, value, hasV2 ? value2 : null, unit);
     if (refusal) { setFormError(refusal); return; }
+    // Emptied, or a year too long to be one: the date inputs allow both.
+    if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      setFormError({ field: "", message: "Enter a valid date." });
+      return;
+    }
     if (Date.parse(measuredAt()) > Date.now()) {
       toast.error("Measurement time can't be in the future.");
       return;
@@ -183,7 +188,7 @@ export function EditMeasurementDialog({
               setConfirmedUnusual(false);
               document.getElementById("ed-v")?.focus();
             }}>Go back</Button>}
-            <Button onClick={submit} disabled={save.isPending || !value.trim() || !date}>
+            <Button onClick={submit} disabled={save.isPending || !value.trim()}>
               {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
               {/* The first "Save" acknowledges the concern; "Save anyway" is the click that saves. */}
               {softPrompt && confirmedUnusual ? "Save anyway" : "Save"}

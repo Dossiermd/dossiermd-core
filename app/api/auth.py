@@ -1611,6 +1611,14 @@ _GRADUATION_PRIVATE_ITEMS = {
         "changed. Ask the person who invited you for help."
     ),
 }
+_GRADUATION_ENTRIES_WAITING = {
+    "code": "graduation_entries_waiting",
+    "message": (
+        "Some new entries in this record are still locked, so it can't move yet. Nothing was "
+        "changed. Ask the person who invited you to open your record in DossierMD, then try "
+        "again."
+    ),
+}
 _GRADUATION_SIGN_IN_REQUIRED = {
     "code": "sign_in_required",
     "message": (
@@ -2339,8 +2347,13 @@ async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIter
         with with_vault_bundle(bundle):
             yield
     except HTTPException as exc:
-        if isinstance(exc.detail, dict) and exc.detail.get("code") == "vault_private_key_required":
+        code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+        if code == "vault_private_key_required":
             raise HTTPException(409, _GRADUATION_PRIVATE_ITEMS) from exc
+        if code == "vault_pending_batches":
+            # The link leaves out the seed that opens these: it also opens what other families
+            # sealed to this one.
+            raise HTTPException(409, _GRADUATION_ENTRIES_WAITING) from exc
         raise
 
 

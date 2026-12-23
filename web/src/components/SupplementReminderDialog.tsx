@@ -64,7 +64,7 @@ export function SupplementReminderDialog({
   const [adjusting, setAdjusting] = useState(false);
   const [dose, setDose] = useState("");
   const [takenDate, setTakenDate] = useState(today);
-  const [datePicked, setDatePicked] = useState(false);
+  const [openedDate, setOpenedDate] = useState(takenDate);
   const [takenTime, setTakenTime] = useState(() => zonedHhmm(new Date().toISOString()));
 
   const supplements = useQuery({
@@ -104,7 +104,7 @@ export function SupplementReminderDialog({
     if (!open || log.snapshot) return;
     setAdjusting(false);
     setTakenDate(today());
-    setDatePicked(false);
+    setOpenedDate(today());
     setTakenTime(zonedHhmm(new Date().toISOString()));
   }, [open, log.snapshot]);
   useEffect(() => {
@@ -118,13 +118,14 @@ export function SupplementReminderDialog({
     // taken, which the server works out. TWIN: Android and iOS NotificationsScreen `lateDoseDay`.
     const tz = supplement?.schedule?.tz;
     const lateDay = tz && dueOn && dueOn < todayIn(tz, now) ? dueOn : undefined;
+    const dateLeftAlone = takenDate === openedDate;
     // A time over an hour ahead today, with the date left alone, is the late day's.
     const takenAt = () => {
       const typed = zonedIso(takenDate, takenTime);
-      return lateDay && !datePicked && Date.parse(typed) > now.getTime() + 3_600_000 ? zonedIso(lateDay, takenTime) : typed;
+      return lateDay && dateLeftAlone && Date.parse(typed) > now.getTime() + 3_600_000 ? zonedIso(lateDay, takenTime) : typed;
     };
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
-          ? { ...(lateDay && (!datePicked || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt() }
+          ? { ...(lateDay && (dateLeftAlone || takenDate === lateDay) && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt() }
           : lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }, target: supplementId, input: adjusted };
     log.correct(capturedBody);
     void log.submit(capturedBody);
@@ -184,7 +185,7 @@ export function SupplementReminderDialog({
                     id="sr-date"
                     type="date"
                     value={takenDate}
-                    onChange={(e) => { setTakenDate(e.target.value); setDatePicked(true); }}
+                    onChange={(e) => setTakenDate(e.target.value)}
                   />
                 </Field>
                 <Field label="Time taken" htmlFor="sr-time">

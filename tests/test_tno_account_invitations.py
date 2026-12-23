@@ -9,6 +9,7 @@ invitation exactly as the password ceremony does and create a zero-knowledge log
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
@@ -17,7 +18,6 @@ import app.db as appdb
 from app.config import get_settings
 from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyMemberKey
-from app.models.measurement import Measurement
 from app.models.user import User
 from app.schemas import CapabilityInvitationAcceptRequest, InvitationAcceptStartRequest
 from app.security.khs_client import get_khs_client
@@ -720,47 +720,39 @@ async def test_a_graduation_that_would_leave_private_items_behind_is_refused(cli
     assert [r["title"] for r in kept if r["id"] == record["id"]] == ["Kept private"]
 
 
-async def test_a_graduate_takes_readings_a_connector_stored_after_the_link_was_made(client, mail):
-    """Such readings wait for the family's ingest seed, so the link always carries it."""
+async def test_a_graduation_waits_for_readings_stored_without_the_familys_keys(client, mail):
+    """The refusal says what to do, and doing it lets the same link work."""
     v = await _vault(client, "grad-pending-owner@example.com")
     person, email = await _person(v, "Grown Kid"), "grad-pending-kid@example.com"
     path = f"/families/{v.fid}/members/{person}/graduation-invite"
-    lean = v.bundle()
+    lean = v.bundle()  # what the apps send: no ingest seed
     lean.priv_vault_seed = lean.priv_vault_private_seed = None
-    asked = await client.post(path, headers=v.headers("POST", path, lean), json={"email": email})
-    assert asked.status_code == 428, asked.text
-    assert asked.json()["detail"]["code"] == "vault_pending_batches"
-
-    invitation = await v.post(path, {"email": email})
-    token, key = invitation["token"].split("&gk=", 1)
+    made = await client.post(path, headers=v.headers("POST", path, lean), json={"email": email})
+    assert made.status_code == 201, made.text
+    token, key = made.json()["token"].split("&gk=", 1)
+    reading = {
+        "member_id": person,
+        "metric_type": "weight",
+        "value": 70,
+        "unit": "kg",
+        "measured_at": datetime.now(UTC).isoformat(),
+    }
     stored = await client.post(
         f"/families/{v.fid}/measurements/batch",
         headers={"Authorization": f"Bearer {v.access}", **MARKER},
-        json={
-            "measurements": [
-                {
-                    "member_id": person,
-                    "metric_type": "weight",
-                    "value": 70,
-                    "unit": "kg",
-                    "measured_at": "2026-06-01T10:00:00Z",
-                }
-            ]
-        },
+        json={"measurements": [reading]},
     )
     assert stored.status_code == 201, stored.text
 
+    _, refused = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "graduation_entries_waiting"
+    assert await _users(email) == 0
+
+    [shown] = await v.get(f"/families/{v.fid}/measurements?member_id={person}")
+    assert shown["value"] == 70
     _, finished = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
     assert finished.status_code == 201, finished.text
-    async with appdb.SessionLocal() as db:
-        moved = await db.scalar(
-            select(func.count())
-            .select_from(Measurement)
-            .join(Membership, Membership.family_id == Measurement.family_id)
-            .join(User, User.id == Membership.user_id)
-            .where(User.email == email)
-        )
-    assert moved == 1
 
 
 @pytest.mark.parametrize("keyed", [True, False])

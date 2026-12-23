@@ -295,7 +295,11 @@ describe("EditMeasurementDialog in the account's time zone", () => {
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "21:10" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
     expect(state.updateMeasurement).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "" } });
-    expect(screen.getByRole("button", { name: /^Save$/ })).toHaveProperty("disabled", true);
+    for (const value of ["", "12026-10-19"]) {
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+      expect(screen.getByRole("alert").textContent).toBe("Enter a valid date.");
+    }
+    expect(state.updateMeasurement).not.toHaveBeenCalled();
   });
 });

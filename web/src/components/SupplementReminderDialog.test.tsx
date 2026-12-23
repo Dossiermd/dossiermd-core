@@ -69,7 +69,7 @@ it("files a dose answered after midnight on the day its reminder was for", async
   vi.setSystemTime(new Date("2026-06-22T18:20:00Z"));
   const item = demoSupplements[0];
   const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
-  const answer = async (dueOn: string, adjusted: boolean, tz: string | null = "Asia/Kathmandu", time?: string, day?: string) => {
+  const answer = async (dueOn: string, adjusted: boolean, tz: string | null = "Asia/Kathmandu", time?: string, days: string[] = []) => {
     log.mockClear();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(["supplements", "f1", "notification", item.member_id], [{ ...item, schedule: { ...legacySchedule("daily", "2026-06-01", ["23:59"]), tz } }]);
@@ -77,7 +77,7 @@ it("files a dose answered after midnight on the day its reminder was for", async
     if (adjusted) {
       fireEvent.click(screen.getByRole("button", { name: "Taken — adjust" }));
       fireEvent.change(screen.getByLabelText("Dose taken"), { target: { value: "250 mg" } });
-      if (day) fireEvent.change(screen.getByLabelText("Date taken"), { target: { value: day } });
+      for (const day of days) fireEvent.change(screen.getByLabelText("Date taken"), { target: { value: day } });
       if (time) fireEvent.change(screen.getByLabelText("Time taken"), { target: { value: time } });
     }
     fireEvent.click(screen.getByRole("button", { name: adjusted ? "Log adjusted dose" : "Taken as prescribed" }));
@@ -95,10 +95,13 @@ it("files a dose answered after midnight on the day its reminder was for", async
     .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:25:00.000Z" });
   // A date picked by hand wins: the late day only when that is the date picked, else the server
   // files the dose on the day it was taken.
-  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:30", "2026-06-22"))
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:30", ["2026-06-22"]))
     .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T17:45:00.000Z" });
-  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:30", "2026-06-21"))
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:30", ["2026-06-21"]))
     .toEqual({ dose: "250 mg", taken_at: "2026-06-21T17:45:00.000Z" });
+  // Back on the date it opened with, it counts as left alone: never a time still to come.
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:58", ["2026-06-21", "2026-06-23"]))
+    .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:13:00.000Z" });
   expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
   expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
 });

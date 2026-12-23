@@ -104,7 +104,6 @@ from app.security.boundary import (
     CUSTODY_TNO_V3,
     recovery_preparation_engine,
     reissue_recovery_phrase,
-    require_ingest_seed,
 )
 from app.security.capability_wrap import seal_graduation_bundle
 from app.security.envelope import PrivateSlotUnavailableError
@@ -817,10 +816,6 @@ async def invite_member_to_graduate(
     the ``retention``/``create_connection`` choices captured here — so what was offered is
     exactly what happens."""
     await get_member(session, family_id, member_id, detail="person not found in this unit")
-    if await is_tno_v3_family(session, family_id):
-        # The link must open readings that connectors store before it is used. Asked before the
-        # sharing proof, which is spent once.
-        await require_ingest_seed(session, family_id, for_later=True)
     await _prove_sharing_then_lock(request, family_id, current, session, redis)
     member = await get_member(session, family_id, member_id, detail="person not found in this unit")
     if member.user_id is not None:
