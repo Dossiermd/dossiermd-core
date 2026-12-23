@@ -19,7 +19,7 @@ import { EmptyState, LoadError, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, sessionEpoch } from "@/lib/api";
-import { describeSchedule, isDueToday, scheduleOf } from "@/lib/doseSchedule";
+import { describeSchedule, isDueToday, quickDoseDay, scheduleOf } from "@/lib/doseSchedule";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { Badge } from "@/components/ui/badge";
 import { doseLabel } from "@/lib/supplements";
@@ -196,7 +196,7 @@ export function QuickDoseDialog({
       person: personName,
       body: {
         taken_at: takenAt,
-        taken_on: whenEdited ? date : todayIso(),
+        taken_on: quickDoseDay(picked, takenAt, whenEdited ? date : todayIso()),
         // Only a CHANGED dose is sent: no `dose` means "the regimen's standard dose".
         ...(edited && edited !== standardDose(picked) ? { dose: edited } : {}),
       },

@@ -1,10 +1,22 @@
 import { alignByDay, pearson } from "@/lib/analytics";
-import { getUserTimeZone } from "@/lib/utils";
+import { getUserTimeZone, zonedIso } from "@/lib/utils";
 
 // Shared episode/flare helpers. TWIN: keep in lockstep with Android `ui/EpisodesScreen.kt`
 // and iOS `Screens/EpisodesScreen.swift` (EPISODE_KINDS + episodeKindLabel + episodeDay).
 // The kind is Tier-1 (encrypted) by design — never a column — so all per-kind grouping/
 // filtering happens client-side over the decrypted list.
+
+/** The instants a typed episode covers. The date and clock time are read in the account's zone.
+ *  The end is added as elapsed time, in whole minutes, so an episode across a clock change lasts
+ *  what the person typed. No clock time means noon; no end when ongoing or the duration is not
+ *  positive. TWIN: Android and iOS `episodeWindow`. */
+export function episodeWindow(date: string, time: string, hours: number | null, tz?: string): { started: string; ended: string | null } {
+  const started = zonedIso(date, time || "12:00", tz);
+  const ended = hours != null && hours > 0
+    ? new Date(Date.parse(started) + Math.trunc(hours * 60) * 60_000).toISOString()
+    : null;
+  return { started, ended };
+}
 
 export interface EpisodeItem {
   id: string;

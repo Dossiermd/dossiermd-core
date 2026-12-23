@@ -504,7 +504,7 @@ private func currentHHMM() -> String {
 /// times in and sent with their offset: the server reads a time without one as UTC. The end is added
 /// as elapsed time, so an episode across a clock change lasts what the person typed. No clock time
 /// means noon; no end when ongoing or the duration is not positive.
-/// TWIN: Android EpisodesScreen.kt `episodeWindow`.
+/// TWIN: Android EpisodesScreen.kt and web lib/episodes.ts `episodeWindow`.
 func episodeWindow(date: String, time: String, hours: Double?, zone: TimeZone = displayZone()) -> (started: String, ended: String?)? {
     guard let day = LocalDate.parse(date) else { return nil }
     let clock = time.split(separator: ":").compactMap { Int($0) }

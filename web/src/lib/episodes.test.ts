@@ -9,6 +9,7 @@ import {
   episodeKindLabel,
   episodesPerMonth,
   episodeTriggerCorrelations,
+  episodeWindow,
 } from "./episodes";
 
 // Twin of Android ui/Analytics.kt pearson + ui/EpisodesScreen.kt trigger math —
@@ -156,5 +157,35 @@ describe("episodeKindLabel", () => {
     expect(episodeKindLabel("covid")).toBe("COVID-19");
     expect(episodeKindLabel("stomach_bug")).toBe("Stomach bug");
     expect(episodeKindLabel("cluster_headache")).toBe("Cluster headache");
+  });
+});
+
+// TWIN: Android EpisodeCaptureWorkflowTest.kt, iOS EpisodeWindowTests.swift, the same instants.
+describe("episodeWindow", () => {
+  afterEach(() => setUserTimeZone(null));
+
+  it("reads the typed time in the account zone and crosses midnight", () => {
+    setUserTimeZone("Europe/Athens");
+    expect(episodeWindow("2026-09-07", "23:30", 3)).toEqual({
+      started: "2026-09-07T20:30:00.000Z", ended: "2026-09-07T23:30:00.000Z",
+    });
+    setUserTimeZone("America/New_York");
+    expect(episodeWindow("2026-09-07", "08:30", 6.2)).toEqual({
+      started: "2026-09-07T12:30:00.000Z", ended: "2026-09-07T18:42:00.000Z",
+    });
+  });
+
+  it("adds a duration as elapsed time, and has no end without one", () => {
+    // 01:30 happens twice that night: the first one is meant, and two hours stay two hours.
+    expect(episodeWindow("2026-10-25", "01:30", 2, "Europe/London")).toEqual({
+      started: "2026-10-25T00:30:00.000Z", ended: "2026-10-25T02:30:00.000Z",
+    });
+    expect(episodeWindow("2026-09-07", "09:15", null, "Europe/London").ended).toBeNull();
+    expect(episodeWindow("2026-09-07", "09:15", 0, "Europe/London").ended).toBeNull();
+  });
+
+  it("means noon in the account zone without a clock time", () => {
+    expect(episodeWindow("2026-09-07", "", null, "Pacific/Auckland").started).toBe("2026-09-07T00:00:00.000Z");
+    expect(episodeWindow("2026-09-07", "12:00", null, "Pacific/Honolulu").started).toBe("2026-09-07T22:00:00.000Z");
   });
 });

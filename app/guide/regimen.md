@@ -147,7 +147,9 @@ on it, and every "log now" path — `POST …/supplements/{id}/log`, the public 
 date of `taken_at` in `tz` when one is sent). Both log routes and the patient MCP share `intake_day`, which
 also files a zoneless legacy schedule's `taken_at` under its account-day date and clamps to today — the
 offline-replay rule in "login security & offline vault" — so a "Taken" tapped at 21:05 in Los Angeles counts
-for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. The
+for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. A
+client that sends `taken_on` (the quick dose form and "Earlier…") works it out the same way with the
+`quickDoseDay` twin, also for a date the person picked. The
 clients never trust the server's `due_today` for this (it stays in the API for other consumers):
 the `isDueToday` twin decides from the schedule on the schedule's local day —
 `isDoseDay(scheduleOf(s), todayIn(schedule.tz))`, a zoneless legacy schedule on the viewer's own

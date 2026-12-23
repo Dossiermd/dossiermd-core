@@ -144,8 +144,7 @@ fun episodeDuration(e: EpisodeOut): String {
  * (`app/api/episodes.py` `_aware`), so on a UTC+2 phone the episode read back an hour and a day
  * out, landed in the wrong month bucket, and "End now" — which already sends an aware
  * `OffsetDateTime.now()` — was rejected with 422 "ended_at before started_at" until the offset
- * had elapsed. Web builds the same instant (`new Date("${date}T${time}:00").toISOString()`,
- * `web/src/pages/EpisodesPage.tsx`), in the browser's zone.
+ * had elapsed. TWIN: web `lib/episodes.ts` and iOS `Screens/EpisodesScreen.swift` `episodeWindow`.
  *
  * [hours] is the typed duration; the end is added as elapsed time, so a night that crosses a DST
  * change still lasts what the user said it lasted. Returns `started to ended` (ended null when

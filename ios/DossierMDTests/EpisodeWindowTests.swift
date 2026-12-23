@@ -26,6 +26,15 @@ final class EpisodeWindowTests: XCTestCase {
         XCTAssertEqual(try window("2026-09-07", "", nil, "Europe/London").started, "2026-09-07T12:00:00+01:00")
     }
 
+    func testADoseChangeIsStampedAtMiddayInTheAccountZone() {
+        let previous = DateFormatPrefs.timeZone
+        defer { DateFormatPrefs.timeZone = previous }
+        DateFormatPrefs.timeZone = "Pacific/Auckland"
+        XCTAssertEqual(doseChangeEpisode(memberId: "m-1", date: "2026-09-07", notes: "")?.started_at, "2026-09-07T12:00:00+12:00")
+        DateFormatPrefs.timeZone = "Pacific/Honolulu"
+        XCTAssertEqual(doseChangeEpisode(memberId: "m-1", date: "2026-09-07", notes: "")?.started_at, "2026-09-07T12:00:00-10:00")
+    }
+
     /// TWIN: web episodes.test.ts, Android TwinLogicTest.kt.
     func testAnEveningEpisodeCountsOnTheAccountDayInTheTriggerPatterns() {
         let previous = DateFormatPrefs.timeZone

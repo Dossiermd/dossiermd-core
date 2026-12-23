@@ -39,12 +39,13 @@ import {
   episodeKindLabel,
   episodesPerMonth,
   episodeTriggerCorrelations,
+  episodeWindow,
 } from "@/lib/episodes";
 import { isCumulativeMetric, measurementSeriesKey, seriesLabel } from "@/lib/schedule";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { measurementContains, measurementFetchBounds } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
-import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDateTime, today } from "@/lib/utils";
+import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useUnitRole } from "@/lib/roles";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -394,8 +395,8 @@ function EpisodeTriggersCard({
   );
 }
 
-/** Device-local HH:MM now — episodes are logged in the moment, so the form defaults to it. */
-const nowTime = () => new Date().toTimeString().slice(0, 5);
+/** HH:MM now in the account's zone — episodes are logged in the moment, so the form defaults to it. */
+const nowTime = () => zonedHhmm(new Date().toISOString());
 /** 0-10 severity anchors → a plain-language label shown under the picker. */
 const severityWord = (v: number) => (v === 0 ? "None" : v <= 3 ? "Mild" : v <= 6 ? "Moderate" : "Severe");
 /** Kinds where an "aura" flag is meaningful (migraine hub badge). */
@@ -450,16 +451,12 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
   });
 
   function submitSave() {
-    const capturedBody = (() => { const startedAt = new Date(`${date}T${time || "12:00"}:00`);
-const hours = parseNumber(durationH);
-const endedAt =
-        !ongoing && hours != null && hours > 0
-          ? new Date(startedAt.getTime() + hours * 3_600_000)
-          : null;
+    const capturedBody = (() => {
+      const { started, ended } = episodeWindow(date, time, ongoing ? null : parseNumber(durationH));
       return {
         member_id: memberId,
-        started_at: startedAt.toISOString(),
-        ended_at: endedAt ? endedAt.toISOString() : null,
+        started_at: started,
+        ended_at: ended,
         kind: kindValue(),
         severity: severity === "" ? null : Number(severity),
         notes: notes.trim() || null,

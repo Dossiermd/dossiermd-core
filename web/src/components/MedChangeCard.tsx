@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard } from "@/components/ui/section";
 import { api, sessionEpoch } from "@/lib/api";
+import { episodeWindow } from "@/lib/episodes";
 import { today as todayIso } from "@/lib/utils";
 
 /**
@@ -131,7 +132,7 @@ function DoseChangeDialog({
 const notes = [med, change].filter(Boolean).join(": ");
       return {
         member_id: memberId,
-        started_at: new Date(`${date}T09:00:00`).toISOString(),
+        started_at: episodeWindow(date, "12:00", null).started,
         kind: "dose_change",
         notes: notes || "Dose change",
       };

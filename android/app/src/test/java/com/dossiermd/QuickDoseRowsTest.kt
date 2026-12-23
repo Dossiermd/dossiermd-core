@@ -516,6 +516,9 @@ class QuickDoseRowsTest {
         // one on the day picked. 23:30Z on 09-09 is already 09-10 in Sydney.
         val sydney = item("amlodipine", schedule = daily(1).copy(tz = "Australia/Sydney"))
         assertEquals("2026-09-10", quickDoseDay(sydney, "2026-09-09T23:30:00Z", "2026-09-09"))
+        // 23:30 in London on the 9th is already the 10th in Auckland.
+        val auckland = item("amlodipine", schedule = daily(1).copy(tz = "Pacific/Auckland"))
+        assertEquals("2026-09-10", quickDoseDay(auckland, "2026-09-09T22:30:00Z", "2026-09-09"))
         val legacy = item("amlodipine", schedule = daily(1))
         assertEquals("2026-09-09", quickDoseDay(legacy, "2026-09-09T23:30:00Z", "2026-09-09"))
         // An unreadable instant keeps the picked day rather than guessing.

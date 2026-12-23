@@ -206,20 +206,13 @@ export function zonedIso(dateIso: string, hhmm: string, tz?: string): string {
   const zone = tz ?? _userTz;
   if (!zone) return new Date(`${dateIso}T${hhmm}:00`).toISOString();
   const wallAsUtc = Date.parse(`${dateIso}T${hhmm}:00Z`);
-  // Two passes: the offset depends on the instant, and the instant depends on the offset.
-  // The second pass settles DST transitions (an ambiguous repeated hour picks the first).
-  let guess = wallAsUtc - tzOffsetMs(wallAsUtc, zone);
-  guess = wallAsUtc - tzOffsetMs(guess, zone);
-  if (tz && hhmm === "00:00") {
-    // Explicit measurement midnights match native atStartOfDay: the first occurrence of
-    // a repeated midnight, or the first legal time after a midnight gap. Probe offsets
-    // around the civil date; these durations do not construct a calendar window's end.
-    const candidates = [-36, 36].map(hours =>
-      wallAsUtc - tzOffsetMs(wallAsUtc + hours * 3_600_000, zone));
-    const exact = candidates.filter(at => at + tzOffsetMs(at, zone) === wallAsUtc);
-    guess = exact.length ? Math.min(...exact) : Math.max(...candidates);
-  }
-  return new Date(guess).toISOString();
+  // Like the phones: the first occurrence of a time a clock change repeats, and a time it skips
+  // moves on by the skipped length. Probe offsets on both sides of the civil date; these
+  // durations do not construct a calendar window's end.
+  const candidates = [-36, 36].map(hours =>
+    wallAsUtc - tzOffsetMs(wallAsUtc + hours * 3_600_000, zone));
+  const exact = candidates.filter(at => at + tzOffsetMs(at, zone) === wallAsUtc);
+  return new Date(exact.length ? Math.min(...exact) : Math.max(...candidates)).toISOString();
 }
 
 /**

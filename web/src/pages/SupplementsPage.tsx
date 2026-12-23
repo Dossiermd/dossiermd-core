@@ -59,6 +59,7 @@ import {
   regimenNextDueLabel,
   todayIn,
   isDueToday,
+  quickDoseDay,
   scheduleOf,
   slotsCarryWhen,
 } from "@/lib/doseSchedule";
@@ -620,9 +621,10 @@ function SupplementRow({
   });
 
   function submitLogEarlierDose() {
+    const takenAt = zonedIso(earlierDate, earlierTime);
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string } = { payload: {
-          taken_on: earlierDate,
-          taken_at: zonedIso(earlierDate, earlierTime),
+          taken_on: quickDoseDay(supplement, takenAt, earlierDate),
+          taken_at: takenAt,
         }, target: supplement.id };
     logEarlierDose.correct(capturedBody);
     void logEarlierDose.submit(capturedBody);

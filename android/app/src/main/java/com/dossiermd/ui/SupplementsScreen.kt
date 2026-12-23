@@ -1383,11 +1383,11 @@ private fun RegimenContent(
             error = earlierWrite.error,
             createWrite = earlierWrite,
             onDismiss = { if (!earlierWrite.busy) logEarlierTarget = null },
-            onLog = { takenOn, takenAtIso ->
+            onLog = { pickedDate, takenAtIso ->
                 // Offline-capable (queued + replayed on a transport failure). The keyed runner
                 // drops a second tap while this is on the wire and retries only the frozen dose,
                 // so the same backdated dose cannot be logged twice.
-                val dose = SupplementIntakeCreate(taken_on = takenOn, taken_at = takenAtIso)
+                val dose = SupplementIntakeCreate(taken_on = quickDoseDay(s, takenAtIso, pickedDate), taken_at = takenAtIso)
                 earlierWrite.runKeyed(earlierWrite.snapshotFor(repo, fid, s.member_id, "supplements/${s.id}/log", dose),
                     write = { frozen ->
                         regimenOwnedRequest(onAuthorizationError) {
@@ -1670,7 +1670,7 @@ private fun LogEarlierDialog(
     supplement: SupplementOut,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onLog: (takenOn: String, takenAtIso: String) -> Unit,
+    onLog: (pickedDate: String, takenAtIso: String) -> Unit,
     error: String? = null,
     createWrite: FormWriteState? = null,
 ) {

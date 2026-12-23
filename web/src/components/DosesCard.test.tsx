@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Member } from "@/lib/types";
 import { DosesCard } from "./DosesCard";
 import { INVALID_DECIMAL_FORMS, VALID_DECIMAL_FORMS } from "@/test/decimalForms";
-import { DECIMAL_HINT } from "@/lib/utils";
+import { DECIMAL_HINT, setUserTimeZone, today } from "@/lib/utils";
 
 const state = vi.hoisted(() => ({
   listDoses: vi.fn(),
@@ -51,6 +51,23 @@ afterEach(() => {
 });
 
 describe("DosesCard", () => {
+  it("reads the date and time in the account zone", async () => {
+    setUserTimeZone("Pacific/Auckland");
+    try {
+      const user = userEvent.setup();
+      renderCard();
+      await user.click(await screen.findByRole("button", { name: "Log dose" }));
+      const dialog = screen.getByRole("dialog", { name: "Log a dose" });
+      expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe(today());
+      await user.type(within(dialog).getByLabelText("Name"), "Ibuprofen");
+      fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-09-07" } });
+      fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "08:30" } });
+      await user.click(within(dialog).getByRole("button", { name: "Log dose" }));
+      await waitFor(() => expect(state.createDose).toHaveBeenCalledTimes(1));
+      expect(state.createDose.mock.calls[0][1].taken_at).toBe("2026-09-06T20:30:00.000Z");
+    } finally { setUserTimeZone(null); }
+  });
+
   it("opens its Log dose dialog, logs for the person, and starts fresh each time", async () => {
     const user = userEvent.setup();
     renderCard();
