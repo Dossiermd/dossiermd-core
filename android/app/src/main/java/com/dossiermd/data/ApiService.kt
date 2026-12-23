@@ -1479,6 +1479,7 @@ interface ApiService {
     @POST("me/mcp/tokens")
     suspend fun createMcpToken(
         @Body body: McpTokenCreate,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): McpTokenCreatedOut
 

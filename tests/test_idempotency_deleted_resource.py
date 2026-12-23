@@ -36,10 +36,10 @@ KEEPS_REPLAYING = {
     "event_resolve": "not a create",
     "supply_stock": "not a create",
     "supplement_edit": "not a create",
+    "mcp_token": "a repeat always makes a new token, and ends the one whose answer was lost",
     "voice_apply": "answers without reading the row again",
     "voice_apply_batch": "answers without reading the row again",
     "food_entry_batch": "the receipt names the person, not a created row",
-    "mcp_event": "an assistant's repeated confirm must not bring back a deleted event",
 }
 
 

@@ -1256,8 +1256,8 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Sharing step-up: callers wrap it in `runSharing` (twin: Android SharingCallSitesTest).
-    func createMcpToken(_ body: McpTokenCreate, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
-        try await request("POST", "me/mcp/tokens", body: body, headers: stepUpHeaders(stepUpToken))
+    func createMcpToken(_ body: McpTokenCreate, idempotencyKey: String? = nil, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
+        try await request("POST", "me/mcp/tokens", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
     }
 
     func revokeMcpGrant(_ grantId: String) async throws {

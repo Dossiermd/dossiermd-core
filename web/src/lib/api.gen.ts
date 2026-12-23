@@ -54990,6 +54990,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made. */
+                "Idempotency-Key"?: string | null;
                 authorization?: string;
             };
             path?: never;

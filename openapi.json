@@ -97577,6 +97577,24 @@
         "operationId": "create_mcp_token_me_mcp_tokens_post",
         "parameters": [
           {
+            "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+              "title": "Idempotency-Key"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
