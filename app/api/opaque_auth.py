@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -24,7 +24,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -432,10 +440,22 @@ class VaultEpochOut(BaseModel):
     pub_recovery: str | None = None
 
 
+def _is_an_email(value: str) -> str:
+    if "<" in value:  # "Ann <ann@example.com>" is valid to the parser and is no address
+        raise ValueError("enter only the email address")
+    TypeAdapter(NormalizedEmail).validate_python(value.strip())
+    return value
+
+
+# Checked but not rewritten: the device binds its credential to the address as typed, and
+# ``NormalizedEmail`` would turn a punycode domain into its Unicode spelling.
+SubmittedEmail = Annotated[str, Field(min_length=3, max_length=320), AfterValidator(_is_an_email)]
+
+
 class OpaqueRegisterStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=3, max_length=320)
+    email: SubmittedEmail
     blinded_element: str = Field(max_length=128)  # base64url of 33B P-256 point
     display_name: str = Field(min_length=1, max_length=120)
     family_name: str = Field(min_length=1, max_length=120)
@@ -491,7 +511,7 @@ class OpaqueRegisterFinishIn(BaseModel):
 class OpaqueLoginStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=3, max_length=320)
+    email: SubmittedEmail
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
 
 
