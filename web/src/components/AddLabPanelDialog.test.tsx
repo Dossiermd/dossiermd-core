@@ -9,7 +9,7 @@ import { createQueryClient } from "@/lib/queryClient";
 import { AddLabPanelDialog } from "./AddLabPanelDialog";
 import { MemoryRouter } from "react-router-dom";
 import type { LabCatalog, LabPanel, Member } from "@/lib/types";
-import { FLAG_LABEL, LAB_DIALOG_INTRO, RANGE_UNREAD_NOTE, REPORT_FLAG_LABEL, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
+import { COLLECTION_DATE_NEEDED, FLAG_LABEL, LAB_DIALOG_INTRO, RANGE_UNREAD_NOTE, REPORT_FLAG_LABEL, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
 import { DECIMAL_HINT, formatDecimalInput } from "@/lib/utils";
 import { INVALID_DECIMAL_FORMS, VALID_DECIMAL_FORMS } from "@/test/decimalForms";
 
@@ -122,7 +122,7 @@ describe("lab panel optional text", () => {
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue(demoLabPanels[0]);
     render(<QueryClientProvider client={createQueryClient()}><ResolvedFlagFixture familyId="fam_demo"><AddLabPanelDialog
       familyId="fam_demo" member={demoMembers[0]} catalog={{ analytes: [], panels: [] }} open
-      seed={{ panelType: "other", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", range_unread: false, label: "", source: "regex" }] }}
+      seed={{ panelType: "other", collectedOn: "2026-08-14", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", range_unread: false, label: "", source: "regex" }] }}
     /></ResolvedFlagFixture></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Save results" }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -137,7 +137,7 @@ function review(unit: string, refHigh: number | null = null, catalogUnit = "%", 
     <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
       catalog={{ analytes: [{ key: "hba1c", label: "HbA1c", unit: catalogUnit, ref_low: null, ref_high: catalogHigh, category: "Diabetes" }],
         panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
-      seed={{ panelType: "custom", documentId: "d1", results: [{ analyte: "hba1c",
+      seed={{ panelType: "custom", documentId: "d1", collectedOn: "2026-08-14", results: [{ analyte: "hba1c",
         analyte_label: "HbA1c", value: 35, unit, ref_low: null, ref_high: refHigh }] as never }}
       open onOpenChange={() => {}} /></ResolvedFlagFixture>
   </MemoryRouter></QueryClientProvider>);
@@ -187,7 +187,7 @@ describe("lab decimal real saves", () => {
       panel={source === "edit" ? { ...demoLabPanels[0], results: [
         { ...demoLabPanels[0].results[0], analyte: "synthetic", value, ref_low: value, ref_high: value },
       ] } : undefined}
-      seed={source === "extraction" ? { panelType: "lipid", results: [
+      seed={source === "extraction" ? { panelType: "lipid", collectedOn: "2026-08-14", results: [
         { analyte: "synthetic", analyte_label: "Synthetic", value, confidence: 1, context: "", range_unread: false, label: "", source: "regex" },
       ] } : undefined}
     /></ResolvedFlagFixture></QueryClientProvider>);
@@ -476,13 +476,34 @@ describe("lab review range sources", () => {
     expect(firstResult(create)).toMatchObject({ ref_high: 5.7, ref_source: "suggested" });
   });
 
+  it("asks for a report's unknown collection date instead of using today", async () => {
+    const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
+    render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
+      <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
+        catalog={{ analytes: [], panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
+        seed={{ panelType: "custom", documentId: "d1", collectedOn: null, results: [{ analyte: "alt", analyte_label: "ALT",
+          value: 30, unit: "U/L" }] as never }}
+        open onOpenChange={() => {}} /></ResolvedFlagFixture>
+    </MemoryRouter></QueryClientProvider>);
+    const date = document.getElementById("lp-date") as HTMLInputElement;
+    expect(date.value).toBe("");
+    expect(screen.getByText(COLLECTION_DATE_NEEDED)).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save results" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(date, { target: { value: "2026-08-14" } });
+    expect(screen.queryByText(COLLECTION_DATE_NEEDED)).toBeNull();
+    fireEvent.click(save);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(JSON.stringify(create.mock.calls[0][1])).collected_on).toBe("2026-08-14");
+  });
+
   it("keeps a one-sided printed range whole and never borrows the catalogue's other side", async () => {
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
     render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
       <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
         catalog={{ analytes: [{ key: "alt", label: "ALT", unit: "U/L", ref_low: 7, ref_high: 56, category: "Liver" }],
           panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
-        seed={{ panelType: "custom", documentId: "d1", results: [{ analyte: "alt", analyte_label: "ALT",
+        seed={{ panelType: "custom", documentId: "d1", collectedOn: "2026-08-14", results: [{ analyte: "alt", analyte_label: "ALT",
           value: 30, unit: "U/L", ref_low: null, ref_high: 41 }] as never }}
         open onOpenChange={() => {}} /></ResolvedFlagFixture>
     </MemoryRouter></QueryClientProvider>);
@@ -505,7 +526,7 @@ describe("lab review range sources", () => {
       <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
         catalog={{ analytes: [{ key: "alt", label: "ALT", unit: "U/L", ref_low: 7, ref_high: 56, category: "Liver" }],
           panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
-        seed={{ panelType: "custom", documentId: "d1", results: [{ analyte: "alt", analyte_label: "ALT",
+        seed={{ panelType: "custom", documentId: "d1", collectedOn: "2026-08-14", results: [{ analyte: "alt", analyte_label: "ALT",
           value: 52, unit: "U/L", ...extra }] as never }}
         open onOpenChange={() => {}} /></ResolvedFlagFixture>
     </MemoryRouter></QueryClientProvider>);

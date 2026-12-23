@@ -121,6 +121,8 @@ async def test_filing_saves_the_email_and_each_attachment_as_separate_documents(
     assert email_doc.filename.startswith("email-") and email_doc.filename.endswith(".eml")
     assert attachment.filename == "results.txt"
     assert attachment.document_type == DocumentType.lab_report
+    # The day an email was sent is not the day its attachment was written.
+    assert email_doc.document_date is not None and attachment.document_date is None
     assert attachment.parse_status == ParseStatus.parsed  # dispatched before the commit
     # Filing scans synchronously before it stores, so with a scanner configured
     # the documents already have their verdict; without one nothing scanned them.

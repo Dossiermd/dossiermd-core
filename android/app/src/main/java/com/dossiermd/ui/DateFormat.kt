@@ -92,6 +92,11 @@ fun tempUnitLabel(): String = if (TempUnitPrefs.unit == "f") "°F" else "°C"
 /** The user's preferred zone for rendering instants (account default), else device-local. */
 fun displayZone(context: FormatContext = DateFormatPrefs.context): ZoneId = ZoneId.of(context.timezone)
 
+/** Noon on a civil day in the display zone: the instant of a chart point that stands for a whole
+ *  day, so every date formatter names that day. Twins: web `civilNoonIso` (utils.ts) ↔ iOS. */
+fun civilNoonIso(day: String, context: FormatContext = DateFormatPrefs.context): String =
+    LocalDate.parse(day).atTime(12, 0).atZone(displayZone(context)).toInstant().toString()
+
 fun todayAt(nowMs: Long, context: FormatContext): String = Instant.ofEpochMilli(nowMs).atZone(displayZone(context)).toLocalDate().toString()
 
 /**
