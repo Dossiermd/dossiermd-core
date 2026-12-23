@@ -67,6 +67,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         _ dataset: String,
         decode: (String) throws -> T?
     ) throws -> (value: T, syncedAt: Int64, json: String)? {
+        if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
         guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset) else {
@@ -705,6 +706,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         // the pre-change answer is then returned but never saved. TWIN: Android measurementSummariesFor.
         let epoch = vault.summaryEpoch(user, familyId)
         func saved(_ failure: Error) async throws -> [SeriesSummaryOut] {
+            if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
             guard vault.scopeStamp() == stamp,
                   let hit = MeasurementSummaryVault.read(vault, user, familyId, scope) else {
                 throw MeasurementSummaryOffline()

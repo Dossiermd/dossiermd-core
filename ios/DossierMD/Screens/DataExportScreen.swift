@@ -156,7 +156,8 @@ private struct DataPortabilityCard: View {
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
     // server, so its size isn't knowable before the download — it always asks when it applies;
     // an import knows exactly how many bytes it is about to send.
-    @State private var pendingTransfer: PendingTransfer?
+    // The question goes at a lock with the passphrase and the acknowledgement it was asked with.
+    @UntilLock private var pendingTransfer: PendingTransfer? = nil
 
     var body: some View {
         let passTooShort = archivePassphraseTooShort(exportPassphrase)

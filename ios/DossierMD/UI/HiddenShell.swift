@@ -56,6 +56,20 @@ import UIKit
     }
 }
 
+extension View {
+    /// Sets `behindLock` from the app lock to the unlock, for a camera, which never runs behind it.
+    func tracksAppLock(_ behindLock: Binding<Bool>) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged)
+            .receive(on: DispatchQueue.main)) { _ in
+            behindLock.wrappedValue = true
+            Task {
+                try? await HiddenShell.awaitShown()
+                behindLock.wrappedValue = false
+            }
+        }
+    }
+}
+
 private struct OverAppLockKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// True for what the lock window itself shows (App/AppLockCover.swift).

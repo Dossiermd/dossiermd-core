@@ -230,6 +230,7 @@ struct IntegrationsScreen: View {
                     syncMessage = AUTHORIZE_URL_REFUSED
                     return
                 }
+                try await HiddenShell.awaitShown() // Nothing opens another app from behind the lock.
                 pendingOAuth.begin(ownerUserId: session.me.id, familyId: fid, provider: provider, memberId: memberId)
                 openURL(url)
             } catch {
@@ -253,12 +254,16 @@ struct IntegrationsScreen: View {
         Task {
             do {
                 // The code works once, so it is not spent behind the app lock.
+                // The callback can arrive before the return to the app has decided whether to lock.
+                while !AppFront.lockDecided { try await Task.sleep(nanoseconds: 50_000_000) }
                 try await HiddenShell.awaitShown()
                 guard pendingOAuth.code == code else { return }
                 let r = try await vm.repo.api.completeOauth(
                     fid, provider, OAuthComplete(member_id: memberId, code: code, state: state)
                 )
                 syncMessage = integrationCallbackMessage(r)
+            } catch where isAppLocked(error) {
+                return completePendingOauth() // Refused on the phone, so the code is still good.
             } catch {
                 syncMessage = "Could not finish connecting \(provider)."
             }

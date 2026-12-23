@@ -65,7 +65,9 @@ import XCTest
         XCTAssertTrue(cover.isKeyWindow, file: file, line: line)
         XCTAssertTrue(cover.accessibilityViewIsModal, file: file, line: line)
         XCTAssertEqual(cover.frame, cover.windowScene?.coordinateSpace.bounds, file: file, line: line)
-        XCTAssertGreaterThan(cover.windowLevel, .alert, file: file, line: line)
+        h.window.makeKey()
+        XCTAssertTrue(cover.isKeyWindow, "a hidden field can take the keyboard back", file: file, line: line)
+        XCTAssertGreaterThan(cover.windowLevel.rawValue, UIWindow.Level.alert.rawValue, file: file, line: line)
         // The app switcher's cover stays on top of the lock screen.
         XCTAssertLessThan(cover.windowLevel.rawValue, UIWindow.Level.alert.rawValue + 1, file: file, line: line)
         XCTAssertTrue(h.window.accessibilityElementsHidden, file: file, line: line)
@@ -179,7 +181,7 @@ import XCTest
 
     // --- the cover over an open sheet ------------------------------------------------------------
 
-    private final class ProbeModel: ObservableObject { @Published var phrase: String? }
+    private final class ProbeModel: ObservableObject { @Published var phrase: String?; var fullScreen = false }
     private struct Probe: View {
         @ObservedObject var vm: MainViewModel
         @ObservedObject var model: ProbeModel
@@ -187,7 +189,11 @@ import XCTest
 
         var body: some View {
             Group {
-                if signedIn { Text("Page").sheet(isPresented: .constant(true)) { ProbeForm(model: model) } }
+                if signedIn {
+                    Text("Page")
+                        .sheet(isPresented: .constant(!model.fullScreen)) { ProbeForm(model: model) }
+                        .fullScreenCover(isPresented: .constant(model.fullScreen)) { ProbeForm(model: model) }
+                }
                 else { Text("Sign in") }
             }
             .background { AppLockCover(vm: vm, showsShell: signedIn) }
@@ -231,12 +237,53 @@ import XCTest
     }
 
     func testADuressPinClosesAnOpenSheetBeforeTheLockLifts() async throws {
-        try await openSheet(ProbeModel())
+        try await assertDuressCloses(ProbeModel())
+    }
+
+    func testADuressPinClosesAFullScreenPageBeforeTheLockLifts() async throws {
+        let model = ProbeModel()
+        model.fullScreen = true
+        try await assertDuressCloses(model)
+    }
+
+    private func assertDuressCloses(_ model: ProbeModel) async throws {
+        try await openSheet(model)
         lock()
         h.vm.unlockWithPin(duress)
         try await waitUntil { self.cover == nil }
         XCTAssertNil(h.window.rootViewController?.presentedViewController)
         XCTAssertFalse(holds(typed, h.window))
+    }
+
+    /// UIKit takes the shell out of the window while a full-screen page (a scan, the workout editor) is up.
+    func testAFullScreenPageIsCoveredToo() async throws {
+        let model = ProbeModel()
+        model.fullScreen = true
+        show(Probe(vm: h.vm, model: model))
+        try await h.edit("Note", value: typed)
+        let page = try XCTUnwrap(h.window.rootViewController?.presentedViewController)
+        // The presentation ends some frames after its fields appear.
+        try await waitUntil { !page.isBeingPresented }
+        lock()
+        try await assertOnlyTheLockIsExposed()
+
+        try await enter(VMFixture.pin)
+        XCTAssertTrue(h.window.rootViewController?.presentedViewController === page)
+        try await h.assertFieldValue("Note", typed)
+    }
+
+    /// The reset screen stands in front of the lock, so a lock must not start it again.
+    func testAnOpenResetLinkStaysWhereItIs() async throws {
+        show(AppRoot().environmentObject(h.vm))
+        PendingReset.shared.open(ResetLink(token: "synthetic", env: .EU))
+        defer { PendingReset.shared.close() }
+        h.vm.onAppBackgrounded()
+        h.vm.onAppForegrounded()
+        XCTAssertTrue(h.vm.locked)
+        XCTAssertNil(cover)
+        XCTAssertFalse(h.vm.keepsShellBehindLock)
+        PendingReset.shared.close()
+        try await waitUntil { self.h.containsText("DossierMD is locked") }
     }
 
     // --- secrets, receipts and answers -----------------------------------------------------------

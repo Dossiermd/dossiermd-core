@@ -91,15 +91,7 @@ struct BarcodeScannerDialog: View {
         .onAppear {
             if authorization == .notDetermined { requestCameraAccess() }
         }
-        // The camera never runs behind the app lock.
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged)
-            .receive(on: DispatchQueue.main)) { _ in
-            behindLock = true
-            Task {
-                try? await HiddenShell.awaitShown()
-                behindLock = false
-            }
-        }
+        .tracksAppLock($behindLock)
     }
 
     private func requestCameraAccess() {

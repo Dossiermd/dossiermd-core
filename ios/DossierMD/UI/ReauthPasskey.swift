@@ -38,6 +38,7 @@ func isPasskeyRequired(_ error: Error) -> Bool {
     let options = (try JSONSerialization.jsonObject(with: raw)) as? [String: Any] ?? [:]
     let result: [String: Any]?
     do {
+        try await HiddenShell.awaitShown() // The system prompt would open over the app lock.
         result = try await passkeys.assertion(options)
     } catch is StepUpPasskeysUnavailable {
         throw ReauthPasskeyRefusal(message: PASSKEY_FACTOR_UNAVAILABLE)

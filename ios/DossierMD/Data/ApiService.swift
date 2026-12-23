@@ -192,7 +192,7 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/record-explanations/cache-status", query: ids.map { ("ids", $0) })
     }
 
-    private let tokens: TokenStore
+    let tokens: TokenStore
     private let session: URLSession
     // TWIN: Android Network.refresh client. Streams can still hold their 401 connection while
     // awaiting refresh, so every entry point sends this POST through an independent session.

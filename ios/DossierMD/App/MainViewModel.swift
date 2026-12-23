@@ -1879,7 +1879,8 @@ final class MainViewModel: ObservableObject {
         repo.tokens.clearMemory()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil
-        if !locked, case .LoggedIn = auth { lockedOverShell = true }
+        // An open reset link stands in front of everything, so no screens are up to come back to.
+        if !locked, PendingReset.shared.link == nil, case .LoggedIn = auth { lockedOverShell = true }
         locked = true
         // Condition-named launcher shortcuts go with the lock; back only after the unlock.
         HubLauncherShortcuts.removeLabels()

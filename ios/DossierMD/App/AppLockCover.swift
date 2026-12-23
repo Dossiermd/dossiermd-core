@@ -30,7 +30,11 @@ final class AppLockCoverAnchor: UIView {
     var covering: Bool { cover != nil }
     private(set) var cover: UIWindow?
     private weak var covered: UIWindow?
+    /// The last window this view was in: UIKit takes the view out of it while a full-screen page
+    /// (a scan, the workout editor) covers the shell, and the lock must cover that page.
+    private weak var home: UIWindow?
     private var keptAwake = false
+    private var keyTaken: NSObjectProtocol?
     private let vm: MainViewModel
 
     init(vm: MainViewModel) {
@@ -46,6 +50,7 @@ final class AppLockCoverAnchor: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if let window { home = window }
         sync()
     }
 
@@ -56,7 +61,7 @@ final class AppLockCoverAnchor: UIView {
     }
 
     private func show() {
-        guard cover == nil, let window, let scene = window.windowScene else { return }
+        guard cover == nil, let window = window ?? home, let scene = window.windowScene else { return }
         let content = UIHostingController(rootView: AppLockCoverContent().environmentObject(vm))
         content.view.backgroundColor = UIColor(Color.brandBackground)
         let cover = UIWindow(windowScene: scene)
@@ -73,6 +78,15 @@ final class AppLockCoverAnchor: UIView {
         keptAwake = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = false
         cover.makeKeyAndVisible()
+        // An answer that lands behind the lock can focus a hidden field: typing stays with the lock.
+        keyTaken = NotificationCenter.default.addObserver(
+            forName: UIWindow.didBecomeKeyNotification, object: window, queue: .main
+        ) { [weak window, weak cover] _ in
+            MainActor.assumeIsolated {
+                window?.endEditing(true)
+                cover?.makeKey()
+            }
+        }
     }
 
     /// After an unlock the same screens are still there. After a duress PIN or a sign-out they, and
@@ -95,6 +109,8 @@ final class AppLockCoverAnchor: UIView {
     func hide() {
         guard let cover else { return }
         self.cover = nil
+        if let keyTaken { NotificationCenter.default.removeObserver(keyTaken) }
+        keyTaken = nil
         if showsShell, keptAwake { UIApplication.shared.isIdleTimerDisabled = true }
         covered?.isUserInteractionEnabled = true
         covered?.accessibilityElementsHidden = false
