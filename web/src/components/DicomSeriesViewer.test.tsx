@@ -12,7 +12,7 @@ import { cleanupFlagHarness, renderFlagHarness } from "@/test/featureFlagHarness
 // "fetched and decoded" vs "fetched, can't decode" vs "never fetched" matters.
 vi.mock("@/lib/dicom", () => ({
   isViewableImageSlice: () => true,
-  renderDicomToPng: vi.fn(async () => "data:image/png;base64,AAAA"),
+  renderDicomToPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
   describeDicom: vi.fn(async () => "JPEG 2000 (compressed)."),
 }));
 
@@ -52,11 +52,75 @@ function renderViewer() {
 
 beforeEach(() => {
   vi.mocked(renderDicomToPng).mockReset();
-  vi.mocked(renderDicomToPng).mockImplementation(async () => "data:image/png;base64,AAAA");
+  vi.mocked(renderDicomToPng).mockImplementation(async () => new Blob(["png"], { type: "image/png" }));
 });
 
 afterEach(() => {
   cleanupFlagHarness();
+});
+
+describe("DicomSeriesViewer loading a long study", () => {
+  const ids = Array.from({ length: 300 }, (_, i) => `s${i + 1}`);
+  const scrollTo = (index: number) => fireEvent.change(screen.getByRole("slider"), { target: { value: String(index) } });
+
+  /** Downloads that wait to be answered, by slice id, with the signal each was given. */
+  function heldDownloads() {
+    const held = new Map<string, { signal: AbortSignal; land: () => Promise<void> }>();
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection(...ids));
+    vi.spyOn(api, "downloadDocument").mockImplementation((_f, id, signal) => new Promise((resolve, reject) => {
+      signal!.addEventListener("abort", () => reject(signal!.reason));
+      held.set(id, { signal: signal!, land: async () => { await act(async () => resolve(bytes())); } });
+    }));
+    return held;
+  }
+
+  it("loads a few slices at a time, ahead of the scroll direction", async () => {
+    const held = heldDownloads();
+    renderViewer();
+    await waitFor(() => expect([...held.keys()]).toEqual(["s1", "s2", "s3"]));
+    await held.get("s2")!.land();
+    await waitFor(() => expect([...held.keys()]).toEqual(["s1", "s2", "s3", "s4"]));
+
+    scrollTo(100);
+    await waitFor(() => expect([...held.keys()].slice(4)).toEqual(["s101", "s102", "s103"]));
+    // Scrolling back turns the loading round.
+    scrollTo(50);
+    await waitFor(() => expect([...held.keys()].slice(7)).toEqual(["s51", "s50", "s49"]));
+  });
+
+  it("cancels slices scrolled past, and never reports them as failed", async () => {
+    const held = heldDownloads();
+    renderViewer();
+    await waitFor(() => expect(held.size).toBe(3));
+    const first = held.get("s1")!;
+    scrollTo(100);
+    expect(first.signal.aborted).toBe(true);
+    scrollTo(0);
+    await waitFor(() => expect(held.get("s1")).not.toBe(first));
+    expect(screen.queryByText(/couldn.t load this slice/i)).toBeNull();
+    await held.get("s1")!.land();
+    expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
+  });
+
+  it("keeps a bounded number of images and releases the rest", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection(...ids));
+    vi.spyOn(api, "downloadDocument").mockImplementation(async () => bytes());
+    let made = 0;
+    const live = new Set<string>();
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => { const url = `blob:slice-${++made}`; live.add(url); return url; });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => { live.delete(url); });
+    renderViewer();
+    for (let i = 0; i < 100; i += 5) {
+      await screen.findByRole("img", { name: `s${i + 1}.dcm` });
+      scrollTo(i + 5);
+    }
+    const shown = await screen.findByRole("img", { name: "s101.dcm" });
+    await waitFor(() => expect(made).toBeGreaterThan(100));
+    await waitFor(() => expect(live.size).toBeLessThanOrEqual(40));
+    expect(live.has(shown.getAttribute("src")!)).toBe(true);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(live.size).toBe(0));
+  });
 });
 
 describe("DicomSeriesViewer on a degraded network", () => {

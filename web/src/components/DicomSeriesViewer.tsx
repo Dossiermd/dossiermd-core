@@ -13,7 +13,9 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { api } from "@/lib/api";
-import { describeDicom, isViewableImageSlice, renderDicomToPng } from "@/lib/dicom";
+import { withAbortSignals } from "@/lib/abortSignals";
+import { describeDicom, isViewableImageSlice } from "@/lib/dicom";
+import { renderDicom } from "@/lib/dicomRender";
 import { classifyBlob, UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
 import { isFileServable } from "@/lib/fileScan";
 import { downloadSafeFile } from "@/lib/utils";
@@ -22,10 +24,15 @@ import { documentName } from "@/lib/documents";
 
 type SliceState = "loading" | "ready" | "unsupported" | "failed";
 
+const SLICES_AHEAD = 8;
+const SLICES_BEHIND = 2;
+const LOADS_AT_ONCE = 3;
+const MAX_CACHED_SLICES = 40;
+
 /**
  * Scrollable DICOM series viewer — moves through a collection's slices with a
- * slider / arrows / mouse wheel. Slices render on demand (current ± neighbours)
- * via the uncompressed rasteriser in `lib/dicom.ts`; compressed/multi-frame
+ * slider / arrows / mouse wheel. Slices load a few at a time, ahead of the scroll
+ * direction, and are drawn in a web worker (`lib/dicomRender.ts`); compressed/multi-frame
  * slices show a download fallback (a full codec stack is a follow-up).
  */
 export function DicomSeriesViewer({
@@ -46,14 +53,16 @@ export function DicomSeriesViewer({
   const cache = useRef<Map<string, string>>(new Map());
   // doc id -> why it couldn't render (transfer-syntax label) when url is "".
   const reasons = useRef<Map<string, string>>(new Map());
-  const inflight = useRef<Set<string>>(new Set());
+  // doc id -> cancels its load. A load writes back only while it is still the one listed here,
+  // never on the render effect's cleanup: that effect re-runs on every render (`docs` is a
+  // fresh array each time), so a neighbour landing first would cancel the slice on screen.
+  const inflight = useRef<Map<string, AbortController>>(new Map());
+  const scroll = useRef({ index: 0, direction: 1 });
   // Slices whose download failed. Kept apart from `cache` so a dropped connection is never
   // reported as "Unsupported DICOM", and never cached for good: "Try again" clears them.
   const failed = useRef<Set<string>>(new Set());
-  // Bumped each time the dialog opens on a collection. A download writes back only into the
-  // generation that started it. It is NOT gated on the render effect's cleanup: that effect
-  // re-runs on every render (`docs` is a fresh array each time), so a neighbour slice landing
-  // first "cancelled" the one on screen and left it on a spinner for good.
+  // Bumped each time the dialog opens on a collection. "Download slice" saves the file only in
+  // the generation that started it.
   const generation = useRef(0);
   const [, force] = useState(0);
 
@@ -70,61 +79,84 @@ export function DicomSeriesViewer({
   const collectionFailed = !detail.data && detail.isError && !detail.isFetching;
 
   useEffect(() => {
-    setIndex(0);
-    generation.current += 1;
-    for (const url of cache.current.values()) if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-    cache.current.clear();
-    reasons.current.clear();
-    inflight.current.clear();
-    failed.current.clear();
-    return () => {
+    const drop = () => {
       generation.current += 1;
-      for (const url of cache.current.values()) if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      for (const load of inflight.current.values()) load.abort();
+      inflight.current.clear();
+      for (const url of cache.current.values()) if (url) URL.revokeObjectURL(url);
       cache.current.clear();
+      reasons.current.clear();
+      failed.current.clear();
     };
+    setIndex(0);
+    drop();
+    return drop;
   }, [open, familyId, collectionId, gate.assertCurrent]);
 
-  // Render the current slice and its neighbours on demand.
+  // Load the slice on screen, then the ones the person is scrolling towards, then a few behind.
   useEffect(() => {
     if (!open || !gate.allowed || gate.scopeKey[3] !== familyId || docs.length === 0) return;
-    const renderOne = async (i: number) => {
-      const doc = docs[i];
-      if (!doc || cache.current.has(doc.id) || inflight.current.has(doc.id)) return;
-      if (failed.current.has(doc.id)) return; // waits for "Try again", never re-fetched per render
-      const gen = generation.current;
+    const last = scroll.current;
+    const direction = index === 0 ? 1 : index === docs.length - 1 ? -1
+      : index === last.index ? last.direction : Math.sign(index - last.index);
+    scroll.current = { index, direction };
+    const wanted = [docs[index]];
+    for (let i = 1; i <= SLICES_AHEAD; i++) wanted.push(docs[index + i * direction]);
+    for (let i = 1; i <= SLICES_BEHIND; i++) wanted.push(docs[index - i * direction]);
+
+    for (const [id, load] of inflight.current) {
+      if (wanted.some((doc) => doc?.id === id)) continue;
+      load.abort();
+      inflight.current.delete(id);
+    }
+    if (cache.current.size > MAX_CACHED_SLICES) {
+      const distance = new Map(docs.map((doc, i) => [doc.id, Math.abs(i - index)]));
+      const furthest = [...cache.current.keys()]
+        .sort((a, b) => (distance.get(b) ?? Infinity) - (distance.get(a) ?? Infinity));
+      for (const id of furthest.slice(0, cache.current.size - MAX_CACHED_SLICES)) {
+        const url = cache.current.get(id);
+        if (url) URL.revokeObjectURL(url);
+        cache.current.delete(id);
+        reasons.current.delete(id);
+      }
+    }
+
+    const load = async (doc: DocumentMeta) => {
+      const controller = new AbortController();
       const fresh = () => {
-        try { gate.assertCurrent(); return gen === generation.current; } catch { return false; }
+        try { gate.assertCurrent(); return !controller.signal.aborted; } catch { return false; }
       };
-      inflight.current.add(doc.id);
+      inflight.current.set(doc.id, controller);
       try {
-        const blob = await gate.guardRead(() => api.downloadDocument(familyId, doc.id, gate.signal))();
+        const blob = await gate.guardRead(() => withAbortSignals([controller.signal, gate.signal],
+          (signal) => api.downloadDocument(familyId, doc.id, signal)))();
         const safety = await classifyBlob(doc.filename, doc.content_type, blob);
         if (!fresh()) return;
-        if (safety.previewKind !== "dicom") {
-          cache.current.set(doc.id, "");
-          reasons.current.set(doc.id, UNSUPPORTED_PREVIEW_COPY);
-          return;
-        }
-        const buf = await blob.arrayBuffer();
-        // The rasteriser and describeDicom answer null / a label rather than throwing, so only
-        // a download that never arrived reaches the catch below.
-        const png = await renderDicomToPng(buf);
-        const reason = png ? null : await describeDicom(buf);
-        if (fresh()) {
-          cache.current.set(doc.id, png ?? "");
-          if (reason) reasons.current.set(doc.id, reason);
-        }
+        // Neither call throws on a file it can't read, so only a download that never arrived
+        // reaches the catch below.
+        const image = safety.previewKind === "dicom" ? await renderDicom(blob) : null;
+        const reason = image ? null
+          : safety.previewKind === "dicom" ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
+        if (!fresh()) return;
+        cache.current.set(doc.id, image ? URL.createObjectURL(image) : "");
+        if (reason) reasons.current.set(doc.id, reason);
       } catch {
         if (fresh()) failed.current.add(doc.id);
       } finally {
         if (fresh()) {
           inflight.current.delete(doc.id);
-          force((n) => n + 1);
+          force((n) => n + 1); // re-runs this effect, which starts the next load
         }
       }
     };
-    for (const i of [index, index + 1, index - 1]) if (i >= 0 && i < docs.length) renderOne(i);
-  }, [open, index, docs, familyId, gate.allowed, gate.assertCurrent, gate.scopeKey, gate.signal]);
+    for (const doc of wanted) {
+      if (!doc || cache.current.has(doc.id) || inflight.current.has(doc.id)) continue;
+      if (failed.current.has(doc.id)) continue; // waits for "Try again", never re-fetched per render
+      // The slice on screen never waits for the ones being loaded ahead of it.
+      if (doc !== docs[index] && inflight.current.size >= LOADS_AT_ONCE) break;
+      void load(doc);
+    }
+  }, [open, index, docs, familyId, gate.allowed, gate.assertCurrent, gate.scopeKey, gate.signal, gate.guardRead]);
 
   const current = docs[index];
   const state: SliceState = !current

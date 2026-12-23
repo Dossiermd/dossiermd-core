@@ -56,7 +56,6 @@ describe("DICOM raster bounds (TWIN: Android ui/DicomDecoder.kt and iOS UI/Dicom
     const context = { createImageData, putImageData: vi.fn() };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue(context as unknown as CanvasRenderingContext2D);
-    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AA==");
 
     await expect(renderDicomToPng(dicom(rows, columns, pixels))).resolves.toBeNull();
     expect(getContext).not.toHaveBeenCalled();
@@ -70,7 +69,7 @@ function sofJpeg(rows: number, columns: number): Uint8Array {
     1, 1, 0x11, 0, 0xff, 0xd9]);
 }
 
-function jpegDicom(rows: number, columns: number, jpeg: Uint8Array): ArrayBuffer {
+function jpegDicom(rows: number, columns: number, jpeg: Uint8Array, { offsetTable = true, frames = 1, pieces = 1 } = {}): ArrayBuffer {
   const preamble = new Uint8Array(132);
   preamble.set(encoder.encode("DICM"), 128);
   const item = (tag: number, value: Uint8Array) => {
@@ -78,16 +77,19 @@ function jpegDicom(rows: number, columns: number, jpeg: Uint8Array): ArrayBuffer
     bytes.set(u16(0xfffe), 0); bytes.set(u16(tag), 2); bytes.set(u32(value.length), 4); bytes.set(value, 8);
     return bytes;
   };
-  const fragment = jpeg.length % 2 ? Uint8Array.from([...jpeg, 0]) : jpeg;
+  const padded = jpeg.length % 2 ? Uint8Array.from([...jpeg, 0]) : jpeg;
+  const size = Math.ceil(padded.length / pieces / 2) * 2;
+  const fragments = Array.from({ length: pieces }, (_, i) => padded.slice(i * size, (i + 1) * size));
   const fields = [
     element(0x0002, 0x0010, "UI", encoder.encode("1.2.840.10008.1.2.4.50")),
     element(0x0028, 0x0002, "US", u16(1)),
+    element(0x0028, 0x0008, "IS", encoder.encode(`${frames} `)),
     element(0x0028, 0x0010, "US", u16(rows)),
     element(0x0028, 0x0011, "US", u16(columns)),
     element(0x0028, 0x0100, "US", u16(8)),
-    // Pixel Data, undefined length: a one-entry Basic Offset Table, one fragment, the delimiter.
+    // Pixel Data, undefined length: the Basic Offset Table, the fragments, the delimiter.
     Uint8Array.from([...u16(0x7fe0), ...u16(0x0010), ...encoder.encode("OB"), 0, 0, 0xff, 0xff, 0xff, 0xff]),
-    item(0xe000, u32(0)), item(0xe000, fragment), Uint8Array.from([...u16(0xfffe), ...u16(0xe0dd), ...u32(0)]),
+    item(0xe000, offsetTable ? u32(0) : new Uint8Array(0)), ...fragments.map((part) => item(0xe000, part)), Uint8Array.from([...u16(0xfffe), ...u16(0xe0dd), ...u32(0)]),
   ];
   const bytes = new Uint8Array(fields.reduce((sum, field) => sum + field.length, preamble.length));
   bytes.set(preamble);
@@ -104,14 +106,23 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
     { label: "larger than its header", rows: 1, columns: 1, jpegRows: 8193, jpegColumns: 8193 },
     { label: "disagreeing with its header", rows: 2, columns: 2, jpegRows: 2000, jpegColumns: 2000 },
   ])("refuses a JPEG $label before handing it to the browser", async ({ rows, columns, jpegRows, jpegColumns }) => {
-    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:jpeg");
-    await expect(renderDicomToPng(jpegDicom(rows, columns, sofJpeg(jpegRows, jpegColumns)))).resolves.toBeNull();
-    expect(create).not.toHaveBeenCalled();
+    for (const offsetTable of [true, false]) {
+      await expect(renderDicomToPng(jpegDicom(rows, columns, sofJpeg(jpegRows, jpegColumns), { offsetTable }))).resolves.toBeNull();
+    }
   });
 
-  it("keeps a JPEG matching its header renderable", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:jpeg");
-    await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2)))).resolves.toBe("blob:jpeg");
+  it.each([
+    { label: "an offset table", options: { offsetTable: true } },
+    { label: "an empty offset table", options: { offsetTable: false } },
+    { label: "an empty offset table and several fragments", options: { offsetTable: false, pieces: 3 } },
+  ])("keeps a JPEG matching its header renderable with $label", async ({ options }) => {
+    const image = await renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), options));
+    expect(image?.type).toBe("image/jpeg");
+    expect(new Uint8Array(await image!.arrayBuffer())).toEqual(Uint8Array.from([...sofJpeg(2, 2), 0]));
+  });
+
+  it("leaves several images without an offset table to the advanced viewer", async () => {
+    await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), { offsetTable: false, frames: 2, pieces: 2 }))).resolves.toBeNull();
   });
 
   it("reads the frame header by walking segments", () => {

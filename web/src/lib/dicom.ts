@@ -11,6 +11,7 @@
  * (JPEG 2000, JPEG-LS, lossless JPEG, RLE) need a codec (cornerstone) — for those
  * `renderDicomToPng` returns null and the caller falls back to download.
  * `describeDicom` names the transfer syntax so the UI can explain *why*.
+ * Pages call it through `lib/dicomRender.ts`, which runs it in a web worker.
  * dicom-parser is dynamically imported so it stays out of the main bundle.
  */
 const UNCOMPRESSED = new Set([
@@ -146,7 +147,8 @@ export async function describeDicom(buffer: ArrayBuffer): Promise<string> {
   }
 }
 
-export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | null> {
+/** The image as a blob for an <img>: a PNG, or the file's own JPEG. Runs in a page or a worker. */
+export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null> {
   try {
     const dicomParser = await import("dicom-parser");
     const byteArray = new Uint8Array(buffer);
@@ -164,12 +166,16 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     // JPEG declares its own size and could otherwise smuggle a decompression bomb past the cap.
     if (NATIVE_JPEG.has(transferSyntax) && el) {
       try {
-        const frame = dicomParser.readEncapsulatedImageFrame(ds, el, 0);
+        // An empty Basic Offset Table is common for a single image: all fragments are that image.
+        const oneImage = !el.basicOffsetTable?.length && (ds.intString("x00280008") ?? 1) === 1;
+        const frame = oneImage
+          ? dicomParser.readEncapsulatedPixelDataFromFragments(ds, el, 0, el.fragments?.length)
+          : dicomParser.readEncapsulatedImageFrame(ds, el, 0);
         const size = jpegFrameSize(frame);
         if (!size || size.rows !== rows || size.cols !== cols) return null;
         // .slice() copies into a fresh, plain ArrayBuffer (satisfies BlobPart).
         const jpeg = frame.slice().buffer as ArrayBuffer;
-        return URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+        return new Blob([jpeg], { type: "image/jpeg" });
       } catch {
         return null;
       }
@@ -186,10 +192,10 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     const off = el.dataOffset;
     const raw = buffer.slice(off, off + el.length); // copy → aligned typed arrays
 
-    const canvas = document.createElement("canvas");
+    const canvas = typeof document === "undefined" ? new OffscreenCanvas(cols, rows) : document.createElement("canvas");
     canvas.width = cols;
     canvas.height = rows;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     if (!ctx) return null;
     const out = ctx.createImageData(cols, rows);
     const n = count;
@@ -236,7 +242,8 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     }
 
     ctx.putImageData(out, 0, 0);
-    return canvas.toDataURL("image/png");
+    if ("convertToBlob" in canvas) return await canvas.convertToBlob({ type: "image/png" });
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   } catch {
     return null;
   }
