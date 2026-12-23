@@ -1847,6 +1847,7 @@ async def list_supplements(
     read_only: bool = False,
     account_tz: str | None = None,
     include_supply: bool = True,
+    supplement_id: uuid.UUID | None = None,
 ) -> list[SupplementOut]:
     """``exclude_private`` filters Tier-2 (exclude_from_processing) rows at the SQL
     layer BEFORE decryption — for egress/agent readers (the public API) that must never decrypt a
@@ -1883,6 +1884,8 @@ async def list_supplements(
     )
     if member_id is not None:
         stmt = stmt.where(Supplement.member_id == member_id)
+    if supplement_id is not None:
+        stmt = stmt.where(Supplement.id == supplement_id)
     if kind is not None:
         stmt = stmt.where(Supplement.kind == kind)
     if not include_inactive:

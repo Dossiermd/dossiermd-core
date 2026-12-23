@@ -317,7 +317,7 @@ async def custom_metric_names(
         )
         .distinct()
     )
-    if await _chunks_available(session):
+    if await chunks_available(session):
         stmt = stmt.union(
             select(MeasurementChunk.custom_metric)
             .where(
@@ -917,7 +917,7 @@ def decrypt_measurement(
 # the next compaction merge).
 
 
-async def _chunks_available(session: AsyncSession) -> bool:
+async def chunks_available(session: AsyncSession) -> bool:
     """Whether the chunk table exists — mirrors ``_rollups_available`` so harnesses
     (and half-migrated deployments) degrade to rows-only instead of failing reads."""
 
@@ -1113,7 +1113,7 @@ async def open_chunk_reading_keys(
     """Connector dedup's packed half; open only if Tier-0 finds overlapping chunks.
     The caller truncates timestamps to its own precision and reuses the cipher for
     bulk inserts, keeping dedup + ingest at one measurement boundary."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         yield [], None
         return
     stmt = select(MeasurementChunk).where(
@@ -1489,7 +1489,7 @@ async def overwrite_chunk_readings(
     if lock_before_probe:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
     stmt = None
-    if targets and await _chunks_available(session):
+    if targets and await chunks_available(session):
         slots = {(d.member_id, d.metric_type, _rollup_day(d.measured_at)) for d in replacing}
         stmt = select(MeasurementChunk).where(
             MeasurementChunk.family_id == family_id,
@@ -1613,7 +1613,7 @@ async def delete_source_chunks(
     no decryption. When ``source_id`` is given, scope to that registered source so a
     re-import of synced data doesn't drop file-import chunks. Caller recomputes rollups
     (capture ``affected_rollup_keys`` BEFORE calling) and commits."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return 0
     stmt = MeasurementChunk.__table__.delete().where(
         MeasurementChunk.family_id == family_id,
@@ -1631,7 +1631,7 @@ async def find_chunk_for_reading(
 ) -> tuple[MeasurementChunk, int] | None:
     """Resolve a synthetic reading id to its owning chunk + sample index, or None.
     Family-checked (the standard path-IDOR guard); loads the payload for rewrite."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return None
     lo, hi, index = _chunk_locator(reading_id)
     chunks = list(
@@ -1906,7 +1906,7 @@ async def measurement_candidate_count(
                 )
             ).scalar_one()
         )
-        if await _chunks_available(session):
+        if await chunks_available(session):
             count += int(
                 (
                     await session.execute(
@@ -1948,7 +1948,7 @@ async def read_series(
     start_us = _utc_us(start) if start is not None else None
     end_us = _utc_us(end) if end is not None else None
     explode_cap = get_settings().measurement_explode_cap
-    chunked = await _chunks_available(session)
+    chunked = await chunks_available(session)
 
     def _in_window(us: int) -> bool:
         # Half-open bounds — matching the row query (measured_at >= start / < end).
@@ -2371,7 +2371,7 @@ async def _canonical_rollup_window(
         stmt = stmt.where(Measurement.custom_metric.in_(tokens))
     rows = list((await session.scalars(stmt)).all())
     chunks: list[MeasurementChunk] = []
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunks = list(
             (
                 await session.scalars(
@@ -2542,7 +2542,7 @@ async def _refresh_rollups(
         ).scalars()
     )
     chunk_rows: list[MeasurementChunk] = []
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunk_rows = list(
             (
                 await session.execute(
@@ -2765,7 +2765,7 @@ async def affected_rollup_keys(
         return v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
 
     keys = {(mid, mt, cm, _as_date(d)) for mid, mt, cm, d in rows}
-    if await _chunks_available(session):
+    if await chunks_available(session):
         cstmt = select(
             MeasurementChunk.member_id,
             MeasurementChunk.metric_type,
@@ -2817,7 +2817,7 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
     from app.models.family_key import FamilyKey
     from app.security.boundary import CUSTODY_TNO_V3
 
-    if await _chunks_available(session):
+    if await chunks_available(session):
         # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
         with_data = (
             select(Measurement.family_id)
@@ -2892,7 +2892,7 @@ async def _day_keys_in_window(
     )
     for member_id, metric_type, custom_metric, measured_at in rows:
         keys.add((member_id, metric_type, custom_metric, _rollup_day(measured_at)))
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunks = await session.execute(
             select(
                 MeasurementChunk.member_id,
@@ -2940,7 +2940,7 @@ async def _rollup_span(
         days.extend(
             _rollup_day(t) if isinstance(t, datetime.datetime) else t for t in row if t is not None
         )
-    if await _chunks_available(session):
+    if await chunks_available(session):
         row = (
             await session.execute(
                 select(func.min(MeasurementChunk.day), func.max(MeasurementChunk.day)).where(
@@ -3423,7 +3423,7 @@ async def _family_has_measurements(session: AsyncSession, family_id: uuid.UUID) 
     ).first()
     if row is not None:
         return True
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return False
     packed = (
         await session.execute(
@@ -3648,7 +3648,7 @@ async def list_measurements(
     probe = select(Measurement.id).where(Measurement.family_id == family_id).limit(1)
     has_rows = (await session.execute(probe)).first() is not None
     has_chunks = False
-    if not has_rows and await _chunks_available(session):
+    if not has_rows and await chunks_available(session):
         chunk_probe = (
             select(MeasurementChunk.id).where(MeasurementChunk.family_id == family_id).limit(1)
         )

@@ -32,7 +32,7 @@ from pydantic import Field, ValidationError
 from sqlalchemy import select
 
 from app.api import measurement as measurement_api
-from app.api.supplement import _get_supplement
+from app.api.supplement import get_supplement
 from app.deps import (
     CurrentUser,
     require_family_member,
@@ -465,7 +465,7 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
             # A reading can satisfy a measurement reminder for the day.
             await publish_change(ctx.redis, fid, "notifications")
             if mirrored:
-                await measurement_api._publish_member_families(
+                await measurement_api.publish_member_families(
                     session, ctx.redis, mirror_owner, "measurements", skip=fid
                 )
 
@@ -531,7 +531,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
     if item is None:
         return shape.absent("not_found")
     fid = reads.family_id(ctx)
-    supp = await _get_supplement(ctx.session, fid, args.medication_id)
+    supp = await get_supplement(ctx.session, fid, args.medication_id)
     taken_on = intake_day(supp, taken_at, now=ctx.now, account_tz=reads.user(ctx).timezone)
     dose = (args.dose or "").strip() or None
     entry = {
@@ -576,7 +576,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
             )
         intake = await log_intake(
             session,
-            supp=await _get_supplement(session, fid, args.medication_id),
+            supp=await get_supplement(session, fid, args.medication_id),
             taken_on=taken_on,
             source=ASSISTANT,
             principal=current.principal,

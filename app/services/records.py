@@ -8,11 +8,12 @@ undecryptable. Publishing/propagation stays with the callers (services never pub
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import enum
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, NoReturn, cast
 
@@ -27,8 +28,8 @@ from app.models.embedding import RecordChunk
 from app.models.record import DATE_PRECISIONS, InheritancePattern, MedicalRecord, RecordType
 from app.schemas import RecordCreate, RecordOut, RecordUpdate, TaxonomySystem
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.services.condition_catalog import normalise_catalog_concept
 from app.services.condition_identity import (
@@ -39,7 +40,7 @@ from app.services.condition_identity import (
 )
 from app.services.event_privacy import preserve_linked_event_privacy
 from app.services.members import get_member
-from app.services.private_egress import creation_private
+from app.services.private_egress import creation_private, source_predicate
 from app.services.record_onset import (
     RESERVED_KEYS as ONSET_KEYS,
 )
@@ -493,7 +494,7 @@ async def update_record(
             cipher, record, changes=content, force_reencrypt=privacy_flipped
         )
         changed = changed or content_changed
-        out = _decrypted_out(cipher, record)
+        out = decrypted_record_out(cipher, record, include_catalog_repair_status=True)
 
     affected_families = frozenset({family_id})
     if record.exclude_from_processing or (was_hereditary and data.get("is_hereditary") is False):
@@ -531,13 +532,20 @@ async def update_record(
     return RecordWrite(record, out, changed, affected_families)
 
 
-def _decrypted_out(cipher: FamilyCipher, record: MedicalRecord) -> RecordOut:
+def decrypt_title(cipher: FamilyCipher, record: MedicalRecord) -> str:
+    return cipher.decrypt_str(
+        record.title_ciphertext, context=record.aad_context("title_ciphertext")
+    )
+
+
+def decrypted_record_out(
+    cipher: FamilyCipher, record: MedicalRecord, *, include_catalog_repair_status: bool = False
+) -> RecordOut:
+    """The one decryption of a whole record, for every read that answers with ``RecordOut``."""
     code, code_display = decrypt_concept(cipher, record)
     return record_out(
         record,
-        title=cipher.decrypt_str(
-            record.title_ciphertext, context=record.aad_context("title_ciphertext")
-        ),
+        title=decrypt_title(cipher, record),
         body=cipher.decrypt_str(
             record.body_ciphertext, context=record.aad_context("body_ciphertext")
         )
@@ -546,8 +554,79 @@ def _decrypted_out(cipher: FamilyCipher, record: MedicalRecord) -> RecordOut:
         code=code,
         code_display=code_display,
         details=decrypt_details(cipher, record),
-        include_catalog_repair_status=True,
+        include_catalog_repair_status=include_catalog_repair_status,
     )
+
+
+async def read_records_for_egress[T](
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    principal: Principal,
+    *,
+    reason: str,
+    decode: Callable[[FamilyCipher, MedicalRecord], T],
+    limit: int,
+    offset: int | None = None,
+    member_id: uuid.UUID | None = None,
+    record_type: str | None = None,
+    record_id: uuid.UUID | None = None,
+) -> tuple[list[T], bool]:
+    """The one records read for the public API and the AI-assistant connector, newest first, and
+    whether more rows follow. There is no way to ask for private records: they are filtered in
+    SQL, so one is never counted, paged or decrypted. ``decode`` opens only what the caller
+    shows. Audited once; the caller resolves the person.
+
+    The family's shared lock comes before the query: a record made private in between is
+    re-read as private, never decrypted from the row as it was."""
+    await acquire_family_crypto_read_lock(session, family_id)
+    stmt = select(MedicalRecord).where(
+        MedicalRecord.family_id == family_id,
+        source_predicate("medical_records", family_id=family_id),
+    )
+    if member_id is not None:
+        stmt = stmt.where(MedicalRecord.member_id == member_id)
+    if record_type is not None:
+        stmt = stmt.where(MedicalRecord.record_type == record_type)
+    if record_id is not None:
+        stmt = stmt.where(MedicalRecord.id == record_id)
+    stmt = (
+        stmt.order_by(
+            MedicalRecord.occurred_on.desc().nulls_last(),
+            MedicalRecord.created_at.desc(),
+            MedicalRecord.id,
+        )
+        .offset(offset)
+        .limit(limit + 1)
+        .execution_options(populate_existing=True)
+    )
+    rows = list((await session.execute(stmt)).scalars())
+    records, more = rows[:limit], len(rows) > limit
+    if not records:
+        return [], more
+
+    def _decode_all() -> list[T]:
+        decoded: list[T] = []
+        for record in records:
+            try:
+                decoded.append(decode(cipher, record))
+            except PrivateSlotUnavailableError:
+                if cipher.has_private_key:
+                    raise
+        return decoded
+
+    async with open_family_cipher(
+        session, family_id, principal, reason=reason, for_write=False
+    ) as cipher:
+        out = await asyncio.to_thread(_decode_all)
+    await record_audit(
+        session,
+        actor_type=principal.actor_type,
+        actor_id=principal.actor_id,
+        action=AuditAction.record_read,
+        family_id=family_id,
+        reason=f"{reason} ({len(out)})",
+    )
+    return out, more
 
 
 # Only these may be stored: `record_out` serialises the system as a `TaxonomySystem`.

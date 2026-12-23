@@ -48,7 +48,7 @@ async def list_documents(
     caller: ApiCaller = Depends(require_scope("documents:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:
-    return await documents_api._list_documents(
+    return await documents_api.read_documents(
         family_id=caller.family_id,
         member_id=member_id,
         document_type=document_type,

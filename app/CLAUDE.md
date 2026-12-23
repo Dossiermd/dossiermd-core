@@ -2082,7 +2082,7 @@ stored `Integration.connected_by_user_id` actor, rechecked before credentials/ve
 and again before persistence); `POST .../profile-sync` backfills currently readable history
 (idempotent), surfaced as Settings → "Your profile across units" (`ProfileSyncCard`,
 shown only for >1 co-membership). **One `measurements` event per family per write:** the mirror
-fan-out `_publish_member_families(..., skip=family_id)` skips the writing unit, which already got
+fan-out `publish_member_families(..., skip=family_id)` skips the writing unit, which already got
 its own publish (single create, batch, one-shot import, import commit); profile-sync passes no
 `skip`, because its backfill can write into the calling unit too. The web client's own-write echo
 coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly one echo. Pinned by
@@ -5004,7 +5004,9 @@ from backup and archive like `personal_access_tokens`.
   attrs, rationale) with `shape.fence`, wherever it sits in the output, prompts included.
 - **Tier-2 never leaves.** Patient reads go through the private-filtered service reads the public
   API uses (`exclude_private=True`, `private_egress.source_predicate`), dropping private rows in
-  SQL before any limit, count, search hit or decrypt. A new read tool is an allowlist entry with
+  SQL before any limit, count, search hit or decrypt. Health records have one such read,
+  `services/records.py read_records_for_egress`: its `decode` opens only the fields the caller
+  shows, so `search` opens titles alone. A new read tool is an allowlist entry with
   a Tier-2 test.
 - **One family.** Every patient handler resolves `member_id` through `members.get_member` inside
   the grant's `family_id` and checks `public_api` plus its own domain flag; a foreign or

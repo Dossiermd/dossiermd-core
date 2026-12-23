@@ -1564,7 +1564,7 @@ async def assemble_report(
                             if distance is not None and distance > 0:
                                 set_distance += distance
                         items.append(ReportWorkoutExerciseItem(name=name, sets=lines))
-                    duration = _session_duration_seconds(
+                    duration = session_duration_seconds(
                         moving_seconds=ws.moving_seconds,
                         source=ws.source,
                         started_at=ws.started_at,
@@ -1916,7 +1916,7 @@ def _finite_number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _session_duration_seconds(
+def session_duration_seconds(
     *,
     moving_seconds: int | None,
     source: str,

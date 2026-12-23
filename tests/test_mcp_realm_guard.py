@@ -92,3 +92,39 @@ def test_realm_packages_never_cross() -> None:
             for bad in _violations(path.read_text(encoding="utf-8"), package, forbidden):
                 offenders.append(f"{path.relative_to(ROOT)} imports {bad}")
     assert not offenders, "\n".join(offenders)
+
+
+def _private_uses(source: str, package: str) -> list[str]:
+    """Underscore names a file takes from modules outside its own package."""
+    tree = ast.parse(source)
+    outside: set[str] = set()
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module != package:
+            if (node.module or "").startswith(f"{package}."):
+                continue
+            for alias in node.names:
+                outside.add(alias.asname or alias.name)
+                if alias.name.startswith("_"):
+                    found.add(f"{node.module}.{alias.name}")
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in outside
+            and node.attr.startswith("_")
+        ):
+            found.add(f"{node.value.id}.{node.attr}")
+    return sorted(found)
+
+
+def test_patient_realm_uses_no_private_names() -> None:
+    """The connector reads and writes through shared functions, never another module's internals."""
+    bad = "from app.api import records\nfrom app.api.records import _to_out\nrecords._list()\n"
+    assert _private_uses(bad, "app.mcp_patient") == ["app.api.records._to_out", "records._list"]
+    offenders = [
+        f"{path.relative_to(ROOT)} uses {name}"
+        for path in sorted((ROOT / "app/mcp_patient").rglob("*.py"))
+        for name in _private_uses(path.read_text(encoding="utf-8"), "app.mcp_patient")
+    ]
+    assert not offenders, "\n".join(offenders)

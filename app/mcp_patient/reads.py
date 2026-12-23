@@ -18,7 +18,6 @@ insurance, intake, inbox and support. A handler flushes and never commits.
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import enum
 import math
@@ -33,12 +32,10 @@ from sqlalchemy import func, select
 from app.api import documents as documents_api
 from app.api import measurement as measurement_api
 from app.api import schedule as schedule_api
-from app.audit.log import record_audit
 from app.deps import CurrentUser
 from app.localization import is_valid_timezone
 from app.mcp import shape
 from app.mcp.registry import Tool, ToolContext, ToolRefused, ToolResult
-from app.models.audit import AuditAction
 from app.models.document import Document, ScanStatus
 from app.models.erasure import ErasureRequest
 from app.models.exercise import WorkoutSession
@@ -72,7 +69,7 @@ from app.services.mcp_connector.tokens import public_origin
 from app.services.measurement import (
     MeasurementDataUnreadable,
     MeasurementReadTooLarge,
-    _chunks_available,
+    chunks_available,
     list_measurements,
     read_series,
 )
@@ -85,8 +82,8 @@ from app.services.measurement_window import MeasurementWindow
 from app.services.members import get_member
 from app.services.private_egress import source_predicate
 from app.services.read_budgets import HISTORY_DEFAULT_LIMIT
-from app.services.records import decrypt_concept, decrypt_details, record_out
-from app.services.report_share import _session_duration_seconds
+from app.services.records import decrypted_record_out, read_records_for_egress
+from app.services.report_share import session_duration_seconds
 from app.services.sleep import eligible_asleep_minutes, list_sleep_entries
 from app.services.supplement import account_day, list_supplements
 
@@ -267,7 +264,7 @@ async def metric_series(ctx: ToolContext, member_id: uuid.UUID | None) -> list[d
         rows.group_by(Measurement.member_id, Measurement.metric_type, Measurement.custom_metric)
     ):
         merge(*row)
-    if await _chunks_available(ctx.session):
+    if await chunks_available(ctx.session):
         chunks = select(
             MeasurementChunk.member_id,
             MeasurementChunk.metric_type,
@@ -873,6 +870,10 @@ def record_date_label(record: RecordOut) -> str:
     return "Date unknown"
 
 
+def record_link(member_id: uuid.UUID) -> str:
+    return link(f"/history/{member_id}")
+
+
 def record_view(record: RecordOut) -> dict[str, Any]:
     return _compact(
         {
@@ -892,76 +893,9 @@ def record_view(record: RecordOut) -> dict[str, Any]:
             "is_hereditary": record.is_hereditary,
             "onset_age_years": record.onset_age_years,
             "onset_age_precision": record.onset_age_precision,
-            "url": link(f"/history/{record.member_id}"),
+            "url": record_link(record.member_id),
         }
     )
-
-
-async def read_records(
-    ctx: ToolContext,
-    *,
-    member_id: uuid.UUID | None = None,
-    record_type: RecordType | None = None,
-    record_id: uuid.UUID | None = None,
-    limit: int = RECORDS_MAX,
-) -> list[RecordOut]:
-    """The public API's records read (``app/api/v1/records.py``): private records are
-    filtered in SQL, so one is never decrypted; newest first."""
-    fid = family_id(ctx)
-    stmt = select(MedicalRecord).where(
-        MedicalRecord.family_id == fid,
-        source_predicate("medical_records", family_id=fid),
-    )
-    if member_id is not None:
-        stmt = stmt.where(MedicalRecord.member_id == member_id)
-    if record_type is not None:
-        stmt = stmt.where(MedicalRecord.record_type == record_type)
-    if record_id is not None:
-        stmt = stmt.where(MedicalRecord.id == record_id)
-    stmt = stmt.order_by(
-        MedicalRecord.occurred_on.desc().nulls_last(), MedicalRecord.created_at.desc()
-    ).limit(limit)
-    records = list((await ctx.session.execute(stmt)).scalars())
-    if not records:
-        return []
-    # A read lease (the family's SHARED crypto lock): search and prompts read several domains in
-    # one transaction, and a shared lock is never upgraded.
-    async with open_family_cipher(
-        ctx.session, fid, principal(ctx), reason="mcp: list records", for_write=False
-    ) as cipher:
-
-        def _decrypt_all() -> list[RecordOut]:
-            out = []
-            for r in records:
-                code, code_display = decrypt_concept(cipher, r)
-                out.append(
-                    record_out(
-                        r,
-                        title=cipher.decrypt_str(
-                            r.title_ciphertext, context=r.aad_context("title_ciphertext")
-                        ),
-                        body=cipher.decrypt_str(
-                            r.body_ciphertext, context=r.aad_context("body_ciphertext")
-                        )
-                        if r.body_ciphertext
-                        else None,
-                        code=code,
-                        code_display=code_display,
-                        details=decrypt_details(cipher, r),
-                    )
-                )
-            return out
-
-        decoded = await asyncio.to_thread(_decrypt_all)
-    await record_audit(
-        ctx.session,
-        actor_type=principal(ctx).actor_type,
-        actor_id=principal(ctx).actor_id,
-        action=AuditAction.record_read,
-        family_id=fid,
-        reason=f"api: listed {len(decoded)} records",
-    )
-    return decoded
 
 
 class RecordArgs(PersonArgs):
@@ -971,15 +905,22 @@ class RecordArgs(PersonArgs):
 
 
 async def _records(ctx: ToolContext, args: RecordArgs) -> dict[str, Any]:
-    rows = await read_records(
-        ctx, member_id=args.member_id, record_type=args.record_type, limit=RECORDS_MAX + 1
+    records, more = await read_records_for_egress(
+        ctx.session,
+        family_id(ctx),
+        principal(ctx),
+        reason="mcp: list records",
+        decode=decrypted_record_out,
+        limit=RECORDS_MAX,
+        member_id=args.member_id,
+        record_type=args.record_type,
     )
-    if not rows:
+    if not records:
         return shape.absent("not_recorded")
     return {
         "present": True,
-        "records": [record_view(r) for r in rows[:RECORDS_MAX]],
-        "truncated": len(rows) > RECORDS_MAX,
+        "records": [record_view(r) for r in records],
+        "truncated": more,
     }
 
 
@@ -1025,6 +966,7 @@ async def regimen(
     include_inactive: bool = False,
     kind: str | None = None,
     read_only: bool = True,
+    supplement_id: uuid.UUID | None = None,
 ) -> list[SupplementOut]:
     """The public API's regimen read: private items filtered in SQL before decryption, and no
     supply computed (no egress path reads the ledger or the intakes' dose text).
@@ -1044,6 +986,7 @@ async def regimen(
         now=ctx.now,
         read_only=read_only,
         include_supply=False,
+        supplement_id=supplement_id,
     )
 
 
@@ -1106,7 +1049,7 @@ async def _events(ctx: ToolContext, args: EventArgs) -> dict[str, Any]:
     regimen_ok = await allowed(ctx, *REGIMEN_FLAGS)
     documents_ok = await allowed(ctx, "documents")
     treatments_ok = await allowed(ctx, "treatments")
-    events = await schedule_api._list_calendar_events(
+    events = await schedule_api.read_calendar_events(
         family_id=family_id(ctx),
         member_id=args.member_id,
         event_status=None,
@@ -1223,7 +1166,7 @@ def _workout_view(row: dict[str, Any]) -> dict[str, Any]:
             set_seconds += seconds if seconds and seconds > 0 else 0
             set_distance += distance if distance and distance > 0 else 0
         exercises.append({"name": shape.fence(exercise.get("name")), "completed_sets": len(done)})
-    duration = _session_duration_seconds(
+    duration = session_duration_seconds(
         moving_seconds=row.get("moving_seconds"),
         source=str(row.get("source")),
         started_at=row.get("started_at"),
@@ -1278,7 +1221,7 @@ async def _exercise(ctx: ToolContext, args: WindowArgs) -> dict[str, Any]:
 # --- Documents -------------------------------------------------------------------------------
 
 
-def document_view(doc: DocumentOut | Document) -> dict[str, Any]:
+def document_view(doc: DocumentOut) -> dict[str, Any]:
     """Metadata only: no bytes and no extracted text in v1."""
     return _compact(
         {
@@ -1293,9 +1236,15 @@ def document_view(doc: DocumentOut | Document) -> dict[str, Any]:
     )
 
 
-async def documents(ctx: ToolContext, member_id: uuid.UUID | None, limit: int) -> list[DocumentOut]:
+async def documents(
+    ctx: ToolContext,
+    member_id: uuid.UUID | None,
+    limit: int,
+    *,
+    document_id: uuid.UUID | None = None,
+) -> list[DocumentOut]:
     """The public API's document list: private documents filtered in SQL before the limit."""
-    return await documents_api._list_documents(
+    return await documents_api.read_documents(
         family_id=family_id(ctx),
         member_id=member_id,
         document_type=None,
@@ -1309,6 +1258,7 @@ async def documents(ctx: ToolContext, member_id: uuid.UUID | None, limit: int) -
         offset=None,
         session=ctx.session,
         exclude_private=True,
+        document_id=document_id,
     )
 
 

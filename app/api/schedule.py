@@ -356,7 +356,7 @@ async def list_calendar_events(
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
-    return await _list_calendar_events(
+    return await read_calendar_events(
         family_id=family_id,
         member_id=member_id,
         event_status=event_status,
@@ -369,7 +369,7 @@ async def list_calendar_events(
     )
 
 
-async def _list_calendar_events(
+async def read_calendar_events(
     *,
     family_id: uuid.UUID,
     member_id: uuid.UUID | None,

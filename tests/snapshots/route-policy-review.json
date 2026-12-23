@@ -4886,7 +4886,7 @@
         "reason": "",
         "role": "member",
         "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. Then the family crypto lock, a write-role recheck, the _get_supplement family check (404) and get_member. delete_stock_event reads the entry and the item's latest count or rebase, and decides every entry but the latest count on those Tier-0 columns with no key unwrapped: 404 for an entry that is not this item's, 409 supply_event_locked for anything but the latest count or a refill after it. Only to remove the latest count does it open one audited write-scope boundary, read the entry recorded before that count and the count or rebase before it, and decrypt those three for their units (plus the item's payload when one of them was stored without a unit), refusing 409 supply_event_locked when the count changed the unit. It deletes one row; clear_supply_alerts deletes the item's supply notifications. The answer is _find_out, which reads the whole family's regimen through list_supplements (decrypting every item and the tracked items' ledgers in one batched boundary open) to return this item, as PATCH does; the closed budget bounds how often."
+        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. Then the family crypto lock, a write-role recheck, the get_supplement family check (404) and get_member. delete_stock_event reads the entry and the item's latest count or rebase, and decides every entry but the latest count on those Tier-0 columns with no key unwrapped: 404 for an entry that is not this item's, 409 supply_event_locked for anything but the latest count or a refill after it. Only to remove the latest count does it open one audited write-scope boundary, read the entry recorded before that count and the count or rebase before it, and decrypt those three for their units (plus the item's payload when one of them was stored without a unit), refusing 409 supply_event_locked when the count changed the unit. It deletes one row; clear_supply_alerts deletes the item's supply notifications. The answer is _find_out, which reads the whole family's regimen through list_supplements (decrypting every item and the tracked items' ledgers in one batched boundary open) to return this item, as PATCH does; the closed budget bounds how often."
       },
       "capability": null,
       "cost": [
@@ -8575,7 +8575,7 @@
             "regression_node": "tests/test_api_v1.py::test_pat_policy_refuses_before_effects_and_keeps_management[flag_off]"
           }
         ],
-        "reason": "Adapter body/services use caller.family_id and caller.as_current_user; patient FastAPI dependencies on directly called functions do not execute. require_scope(documents:read)/resolve_api_caller binds caller.family_id; calls documents_api._list_documents as an ordinary function with exclude_private=True, SQL default 500/max 10000 and offset. No patient dependency or documents flag executes. PAT counters run after proof, fail open and have no finite Redis wait; metadata paging/admission remain incomplete.",
+        "reason": "Adapter body/services use caller.family_id and caller.as_current_user; patient FastAPI dependencies on directly called functions do not execute. require_scope(documents:read)/resolve_api_caller binds caller.family_id; calls documents_api.read_documents as an ordinary function with exclude_private=True, SQL default 500/max 10000 and offset. No patient dependency or documents flag executes. PAT counters run after proof, fail open and have no finite Redis wait; metadata paging/admission remain incomplete.",
         "role": null,
         "scope": "documents:read",
         "subject_rule": "Active non-demo PAT owner belongs to the token's stored family; read-only/current-role ceiling is recomputed by resolve_api_caller before require_scope. The route rechecks current public_api for the stored/selected family under the shared family freeze, before business work and last-used mutation; role-based write refusal is 404, genuine missing PAT scope is 403. Direct PAT adapters also execute their domain feature policy using the stored PAT family; Depends defaults on patient handlers confer no authority."
@@ -8764,7 +8764,7 @@
             "regression_node": "tests/test_api_v1.py::test_pat_policy_refuses_before_effects_and_keeps_management[flag_off]"
           }
         ],
-        "reason": "Adapter body/services use caller.family_id and caller.as_current_user; patient FastAPI dependencies on directly called functions do not execute. PAT events:read calls _list_calendar_events directly with caller-bound family/current and exclude_private=True; strips medication/treatment ids. It applies member/source privacy and requested date/optional limit but has no default capped window or closed read admission; patient dependencies/flags are not run.",
+        "reason": "Adapter body/services use caller.family_id and caller.as_current_user; patient FastAPI dependencies on directly called functions do not execute. PAT events:read calls read_calendar_events directly with caller-bound family/current and exclude_private=True; strips medication/treatment ids. It applies member/source privacy and requested date/optional limit but has no default capped window or closed read admission; patient dependencies/flags are not run.",
         "role": null,
         "scope": "events:read",
         "subject_rule": "Active non-demo PAT owner belongs to the token's stored family; read-only/current-role ceiling is recomputed by resolve_api_caller before require_scope. The route rechecks current public_api for the stored/selected family under the shared family freeze, before business work and last-used mutation; role-based write refusal is 404, genuine missing PAT scope is 403. Direct PAT adapters also execute their domain feature policy using the stored PAT family; Depends defaults on patient handlers confer no authority."
@@ -12602,7 +12602,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "_list_documents filters Document.family_id, validates optional member and applies SQL limit (default 2000, maximum 100000) plus offset and document/link filters. Metadata only; existing large offset pages are not the required small stable read windows or closed admission.",
+        "reason": "read_documents filters Document.family_id, validates optional member and applies SQL limit (default 2000, maximum 100000) plus offset and document/link filters. Metadata only; existing large offset pages are not the required small stable read windows or closed admission.",
         "role": "viewer|member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership for the explicit path family."
@@ -13195,7 +13195,7 @@
         "reason": "",
         "role": "viewer",
         "scope": null,
-        "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. _list_calendar_events scopes family/optional verified person/status/time. Default lower bound is today-366 days only when start/end/limit are all absent; no upper bound/default row cap. SQL LIMIT exists only when optional limit<=2000 is supplied. All selected event ciphertexts are otherwise materialized/decrypted."
+        "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. read_calendar_events scopes family/optional verified person/status/time. Default lower bound is today-366 days only when start/end/limit are all absent; no upper bound/default row cap. SQL LIMIT exists only when optional limit<=2000 is supplied. All selected event ciphertexts are otherwise materialized/decrypted."
       },
       "capability": null,
       "cost": [
@@ -20728,7 +20728,7 @@
         "reason": "",
         "role": "viewer",
         "scope": null,
-        "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. _get_supplement answers 404 for an item that is not the path family's; list_stock_events reads only that item's ledger (family and item filtered) and its latest count or rebase, decrypting at most 100 entries newest first, plus the item's payload when one of them was stored without a unit. When the latest count is shown, it also reads the entry recorded before that count and the count or rebase before it, and decrypts those it has not shown (and the payload for a unitless one), to tell whether the count changed the unit. All of it runs inside one audited read-only boundary open."
+        "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. get_supplement answers 404 for an item that is not the path family's; list_stock_events reads only that item's ledger (family and item filtered) and its latest count or rebase, decrypting at most 100 entries newest first, plus the item's payload when one of them was stored without a unit. When the latest count is shown, it also reads the entry recorded before that count and the count or rebase before it, and decrypts those it has not shown (and the payload for a unitless one), to tell whether the count changed the unit. All of it runs inside one audited read-only boundary open."
       },
       "capability": null,
       "cost": [
@@ -26444,7 +26444,7 @@
         "reason": "",
         "role": "member",
         "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Family crypto lock and _get_supplement family check; update_supplement decrypts/merges schedule/payload and can load uncapped span/reminder metadata. Final _find_out calls uncapped full-family list_supplements and decrypts every regimen item to return one id: the read-bounds work."
+        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. Family crypto lock and get_supplement family check; update_supplement decrypts/merges schedule/payload and can load uncapped span/reminder metadata. Final _find_out calls uncapped full-family list_supplements and decrypts every regimen item to return one id: the read-bounds work."
       },
       "capability": null,
       "cost": [
@@ -47375,7 +47375,7 @@
         "reason": "",
         "role": "member",
         "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. Then the family crypto lock, a write-role recheck, the _get_supplement family check (404) and get_member. A keyed request reserves its supply_stock form receipt before writing: a replay answers the item and writes nothing, and a key reused on another item is 409. record_stock_event refuses an untracked item (409 supply_not_tracked), decrypts the item's payload for its current unit and encrypts one quantity with that unit; clear_supply_alerts deletes the item's supply notifications. The answer is _find_out, which reads the whole family's regimen through list_supplements (decrypting every item and the tracked items' ledgers in one batched boundary open) to return this item, as PATCH does; the closed budget bounds how often."
+        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. admit_supply_stock charges the closed per-family supply.stock.family budget (120/minute, shared by the stock read, write and removal) before any lookup, lock or decrypt. Then the family crypto lock, a write-role recheck, the get_supplement family check (404) and get_member. A keyed request reserves its supply_stock form receipt before writing: a replay answers the item and writes nothing, and a key reused on another item is 409. record_stock_event refuses an untracked item (409 supply_not_tracked), decrypts the item's payload for its current unit and encrypts one quantity with that unit; clear_supply_alerts deletes the item's supply notifications. The answer is _find_out, which reads the whole family's regimen through list_supplements (decrypting every item and the tracked items' ledgers in one batched boundary open) to return this item, as PATCH does; the closed budget bounds how often."
       },
       "capability": null,
       "cost": [
