@@ -536,7 +536,7 @@ def _functional_invitation_store(request: Request):
             request.url.path.startswith("/admin/admins/")
             and request.url.path.endswith("/factor-reset")
         )
-        or request.url.path == "/admin/ownerless-families"
+        or request.url.path in ("/admin/ownerless-families", "/admin/observability/email-in")
         or request.url.path.startswith("/admin/families/")
     ):
         return _functional_stores["invitation"]
