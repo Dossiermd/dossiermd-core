@@ -60,6 +60,7 @@ export function SeriesChartBody({ result, memberId, lab = false, numberLocale }:
         cumulative={s.cumulative}
         showControls={false}
         discrete={lab}
+        dateOnly={s.ref.domain === "lab"}
         formatValueIncludesUnit={false}
         formatAxisTick={s.ref.domain === "lab" ? null : undefined}
         formatValue={s.ref.domain === "lab" ? (v) => formatLabValue(s.ref.key, v, s.unit, numberLocale) : undefined}

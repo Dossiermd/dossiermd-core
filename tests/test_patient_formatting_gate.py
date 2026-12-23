@@ -401,6 +401,7 @@ def test_production_inventory_covers_all_shipped_roots_and_excludes_test_roles(t
         "android/app/src/debug/java/Face.kt",
         "android/app/src/main/java/ApiModels.kt",
         "ios/DossierMDTests/Face.swift",
+        "android/operator/src/main/java/Face.kt",
         "admin/src/Page.tsx",
         "brand/src/Page.tsx",
     ]

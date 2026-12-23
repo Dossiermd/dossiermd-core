@@ -110,8 +110,9 @@ old data.
 
 ## The Android app
 
-[`android/`](gh:android/) has two Gradle modules: `app`, the phone app, and `wear`, the watch
-companion.
+[`android/`](gh:android/) has three Gradle modules: `app`, the phone app, `wear`, the watch
+companion, and `operator`, a separate app for operators that
+[the operator console page](./operator-console.md#the-operator-app) describes.
 
 The phone app is Kotlin with Jetpack Compose. It talks to the API through Retrofit and OkHttp
 (including OkHttp's server-sent events client), with DTOs written by hand in `data/ApiModels.kt`.

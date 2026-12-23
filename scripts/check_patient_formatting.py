@@ -1166,7 +1166,12 @@ def production_paths(root: Path = ROOT) -> list[Path]:
         for p in (root / folder).rglob("*")
         if p.suffix in (".ts", ".tsx", ".swift")
     ]
-    paths.extend((root / "android").glob("*/src/**/*.kt"))
+    # The operator app is no patient surface: like the web console, it uses the device's own format.
+    paths.extend(
+        p
+        for p in (root / "android").glob("*/src/**/*.kt")
+        if p.relative_to(root).parts[1] != "operator"
+    )
     return sorted(
         p
         for p in paths
