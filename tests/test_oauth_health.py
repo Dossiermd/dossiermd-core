@@ -17,6 +17,7 @@ import pytest
 from app.models.measurement import MetricType
 from app.services import oauth_health as oh
 from app.services.connector_activity import performed_on
+from app.services.health_import import day_stamp
 from tests.test_oauth_sync import _creator_user_id
 
 
@@ -89,7 +90,7 @@ def test_map_oura_streams():
     assert hr[0].metric_type == MetricType.heart_rate and hr[0].value == 60
     act = oh.map_oura_activity({"data": [{"day": "2024-03-01", "steps": 9034}]})
     assert act[0].metric_type == MetricType.steps and act[0].value == 9034
-    assert act[0].measured_at.hour == 12  # daily bucket stamped at noon
+    assert act[0].measured_at == day_stamp(datetime.date(2024, 3, 1))
     spo2 = oh.map_oura_spo2({"data": [{"day": "2024-03-01", "spo2_percentage": {"average": 96.5}}]})
     assert spo2[0].metric_type == MetricType.oxygen_saturation and spo2[0].value == 96.5
 
@@ -684,7 +685,7 @@ def test_map_oura_sleep_yields_readiness_vitals():
     assert MetricType.hrv_sdnn not in by
     assert by[MetricType.resting_heart_rate][0].value == 51
     assert by[MetricType.respiratory_rate][0].value == pytest.approx(14.2)
-    assert by[MetricType.hrv][0].measured_at.hour == 12  # daily bucket
+    assert by[MetricType.hrv][0].measured_at == day_stamp(datetime.date(2024, 3, 1))
 
 
 def test_map_oura_sleep_skips_naps():
@@ -743,8 +744,8 @@ def test_oura_only_explicit_long_sleep_enters_baseline(sleep_type):
     [
         ("2024-01-15T23:30:00-05:00", None, "2024-01-15T23:30:00-05:00"),
         ("2024-01-15T23:30:00-05:00", "2024-01-16", "2024-01-15T23:30:00-05:00"),
-        (None, "2024-01-16", "2024-01-16T12:00:00+00:00"),
-        ("invalid", "2024-01-16", "2024-01-16T12:00:00+00:00"),
+        (None, "2024-01-16", "2024-01-16T10:00:00+00:00"),
+        ("invalid", "2024-01-16", "2024-01-16T10:00:00+00:00"),
     ],
 )
 def test_oura_vo2_timestamp_with_offset_and_day_fallback(timestamp, day, expected):
@@ -808,8 +809,8 @@ def test_oura_sleep_malformed_scalar_skips_the_whole_row(field, value, caplog):
         (MetricType.respiratory_rate, 14.2, "/min"),
     ] * 2
     assert [s.measured_at.isoformat() for s in samples] == [
-        "2024-01-16T12:00:00+00:00",
-    ] * 3 + ["2024-01-17T12:00:00+00:00"] * 3
+        "2024-01-16T10:00:00+00:00",
+    ] * 3 + ["2024-01-17T10:00:00+00:00"] * 3
     assert [r.getMessage() for r in caplog.records] == ["skipped 1 malformed Oura sleep row(s)"]
 
 
@@ -863,7 +864,7 @@ def test_oura_vo2_malformed_row_is_counted_between_good_rows(bad, caplog):
     samples = oh.map_oura_vo2max({"data": [good, bad_row, {"day": "2024-01-17", "vo2_max": 49}]})
     assert [(s.value, s.measured_at.isoformat()) for s in samples] == [
         (48.0, "2024-01-15T23:30:00-05:00"),
-        (49.0, "2024-01-17T12:00:00+00:00"),
+        (49.0, "2024-01-17T10:00:00+00:00"),
     ]
     assert [r.getMessage() for r in caplog.records] == ["skipped 1 malformed Oura VO2max row(s)"]
 
@@ -2054,7 +2055,7 @@ def test_polar_six_series_preserve_identity_time_and_units():
         ("skin_temperature", 33.5, "°C"),
         ("temperature_deviation", -0.3, "°C"),
     ]
-    assert skin[0].measured_at == datetime.datetime(2026, 10, 2, tzinfo=datetime.UTC)
+    assert skin[0].measured_at == day_stamp(datetime.date(2026, 10, 2))
 
 
 def test_polar_body_temperature_official_naive_utc_example():
