@@ -12495,7 +12495,8 @@
         "reason": "bounded-db, decrypt; missing closed-admission"
       },
       "limiter_ids": [
-        "parser.admission"
+        "parser.admission",
+        "parser.image_strip"
       ],
       "overlap_reasons": [],
       "payload_bounds": [

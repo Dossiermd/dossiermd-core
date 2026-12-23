@@ -1085,7 +1085,8 @@ the event and notifies the family. Backups still carry pending ciphertext (they 
 
 **Photos lose their metadata when they leave to a third party.** A document is
 stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). A document share
-link (single file and collection ZIP) and the public API download (`GET /api/v1/documents/{id}/content`,
+link (single file and collection ZIP), the copy a device seals for one (the file download with
+`for_sharing=true`) and the public API download (`GET /api/v1/documents/{id}/content`,
 personal API keys) pass the decrypted bytes through `app/services/image_sanitize.py`
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,

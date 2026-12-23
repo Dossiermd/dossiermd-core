@@ -498,6 +498,21 @@ final class OutwardSharesTests: XCTestCase {
         XCTAssertNil(try grantJson().sealed_approval)
     }
 
+    func testAFileIsReadWithItsLocationRemovedBeforeItIsSealed() async throws {
+        defer { AuthStubURLProtocol.reset() }
+        let client = api()
+        AuthStubURLProtocol.respond { [d1] request in
+            request.url?.path.hasSuffix("/content") == true
+                ? .init(status: 200, contentType: "image/jpeg", body: "cleaned")
+                : .init(status: 200, contentType: "application/json",
+                        body: #"{"id":"\#(d1)","member_id":"m","filename":"photo.jpg","content_type":"image/jpeg","document_type":"other","scan_status":"clean"}"#)
+        }
+        let file = try await OutwardShares.readDocument(client, familyId: "family-1", documentId: d1)
+        XCTAssertEqual(file.bytes, Data("cleaned".utf8))
+        let read = AuthStubURLProtocol.requests.compactMap(\.url).filter { $0.path.hasSuffix("/content") }
+        XCTAssertEqual(read.map(\.query), ["for_sharing=true"])
+    }
+
     func testANotActivatedFailureNeverLatches() {
         XCTAssertFalse(mintOutcomeUnconfirmed(OutwardShares.NotActivated(underlying: URLError(.timedOut))))
         XCTAssertTrue(mintOutcomeUnconfirmed(URLError(.timedOut)))

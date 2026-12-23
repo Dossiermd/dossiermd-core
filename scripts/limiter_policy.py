@@ -1101,11 +1101,13 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         (*share_action, strip_target),
         (*share_action, "app.services.share_link.clean_collection_images", strip_target),
         ("app.api.v1.documents.download_document", strip_target),
+        ("app.api.documents.download_document", strip_target),
     )
     strip_nodes = (
         "tests/test_share_exif.py::test_share_link_photo_is_served_without_gps_exif",
         "tests/test_share_exif.py::test_share_link_collection_zip_photos_have_no_gps_exif",
         "tests/test_share_exif.py::test_api_v1_photo_download_has_no_gps_exif",
+        "tests/test_share_exif.py::test_the_bytes_a_device_seals_have_no_gps_exif",
     )
     reserve = "app.services.parser_client.ParserClient.reserve"
     execute = "app.services.parser_client.ClientReservation.execute"

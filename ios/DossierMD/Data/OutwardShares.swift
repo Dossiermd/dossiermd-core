@@ -138,8 +138,8 @@ enum OutwardShares {
     }
 
     /// A document or collection link: every reserved file, in `document_ids` order, sealed
-    /// under one link key (and one password). `readFile` reads a file through this device's own
-    /// scan-gated download; `prepare` is the document or the collection prepare. `scope` is what
+    /// under one link key (and one password). `readFile` reads a file as the server clears it for
+    /// sharing; `prepare` is the document or the collection prepare. `scope` is what
     /// the person chose (`.document`, or `.collection` with the files they were SHOWN): a prepare
     /// naming anything else is refused before a file is read.
     static func shareDocuments(
@@ -186,10 +186,10 @@ enum OutwardShares {
                           password: pw?.password, expiresAt: created.expires_at, asOf: created.as_of)
     }
 
-    /// A document's bytes and metadata through the ordinary authenticated (scan-gated) download.
+    /// A document's metadata and the bytes the server clears for sharing (scan-gated).
     static func readDocument(_ api: ApiService, familyId: String, documentId: String) async throws -> SealedFile {
         let doc = try await api.document(familyId, documentId)
-        let bytes = try await api.documentContent(familyId, documentId)
+        let bytes = try await api.documentContentForSharing(familyId, documentId)
         return SealedFile(bytes: bytes, filename: doc.filename, contentType: doc.content_type)
     }
 

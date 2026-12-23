@@ -169,6 +169,18 @@ class OutwardSharesTest {
         """{"purpose":"document","member_id":"$mid","link_id":"$link","blob_id":"${blobs.firstOrNull() ?: blobA}","blob_ids":${blobs.joinToString(",", "[", "]") { "\"$it\"" }},
         "document_ids":${ids.joinToString(",", "[", "]") { "\"$it\"" }},"as_of":"$asOf","expires_at":"2026-12-19T10:00:00Z"}"""
 
+    @Test
+    fun a_file_is_read_with_its_location_removed_before_it_is_sealed() = runBlocking {
+        server.enqueue(json("""{"id":"$docA","member_id":"$mid","filename":"photo.jpg","content_type":"image/jpeg","document_type":"other","scan_status":"clean"}"""))
+        server.enqueue(MockResponse().setBody("cleaned").addHeader("Content-Type", "image/jpeg"))
+        val file = OutwardShares.readDocument(api, fid, docA)
+        assertEquals("cleaned", String(file.bytes))
+        assertEquals(
+            listOf("/families/$fid/documents/$docA", "/families/$fid/documents/$docA/content?for_sharing=true"),
+            requests().map { it.path },
+        )
+    }
+
     private val coll = "cccccccc-2222-4333-8444-555555555555"
 
     /** One expected id is a single-document link; more is a collection the dialog showed. */
