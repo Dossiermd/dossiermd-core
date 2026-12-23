@@ -59,10 +59,11 @@ const dataPortabilityCopy = {
   "fhirLimit": "FHIR is an interchange bundle, not a guarantee that every domain maps to FHIR."
 };
 
-/** The page that opens a protected download, built from viewer/unlock/. All three apps carry it. */
+/** The page that opens a protected download, built from viewer/unlock/. All three apps carry it.
+ *  Saved as plain bytes, so the browser can never open it as a page of this site. */
 async function saveUnlockPage() {
   const page = await import("../../../shared/dossiermd-unlock.html?raw");
-  downloadBlob(new Blob([page.default], { type: "text/html" }), "dossiermd-unlock.html");
+  downloadBlob(new Blob([page.default], { type: "application/octet-stream" }), "dossiermd-unlock.html");
 }
 
 function bytes(n: number): string {

@@ -319,6 +319,7 @@ it("saves the unlock page on its own, as built", async () => {
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("dossiermd-unlock.html");
   expect(await (publish.mock.calls[0][0] as Blob).text()).toBe(unlockPage);
+  expect((publish.mock.calls[0][0] as Blob).type).toBe("application/octet-stream");
 });
 it.each([["archive-secret", { description: "It needs the unlock page to open, so save that page too." }], ["", undefined]])(
   "a download with passphrase %j says whether it needs the unlock page", async (passphrase, reminder) => {
