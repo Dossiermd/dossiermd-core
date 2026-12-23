@@ -27,6 +27,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import FamilyMember, Membership, Role
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
+from app.schemas import REPORT_SECTIONS
 from app.security.principal import Principal
 from app.services.email import capability_link
 from app.services.erasure.guard import pending_erasure_predicate, subject_erasure_pending
@@ -1173,6 +1174,11 @@ async def _release_sealed(
     caller_family_id = connection.other_family(grant.family_id)
     out: EmergencyReleaseOut | None = None
     link = None
+    if not set(grant_sections(grant)) <= set(REPORT_SECTIONS):
+        # The sealed copy may hold a section this server no longer knows, so its link could not
+        # name it: release nothing, before the recovery service hands over its share.
+        req.status = "cancelled"
+        return req, None
     if is_sealed_grant(grant) and grant.wrapped_share_a is not None:
         epoch = grant.key_epoch
         wrapped_b = await _share_b_release(session, grant, req, caller_family_id, epoch)
@@ -1181,12 +1187,7 @@ async def _release_sealed(
         if isinstance(wrapped_b, str):
             req.status = "cancelled"
             return req, None
-        try:
-            moved = await _move_snapshot_to_release(session, grant)
-        except ReportSelectionError:
-            # A stored scope this server no longer knows releases nothing, never a broader copy.
-            req.status = "cancelled"
-            return req, None
+        moved = await _move_snapshot_to_release(session, grant)
         snapshot = None
         if moved is not None:
             link, token, blob = moved
