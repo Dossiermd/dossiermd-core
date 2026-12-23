@@ -1179,7 +1179,7 @@ row-deleting loop in an endpoint or CLI.
   `find_family_erasure` (an absence counts only when verification is current).
   `read_mirror`/`missing_from_db` are offline legacy tools only. Unfinished reapply
   requests still refuse production startup and warn elsewhere. `DM_BACKUP_MAX_DAYS=35`
-  binds all operator backup kinds (infra enforces expiry). The post-commit mirror
+  binds all operator backup kinds (`app/backup/regional.py` expires its own sets). The post-commit mirror
   window remains an open gap, tracked as an issue. Portable import
   still mints new ids; user-downloaded copies and sent emails cannot be recalled.
 - **Restore/replay fence** (`restore.py`, `app/models/restore_replay.py`, `app/db.py RestoreGuardedSession`, `app/api/restore_gate.py`):
@@ -1569,7 +1569,9 @@ history. The packed rows are then deleted; recent data always stays as editable 
 chunks for `GET /measurements`, the trigger engine, and the physician report (the latter two
 inject their already-open cipher — one unwrap preserved); on an exact-timestamp collision the
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
-are chunk-aware — the rollup always equals the merged view). Exploded readings carry
+are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
+read is never summed without it: the write goes ahead, the day's buckets are dropped and the
+family's cache is marked stale, while the rebuild still stops there). Exploded readings carry
 **synthetic resolvable ids** (chunk-id prefix + sample index): `PATCH`/`DELETE
 /measurements/{id}` fall back to chunk rewrite (delete = new chunk without the sample; edit =
 extract to an ordinary row), so per-reading affordances and GDPR erasure keep working with
@@ -2406,7 +2408,8 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a copy in another family that was edited or is read-only) is counted in
+stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
@@ -3336,8 +3339,8 @@ Two complementary mechanisms, each the right tool for its case:
   Operator logins (admin realm) email on EVERY sign-in instead (no admin device registry).
 - **Account rescue** (`app/models/account_rescue.py`, `app/services/account_rescue.py`): mailed "this wasn't me" links. `AccountRescueLink` has no
   `family_id`; `purpose` is `email_change` | `new_device` | `reset_hold`, `token_hash` the SHA-256,
-  `restore_email` plaintext like `users.email`. TTL 72 h; `prune_account_rescue_links_job` (daily
-  04:22) drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
+  `restore_email` plaintext like `users.email`. TTL 72 h; the daily
+  retention sweep drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
   `/secure-account`; the public web page clears it and posts `POST /auth/rescue` only on a button
   press (`AccountRescueRequest` → `AccountRescueOut{outcome}`: `email_restored`, `account_secured`,
   `reset_cancelled`; 400 `rescue_invalid`, 409 `rescue_email_taken`; `rescue` budget 20/hour per

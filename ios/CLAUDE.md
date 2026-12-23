@@ -17,8 +17,9 @@ login security (devices) & offline vault").
 passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
 block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
 names any failure that is not on that list, so check it for your change. When you fix a listed test,
-delete its line in the same change: a listed test that passes fails the lane. The UI tests are
-compiled, not run.
+delete its line in the same change: a listed test that passes fails the lane. So does a test that
+never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
+and names any that still have no result. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:

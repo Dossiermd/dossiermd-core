@@ -13351,7 +13351,7 @@ export interface components {
              */
             id: string;
             /** Ip Source */
-            ip_source?: ("direct" | "caddy" | "app_platform" | "tailnet" | "unavailable") | null;
+            ip_source?: ("direct" | "caddy" | "app_platform" | "unavailable") | null;
             /** Label */
             label: string;
             /** Last Ip */

@@ -21,7 +21,7 @@ from app.audit.log import record_audit
 from app.config import Settings, get_settings
 from app.models import AuthSession, LegacyRefreshExchange, RefreshCredential, User
 from app.models.audit import ActorType, AuditAction
-from app.security.tokens import TokenRealm
+from app.security.tokens import JWT_ALGORITHM, TokenRealm
 from app.services import sessions as core
 
 
@@ -72,7 +72,7 @@ def _historical_claims(
         payload = jwt.decode(
             presented,
             settings.jwt_secret.get_secret_value(),
-            algorithms=[settings.jwt_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={
                 "verify_exp": False,
                 "verify_iat": False,
