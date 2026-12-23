@@ -136,7 +136,7 @@ async def network_rate_limit(
 _REDIS_TIMEOUT_S = 1
 
 # SET EX creates the first count with its expiry; INCR retains that expiry.
-_RECORD_FAILURE = """
+_COUNT_IN_WINDOW = """
 if not redis.call('GET', KEYS[1]) then
     redis.call('SET', KEYS[1], 1, 'EX', ARGV[1])
     return 1
@@ -202,7 +202,7 @@ class FailureLimit:
             return
         try:
             async with asyncio.timeout(_REDIS_TIMEOUT_S):
-                await self.redis.eval(_RECORD_FAILURE, 1, self.bucket, self.window_seconds)
+                await self.redis.eval(_COUNT_IN_WINDOW, 1, self.bucket, self.window_seconds)
         except Exception as exc:  # noqa: BLE001 — only factor counters fail closed
             if self.fail_closed:
                 raise self._unavailable() from exc
@@ -212,27 +212,18 @@ class FailureLimit:
 async def rate_limit(redis, key: str, *, limit: int, window_seconds: int) -> str | None:
     """Allow at most ``limit`` calls per ``window_seconds`` for ``key``. Raises 429
     when exceeded. Return the charged bucket for callers that may refund it.
-    No-op when ``redis`` is None, unreachable or stalled (fail-open). An acknowledged
-    INCR stays refundable and still enforces the limit if EXPIRE fails. The first charge
-    sets the TTL with a plain EXPIRE (any server version); later charges repair a missing
-    TTL with ``EXPIRE NX`` (Redis/Valkey >= 7) without extending a healthy one, and a
-    server without NX just keeps the first charge's TTL (refund callers also repair it)."""
+    No-op when ``redis`` is None, unreachable or stalled (fail-open). One script counts the
+    charge and, on the first, sets the expiry with it, so no bucket is left without one."""
     if redis is None:
         return None
     now = int(time.time())
     window = now // window_seconds
     bucket = f"rl:{key}:{window}"
-    count: int | None = None
     try:
         async with asyncio.timeout(_REDIS_TIMEOUT_S):
-            count = await redis.incr(bucket)
-            if count == 1:
-                await redis.expire(bucket, window_seconds)
-            else:
-                await redis.expire(bucket, window_seconds, nx=True)
+            count = int(await redis.eval(_COUNT_IN_WINDOW, 1, bucket, window_seconds))
     except Exception:  # noqa: BLE001 — never block auth on a Redis hiccup
-        if count is None:
-            return None
+        return None
     record("rate_limit", key)
     if count > limit:
         # Retry-After = seconds until this fixed window rolls over. Without it a client can only

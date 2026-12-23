@@ -231,7 +231,8 @@ than making the host blind.
   propagation goes through this — the API enqueues, the worker runs the fan-out.
   The lifespan logs the Redis DSN as `host:port/db` only (`_redis_label`), never with its
   userinfo/password, and on shutdown drains spawned mail (`drain_spawned_emails`) for up
-  to `_SHUTDOWN_EMAIL_DRAIN_S` (5 s) before the loop is cancelled.
+  to `_SHUTDOWN_EMAIL_DRAIN_S` (5 s) before the loop is cancelled. The worker's `on_shutdown`
+  does the same.
 - **`spawn_email`** (`app/services/email.py`) — best-effort background send for mail a
   request path must not wait on (the SMTP timeout is per socket operation, so an awaited
   send held the response past the client's deadline and the retry duplicated the write).

@@ -60,7 +60,7 @@ from app.services.audit_retention import (
 from app.services.catalog_releases import check_catalog_releases, release_of
 from app.services.code_import import import_code_dump, resolve_lines, set_code_status
 from app.services.documents import parse_document
-from app.services.email import MailIntent, send_email
+from app.services.email import MailIntent, drain_spawned_emails, send_email
 from app.services.email_verification import trusted_email
 from app.services.export_jobs import (
     EXPORT_BUILD_TRIES,
@@ -2235,11 +2235,17 @@ async def on_worker_startup(ctx: dict[str, Any]) -> None:
     ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
 
 
+# With the last flush, inside the ten seconds a container has to stop.
+_SHUTDOWN_EMAIL_DRAIN_S = 5.0
+
+
 async def on_shutdown(ctx: dict[str, Any]) -> None:
     if heartbeat := ctx.get("heartbeat"):
         heartbeat.cancel()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
+    # Mail a job has just spawned: a security alert's cool-down is spent, so it is not sent again.
+    await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
     await flusher.final_flush()
     if heartbeat:
         try:

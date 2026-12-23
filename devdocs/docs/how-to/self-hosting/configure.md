@@ -159,6 +159,10 @@ as `10.0.0.0/8` are refused. Make the API's port reachable only by the proxy.
 | `DM_SMTP_USE_TLS` | Keep `true`. |
 | `DM_EMAIL_VERIFICATION` | `true` (the default) confirms an email address with a six-digit code before the account exists. |
 
+SMTP mail needs Redis as well as your mail account, because Redis holds the sending limits. While
+Redis is down no mail goes out, and signing up, resetting a password and sending or checking an
+email code answer `503`. They work again as soon as Redis is back.
+
 With `DM_EMAIL_VERIFICATION=true`, production requires SMTP. If your server cannot send mail, set
 it to `false` together with `DM_SIGNUP_MODE=invite`: production refuses verification off while
 sign-up is open, because anyone could then sign up with any address without proving it. Sign-up

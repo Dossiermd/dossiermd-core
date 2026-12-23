@@ -201,8 +201,7 @@ def _settled_state(outcomes: Sequence[str], webhook_ok: bool | None, relayed: bo
     # Only these retry a mail that may have landed, and its event key covers that for 24 hours.
     if "suppressed" in outcomes or "failed" in outcomes:
         return "pending"
-    # Settled, or a retry past the event key could send the same digest twice. A console's
-    # event key also answers "uncertain", though nothing left the host.
+    # Settled, or a retry past the event key could send the same digest twice.
     if relayed and "uncertain" in outcomes:
         return "uncertain"
     return "pending" if webhook_ok is False else "undelivered"

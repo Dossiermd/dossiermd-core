@@ -17,6 +17,7 @@ from tests.account_acceptance import valid_acceptance
 from tests.measurement_window_cases import as_utc
 from tests.measurement_window_cases import window_case as window_case
 from tests.target_policy_helpers import PLAN_OFF, restore_billing  # noqa: F401
+from tests.window_counter import CountsInWindow
 
 PASSWORD = "correct horse battery staple"
 
@@ -956,7 +957,7 @@ async def test_documents_list_and_download_and_private_block(client):
 # --- rate limiting + usage metering ----------------------------------------
 
 
-class _FakeAsyncRedis:
+class _FakeAsyncRedis(CountsInWindow):
     """Minimal in-memory stand-in for the subset of redis-py's async API this
     module uses (incr/expire/get/set with nx+ex) — there's no real Redis wired
     into app.state in the SQLite test harness (lifespan never runs), so this
@@ -1079,7 +1080,7 @@ async def test_usage_last_use_throttle_and_redis_failure_fallback(
     usage_clock[0] += datetime.timedelta(seconds=2)
     assert await stamp() != first
 
-    class BrokenRedis:
+    class BrokenRedis(CountsInWindow):
         async def incr(self, *_args, **_kwargs):
             raise RuntimeError("s08-secret-canary")
 

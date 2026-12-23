@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import re
+import threading
 
 import pytest
 from sqlalchemy import func, select
@@ -172,7 +173,7 @@ async def test_a_put_failure_leaves_rows_and_chain_and_the_next_run_continues(cl
 
 
 async def test_a_missing_boto3_is_a_counted_failure_not_a_crash(client, enabled, monkeypatch):
-    def unavailable(_settings):
+    def unavailable():
         raise RuntimeError("needs boto3")
 
     monkeypatch.setattr(audit_sink, "_s3_client", unavailable)
@@ -446,3 +447,24 @@ async def test_the_pending_scan_uses_its_partial_index(pg_client, enabled):
         plan = await session.scalars(text(f"EXPLAIN {statement}"))
         assert "ix_audit_logs_sink_pending" in "\n".join(plan)
         await session.rollback()
+
+
+async def test_the_sink_client_is_built_once_and_off_the_event_loop(client, enabled, monkeypatch):
+    built_on: list[int] = []
+    s3 = FakeS3()
+
+    def build(*_args, **_kwargs):
+        built_on.append(threading.get_ident())
+        return s3
+
+    monkeypatch.setattr("boto3.client", build)
+    audit_sink._s3_client.cache_clear()
+    try:
+        for expected in (1, 2):
+            await _write()
+            assert await audit_sink.flush_audit_sink(db.SessionLocal, None, now=NOW) == 1
+            assert len(s3.objects) == expected
+    finally:
+        audit_sink._s3_client.cache_clear()
+    assert len(built_on) == 1
+    assert built_on[0] != threading.get_ident()

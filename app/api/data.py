@@ -174,26 +174,25 @@ async def _unwrap_admitted(
         await asyncio.to_thread(archive_crypto.unwrap_stream_prepared, spool, plain, archive_key)
 
 
-async def _throttle_export(current: CurrentUser, request: Request, redis) -> list[tuple[str, int]]:
+async def _throttle_export(current: CurrentUser, request: Request, redis) -> list[str]:
     """These are expensive boundary-opening builds/reconstructions (export, backup, AND
     import — import is the heavier side: full decrypt + re-encrypt), so every user gets a
     modest per-user cap. Demo visitors share one account and keep their own stricter
     per-IP + global caps. Fail-open helper: never blocks
     anyone when Redis is down.
 
-    Returns each charged Redis bucket and its window, so a failed build can refund it
-    and repair its TTL if the initial EXPIRE failed (``_export_budget``)."""
+    Returns each charged Redis bucket, so a failed build can refund it (``_export_budget``)."""
     if current.user.is_demo:
         bucket = network_bucket(client_identity(request))
         budgets = [(f"demoexport:ip:{bucket}", 3, 600)] if bucket is not None else []
         budgets.append(("demoexport:all", 30, 3600))
     else:
         budgets = [(f"dataexport:user:{current.user.id}", 6, 3600)]
-    charged: list[tuple[str, int]] = []
+    charged: list[str] = []
     for key, limit, window in budgets:
         bucket_key = await rate_limit(redis, key, limit=limit, window_seconds=window)
         if bucket_key is not None:
-            charged.append((bucket_key, window))
+            charged.append(bucket_key)
     return charged
 
 
@@ -217,19 +216,15 @@ async def _export_budget(current: CurrentUser, request: Request, redis: Any) -> 
         raise
 
 
-async def _refund_export(redis: Any, buckets: list[tuple[str, int]]) -> None:
+async def _refund_export(redis: Any, buckets: list[str]) -> None:
     if redis is None:
         return
     try:
-        for bucket, window in buckets:
+        for bucket in buckets:
             if await redis.decr(bucket) < 0:
                 # The window rolled over mid-build and the bucket had expired: DECR recreated
                 # it at -1 with no TTL, a key that would never expire. Drop it.
                 await redis.delete(bucket)
-            else:
-                # Repair a failed initial EXPIRE without extending an existing TTL. The
-                # original window bounds even a counter that still has other charges.
-                await redis.expire(bucket, window, nx=True)
     except Exception:  # noqa: BLE001 — fail-open like rate_limit; never mask the build's error
         return
 

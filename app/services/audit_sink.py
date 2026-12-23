@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -149,8 +150,10 @@ def _build_object(rows: Sequence[Any], *, seq: int, prev: str, now: datetime.dat
     )
 
 
-def _s3_client(settings: Settings) -> Any:
-    """The blob store's client style, with short timeouts for a one-minute job."""
+@functools.cache
+def _s3_client() -> Any:
+    """The blob store's client style, with short timeouts for a one-minute job. Built once per
+    process, and off the event loop: loading boto3 and its service model blocks."""
     try:
         import boto3
         from botocore.config import Config
@@ -158,6 +161,7 @@ def _s3_client(settings: Settings) -> Any:
         raise RuntimeError(
             'DM_AUDIT_SINK_S3_BUCKET requires boto3 — install with pip install "dossiermd[s3]"'
         ) from exc
+    settings = get_settings()
     secret = settings.audit_sink_s3_secret_key
     return boto3.client(
         "s3",
@@ -266,7 +270,7 @@ async def _copy_batch(
         rows, seq=int(state.get("seq", 0)) + 1, prev=str(state.get("sha256", "")), now=now
     )
     try:
-        target = client if client is not None else _s3_client(settings)
+        target = client if client is not None else await asyncio.to_thread(_s3_client)
         await _put(target, stored, settings, now)
     except Exception as exc:  # noqa: BLE001 - the rows stay pending for the next minute
         METRICS.incr("audit_sink_failed")

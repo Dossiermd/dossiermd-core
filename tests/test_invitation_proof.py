@@ -1388,18 +1388,10 @@ async def test_anonymous_invitation_network_charge_precedes_global_once(
 
     monkeypatch.setattr(ratelimit, "_admit_global", admit_anonymous)
 
-    class RecordingRedis(ScriptClient):
-        # Record fixed-window charges too, so a second legacy network limit cannot hide.
-        async def incr(self, key):
-            self.calls.append(("incr", 0, (key,)))
-            return 1
-
-        async def expire(self, *args, **kwargs):
-            return True
-
     monkeypatch.setattr(get_settings(), "client_ip_mode", mode)
     monkeypatch.setattr(app.state, "client_proxy_peers", ProxyPeerSet(["127.0.0.1"]), raising=False)
-    store = RecordingRedis()
+    # It records fixed-window charges too, so a second legacy network limit cannot hide.
+    store = ScriptClient()
     app.dependency_overrides[get_redis] = lambda: store
     # A malformed handle: the route's admission runs, then the handle names nothing.
     headers = {"X-Forwarded-For": "203.0.113.7", HANDLE: "invalid"}

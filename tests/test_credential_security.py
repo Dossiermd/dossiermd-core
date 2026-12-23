@@ -35,6 +35,7 @@ from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_main_resilience import _until
 from tests.test_main_resilience import boot as boot
 from tests.test_twofa import _code
+from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.asyncio
 
@@ -333,7 +334,7 @@ async def test_invalid_twofa_challenge_is_audited(client):
 
 
 async def test_general_rate_limit_keeps_fail_open_behavior():
-    class UnavailableRedis:
+    class UnavailableRedis(CountsInWindow):
         async def incr(self, *args):
             raise ConnectionError("unavailable")
 
@@ -341,7 +342,7 @@ async def test_general_rate_limit_keeps_fail_open_behavior():
     await ratelimit.rate_limit(None, "ordinary", limit=1, window_seconds=300)
 
 
-class _CountingRedis:
+class _CountingRedis(CountsInWindow):
     """INCR works; EXPIRE behaves per ``expire_mode``: "fail" raises, "no_nx" rejects the
     NX option the way a pre-7.0 server does, "ok" records the TTL."""
 
