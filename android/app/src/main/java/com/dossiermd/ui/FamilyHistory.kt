@@ -120,12 +120,12 @@ private fun mergeRows(rows: List<HereditaryRow>): HereditaryRow {
     val lead = rows.first()
     // The earliest onset the first row's own family recorded, with that record's date: the earliest
     // age is the one that matters for heredity. Another family's age is never spliced into a local
-    // unknown, and a date never comes from a record that gives another age.
+    // unknown, and a known age never stands beside the date of a record that does not give it.
     val onset = rows.filter { it.family == lead.family && it.onsetYears != null }.minByOrNull { it.onsetYears!! } ?: lead
     return lead.copy(
         degree = rows.mapNotNull { it.degree }.minOrNull(),
         date = onset.date ?: rows.firstOrNull {
-            it.date != null && (onset.onsetYears == null || it.onsetYears == null || it.onsetYears == onset.onsetYears)
+            it.date != null && (onset.onsetYears == null || it.onsetYears == onset.onsetYears)
         }?.date,
         inheritancePattern = rows.firstNotNullOfOrNull { it.inheritancePattern },
         body = rows.mapNotNull { r -> r.body?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifEmpty { null },

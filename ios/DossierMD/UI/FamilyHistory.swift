@@ -139,14 +139,14 @@ private func mergeRows(_ rows: [HereditaryRow]) -> HereditaryRow {
     let lead = rows[0]
     // The earliest onset the first row's own family recorded, with that record's date: the earliest
     // age is the one that matters for heredity. Another family's age is never spliced into a local
-    // unknown, and a date never comes from a record that gives another age.
+    // unknown, and a known age never stands beside the date of a record that does not give it.
     let onset = rows.filter { $0.family == lead.family && $0.onsetYears != nil }
         .min { ($0.onsetYears ?? 0) < ($1.onsetYears ?? 0) } ?? lead
     row.onsetYears = onset.onsetYears
     row.onsetPrecision = onset.onsetPrecision
     row.degree = rows.compactMap(\.degree).min()
     row.dateLabel = onset.dateLabel ?? rows.first {
-        $0.dateLabel != nil && (onset.onsetYears == nil || $0.onsetYears == nil || $0.onsetYears == onset.onsetYears)
+        $0.dateLabel != nil && (onset.onsetYears == nil || $0.onsetYears == onset.onsetYears)
     }?.dateLabel
     row.inheritancePattern = rows.lazy.compactMap(\.inheritancePattern).first
     let bodies = distinct(rows.compactMap(\.body).filter { !$0.trimmed.isEmpty }) { $0 }

@@ -54,7 +54,11 @@ async def compute_hereditary_risk(
     code goes with it: it only serves the app's own grouping of duplicate records. The
     relationship itself is still re-identifying in a small family, so this is data
     minimisation, not anonymisation."""
-    from app.services.records import decrypt_concept, decrypt_details
+    from app.services.records import (
+        decrypt_concept,
+        decrypt_details,
+        normalise_record_code_system,
+    )
 
     members = list(
         (
@@ -98,7 +102,9 @@ async def compute_hereditary_risk(
                 r.title_ciphertext, context=r.aad_context("title_ciphertext")
             )
             details = decrypt_details(cipher, r)
-            code = decrypt_concept(cipher, r)[0] if include_relative_names else None
+            # As ``record_out`` reads it: a system outside the taxonomy means uncoded.
+            system = normalise_record_code_system(r.code_system) if include_relative_names else None
+            code = decrypt_concept(cipher, r)[0] if system else None
         except PrivateSlotUnavailableError:
             if cipher._dk_private is None:
                 continue
@@ -106,7 +112,7 @@ async def compute_hereditary_risk(
         out.append(
             HereditaryRiskItem(
                 title=title,
-                code_system=r.code_system if code else None,
+                code_system=system if code else None,
                 code=code,
                 relative_id=r.member_id,
                 relative_name=(

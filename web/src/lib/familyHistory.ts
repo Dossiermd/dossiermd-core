@@ -83,16 +83,17 @@ function mergeExposure({ person, condition, family, source, ...lead }: ExposureI
   const it: HereditaryItem = { key: `hx:${person}|${condition.codeSystem}|${condition.code}|${condition.name}`, ...lead };
   // The earliest onset the first row's own family recorded, with that record's date: the earliest
   // age is the one that matters for heredity. Another family's age is never spliced into a local
-  // unknown, and a date never comes from a record that gives another age.
+  // unknown, and a known age never stands beside the date of a record that does not give it.
   let onset: Omit<HereditaryItem, "key"> = lead;
   for (const next of others) {
     if (next.family === family && next.onsetAgeYears != null && next.onsetAgeYears < (onset.onsetAgeYears ?? Infinity)) onset = next;
   }
   it.onsetAgeYears = onset.onsetAgeYears;
   it.onsetAgePrecision = onset.onsetAgePrecision;
-  const agrees = (r: Omit<HereditaryItem, "key">) =>
-    onset.onsetAgeYears == null || r.onsetAgeYears == null || r.onsetAgeYears === onset.onsetAgeYears;
-  const from = [onset, lead, ...others].find((r) => dated(r) && agrees(r)) ?? onset;
+  const from =
+    [onset, lead, ...others].find(
+      (r) => dated(r) && (onset.onsetAgeYears == null || r.onsetAgeYears === onset.onsetAgeYears),
+    ) ?? onset;
   it.date = from.date;
   it.dateApproximate = from.dateApproximate;
   it.datePrecision = from.datePrecision;
