@@ -156,3 +156,58 @@ async def test_a_failure_never_fails_the_read(fam, changes, monkeypatch):  # noq
     monkeypatch.setattr(compaction, "_compact_group", boom)
     assert len((await fam.daily("Ketones"))["days"]) == 3
     assert (await _stored(), changes) == ((72, []), [])
+    # What failed may pass (a grant that has just expired), so it isn't put off until tomorrow.
+    look_at, _ = compaction._ON_READ_NEXT[fam.fid]
+    assert look_at <= datetime.datetime.now(tz=datetime.UTC) + compaction._ON_READ_PAUSE
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_cannot_be_recorded_never_fails_the_read(fam, changes, monkeypatch):  # noqa: F811
+    await _seed(fam)
+    changes.clear()
+
+    async def boom(*args):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(compaction, "_record_run", boom)
+    assert len((await fam.daily("Ketones"))["days"]) == 3
+    assert (await _stored(), changes) == ((0, [1, 2, 3]), ["measurements"])
+
+
+@pytest.mark.asyncio
+async def test_a_family_busy_for_a_moment_is_tried_again(fam, monkeypatch):  # noqa: F811
+    await _seed(fam)
+    real, tries = compaction._compact_group, []
+
+    async def busy_every_other_time(*args, **kwargs):
+        tries.append(1)
+        if len(tries) % 2:
+            raise compaction.FamilyBusy
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(compaction, "_ON_READ_SECONDS", 30)
+    monkeypatch.setattr(compaction, "_compact_group", busy_every_other_time)
+    await fam.daily()
+    assert await _stored() == (0, [1, 2, 3])
+
+
+@pytest.mark.asyncio
+async def test_a_day_that_cannot_be_packed_holds_no_other_day_back(fam, monkeypatch):  # noqa: F811
+    await fam.batch(
+        *(fam.reading("Lactate", 1.0, f"2026-06-01T{hour:02}:00:00Z") for hour in range(24)),
+        source="device",
+    )
+    await _seed(fam)
+    real, damaged = compaction._compact_group, []
+
+    async def compact(*args, group, **kwargs):
+        damaged.append(group)
+        if group == damaged[0]:
+            raise compaction.MeasurementDataUnreadable
+        return await real(*args, group=group, **kwargs)
+
+    monkeypatch.setattr(compaction, "_ON_READ_SECONDS", 0)
+    monkeypatch.setattr(compaction, "_compact_group", compact)
+    await fam.daily()
+    assert await _stored() == (72, [1])
+    assert compaction._ON_READ_NEXT[fam.fid][1] == datetime.date(2026, 6, 2)

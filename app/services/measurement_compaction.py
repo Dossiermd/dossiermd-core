@@ -92,6 +92,8 @@ MIN_READINGS_PER_CHUNK = 24
 _ON_READ_SECONDS = 1.0
 _ON_READ_PAUSE = datetime.timedelta(minutes=1)
 _ON_READ_WINDOW = 20_000
+# A chart page reads several things at once, and each read shares the family's lock for a moment.
+_ON_READ_BUSY_WAIT = 0.02
 # Per family: when this process looks again, and from which day.
 _ON_READ_NEXT: dict[uuid.UUID, tuple[datetime.datetime, datetime.date]] = {}
 
@@ -486,26 +488,37 @@ async def _pack_groups(
     deadline: float | None = None,
 ) -> datetime.date | None:
     """Pack ``groups``, one transaction each. The day to go on from when ``deadline`` (on the
-    monotonic clock) passed first, else None."""
+    monotonic clock) passed first, else None. It stops between days only, so a day that can't be
+    packed is never the first one again. Until the deadline a busy family is tried again."""
     for done, group in enumerate(groups, start=1):
-        try:
-            built = await _compact_group(
-                session,
-                family_id=family_id,
-                group=group,
-                watermark=watermark,
-                settle=settle,
-                stats=stats,
-            )
-        except MeasurementDataUnreadable:
-            # Damaged data stays as stored and costs only its own day.
-            log.error("compaction: unreadable data in family %s, one day left as is", family_id)
-            built = False
+        while True:
+            try:
+                built = await _compact_group(
+                    session,
+                    family_id=family_id,
+                    group=group,
+                    watermark=watermark,
+                    settle=settle,
+                    stats=stats,
+                )
+            except MeasurementDataUnreadable:
+                # Damaged data stays as stored and costs only its own day.
+                log.error("compaction: unreadable data in family %s, one day left as is", family_id)
+                built = False
+            except FamilyBusy:
+                if deadline is None or time.monotonic() >= deadline:
+                    raise
+                await session.rollback()
+                await asyncio.sleep(_ON_READ_BUSY_WAIT)
+                continue
+            break
         if built and mode == "on":
             await session.commit()
         else:
             await session.rollback()
-        if deadline is not None and done < len(groups) and time.monotonic() >= deadline:
+        if deadline is None or done == len(groups) or groups[done].day == group.day:
+            continue
+        if time.monotonic() >= deadline:
             return groups[done].day
     return None
 
@@ -668,13 +681,20 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
         except FamilyBusy:
             await own.rollback()
         except Exception as exc:  # noqa: BLE001 -- the read itself must not fail on packing
+            # It may pass, like a grant that has just expired: tried again after the pause.
             await own.rollback()
-            _ON_READ_NEXT[family_id] = (tomorrow, datetime.date.min)
             log.warning(
                 "old readings not packed on a read family=%s error=%s",
                 family_id,
                 type(exc).__name__,
             )
         if stats.chunks_written:
-            await _record_run(own, family_id, "on", stats)
+            try:
+                await _record_run(own, family_id, "on", stats)
+            except Exception as exc:  # noqa: BLE001 -- the days are packed; the read goes on
+                log.warning(
+                    "packing on a read not recorded family=%s error=%s",
+                    family_id,
+                    type(exc).__name__,
+                )
     return stats.chunks_written > 0
