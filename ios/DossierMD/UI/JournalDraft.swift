@@ -58,8 +58,8 @@ struct StoredJournalDraft: Codable, Equatable {
     /// The author's journal key is here and does not fit: it was replaced (a password reset makes a
     /// new one), and the old one is gone for good.
     func neverOpens(_ userId: String, _ day: String) -> Bool {
-        guard let encrypted_text, TnoCrypto.isJournalProse(encrypted_text), VaultCustody.hasJournalKey(userId) else { return false }
-        return open(userId, day) == nil
+        guard let encrypted_text, TnoCrypto.isJournalProse(encrypted_text), open(userId, day) == nil else { return false }
+        return VaultCustody.hasJournalKey(userId) // asked last: a lock during the attempt is not damage
     }
 
     /// Nil when the text must be sealed and the key is not here: it is then kept in memory only.
