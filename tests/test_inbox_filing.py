@@ -239,6 +239,30 @@ async def test_filing_follows_private_by_default_unless_the_person_chose(client,
 
 
 @pytest.mark.asyncio
+async def test_private_by_default_turned_on_during_the_scan_stops_the_filing(client, monkeypatch):
+    from app.services.inbound_mail import filing
+
+    ctx, msg = await _ready(client, monkeypatch, "file-private-meanwhile@example.com")
+    original_split = filing.split_isolated
+
+    async def turn_on_then_split(*args, **kwargs):
+        async with _db.SessionLocal() as session:
+            await session.execute(update(Family).values(default_private=True))
+            await session.commit()
+        return await original_split(*args, **kwargs)
+
+    monkeypatch.setattr(filing, "split_isolated", turn_on_then_split)
+    resp = await _file(client, ctx, msg)
+    assert resp.status_code == 409, resp.text
+    async with _db.SessionLocal() as session:
+        assert (await session.scalars(select(Document))).all() == []
+    retried = await _file(client, ctx, msg)
+    assert retried.status_code == 200, retried.text
+    for doc in await _documents(retried.json()["document_ids"]):
+        assert doc.exclude_from_processing is True
+
+
+@pytest.mark.asyncio
 async def test_a_person_from_another_family_is_404(client, monkeypatch):
     ctx, msg = await _ready(client, monkeypatch, "file-xfam@example.com")
     _t, _u, other_self, _id = await register(client, "file-xfam-other@example.com")

@@ -892,6 +892,18 @@ class InboxScreenTest {
         assertEquals("fake-password", req["parts"].asJsonArray.single().asJsonObject["password"].asString)
     }
 
+    @Test fun `a refusal shows the family's setting when it was turned on meanwhile`() {
+        setupDetail()
+        api.onMethod("$path/file", "POST", """{"detail":"A private item can't add or change appointments."}""", statusCode = 422)
+        render(done = {})
+        compose.awaitText("File")
+        api.on("$base/usage", """{"default_private":true}""")
+        compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("Keep private") and isOn()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun filingFailure(status: Int, body: String, expected: String) {
         setupDetail()
         api.onMethod("$path/file", "POST", body, statusCode = status)

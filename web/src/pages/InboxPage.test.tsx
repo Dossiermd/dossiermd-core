@@ -475,6 +475,22 @@ describe("Inbox failures keep the house semantics", () => {
     await waitFor(() => expect(file.disabled).toBe(false));
     expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true");
   });
+
+  it("shows the family's setting after a refusal, when it was turned on meanwhile", async () => {
+    api.listInbox.mockResolvedValue([item({})]);
+    api.getInboxItem.mockResolvedValue(item({}));
+    renderInbox("/inbox/item-1");
+    const file = await screen.findByRole("button", { name: "File" }) as HTMLButtonElement;
+    await waitFor(() => expect(file.disabled).toBe(false));
+    api.unitUsage.mockResolvedValue({ default_private: true });
+    api.fileInboxItem.mockRejectedValueOnce(new ApiError(422, "A private item can't add or change appointments."));
+    fireEvent.click(file);
+    await waitFor(() => expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(file.disabled).toBe(false));
+    fireEvent.click(file);
+    await waitFor(() => expect(api.fileInboxItem).toHaveBeenCalledTimes(2));
+    expect(api.fileInboxItem.mock.calls[1][2]).toMatchObject({ private: true });
+  });
 });
 
 describe("Inbox filing details", () => {

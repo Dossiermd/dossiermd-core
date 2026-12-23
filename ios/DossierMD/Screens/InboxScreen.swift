@@ -1173,6 +1173,8 @@ private struct InboxItemContent: View {
                     return
                 }
                 self.error = inboxWriteFailureMessage(error)
+                // The setting may have been turned on meanwhile: show it, so the next try can go through.
+                if let status = (error as? ApiError)?.status, [409, 422].contains(status) { rosterRefresh += 1 }
             }
         }
     }

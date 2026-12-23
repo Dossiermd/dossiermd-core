@@ -510,6 +510,8 @@ async def file_item(
         or (key.id, key.key_version) != generation
     ):
         raise HTTPException(409, "This email changed — try again")
+    if not private and await creation_private(session, family_id=family_id, explicit=req.private):
+        raise HTTPException(409, "Your family's privacy setting changed — try again")
     refreshed_member = await get_member(session, family_id, req.member_id, allow_missing=True)
     if refreshed_member is None:
         raise HTTPException(409, "family member not found")

@@ -267,7 +267,8 @@ private fun InboxItemForm(
     val editable = canEdit(session)
     val busy = write.busy || filing.busy
     val error = write.error ?: filing.error
-    val usageState by load(listOf(fid, refresh)) { repo.api.usage(fid) }
+    var settingRead by remember(itemId) { mutableStateOf(0) }
+    val usageState by load(listOf(fid, refresh, settingRead)) { repo.api.usage(fid) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
     // Filing choices, keyed on the item so another item never inherits them.
@@ -325,6 +326,8 @@ private fun InboxItemForm(
                 coroutineContext.ensureActive()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
+                // The setting may have been turned on meanwhile: show it, so the next try can go through.
+                if ((failure as? retrofit2.HttpException)?.code() in setOf(409, 422)) settingRead++
                 val message = inboxScanRefusalMessage(failure)
                     ?: if (outcomeUnknown(failure)) UNCONFIRMED_WRITE_MESSAGE
                     else friendlyWriteError(failure, "Couldn't save — please try again.")
