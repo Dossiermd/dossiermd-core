@@ -251,6 +251,8 @@ data class ScheduleDose(
     val dose: VaccineDose,
     val status: DoseStatus,
     val givenOn: String?,
+    /** The day the latest earlier dose of the same vaccine was given, when on record. */
+    val previousOn: String?,
 )
 
 private const val OVERDUE_GRACE_MONTHS = 1
@@ -283,6 +285,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, ageMonths: Int?): List<Schedu
         }
         var nextUnnumbered = 0
         val agedOut = ageMonths != null && vaccine.maxMonths != null && ageMonths > vaccine.maxMonths
+        var previousOn: String? = null
         for (dose in vaccine.doses) {
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
@@ -298,7 +301,8 @@ fun scheduleStatus(records: List<ImmunizationOut>, ageMonths: Int?): List<Schedu
                 ageMonths >= dose.months + OVERDUE_GRACE_MONTHS -> DoseStatus.OVERDUE
                 else -> DoseStatus.DUE
             }
-            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on))
+            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, previousOn))
+            previousOn = rec?.given_on ?: previousOn
         }
     }
     return out
@@ -349,24 +353,26 @@ private fun datedByAge(s: ScheduleDose) = !s.vaccine.recurring && !s.dose.label.
 /** The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
  *  shorter month. Null unless the dose is upcoming, due or overdue: an adult's "No record" is not
  *  a missed dose, so it never gets a date. Null too when age alone can't date it
- *  (`datedByAge`). TWIN: web/iOS `doseDueOn`. */
+ *  (`datedByAge`), or when the dose before was only given on or after that day. TWIN: web/iOS `doseDueOn`. */
 fun doseDueOn(s: ScheduleDose, birthDate: String?): String? {
     if (s.status !in setOf(DoseStatus.UPCOMING, DoseStatus.DUE, DoseStatus.OVERDUE)) return null
     if (!datedByAge(s)) return null
     val born = birthDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
-    return born.plusMonths(s.dose.months.toLong()).toString()
+    val day = born.plusMonths(s.dose.months.toLong()).toString()
+    return day.takeUnless { s.previousOn != null && s.previousOn >= it }
 }
 
-/** The one dose to have next: the earliest overdue one, else the earliest due or upcoming one
- *  (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+/** The one dose to have next: the earliest overdue one, else the earliest due, else the earliest
+ *  upcoming one (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
  *  the order is only a guess. TWIN: web/iOS `nextDose`. */
 fun nextDose(schedule: List<ScheduleDose>): ScheduleDose? {
     val tooLate = schedule
         .filter { it.vaccine.noLateStart && it.dose.dose == 1 && it.status == DoseStatus.OVERDUE }
         .map { it.vaccine.code }
     val left = schedule.filter { it.vaccine.code !in tooLate }
-    val open = left.filter { it.status == DoseStatus.OVERDUE }
-        .ifEmpty { left.filter { it.status == DoseStatus.DUE || it.status == DoseStatus.UPCOMING } }
+    val open = listOf(DoseStatus.OVERDUE, DoseStatus.DUE, DoseStatus.UPCOMING)
+        .map { status -> left.filter { it.status == status } }
+        .firstOrNull { it.isNotEmpty() } ?: return null
     return open.filter(::datedByAge).ifEmpty { open }.minByOrNull { it.dose.months }
 }
 

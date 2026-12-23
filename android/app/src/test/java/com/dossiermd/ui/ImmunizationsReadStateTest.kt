@@ -110,6 +110,7 @@ class ImmunizationsReadStateTest {
         compose.onNode(action).assertDoesNotExist()
     }
     @Test fun aScheduledDoseSaysWhenItIsDueAndTheSummaryNamesTheNextOne() {
+        api.on("$base/immunizations", doses.replace("2026-08-01", "2019-01-01"))
         render()
         compose.awaitText("Next: Hepatitis B dose 2, due ${fmtDate("2019-02-01")}")
         compose.onAllNodesWithText("Dose 2 · 1–2 months · due ${fmtDate("2019-02-01")}", substring = true).onFirst().assertExists()
