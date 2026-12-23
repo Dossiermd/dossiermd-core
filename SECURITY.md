@@ -116,7 +116,9 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is
   therefore not applied until a pull carrying a member's key sees it; if no keyed pull covers that
-  day again, it is never applied. A keyless pull still sees the incoming readings in plain text
+  day again, it is never applied. For the same reason every pull for such a family leaves out a
+  day's steps and calories until that day is over everywhere, at 12:00 UTC the next day. A keyless
+  pull still sees the incoming readings in plain text
   while it encrypts them.
 - **Key commitments (`family_keys.kc_std` / `kc_priv`):** each is
   HMAC-SHA256 under HKDF-SHA256(key, `dm-kc-v1|std` / `dm-kc-v1|priv`) over the family id and
