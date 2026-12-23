@@ -143,7 +143,7 @@ test("a new person signs up, sets up, opens their files, downloads an archive an
     await disclaimer.getByRole("checkbox", { name: /does not provide medical advice/ }).check();
     await disclaimer.getByRole("button", { name: "I understand — continue" }).click();
     await expect(heading("Welcome to DossierMD")).toBeVisible();
-  });
+  }, page.getByRole("list"));
 
   await step("Setup units", async () => {
     await page.getByRole("radio", { name: /^Metric/ }).check();
