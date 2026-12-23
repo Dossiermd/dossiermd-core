@@ -97,10 +97,10 @@ def _now() -> datetime.datetime:
 
 
 def _day_still_running(sample: ImportedSample, now: datetime.datetime) -> bool:
-    """Whether a day's total can still grow: its day ends last at UTC-12, at 12:00 UTC the next
-    day, 26 hours after ``day_stamp``."""
+    """Whether a day's total can still grow. Oura's day runs until 04:00 local time, which comes
+    last at UTC-12: 16:00 UTC the next day, 30 hours after ``day_stamp``."""
     return is_cumulative_metric(sample.metric_type, sample.custom_metric) and (
-        now < sample.measured_at + datetime.timedelta(hours=26)
+        now < sample.measured_at + datetime.timedelta(hours=30)
     )
 
 

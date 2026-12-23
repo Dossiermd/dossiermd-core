@@ -82,7 +82,7 @@ still applies first, to every phone reading that names its app.
   - A cloud total of zero, such as a ring left at home, still wins the day over the phone.
   - Today's total can go down when a cloud connection's first, partial figure replaces the phone's.
   - In a zero-standing-key family a sync without keys can add a reading but not replace it, so a
-    cloud day total is stored only once the day is over everywhere, at 12:00 UTC the next day. Until
+    cloud day total is stored only once the day is over everywhere, at 16:00 UTC the next day. Until
     then the day shows the phone's total, or none.
   - Chart buckets choose per UTC day and the account's own day view chooses per local day. The two
     can pick differently for people far from UTC, because the phone's total is stored at midday

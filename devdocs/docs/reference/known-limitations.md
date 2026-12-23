@@ -760,7 +760,8 @@ item says what does not work or is simplified and, where there is one, the worka
   cover the lock screen and the watch; there is no separate watch app.
 - The biological-age estimate needs fasting glucose; a random glucose reading is not accepted.
 - In a zero-standing-key family, a cloud connection's steps and calories for a day appear once that
-  day is over everywhere, at 12:00 UTC the next day. The phone's own total shows until then.
+  day is over everywhere, at 16:00 UTC the next day. The phone's own total, if there is one,
+  shows until then.
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,
   new readings are added but a corrected value for a reading already stored is not applied. The
   correction lands at the next sync made while the app is open. A cloud correction that arrives

@@ -54,7 +54,7 @@ async def test_the_full_total_is_stored_without_keys(client, monkeypatch, first_
 
     _at(monkeypatch, "2026-05-01T12:30:00")
     await _pull(integ_id, [_total(900)], _bundle(reg) if first_has_keys else None)
-    _at(monkeypatch, "2026-05-02T12:30:00")
+    _at(monkeypatch, "2026-05-02T16:30:00")
     await _pull(integ_id, [_total(9000)])
     assert await _shown(reg, "steps") == [9000]
 
@@ -64,9 +64,9 @@ async def test_only_totals_wait_for_the_day_to_end(client, monkeypatch):
     calories = _total(1200, MetricType.calories_burned, "kcal")
     resting = _total(52, MetricType.resting_heart_rate, "bpm")
 
-    _at(monkeypatch, "2026-05-02T11:59:59")
+    _at(monkeypatch, "2026-05-02T15:59:59")
     counts = await _pull(integ_id, [_total(9000), calories, resting, _hr(61, AT)])
     assert (counts.created, counts.skipped) == (2, 2)
-    _at(monkeypatch, "2026-05-02T12:00:00")
+    _at(monkeypatch, "2026-05-02T16:00:00")
     counts = await _pull(integ_id, [_total(9000), calories, resting, _hr(61, AT)])
     assert (counts.created, counts.unchanged, counts.skipped) == (2, 2, 0)
