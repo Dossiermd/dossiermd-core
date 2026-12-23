@@ -218,6 +218,7 @@ private fun FamilyHistoryContent(
     val conditions = rows.indices.groupBy { firstOf[it] }.values.map { group -> group.map(rows::get) }
     val cards = conditions.associateBy(::conditionGroupKey)
     // A timeline entry opens on its own: one that is no blood relative's has no card.
+    // Read-safe: a failed read opens nothing here, and its section says so.
     val timeline = history?.getOrNull().orEmpty().associate { "$TIMELINE_KEY${it.shared_id}" to listOf(it.toTimelineRow(subjectLabel)) }
     val selectedRows = selectedConditionKey?.let { cards[it] ?: timeline[it] }
     LaunchedEffect(loading, cards.keys, timeline.keys, selectedConditionKey) {
