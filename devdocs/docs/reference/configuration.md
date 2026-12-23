@@ -202,7 +202,7 @@ The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on 
 
 ## New-account policy
 
-What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form then shows no link.
+What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form and Settings then show no link.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
