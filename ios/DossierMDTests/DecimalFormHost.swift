@@ -125,31 +125,18 @@ import UIKit
             keyboardShown = true
             try await settle()
         }
-        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-        if text.isEmpty {
-            field.deleteBackward()
-        } else if text.unicodeScalars.contains(where: { $0.properties.isWhitespace && $0 != " " }) {
-            // UIKit turns a pasted no-break space into a plain space; type it instead, so the
-            // form sees the exact characters the vector names.
-            field.insertText(text)
-        } else {
-            UIPasteboard.general.string = text
-            field.paste(nil)
+        // Typed, not pasted: hundreds of trips through the system pasteboard starve a busy simulator.
+        // Ask the delegate first, as the keyboard does; a field with a custom binding listens there.
+        let all = NSRange(location: 0, length: (field.text ?? "").utf16.count)
+        if field.delegate?.textField?(field, shouldChangeCharactersIn: all, replacementString: text) ?? true {
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            if text.isEmpty { field.deleteBackward() } else { field.insertText(text) }
         }
         try await waitFor(file: file, line: line) { field.text == text }
         try await settle()
         field.resignFirstResponder()
         try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
-        await backgroundCaughtUp()
-    }
-
-    /// Every edit leaves UIKit low-priority work. On a busy simulator that work starves, fills the
-    /// thread pool and then blocks the main thread, so a long test goes no faster than it drains.
-    private func backgroundCaughtUp() async {
-        await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .background).async { done.resume() }
-        }
     }
 
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
