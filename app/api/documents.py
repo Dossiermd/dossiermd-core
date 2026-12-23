@@ -1214,6 +1214,7 @@ class _ReviewSnapshot:
     private: bool
     text: str
     llm_payload: bytes | None
+    document_date: datetime.date | None
 
 
 async def _require_document_processing(
@@ -1299,6 +1300,7 @@ async def _read_review_snapshot(
         document.exclude_from_processing,
         text,
         llm_payload,
+        document.document_date,
     )
     await session.commit()
     return snapshot
@@ -1461,8 +1463,10 @@ async def lab_extract_document(
         )
         for c in found
     ]
-    # A single collection date for the whole panel (first detected, else the document date).
-    collected = next((c.collected_on for c in found if c.collected_on), None)
+    # A single collection date for the whole panel: the first one read from the text, else the
+    # document's own stored date, else unknown (the review form then asks for it).
+    stored = snapshot.document_date.isoformat() if snapshot.document_date else None
+    collected = next((c.collected_on for c in found if c.collected_on), stored)
     return DocumentLabExtractOut(
         member_id=snapshot.member_id,
         text_preview=text[:4000],

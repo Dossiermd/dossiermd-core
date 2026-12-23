@@ -497,6 +497,7 @@
         "app.api.auth._proof_invitation",
         "app.api.auth._require_legacy_password_signup",
         "app.api.auth.admit_request",
+        "app.api.auth.graduation_keys",
         "app.api.auth.invitation_proof_inputs",
         "app.config.get_settings",
         "app.security.passwords.hash_password",
@@ -1468,6 +1469,7 @@
         "app.services.invitation_proof.spawn_invite_proof_mail",
         "app.services.invitations.get_valid_invitation_by_hash",
         "app.services.members.get_member",
+        "app.services.members.readable_name",
         "app.services.ratelimit.StoreBudget",
         "app.services.ratelimit.auth_recipient_admit",
         "app.services.ratelimit.auth_store_transaction",
@@ -1526,6 +1528,7 @@
         "app.api.auth._finish_proved_invitation",
         "app.api.auth._proof_invitation",
         "app.api.auth.admit_request",
+        "app.api.auth.graduation_keys",
         "app.api.auth.invitation_proof_inputs",
         "app.api.opaque_auth._credential",
         "app.security.principal.Principal.worker",
@@ -2594,7 +2597,6 @@
         "app.audit.log.record_audit",
         "app.models.family.Invitation",
         "app.security.capability_wrap.seal_graduation_bundle",
-        "app.security.grant_context.peek_vault_bundle_for_family",
         "app.security.grant_context.resolve_vault_bundle_for_family",
         "app.security.tno_metadata.is_tno_v3_family",
         "app.services.account_acceptance.require_adult_account",
@@ -2956,7 +2958,9 @@
       "direct_calls": [
         "app.api.auth.admit_authenticated",
         "app.api.units.MemberPublicKeyOut",
+        "app.deps.user_is_admin",
         "app.security.opaque.b64u_encode",
+        "app.services.password_reset_hold.reset_on",
         "app.services.password_reset_hold.wrap_is_usable",
         "app.services.ratelimit.auth_finish"
       ],
@@ -4680,6 +4684,7 @@
         "app.schemas.NotificationOut",
         "app.security.boundary.open_family_cipher",
         "app.security.tno_metadata.hydrate_member_display_names",
+        "app.services.password_reset_hold.hold_kind",
         "app.services.schedule.decrypt_event",
         "app.services.schedule.is_stale_handover_nudge",
         "app.services.supplement.decrypt_payload"
@@ -12258,6 +12263,9 @@
       "operation": "POST /admin/auth/login"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_factor_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "credential_response": true,
       "dependencies": [
         "app.api.admin_auth.admin_factor_complete > app.security.browser_transport.admin_issuer_guard",
@@ -12267,17 +12275,76 @@
       "direct_calls": [
         "app.api.admin_auth._admit",
         "app.api.admin_auth._now",
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._spawn_security_email",
         "app.api.browser_sessions._binding",
         "app.api.browser_sessions._session_response",
         "app.services.admin_factors.ceremony_config",
         "app.services.admin_factors.complete_operator_signin",
+        "app.services.admin_factors.is_phone_signin",
         "app.services.admin_factors.verify_operator_factor",
         "app.services.secops.collector.emit"
       ],
       "endpoint": "app.api.admin_auth.admin_factor_complete",
       "middleware": 0,
       "operation": "POST /admin/auth/factor/complete"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_signin_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_signin_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_signin_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_signin"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_signin_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/options"
+    },
+    {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_phone_pair_options > app.api.admin_auth._password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._password",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/options"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_complete > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_complete > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_complete > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._spawn_security_email",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_factors.verify_operator_factor",
+        "app.services.admin_phones.complete_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_complete",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/complete"
     },
     {
       "cost_evidence": [
@@ -12379,6 +12446,9 @@
       "operation": "POST /admin/auth/step-up/options"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_step_up_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "dependencies": [
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_current_admin",
         "app.deps.get_current_admin > app.db.get_session",
@@ -12386,6 +12456,7 @@
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._step_up_start",
         "app.services.admin_factors.complete_operator_step_up",
         "app.services.admin_factors.verify_operator_factor"
@@ -12431,6 +12502,22 @@
       "endpoint": "app.api.admin_auth.admin_passkeys",
       "middleware": 0,
       "operation": "GET /admin/auth/passkeys"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_code > app.deps.get_current_admin",
+        "app.deps.get_current_admin > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._now",
+        "app.services.admin_phones.issue_phone_code",
+        "app.services.cost_admission.admit_operator_step_up"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_code",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/code"
     },
     {
       "dependencies": [

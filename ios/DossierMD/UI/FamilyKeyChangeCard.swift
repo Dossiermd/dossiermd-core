@@ -192,7 +192,7 @@ func vaultUnlockFailure(_ error: Error) -> String {
 }
 
 /// `OpaqueAccount.wrongPasswordError`, or the server's own words for it.
-private func isWrongPassword(_ error: Error) -> Bool {
+func isWrongPassword(_ error: Error) -> Bool {
     (error as? ApiError)?.status == 400 && reauthRefusalMessage(error) == "That password didn't match."
 }
 

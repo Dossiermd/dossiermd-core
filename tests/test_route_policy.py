@@ -1656,6 +1656,11 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/admin/auth/passkeys/options"),
         ("POST", "/admin/auth/passkeys/complete"),
         ("DELETE", "/admin/auth/passkeys/{passkey_id}"),
+        # The operator app's phones.
+        ("POST", "/admin/auth/phone/code"),
+        ("POST", "/admin/auth/phone/options"),
+        ("POST", "/admin/auth/phone/pair/options"),
+        ("POST", "/admin/auth/phone/pair/complete"),
         # Email-in health.
         ("GET", "/admin/observability/email-in"),
         # Families without an owner.
