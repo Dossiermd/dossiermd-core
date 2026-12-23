@@ -184,6 +184,13 @@ extension ApiService {
         }
     }
 
+    /// One page at a time: the log has no end anyone reads to, so "Load more" is a page.
+    func auditHistory(_ familyId: String, filter: AuditFilter, cursor: String? = nil) async throws -> CollectedHistory<AuditEntryOut> {
+        try await collectHistoryWindow(idOf: { $0.id }, startCursor: cursor, maxPages: 1) { c in
+            try await auditLog(familyId, limit: 100, cursor: c, actor: filter.actor, q: filter.query, start: filter.start, end: filter.end)
+        }
+    }
+
     func intakeSubmissionHistory(_ familyId: String, memberId: String? = nil, status: String? = nil,
                                  cursor: String? = nil) async throws -> CollectedHistory<IntakeSubmissionSummaryOut> {
         try await collectHistoryWindow(idOf: { $0.id }, startCursor: cursor) { c in

@@ -1,15 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Download, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AuditLogList } from "@/components/AuditLogList";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { LoadError, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { FormError } from "@/components/ui/form-error";
 import { Input } from "@/components/ui/input";
 import { SectionCard, Segmented } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
-import { api } from "@/lib/api";
+import { api, LONG_REQUEST_TIMEOUT_MS } from "@/lib/api";
+import {
+  AUDIT_EXPORT_FAILED,
+  AUDIT_EXPORT_TOO_LARGE,
+  AuditExportTooLarge,
+  readAuditExport,
+} from "@/lib/auditExport";
 import { rangeBounds, type TimeRangeSel } from "@/lib/timeRange";
+import { downloadGeneratedFile } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const PAGE = 100;
@@ -21,6 +29,14 @@ const ACTORS: { value: Actor; label: string }[] = [
   { value: "people", label: "People" },
   { value: "system", label: "System" },
 ];
+
+function auditBounds(range: TimeRangeSel): { start?: string; end?: string } {
+  const { start, end } = rangeBounds(range);
+  return {
+    start: start != null ? new Date(start).toISOString() : undefined,
+    end: range.preset === "custom" ? new Date(end).toISOString() : undefined,
+  };
+}
 
 /**
  * Activity log — the dedicated, filterable view of this unit's append-only audit trail
@@ -37,7 +53,9 @@ export function AuditPage() {
   const [q, setQ] = useState(""); // debounced
   // Shared date-range picker (same as the Measurements page); "all" = no date filter.
   const [range, setRange] = useState<TimeRangeSel>({ preset: "all" });
-  const [limit, setLimit] = useState(PAGE);
+  const exportRun = useRef<AbortController | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Debounce the free-text search so we don't scan on every keystroke.
   useEffect(() => {
@@ -45,28 +63,52 @@ export function AuditPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Any filter change resets paging back to the first page.
+  // Leaving the page or switching family stops an export, so no file arrives afterwards.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setLimit(PAGE), [actor, q, range]);
+  useEffect(() => () => {
+    exportRun.current?.abort();
+    exportRun.current = null;
+    setExporting(false);
+    setExportError(null);
+  }, [familyId]);
 
-  const { start: startMs, end: endMs } = rangeBounds(range);
-  const startIso = startMs != null ? new Date(startMs).toISOString() : undefined;
-  const endIso = range.preset === "all" ? undefined : new Date(endMs).toISOString();
+  // Fixed when the range is chosen: a cursor continues only the exact filters it came from. Only
+  // chosen dates have an end, so a page left open still reads what was recorded since.
+  const { start, end } = useMemo(() => auditBounds(range), [range]);
+  const filters = { actor: actor === "all" ? undefined : actor, q: q || undefined, start, end };
 
-  const log = useQuery({
-    queryKey: ["audit", familyId, { actor, q, range, limit }],
-    queryFn: () =>
-      api.auditLog(familyId, {
-        limit,
-        actor: actor === "all" ? undefined : actor,
-        q: q || undefined,
-        start: startIso,
-        end: endIso,
-      }),
+  const log = useInfiniteQuery({
+    queryKey: ["audit", familyId, "log", filters],
+    queryFn: ({ pageParam, signal }) =>
+      api.auditLog(familyId, filters, { cursor: pageParam, limit: PAGE, signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     enabled: !!familyId,
   });
 
-  const entries = log.data ?? [];
+  const exportJson = async () => {
+    const run = new AbortController();
+    exportRun.current = run;
+    // Read now, not from the list: the search box may be ahead of it, and the range moves on.
+    const bounds = auditBounds(range);
+    const fixed = { ...filters, q: search.trim() || undefined, start: bounds.start, end: bounds.end ?? new Date().toISOString() };
+    const deadline = setTimeout(() => run.abort(), LONG_REQUEST_TIMEOUT_MS);
+    setExporting(true);
+    setExportError(null);
+    try {
+      const json = await readAuditExport(familyId, fixed, (cursor, limit) =>
+        api.auditLog(familyId, fixed, { cursor, limit, signal: run.signal }));
+      run.signal.throwIfAborted();
+      downloadGeneratedFile(crypto.randomUUID(), "json", new Blob([json]));
+    } catch (e) {
+      if (exportRun.current === run) setExportError(e instanceof AuditExportTooLarge ? AUDIT_EXPORT_TOO_LARGE : AUDIT_EXPORT_FAILED);
+    } finally {
+      clearTimeout(deadline);
+      if (exportRun.current === run) setExporting(false);
+    }
+  };
+
+  const entries = log.data?.pages.flatMap((page) => page.items) ?? [];
   const hasFilters = actor !== "all" || !!q || range.preset !== "all";
 
   if (!activeUnit) return <LoadingScreen />;
@@ -115,11 +157,20 @@ export function AuditPage() {
               </Button>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" disabled={exporting} aria-busy={exporting || undefined} onClick={() => void exportJson()}>
+              <Download className="size-4" /> {exporting ? "Preparing export…" : "Export JSON"}
+            </Button>
+            <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
+              Exports all entries matching these filters, including older pages. The file includes actor names, resource references and recorded reasons.
+            </p>
+          </div>
+          <FormError message={exportError} />
         </div>
       </SectionCard>
 
       <SectionCard>
-        {log.isError && (
+        {log.isError && !log.isFetchNextPageError && (
           <LoadError
             variant="inline"
             className={entries.length > 0 ? "mb-3" : undefined}
@@ -138,10 +189,19 @@ export function AuditPage() {
         ) : (
           <>
             <AuditLogList entries={entries} />
-            {entries.length === limit && (
+            {log.isFetchNextPageError && (
+              <LoadError
+                variant="inline"
+                className="mt-3"
+                title="Couldn't load older entries"
+                onRetry={() => void log.fetchNextPage()}
+                retrying={log.isFetchingNextPage}
+              />
+            )}
+            {log.hasNextPage && !log.isFetchNextPageError && (
               <div className="mt-3 flex justify-center">
-                <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
-                  Load more
+                <Button variant="outline" size="sm" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
+                  {log.isFetchingNextPage ? "Loading…" : "Load more"}
                 </Button>
               </div>
             )}

@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { historyPageOf } from "@/lib/historyPage";
 import { api, NetworkError } from "@/lib/api";
 import type { Connection, Member } from "@/lib/types";
 import { AuditPage } from "./AuditPage";
@@ -59,7 +60,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("activity log", () => {
   it("says it couldn't load, then shows the log", async () => {
-    vi.spyOn(api, "auditLog").mockRejectedValueOnce(new NetworkError()).mockResolvedValue([]);
+    vi.spyOn(api, "auditLog").mockRejectedValueOnce(new NetworkError()).mockResolvedValue(historyPageOf([]));
     mount(<AuditPage />);
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load the activity log/);
     expect(screen.queryByText(EMPTY_AUDIT)).toBeNull();
@@ -69,9 +70,9 @@ describe("activity log", () => {
   });
 
   it("keeps loaded entries through a failed refresh", async () => {
-    vi.spyOn(api, "auditLog").mockResolvedValueOnce([
+    vi.spyOn(api, "auditLog").mockResolvedValueOnce(historyPageOf([
       { id: "a1", action: "record_update", actor_type: "user", actor_label: "Alex", resource: null, reason: "Fictional reason", created_at: "2026-10-18T12:00:00Z" },
-    ] as never).mockRejectedValue(new NetworkError());
+    ])).mockRejectedValue(new NetworkError());
     const qc = mount(<AuditPage />);
     await screen.findByText(/Fictional reason/);
     await act(() => qc.refetchQueries({ queryKey: ["audit"] }));
