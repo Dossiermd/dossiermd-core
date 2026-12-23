@@ -107,11 +107,15 @@ object LocalPhi {
      *  starts. A date over an hour ahead counts as old too: the clock was changed.
      *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
     fun clearOldFiles(context: Context) {
-        val now = System.currentTimeMillis()
         for (name in CACHE_DIR_NAMES) {
-            java.io.File(context.cacheDir, name).listFiles()
-                ?.filter { kotlin.math.abs(now - it.lastModified()) > OPENED_FILE_MS }
-                ?.forEach { it.deleteRecursively() }
+            java.io.File(context.cacheDir, name).listFiles()?.forEach { file ->
+                // One step with the lock: a new download can be renamed over an old file.
+                synchronized(publicationLock) {
+                    if (kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) > OPENED_FILE_MS) {
+                        file.deleteRecursively()
+                    }
+                }
+            }
         }
     }
 
