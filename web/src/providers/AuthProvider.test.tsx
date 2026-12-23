@@ -655,6 +655,26 @@ describe("a session the server ends mid-use", () => {
     }
   });
 
+  it("takes the notice away once someone signs in again", async () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    vi.mocked(api.opaqueLogin).mockImplementation(async () => {
+      const result = { ...browserAccess(1, "tok-N") };
+      await saveTokens(result);
+      return result;
+    });
+    render(<AuthProvider><SignInHarness /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("u1"));
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResp(401, { detail: "Not authenticated" })));
+    await act(async () => {
+      await api.listMembers("fam-1").catch(() => {});
+    });
+    expect(screen.getByTestId("user").textContent).toBe("none");
+    dismiss.mockClear();
+    fireEvent.click(screen.getByText("sign in"));
+    await waitFor(() => expect(dismiss).toHaveBeenCalledExactlyOnceWith("session-ended"));
+  });
+
   it("a voluntary sign-out is not announced as one", async () => {
     vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
     render(

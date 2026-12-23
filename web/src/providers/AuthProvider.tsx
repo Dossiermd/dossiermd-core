@@ -381,6 +381,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Signing in answers the notice, which would otherwise stay over the working app.
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (signedIn) toast.dismiss("session-ended");
+  }, [signedIn]);
+
   useEffect(() => {
     const onVaultLocked = (event: Event) => {
       const me = published.current;
