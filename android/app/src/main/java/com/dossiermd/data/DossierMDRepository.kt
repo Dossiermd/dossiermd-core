@@ -2629,6 +2629,10 @@ class DossierMDRepository(
     suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
         api.cycleLogs(familyId, memberId)
 
+    /** One day however old, null when none is saved: [cycleLogs] holds only the latest days. */
+    suspend fun cycleDay(familyId: String, memberId: String, day: String): CycleLogOut? =
+        api.cycleLogs(familyId, memberId, since = day, until = day).firstOrNull { it.logged_on == day }
+
     suspend fun deleteCycle(familyId: String, entryId: String) =
         api.deleteCycle(familyId, entryId)
 

@@ -2126,6 +2126,8 @@ interface ApiService {
         @Query("since") since: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("intimacy_only") intimacyOnly: Boolean? = null,
+        // The last day read; the same day as `since` reads that one day, however old.
+        @Query("until") until: String? = null,
     ): List<CycleLogOut>
 
     @POST("families/{familyId}/cycle-logs")

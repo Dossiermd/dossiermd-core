@@ -740,35 +740,46 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     var privacyRefresh by remember { mutableStateOf(0) }
     val privacyDefault by load(fid to privacyRefresh) { repo.api.usage(fid).default_private }
 
+    var date by remember { mutableStateOf(currentDay) }
+    var editorOpen by remember { mutableStateOf(false) }
+    // A day from before the list is read by itself, so the editor shows it and names its revision.
+    val olderDayNeeded = memberId != null && editorOpen && logsState?.isSuccess == true &&
+        cycleDayNeedsRead(date, logs, currentDay)
+    val olderDayState by load(listOf(fid, memberId, date, olderDayNeeded, refresh)) {
+        if (memberId == null || !olderDayNeeded) null
+        else OlderCycleDay(memberId, date, repo.cycleDay(fid, memberId, date))
+    }
+    // `load` keeps the last answer while the next one is read: only this person's day counts.
+    val olderDay = olderDayState?.getOrNull()?.takeIf { olderDayNeeded && it.memberId == memberId && it.date == date }
+    val readIds = remember(logs, olderDay) { (logs + listOfNotNull(olderDay?.log)).map { it.id }.toSet() }
+
     // Days captured on this device and not yet sent. The editor and the calendar both read
     // them so a logged day is visible where it was logged.
     val pending = rememberPendingCaptures(repo, fid, session.me.id).writes
     OnCaptureConfirmed(pending, fid, setOf("cycle_log")) { refresh++ }
-    val queuedByDay = remember(pending, fid, memberId, logs) {
+    val queuedByDay = remember(pending, fid, memberId, readIds) {
         if (memberId == null) {
             emptyMap()
         } else {
-            queuedCycleLogs(pending.filter { it.confirmedId !in logs.map { row -> row.id } }, fid, memberId)
+            queuedCycleLogs(pending.filter { it.confirmedId !in readIds }, fid, memberId)
                 .groupBy { it.body.logged_on }
                 .mapValues { (_, day) -> day.maxByOrNull { it.capturedAtEpochMs }!! }
         }
     }
     // Days with ANY capture this device will still send (not only the newest): CYCLE_DAY_SENDING.
-    val sendingDays = remember(pending, fid, memberId, logs) {
+    val sendingDays = remember(pending, fid, memberId, readIds) {
         if (memberId == null) emptySet()
-        else queuedCycleLogs(pending.filter { it.confirmedId !in logs.map { row -> row.id } }, fid, memberId)
+        else queuedCycleLogs(pending.filter { it.confirmedId !in readIds }, fid, memberId)
             .filter { it.willReplay }.map { it.body.logged_on }.toSet()
     }
 
     // --- day-log editor (upsert) ---------------------------------------------
-    var date by remember { mutableStateOf(currentDay) }
-    var editorOpen by remember { mutableStateOf(false) }
     var reviewDayKey by remember { mutableStateOf<String?>(null) }
     val reviewDay = reviewDayFor(pending, reviewDayKey, date)
     var toolsOpen by remember { mutableStateOf(false) }
     // Which "Log a day" chip opened the editor — "" when the calendar or a row opened it.
     var logChip by remember { mutableStateOf("") }
-    val current = logByDay[date]
+    val current = logByDay[date] ?: olderDay?.log
     val dayMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "cycle-day"))
     // Memory is per person: rotation keeps an unresolved day, and a person switch hides an
     // unresolved attempt until that person is shown again (rememberCreateFormMemory); a plain
@@ -869,6 +880,9 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 defaultPrivate = privacyDefault?.getOrNull(),
                 privacyFailed = privacyDefault?.isFailure == true,
                 onRetryPrivacy = { privacyRefresh++ },
+                dayUnread = olderDayNeeded && olderDay == null,
+                dayFailed = olderDayState?.isFailure == true,
+                onRetryDay = { refresh++ },
                 memory = dayMemory,
                 onSelectDate = { dayMemory.resetFields(); dayWrite.clear(); date = it; reviewDayKey = null },
                 onSave = { create ->
@@ -1256,6 +1270,16 @@ internal fun showsSameCycleDay(
         activity == day.sexual_activity && keepPrivate == day.exclude_from_processing
 }
 
+/** Whether the day editor must read [day] itself. The list read holds the newest days only (two
+ *  years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
+ *  list says that of any day before today. TWIN: web `lib/cycle.ts` / iOS
+ *  `Screens/CycleScreen.swift` `cycleDayNeedsRead`. */
+internal fun cycleDayNeedsRead(day: String, listed: List<CycleLogOut>, today: String): Boolean =
+    day < today && listed.all { day < it.logged_on }
+
+/** One day read by itself, tagged with what it was read for; [log] is null when none is saved. */
+private data class OlderCycleDay(val memberId: String, val date: String, val log: CycleLogOut?)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayEditorCard(
@@ -1272,6 +1296,9 @@ private fun DayEditorCard(
     defaultPrivate: Boolean?,
     privacyFailed: Boolean,
     onRetryPrivacy: () -> Unit,
+    dayUnread: Boolean,
+    dayFailed: Boolean,
+    onRetryDay: () -> Unit,
     onSelectDate: (String) -> Unit,
     onSave: (CycleLogCreate) -> Unit,
     onClear: suspend () -> Unit,
@@ -1332,6 +1359,10 @@ private fun DayEditorCard(
     val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
     val privacyReady = chosenPrivacy != null || seed != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
+    // Until the day is read nobody knows whether it was saved: nothing is filled in or sent.
+    // Offline the save is create-only, so it can't replace a saved day.
+    val dayHeld = dayUnread && !OfflineState.offline
+    val fieldsEnabled = !write.editsLocked && !dayHeld
 
     SectionCard(title = if (chipLabel != null) "Log a day · $chipLabel" else "Log a day") {
         // A day can't be logged before it happens: a future-dated flow entry forges a phantom
@@ -1350,6 +1381,12 @@ private fun DayEditorCard(
         }
         if (write.busy) MutedText("Date: ${fmtDate(date)}")
         else DateField("Date", date, maxDate = today) { onSelectDate(it) }
+        if (dayHeld) {
+            if (dayFailed) {
+                MutedText("Couldn't load this day, so it can't be saved yet.")
+                TextButton(onClick = onRetryDay) { Text("Load this day again") }
+            } else CenteredLoader()
+        }
 
         Text(
             "Flow",
@@ -1358,10 +1395,10 @@ private fun DayEditorCard(
             modifier = Modifier.sectionFocus(prefill.focus == "flow"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(enabled = !write.editsLocked, selected = flow == null, onClick = { flow = null }, label = { Text("None") })
+            FilterChip(enabled = fieldsEnabled, selected = flow == null, onClick = { flow = null }, label = { Text("None") })
             FLOW_OPTIONS.forEach { f ->
                 FilterChip(
-                    enabled = !write.editsLocked,
+                    enabled = fieldsEnabled,
                     selected = flow == f,
                     onClick = { flow = f },
                     label = { Text(FLOW_LABEL[f] ?: f) },
@@ -1378,7 +1415,7 @@ private fun DayEditorCard(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             COMMON_SYMPTOMS.forEach { s ->
                 FilterChip(
-                    enabled = !write.editsLocked,
+                    enabled = fieldsEnabled,
                     selected = s in symptoms,
                     onClick = { symptoms = if (s in symptoms) symptoms - s else symptoms + s },
                     label = { Text(s) },
@@ -1390,7 +1427,7 @@ private fun DayEditorCard(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             COMMON_MOODS.forEach { m ->
                 FilterChip(
-                    enabled = !write.editsLocked,
+                    enabled = fieldsEnabled,
                     selected = mood == m,
                     onClick = { mood = if (mood == m) null else m },
                     label = { Text(m) },
@@ -1400,7 +1437,7 @@ private fun DayEditorCard(
 
         // Fertility-awareness (TTC + ovulation confirmation).
         FertilitySection(
-            enabled = !write.editsLocked,
+            enabled = fieldsEnabled,
             focus = prefill.focus,
             bbt = bbt,
             onBbt = { bbt = it },
@@ -1413,7 +1450,7 @@ private fun DayEditorCard(
         )
 
         if (write.busy) MutedText("Keep this day private: ${if (keepPrivate) "Yes" else "No"}")
-        else ToggleRow("Keep this day private", keepPrivate) {
+        else ToggleRow("Keep this day private", keepPrivate, enabled = !dayHeld) {
             chosenPrivacy = it
         }
         if (!privacyReady) {
@@ -1427,7 +1464,7 @@ private fun DayEditorCard(
         )
 
         OutlinedTextField(
-            enabled = !write.editsLocked,
+            enabled = fieldsEnabled,
             value = notes,
             onValueChange = { notes = it },
             label = { Text("Notes") },
@@ -1437,7 +1474,7 @@ private fun DayEditorCard(
         if (sending) MutedText(CYCLE_DAY_SENDING)
         else if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
+            Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
                 chosenPrivacy = keepPrivate
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller

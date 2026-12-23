@@ -552,6 +552,8 @@ struct CycleScreen: View {
     // Whose logs `logsState` holds: for one render after a person switch it still holds the
     // previous person's, which must never seed the new person's day editor.
     @State private var logsMemberId: String?
+    // The shown day read by itself, when it is from before the list (nil: no such read is needed).
+    @State private var olderDayState: LoadState<OlderCycleDay?> = .loading
     @State private var eventsState: LoadState<[EventOut]> = .loading
     @State private var pregnanciesState: LoadState<[PregnancyOut]> = .loading
     @State private var prefState: LoadState<CyclePreferenceOut?> = .loading
@@ -652,11 +654,17 @@ struct CycleScreen: View {
         let logByDay = Dictionary(logs.map { ($0.logged_on, $0) }, uniquingKeysWith: { _, b in b })
         let basis = statsBasis.value ?? ([], CycleOptions())
         let stats = analyzeCycles(basis.0, cycleTodayIso(), basis.1)
-        let current = logByDay[date]
+        // A day from before the list is read by itself, so the editor shows it and names its
+        // revision. Only the read made for this person, day and refresh counts.
+        let olderDayNeeded = editable && logsRead != nil && cycleDayNeedsRead(date, logs, cycleTodayIso())
+        let olderDay: OlderCycleDay? = olderDayNeeded
+            ? (olderDayState.value ?? nil).flatMap { $0.memberId == memberId && $0.date == date && $0.refresh == refresh ? $0 : nil }
+            : nil
+        let current = logByDay[date] ?? olderDay?.log
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
         // revision. The editor follows only a landed read.
-        let dayLanded: String? = logsRead.map { _ in current?.updated_at ?? "" }
+        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
 
         ScreenColumn("Cycle") {
             if let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
@@ -727,7 +735,7 @@ struct CycleScreen: View {
                         defaultPrivate: defaultPrivate,
                         privacyFailed: usageState.error != nil,
                         onRetryPrivacy: { usageRetry += 1 },
-                        dayFailed: logsRead == nil && logsState.error != nil,
+                        dayFailed: (logsRead == nil && logsState.error != nil) || (olderDayNeeded && olderDayState.error != nil),
                         onRetryDay: { refresh += 1 },
                         saving: daySaving,
                         error: dayError,
@@ -879,6 +887,10 @@ struct CycleScreen: View {
             try Task.checkCancellation()
             logsMemberId = memberId
             return rows
+        }
+        .loadTask(id: "day|\(fid)|\(memberId ?? "")|\(date)|\(refresh)|\(olderDayNeeded)", into: $olderDayState) {
+            guard let memberId, olderDayNeeded else { return nil }
+            return OlderCycleDay(memberId: memberId, date: date, refresh: refresh, log: try await repo.cycleDay(fid, memberId, date))
         }
         .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(reminderRefresh)", into: $eventsState) {
             guard let memberId else { return [] }
@@ -1242,6 +1254,22 @@ func isCycleDayConflict(_ error: Error) -> Bool {
     guard let api = (error as? ApiError)?.httpError,
           OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
     return api.structuredDetail?["code"] as? String == "cycle_day_conflict"
+}
+
+/// Whether the day editor must read `day` itself. The list read holds the newest days only (two
+/// years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
+/// list says that of any day before today. TWIN: web `lib/cycle.ts` / Android `ui/CycleScreen.kt`
+/// `cycleDayNeedsRead`.
+func cycleDayNeedsRead(_ day: String, _ listed: [CycleLogOut], _ today: String) -> Bool {
+    day < today && listed.allSatisfy { day < $0.logged_on }
+}
+
+/// One day read by itself, tagged with what it was read for. `log` is nil when none is saved.
+private struct OlderCycleDay {
+    let memberId: String
+    let date: String
+    let refresh: Int
+    let log: CycleLogOut?
 }
 
 private struct DayEditorCard: View {
