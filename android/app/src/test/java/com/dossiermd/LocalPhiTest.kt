@@ -137,6 +137,27 @@ class LocalPhiTest {
         }
     }
 
+    /** A file just handed to another app stays, because that app may still be reading it. */
+    @Test
+    fun only_files_older_than_an_hour_are_cleared_from_every_cache_directory() {
+        val now = System.currentTimeMillis()
+        fun plant(dir: String, name: String, modified: Long) =
+            File(LocalPhi.cacheDir(app, dir), name).apply { writeText("PHI"); assertTrue(setLastModified(modified)) }
+        val minute = 60_000L
+        for (dir in LocalPhi.CACHE_DIR_NAMES) {
+            val old = plant(dir, "old.bin", now - 61 * minute)
+            val recent = plant(dir, "recent.bin", now - 58 * minute)
+            val future = plant(dir, "future.bin", now + 120 * minute)
+
+            LocalPhi.clearOldFiles(app)
+
+            assertFalse("$dir/ kept an old file", old.exists())
+            assertFalse("$dir/ kept a file dated in the future", future.exists())
+            assertTrue("$dir/ lost a file another app may be reading", recent.exists())
+            recent.delete()
+        }
+    }
+
     /**
      * REGRESSION, and a cross-account leak that appears in no audit document.
      *
