@@ -899,7 +899,7 @@ class IntegrationsReadStateTest {
                 override suspend fun sleepEntries(
                     familyId: String, memberId: String?, start: String?, end: String?, limit: Int?,
                 ): List<SleepEntryOut> = emptyList()
-                override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): SleepEntryOut {
+                override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): com.dossiermd.data.CreateReceipt {
                     uploads.incrementAndGet()
                     throw HttpException(Response.error<Any>(503, "<html>Bad gateway</html>".toResponseBody("text/html".toMediaType())))
                 }

@@ -2079,7 +2079,7 @@ interface ApiService {
         @Path("familyId") familyId: String,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Body body: SleepEntryCreate,
-    ): SleepEntryOut
+    ): CreateReceipt
 
     // TWIN: iOS createSleep(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/sleep-entries")
@@ -2127,7 +2127,7 @@ interface ApiService {
         @Path("familyId") familyId: String,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Body body: CycleLogCreate,
-    ): CycleLogOut
+    ): CreateReceipt
 
     // TWIN: iOS logCycle(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/cycle-logs")
@@ -2559,7 +2559,7 @@ interface ApiService {
         @Body body: WorkoutSessionCreate,
         // A health-sync workout carries its own per-request key.
         @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): WorkoutSessionOut
+    ): CreateReceipt
 
     // TWIN: iOS logWorkout(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/workout-sessions")

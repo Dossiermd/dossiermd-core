@@ -1476,13 +1476,12 @@ private val SOURCE_LABEL = mapOf(
 private val USER_ENTERED_SOURCES = setOf("manual", "home_test", "voice")
 
 /** Whether a reading is the user's own to remove with a swipe. See [USER_ENTERED_SOURCES].
- *  Nullable on purpose: `MeasurementOut.source` is non-null in Kotlin, but Gson skips constructors,
- *  so a payload without it delivers null — an unknown source is not provably the user's. */
+ *  A blank or null source is unknown, and an unknown source is not provably the user's. */
 fun isUserEntered(source: String?): Boolean = source in USER_ENTERED_SOURCES
 
 /** Friendly provenance for a reading: the specific registered source if we have
  *  one, else the coarse observation-source label ("Manual", "Health app", …).
- *  Missing provenance is unknown, including runtime-null Gson fields; it has no label. */
+ *  Missing provenance is unknown; it has no label. */
 fun sourceLabel(source: String?, sourceLabel: String?, sourceApp: String? = null): String {
     if (source.isNullOrBlank()) return ""
     // Integration · sub-provider (the originating app under Health Connect etc.), so a reading
@@ -1586,11 +1585,7 @@ fun measurementDailyForDisplay(d: com.dossiermd.data.MeasurementDailyOut, unit: 
     fun conv(v: Double?, kind: String = "value"): Double? = v?.let {
         metricValueOrNull(d.metric_type, it, d.unit, to, kind, if (kind == "total") d.count.toDouble() else null, registry) ?: run { failed = true; null }
     }
-    // Gson (Unsafe) leaves an omitted optional field null whatever its Kotlin default, and copy()
-    // refuses a null non-null argument: restate the two reference defaults (iOS decodes them so).
-    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     val out = d.copy(
-        grain = d.grain ?: "day", sources = d.sources ?: emptyList(),
         unit = if (d.count > 0) to else d.unit,
         mean = conv(d.mean), min = conv(d.min), max = conv(d.max), first = conv(d.first), last = conv(d.last),
         total = conv(d.total, "total"), sd = conv(d.sd, "spread"), sd_sample = conv(d.sd_sample, "spread"),

@@ -107,4 +107,14 @@ class AppGsonTest {
         val refused = assertThrows(JsonParseException::class.java) { read<MemberDto>("{}") }
         assertEquals("MemberDto.id is missing", refused.message)
     }
+
+    @Test
+    fun a_missing_lab_flag_or_reading_source_is_unknown_never_a_reassuring_value() {
+        assertEquals("indeterminate", read<LabResultOut>("""{"id":"r","analyte":"potassium","value":6.9}""").flag)
+        assertEquals("", read<MeasurementOut>(
+            """{"id":"m","member_id":"p","metric_type":"heart_rate","measured_at":"2026-12-01T08:00:00Z","value":60}""").source)
+        assertThrows(JsonParseException::class.java) {
+            read<LatestReadingOut>("""{"id":"m","measured_at":"2026-12-01T08:00:00Z"}""")
+        }
+    }
 }

@@ -713,13 +713,9 @@ internal data class LabTrendChart(
 )
 
 internal fun labTrendChart(analyte: String, memberId: String, plot: LabTrendSeries): LabTrendChart {
-    val points = plot.points.mapIndexed { i, (p, v) ->
-        // `id` is required now, but Gson (Unsafe) leaves it null in an older payload: such
-        // a point falls back to its panel id and position, still unique within this trend.
-        @Suppress("USELESS_ELVIS")
-        val key = p.id ?: "${p.panel_id}#$i"
+    val points = plot.points.map { (p, v) ->
         MeasurementOut(
-            id = key,
+            id = p.id,
             member_id = memberId,
             metric_type = analyte,
             unit = plot.unit,

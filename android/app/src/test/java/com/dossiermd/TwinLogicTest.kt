@@ -676,7 +676,7 @@ class TwinLogicTest {
             value2 = PairedSummary(n = 4, mean = 80.0, min = 70.0, max = 90.0, first = 72.0, last = 88.0))
         val first = edgeBucket(summary, plan.edges.first(), Grain.DAY)
         assertEquals(listOf("2025-10-16", 4, 5, 1, 480.0, 80.0), listOf(first.day, first.count, first.n_total, first.excluded_unconvertible, first.total, first.value2_mean))
-        val steps = edgeBucket(summary.copy(metric_type = "steps", daily_totals = DailyTotalsSummaryOut(total = 1000.0)), plan.edges.first(), Grain.DAY)
+        val steps = edgeBucket(summary.copy(metric_type = "steps", daily_totals = DailyTotalsSummaryOut(total = 1000.0, mean = 1000.0, min = 1000.0, max = 1000.0, first = 1000.0, last = 1000.0)), plan.edges.first(), Grain.DAY)
         assertEquals(1000.0, steps.total)
         // Midday of the first UTC day precedes Kathmandu's 18:15Z midnight: the stamp moves inside.
         assertEquals(java.time.Instant.parse("2025-10-16T18:15:00Z"), java.time.Instant.parse(bucketToPoint(first, within = win)!!.measured_at))
@@ -4391,18 +4391,15 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun an_older_trend_point_without_a_result_id_still_charts() {
-        // Gson (Unsafe) leaves an omitted `id` null whatever its Kotlin type — the Labs screen threw
-        // on it. Such a point falls back to its panel id and position, still unique in the trend.
-        val old = Gson().fromJson(
-            """[{"panel_id":"p1","collected_on":"2026-01-01","value":2,"unit":"mg/L","ref_low":1,"ref_high":3},
-                {"panel_id":"p1","collected_on":"2026-01-01","value":5,"unit":"mg/L","ref_low":4,"ref_high":6}]""",
-            Array<LabTrendPoint>::class.java,
-        ).toList()
-        val chart = labTrendChart("custom", "m", labTrendSeries("custom", old))
-        assertEquals(listOf("p1#0", "p1#1"), chart.points.map { it.id })
-        assertEquals(LabPointRange(1.0, 3.0, false), chart.pointRanges["p1#0"])
-        assertEquals(LabPointRange(4.0, 6.0, false), chart.pointRanges["p1#1"])
+    fun a_trend_point_without_a_result_id_is_refused_at_the_boundary() {
+        // The Labs screen used to throw on the null id; now it never gets one.
+        val refused = org.junit.Assert.assertThrows(com.google.gson.JsonParseException::class.java) {
+            com.dossiermd.data.AppGson.fromJson(
+                """[{"panel_id":"p1","collected_on":"2026-01-01","value":2,"unit":"mg/L","ref_low":1,"ref_high":3}]""",
+                Array<LabTrendPoint>::class.java,
+            )
+        }
+        assertEquals("LabTrendPoint.id is missing", refused.message)
     }
 
     @Test

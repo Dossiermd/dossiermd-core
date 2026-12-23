@@ -489,8 +489,7 @@ data class UnitDto(
     val id: String,
     val name: String,
     val is_personal: Boolean = false,
-    // Nullable: Gson instantiates via Unsafe, so a payload missing "role" would leave a
-    // non-null default NULL at runtime. Callers default to "member" (fail open, not viewer).
+    // Null when the payload has no "role". Callers default to "member" (fail open, not viewer).
     val role: String? = null,
     val pending_role: String? = null,
 )
@@ -651,9 +650,8 @@ data class Me(
     // (Map<String, Any?>); we narrow to strings — the server only ever persists "done"/"skipped".
     val onboarding: Map<String, String> = emptyMap(),
     // What the user wants from the app (welcome-wizard goal gate): a subset of condition / family /
-    // documents / everyday in that fixed order. PATCH /me replaces the whole list. Nullable on
-    // purpose: Gson skips Kotlin defaults, so a /me from an older server or a vault written before
-    // this field existed reads it as null. Read it with `.orEmpty()` (iOS: @DefaultEmptyList).
+    // documents / everyday in that fixed order. PATCH /me replaces the whole list. Null in a
+    // /me from an older server or a vault written before this field existed. Read it with `.orEmpty()` (iOS: @DefaultEmptyList).
     val goals: List<String>? = null,
     // When the user accepted the one-time "not medical advice" notice; null = not yet → gate.
     val disclaimer_acknowledged_at: String? = null,
@@ -796,7 +794,8 @@ data class LabResultOut(
     val ref_low: Double? = null,
     val ref_high: Double? = null,
     val ref_text: String? = null,
-    val flag: String = "normal",
+    // Unknown until the server says so: a missing flag must never read as normal.
+    val flag: String = "indeterminate",
     val notes: String? = null,
     /** Where the range came from: "report" | "user" | "suggested", or null when there is no range or
      *  it was saved before sources were recorded (never inferred). */
@@ -1039,7 +1038,8 @@ data class MeasurementOut(
     val value: Double,
     val value2: Double? = null,
     val notes: String? = null,
-    val source: String = "manual",
+    // Blank is unknown (`isUserEntered`, `sourceLabel`): a missing source is not the person's own entry.
+    val source: String = "",
     // The registered source this reading came through, with its friendly label
     // ("Android · Health Connect", a CSV's name…); null for manual entry.
     val source_id: String? = null,
@@ -1261,18 +1261,18 @@ data class DailyTotalsSummaryOut(
     val basis: String = "daily_total",
     val by_weekday: List<WeekdayStat> = emptyList(),
     val days_logged: Int = 0,
-    val first: Double = 0.0,
+    val first: Double,
     val histogram: List<HistogramBin> = emptyList(),
-    val last: Double = 0.0,
-    val max: Double = 0.0,
-    val mean: Double = 0.0,
+    val last: Double,
+    val max: Double,
+    val mean: Double,
     val median: Double? = null,
-    val min: Double = 0.0,
+    val min: Double,
     val p25: Double? = null,
     val p75: Double? = null,
     val sd: Double? = null,
     val sd_population: Double? = null,
-    val total: Double = 0.0,
+    val total: Double,
 )
 
 data class GlucoseEstimatesOut(
@@ -1283,9 +1283,9 @@ data class GlucoseEstimatesOut(
 )
 
 data class LatestReadingOut(
-    val id: String = "",
-    val measured_at: String = "",
-    val value: Double = 0.0,
+    val id: String,
+    val measured_at: String,
+    val value: Double,
     val value2: Double? = null,
 )
 
@@ -1322,11 +1322,11 @@ data class RangeCountsOut(
 )
 
 data class RangePercentagesOut(
-    val above: Double = 0.0,
-    val below: Double = 0.0,
-    val denominator: Double = 0.0,
+    val above: Double,
+    val below: Double,
+    val denominator: Double,
     val denominator_unit: String = "",
-    val within: Double = 0.0,
+    val within: Double,
 )
 
 data class RangeSourcesOut(
@@ -1364,7 +1364,7 @@ data class ResolvedRangeOut(
 
 data class SummaryTrendOut(
     val basis: String = "",
-    val delta: Double = 0.0,
+    val delta: Double,
     val newer_count: Int = 0,
     val older_count: Int = 0,
 )
@@ -2446,7 +2446,7 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
-    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    // impossible_dates | ancestry_loop. Null from an older server.
     val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
@@ -3297,7 +3297,7 @@ data class FoodCatalogItemOut(
     val serving_unit: String = "serving",
     val verified: Boolean = false,
     val is_custom: Boolean = false,
-    // custom | seed | off | usda. Nullable: Gson leaves an absent field null (older servers).
+    // custom | seed | off | usda. Null from an older server.
     val source: String? = null,
     val calories: Double = 0.0,
     val protein_g: Double = 0.0,
@@ -3611,8 +3611,7 @@ data class WorkoutSessionOut(
     val status: String = "completed",
     val started_at: String? = null,
     val ended_at: String? = null,
-    // Nullable: optional in the contract, and Gson (Unsafe) leaves a missing "source" null whatever
-    // the default says. Readers fall back to "manual".
+    // Nullable: optional in the contract. Readers fall back to "manual".
     val source: String? = "manual",
     val position: Int = 0,
     val title: String? = null,
@@ -4119,7 +4118,7 @@ data class SupplementOut(
     // (decide "as needed" from the schedule: `takenAsNeeded`).
     val adherence_30d: Double? = null,
     // Why there is no figure yet, and when there will be; null for as needed. Absent
-    // from responses cached before it existed (Gson leaves it null): `regimenHistoryMessage` then
+    // from responses cached before it existed (null): `regimenHistoryMessage` then
     // works it out with the same pure helper.
     val adherence_availability: AdherenceAvailabilityOut? = null,
     val reminder_event_id: String? = null,
@@ -5382,17 +5381,16 @@ data class VoiceIntentOut(
     val dose_amount: Double? = null,
     val dose_unit: String? = null,
     val mood: Int? = null,
-    val journal_tags: List<String>? = null, // omitted by a pre-overhaul server (Gson null)
+    val journal_tags: List<String>? = null, // null from a pre-overhaul server
     val journal_text: String? = null,
     val symptom_kind: String? = null,
     val severity: Int? = null,
     val ongoing: Boolean? = null,
     val meal: String? = null,
-    val food_items: List<VoiceFoodItem>? = null, // omitted by a pre-overhaul server (Gson null)
+    val food_items: List<VoiceFoodItem>? = null, // null from a pre-overhaul server
     val activity_type: String? = null,
     val distance_m: Double? = null,
-    // Nullable: a pre-overhaul server omits it, and Gson leaves an omitted list null whatever
-    // the Kotlin default says — `voiceDrafts` then falls back to the top-level action.
+    // Null from a pre-overhaul server: `voiceDrafts` then falls back to the top-level action.
     val actions: List<VoiceAction>? = null,
 )
 

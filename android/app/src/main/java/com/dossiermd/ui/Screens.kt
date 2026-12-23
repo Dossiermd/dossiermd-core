@@ -871,8 +871,7 @@ fun SecurityScreen(
     // per-card instead of the whole screen blanking.
     val offline = OfflineState.offline
     val emailEditable = !offline
-    // Gson leaves fields absent from older offline snapshots null, including non-null DTO fields.
-    val emailStatus = session.me.email_status.orEmpty()
+    val emailStatus = session.me.email_status
     fun refreshEmail() {
         scope.launch {
             try {

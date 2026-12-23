@@ -100,6 +100,19 @@ class CreateReplayMatrixTest {
             }
         }
     }
+
+    @Test fun aSyncedNightWorkoutOrCycleDayAcceptsTheIdOnlyReplay() = runBlocking {
+        val creates = listOf<suspend () -> CreateReceipt>(
+            { api.createSleep("f", key, SleepEntryCreate(member_id = "m", night_of = "2026-12-01")) },
+            { api.logWorkout("f", WorkoutSessionCreate(member_id = "m", performed_on = "2026-12-01"), key) },
+            { api.logCycle("f", key, CycleLogCreate(member_id = "m", logged_on = "2026-12-01")) },
+        )
+        for (create in creates) {
+            server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"saved","idempotent_replay":true}"""))
+            assertEquals("saved", create().verifiedId())
+        }
+    }
+
     @Test fun multipartRetrySendsFrozenFieldsMetadataAndBinaryParts() = runBlocking {
         val bytes = byteArrayOf(1, 2, 3)
         val snapshot = com.dossiermd.ui.WriteSnapshot(
