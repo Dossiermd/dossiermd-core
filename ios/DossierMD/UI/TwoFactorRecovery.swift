@@ -9,7 +9,7 @@ import Foundation
 // was shown, with the session the same change published; nothing here retries a factor change.
 
 enum RecoveryPhase: String, Equatable, Sendable {
-    case show, sending, retry, replaced, done
+    case show, sending, retry, replaced, notShown = "not_shown", done
 }
 
 struct RecoveryStep: Equatable, Sendable, CustomStringConvertible {
@@ -25,6 +25,9 @@ struct RecoveryStep: Equatable, Sendable, CustomStringConvertible {
 func recoveryStepFrom(_ codes: [String], _ generation: String?) -> RecoveryStep {
     RecoveryStep(codes: codes, generation: generation)
 }
+
+/// The server saved the change, but the answer with the codes was lost: only a reissue shows any.
+func recoveryStepNotShown() -> RecoveryStep { RecoveryStep(codes: [], generation: nil, phase: .notShown) }
 
 func canFinish(_ step: RecoveryStep) -> Bool {
     step.generation != nil && step.saved && (step.phase == .show || step.phase == .retry)

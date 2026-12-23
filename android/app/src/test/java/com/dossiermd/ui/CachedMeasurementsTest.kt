@@ -58,13 +58,14 @@ class CachedMeasurementsTest {
         write("[]")
         Assert.assertTrue(repo.cachedMeasurements(account, FAMILY_ID)!!.first.isEmpty())
     }
-    @Test fun authenticatedCiphertextFailureReturnsNoSample() = runBlocking {
+    @Test fun authenticatedCiphertextFailureIsUnreadableNotEmpty() = runBlocking {
         write()
         val file = temporary.root.resolve("$account/$FAMILY_ID/${VaultDatasets.MEASUREMENTS}.bin")
         val bytes = file.readBytes()
         bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
         file.writeBytes(bytes)
-        Assert.assertNull(api.repository(vault).cachedMeasurements(account, FAMILY_ID))
+        val error = runCatching { api.repository(vault).cachedMeasurements(account, FAMILY_ID) }.exceptionOrNull()
+        Assert.assertTrue("$error", error is com.dossiermd.data.offline.SavedCopyUnreadableException)
     }
     @Test fun identityChangeDuringReadCannotReturnPreviousAccountsSample() = runBlocking {
         write()

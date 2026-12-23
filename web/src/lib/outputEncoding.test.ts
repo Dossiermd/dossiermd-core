@@ -48,6 +48,7 @@ const SCANNED_DIRS = [
   "admin/src",
   "viewer/src",
   "viewer/scripts",
+  "viewer/unlock",
   "shared/src",
   ...(EXTENSION_DIR ? [`${EXTENSION_DIR}/web`, `${EXTENSION_DIR}/admin`] : []),
 ];

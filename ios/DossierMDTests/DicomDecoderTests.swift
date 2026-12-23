@@ -27,6 +27,15 @@ final class DicomDecoderTests: XCTestCase {
         XCTAssertNotNil(DicomDecoder.decode(bytes))
     }
 
+    // Same vectors on Android: a width no integer result can hold, and one that isn't a number (automatic).
+    func testDrawsWithAnImpossibleBrightnessWindow() throws {
+        for (width, darkest) in [("1e-30", 127), ("NaN", 0)] {
+            let image = try XCTUnwrap(DicomDecoder.decode(dicom(rows: 2, columns: 2, pixels: Data([0, 1, 2, 255]), window: width)), width)
+            XCTAssertEqual(try rgb(image, 0, 0), [darkest, darkest, darkest], width)
+            XCTAssertEqual(try rgb(image, 1, 1), [255, 255, 255], width)
+        }
+    }
+
     // Shared with web/src/lib/dicom.test.ts and Android DicomDecoderTest.kt: an encapsulated JPEG
     // states its own size, which must equal the (capped) DICOM Rows × Columns.
     func testRejectsAnEncapsulatedJpegLargerThanItsHeader() {
@@ -43,6 +52,46 @@ final class DicomDecoderTests: XCTestCase {
 
     func testKeepsAMatchingEncapsulatedJpegPreviewable() {
         XCTAssertTrue(DicomDecoder.isPreviewable(jpegDicom(rows: 2, columns: 2, jpeg: sofJpeg(rows: 2, columns: 2))))
+    }
+
+    // Real JPEGs, shared with Android DicomDecoderTest.kt: whole and in the right colours, or refused.
+    func testDrawsAnEncapsulatedJpegCorrectlyOrRefusesIt() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable { let name: String; let pixels: [[Int]]?; let dicom: Data }
+            let cases: [Case]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "dicom_jpeg_v1", withExtension: "json"),
+                                "dicom_jpeg_v1.json is missing from the test bundle")
+        let cases = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).cases
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let image = DicomDecoder.decode(item.dicom)
+            XCTAssertEqual(DicomDecoder.isPreviewable(item.dicom), image != nil, item.name)
+            guard let pixels = item.pixels else {
+                if let image { XCTFail("\(item.name): drawn \(try rgb(image, 8, 28))") }
+                continue
+            }
+            guard let image else { XCTFail("\(item.name): refused"); continue }
+            for pixel in pixels {
+                let shown = try rgb(image, pixel[0], pixel[1])
+                XCTAssertTrue(zip(shown, pixel.dropFirst(2)).allSatisfy { abs($0 - $1) <= 6 }, "\(item.name): \(shown) at \(pixel.prefix(2))")
+            }
+        }
+    }
+
+    /// The pixel as drawn into an sRGB bitmap.
+    private func rgb(_ image: UIImage, _ x: Int, _ y: Int) throws -> [Int] {
+        let cg = try XCTUnwrap(image.cgImage)
+        var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        let at = (y * cg.width + x) * 4
+        return bytes[at ..< at + 3].map(Int.init)
     }
 
     func testReadsTheJpegFrameHeaderByWalkingSegments() {
@@ -86,7 +135,7 @@ final class DicomDecoderTests: XCTestCase {
         return Data(bytes)
     }
 
-    private func dicom(rows: Int, columns: Int, pixels: Data) -> Data {
+    private func dicom(rows: Int, columns: Int, pixels: Data, window: String? = nil) -> Data {
         var bytes = [UInt8](repeating: 0, count: 132)
         bytes.replaceSubrange(128..<132, with: Array("DICM".utf8))
         bytes.append(contentsOf: element(group: 0x0002, number: 0x0010, vr: "UI", value: padded(Array("1.2.840.10008.1.2.1".utf8), pad: 0)))
@@ -95,6 +144,10 @@ final class DicomDecoderTests: XCTestCase {
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0010, vr: "US", value: u16(rows)))
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0011, vr: "US", value: u16(columns)))
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0100, vr: "US", value: u16(8)))
+        if let window {
+            bytes.append(contentsOf: element(group: 0x0028, number: 0x1050, vr: "DS", value: Array("0 ".utf8)))
+            bytes.append(contentsOf: element(group: 0x0028, number: 0x1051, vr: "DS", value: padded(Array(window.utf8), pad: 0x20)))
+        }
         bytes.append(contentsOf: element(group: 0x7fe0, number: 0x0010, vr: "OB", value: Array(pixels)))
         return Data(bytes)
     }

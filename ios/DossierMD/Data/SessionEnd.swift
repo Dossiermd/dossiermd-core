@@ -40,6 +40,9 @@ enum RefreshRefusal: String, Sendable, Equatable {
     }
 }
 
-/// The server never saved a password change whose answer was lost, and now never will.
-/// TWIN: web `PasswordNotChangedError` ↔ Android `PasswordNotChanged`.
-struct PasswordNotChanged: Error {}
+/// The server never saved a change whose answer was lost, and now never will.
+/// TWIN: web `ChangeNotSavedError` ↔ Android `ChangeNotSaved`.
+struct ChangeNotSaved: Error {
+    /// The copy to show.
+    let message: String
+}

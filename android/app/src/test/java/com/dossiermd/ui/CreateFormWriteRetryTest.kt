@@ -1162,19 +1162,18 @@ class CreateFormWriteRetryTest {
         api.assertNoUnmatchedRequests()
     }
 
-    @Test fun registryCoversEveryAdoptedSourceSite() {
+    @Test fun registryCoversEveryListedSender() {
         val manifest = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "web/src/lib/formWriteSites.json") }.first { it.isFile }
         val document = com.google.gson.JsonParser.parseString(manifest.readText()).asJsonObject
-        val expected = document["sites"].asJsonArray
-            .map { it.asJsonObject }.filter { it["platform"].asString == "android" && it["mode"].asString in setOf("form", "queue", "batch") }
-            .map { it["testCaseId"].asString }.toSet()
-        val composed = document["composedCases"].asJsonArray.map { it.asJsonObject["id"].asString }
-            .filter { it.startsWith("android/") }.toSet()
+        // A sender's rendered case has the sender's own ID, unless the list names another.
+        val expected = document["senders"].asJsonObject.entrySet().filter { it.key.startsWith("android:") }
+            .map { (id, sender) -> sender.asJsonObject["case"]?.asString ?: id }.toSet()
+        val composed = document["composedCases"].asJsonArray.map { it.asString }.toSet()
         Assert.assertEquals(composed, composedHosts().map { it.id }.toSet())
         val ids = cases().map { it.id }
         Assert.assertEquals(ids.size, ids.toSet().size)
-        Assert.assertEquals("Missing real editor fixtures must stay visible until domain adoption", expected, ids.toSet())
+        Assert.assertEquals("Every listed sender needs a rendered retry case", expected, ids.toSet())
     }
 
     private fun insuranceReads() {

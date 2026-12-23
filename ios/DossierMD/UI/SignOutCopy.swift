@@ -13,3 +13,14 @@ func signOutConfirmCopy(count: Int) -> String? {
     if count == 1 { return "1 entry saved on this device has not been sent yet. Signing out deletes it." }
     return "\(count) entries saved on this device have not been sent yet. Signing out deletes them."
 }
+
+/// The same line from what opening the queue found. A queue that cannot be opened is not an empty
+/// one, and an entry this build cannot read has not been sent either: a sign-out deletes both.
+/// TWIN: Android `rememberQueuedWriteCount` + `SignOutQueueNote`.
+func signOutConfirmCopy(_ queue: QueueOpen) -> String? {
+    switch queue {
+    case .empty: return nil
+    case .cannotOpen: return QUEUE_CANNOT_OPEN_SIGN_OUT
+    case .entries(let live, let unreadable): return signOutConfirmCopy(count: live.count + unreadable.count)
+    }
+}

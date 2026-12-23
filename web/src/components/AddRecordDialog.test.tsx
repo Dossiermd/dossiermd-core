@@ -71,8 +71,9 @@ it.each([undefined, false, true])("freezes the displayed privacy value through r
   fireEvent.click(screen.getByRole("button", { name: "Hereditary & privacy" }));
   if (privacy !== undefined) await waitFor(() => expect(screen.getByRole("switch", { name: "Keep private" }).getAttribute("aria-checked")).toBe(String(privacy)));
   const first = await save();
-  expect(first.exclude_from_processing).toBe(privacy);
-  if (privacy === undefined) expect(JSON.parse(JSON.stringify(first))).not.toHaveProperty("exclude_from_processing");
+  // An untouched "off" is left to the server, which applies the default as it is by then.
+  expect(first.exclude_from_processing).toBe(privacy || undefined);
+  if (!privacy) expect(JSON.parse(JSON.stringify(first))).not.toHaveProperty("exclude_from_processing");
   await screen.findByRole("button", { name: "Retry" });
   await act(async () => { qc.setQueryData(["usage", "f1"], { default_private: privacy !== true }); });
   expect(screen.getByRole("switch", { name: "Keep private" }).closest("fieldset")?.disabled).toBe(true);

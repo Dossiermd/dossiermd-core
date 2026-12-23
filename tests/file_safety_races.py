@@ -116,7 +116,7 @@ async def file_race(pg_race, monkeypatch, tmp_path):
                 monkeypatch.setattr(photo, "get_blob_store", lambda: store)
                 monkeypatch.setattr(storage, "get_blob_store", lambda: store)
                 # Reads open the store the row names, not the configured default.
-                for module in (photo, file_snapshot):
+                for module in (photo, file_snapshot, storage):
                     monkeypatch.setattr(module, "blob_store_for", lambda backend: store)
             monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-scanner")
             async with pg_race.observer() as session:

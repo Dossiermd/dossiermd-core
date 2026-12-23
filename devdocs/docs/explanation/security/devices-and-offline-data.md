@@ -185,9 +185,10 @@ the queue replays. If someone else signs in, it is wiped. If the marker cannot b
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
 
-A password change whose answer was lost is not a refusal. Until the app has learned what became
-of the change, a refused refresh deletes nothing
-([ADR-0074](/adr/0074-recover-a-lost-password-change)).
+A password, two-factor or Secret Key change whose answer was lost is not a refusal. Until the app
+has learned what became of the change, a refused refresh deletes nothing
+([ADR-0074](/adr/0074-recover-a-lost-password-change),
+[ADR-0079](/adr/0079-recover-every-lost-credential-change)).
 
 After every successful live read of `/me`, the app also checks that the vault's family is still
 one of the person's memberships. If it is not, because the person left or the family was erased
@@ -240,6 +241,13 @@ Offline edits and deletes are not supported. Apart from the journal, whose save 
 whole day, only new entries are queued. A journal save names the version of the day it was written
 over ([`put_entry`](gh:app/services/journal.py)). If the day changed on another device meanwhile,
 DossierMD stores nothing and the phone holds the entry until the person chooses which one to keep.
+
+A queue the phone cannot read is never shown as empty. The phone says that the entries are kept, and
+signing out still warns that it deletes them. When the file or some entries are damaged for good, the
+phone offers to discard them after a confirmation, and every entry it can still read stays queued
+([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
+offers nothing while the phone is locked, while its key store does not answer, or when a newer
+version of the app wrote the file.
 
 ## Only DossierMD can end a session
 

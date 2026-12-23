@@ -4,9 +4,11 @@
 // and the canonical create presenter (`writeError`) shows the outcome with Retry of the same
 // frozen attempt. Android twin: the finish summary in `ui/ExerciseScreen.kt`.
 
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
+import { Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
 import type { WorkoutExercise, WorkoutSession } from "@/lib/types";
 import {
   exercisePRs,
@@ -15,6 +17,9 @@ import {
   formatDuration,
   isCountedSet,
   kgToDisplay,
+  liveWorkoutSeconds,
+  REAL_LENGTH_ERROR,
+  realLengthPrompt,
   setPRBadges,
   type UnitSystem,
   weightUnitLabel,
@@ -25,6 +30,7 @@ export function WorkoutFinishSummary({
   live,
   startedAtMs,
   durationMin,
+  realLength,
   unitSystem,
   priorSessions,
   weekMinutesBefore,
@@ -38,6 +44,8 @@ export function WorkoutFinishSummary({
   live: boolean;
   startedAtMs: number | null;
   durationMin: number | null; // retrospective logged duration (minutes)
+  /** Set when a live clock ran on: the real length must be entered before Done. */
+  realLength?: { clockSeconds: number; text: string; onChange: (text: string) => void };
   unitSystem: UnitSystem;
   priorSessions?: WorkoutSession[];
   weekMinutesBefore?: number;
@@ -49,7 +57,12 @@ export function WorkoutFinishSummary({
   onBack: () => void;
   onDone: () => void;
 }) {
+  const lengthId = useId();
+  const lengthSeconds = realLength ? liveWorkoutSeconds(realLength.clockSeconds, realLength.text) : null;
+  const lengthMissing = !!realLength && lengthSeconds === null;
+  const lengthInvalid = lengthMissing && realLength.text.trim() !== "";
   const seconds = useMemo(() => {
+    if (realLength) return lengthSeconds ?? 0;
     if (live && startedAtMs != null) return Math.max(0, (Date.now() - startedAtMs) / 1000);
     if (durationMin != null && Number.isFinite(durationMin * 60) && durationMin > 0) return durationMin * 60;
     let secs = 0;
@@ -57,7 +70,7 @@ export function WorkoutFinishSummary({
       for (const s of ex.sets) if (s.completed && s.duration_seconds != null && Number.isFinite(s.duration_seconds) && s.duration_seconds > 0) secs += s.duration_seconds;
     }
     return secs;
-  }, [live, startedAtMs, durationMin, exercises]);
+  }, [realLength, lengthSeconds, live, startedAtMs, durationMin, exercises]);
 
   const minutes = seconds / 60;
   const completedSets = exercises.reduce((t, ex) => t + ex.sets.filter(isCountedSet).length, 0);
@@ -99,6 +112,27 @@ export function WorkoutFinishSummary({
 
   return (
     <div className="space-y-5">
+      {realLength && (
+        <div className="space-y-3">
+          <p id={`${lengthId}-prompt`} className="text-sm">{realLengthPrompt(realLength.clockSeconds)}</p>
+          <Field label="Workout length (h:mm or minutes)" htmlFor={lengthId}>
+            <Input
+              id={lengthId}
+              type="text"
+              value={realLength.text}
+              disabled={saving}
+              aria-invalid={lengthInvalid || undefined}
+              aria-describedby={`${lengthId}-prompt${lengthInvalid ? ` ${lengthId}-error` : ""}`}
+              onChange={(e) => realLength.onChange(e.target.value)}
+              placeholder="e.g. 45 or 1:15"
+              className="sm:max-w-[12rem]"
+            />
+          </Field>
+          {lengthInvalid && (
+            <p id={`${lengthId}-error`} role="alert" className="text-sm text-destructive">{REAL_LENGTH_ERROR}</p>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-border pt-4 sm:grid-cols-3">
         {tiles.map((t) => (
           <div key={t.label} className="min-w-0">
@@ -133,7 +167,7 @@ export function WorkoutFinishSummary({
         <Button variant="outline" onClick={onBack} disabled={saving}>
           Back
         </Button>
-        <Button onClick={onDone} disabled={saving}>
+        <Button onClick={onDone} disabled={saving || lengthMissing}>
           {saving ? <Spinner /> : null} Done
         </Button>
       </div>

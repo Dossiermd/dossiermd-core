@@ -1064,6 +1064,7 @@ class MainViewModel(
                         attemptOverdue = true
                         recovering = false
                     }
+                    var superseded = false
                     val fresh = try {
                         // A budget per ROUND TRIP, not per attempt. One
                         // RECOVERY_DEADLINE_MS used to cover the token mint AND loadSession's four
@@ -1074,6 +1075,12 @@ class MainViewModel(
                         // run for all four reads' share and still be adopted. A read that runs out
                         // is an InterruptedIOException, so it fails the attempt like a dropped one.
                         readRecoverySession(OfflinePolicy.RECOVERY_DEADLINE_MS, ::current, owner.second)
+                    } catch (cancelled: CancellationException) {
+                        // Another session read ended this one. Unless this attempt was cancelled too,
+                        // the app still has no answer, so read again after the usual delay.
+                        currentCoroutineContext().ensureActive()
+                        superseded = true
+                        null
                     } finally {
                         overdue.cancel()
                     }
@@ -1115,7 +1122,7 @@ class MainViewModel(
                         }
                         return@launch
                     }
-                    if (!OfflineState.offline) return@launch
+                    if (!superseded && !OfflineState.offline) return@launch
                     withTimeoutOrNull(retryDelay) { recoveryWake.receive() }
                     retryDelay = (retryDelay * 2).coerceAtMost(OfflinePolicy.RECOVERY_RETRY_MAX_MS)
                 }
@@ -2302,6 +2309,8 @@ class MainViewModel(
         private set
     var ownServerError by mutableStateOf<String?>(null)
         private set
+    /** The check of a typed address; a test points it at its own server. */
+    internal var probe: (String) -> Boolean = { probeServer(it) }
 
     /** The own server's host, shown plainly on the sign-in screen; null on a preset. */
     var ownServerHost by mutableStateOf(currentOwnServerHost())
@@ -2325,7 +2334,7 @@ class MainViewModel(
                 ownServerError = null
                 ownServerChecking = true
                 viewModelScope.launch {
-                    val answered = withContext(Dispatchers.IO) { probeServer(address.baseUrl) }
+                    val answered = withContext(Dispatchers.IO) { probe(address.baseUrl) }
                     if (answered) {
                         leavePreviousServer()
                         switchServer(ApiEnv.CUSTOM, address.baseUrl)

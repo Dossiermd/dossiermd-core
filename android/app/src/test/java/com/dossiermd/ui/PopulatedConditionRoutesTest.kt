@@ -178,7 +178,8 @@ class PopulatedConditionRoutesTest {
         api.onQuery("$base/records", lastQuery, gson.toJson(listOf(target)))
         compose.onNodeWithText("Try again").performClick()
         compose.awaitText("Prescribed inhaler")
-        compose.onNodeWithText("Persistent asthma").assertExists()
+        // The header bar repeats the title once the page has scrolled.
+        compose.onAllNodesWithText("Persistent asthma").onFirst().assertExists()
         Assert.assertTrue(api.requestUrls.any { it.contains("offset=2000") })
         assertNoWrites()
     }
