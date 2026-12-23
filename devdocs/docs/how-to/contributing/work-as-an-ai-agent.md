@@ -16,9 +16,11 @@ bind human contributors too.
 
 | File | What it holds | Read it when |
 | --- | --- | --- |
-| [CLAUDE.md](gh:CLAUDE.md) (root) | Repository-wide binding rules: parity, the list of shared logic twins, the API contract chain, client conventions (axis labels, accessibility, dates), the security invariants, all commands | Always, first |
+| [CLAUDE.md](gh:CLAUDE.md) (root) | Repository-wide binding rules: parity, the rule for shared logic twins, the API contract chain, client conventions (axis labels, accessibility, dates), the security invariants, all commands | Always, first |
 | [AGENTS.md](gh:AGENTS.md) (root) | An older, shorter copy of the root rules, for tools that read that file name | Your tool reads `AGENTS.md`. Where it differs from `CLAUDE.md`, follow `CLAUDE.md` |
-| `app/CLAUDE.md` | The backend and every domain's architecture ("Architecture: …" sections), with each feature's models, endpoints and client components; migrations; the AI and key-service sidecars | Before feature work on any client, read the section for that domain |
+| `app/CLAUDE.md` | The backend conventions, migrations, the encryption flow and the index of the subject guides | You change the backend, or need to find a guide |
+| `app/guide/` | One file per subject, with each feature's models, endpoints and client components. Not loaded automatically | Before feature work on any client, read the guide for that subject |
+| [shared/TWINS.md](gh:shared/TWINS.md) | The rules of every shared logic twin. Not loaded automatically | Before you change client logic, search it for the file or function |
 | `web/`, `android/`, `ios/`, `admin/`, `shared/`, `viewer/`, `integrations/` `CLAUDE.md` | Folder-scoped conventions, loaded automatically by Claude Code when you work under the folder | You change files in that folder |
 | [Design principles](../../explanation/design/design-principles.md) | The two binding principles: progressive disclosure over one shared core, and "backup and export are first-class" | Before any design decision |
 | [SECURITY.md](gh:SECURITY.md) | The encryption model in detail | Before you change `app/security/`, `app/rag/`, `app/backup/` or `app/export/` |
@@ -42,7 +44,7 @@ operator console and the marketing site are exempt. See
 ### Shared logic twins
 
 Before you edit a calculation, formatter, label map or user-facing string on a client, search for
-its counterparts (`git grep "↔"` and the twin list in the root `CLAUDE.md`) and change all of
+its counterparts (`git grep "↔"` and the twin list in `shared/TWINS.md`) and change all of
 them. Copy numbers and strings exactly. When one agent edits the Android half and another the iOS
 half in parallel, the two halves drift; give both halves of a twin to one agent. See
 [Change shared client logic](change-shared-client-logic.md).

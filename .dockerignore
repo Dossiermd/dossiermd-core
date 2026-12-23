@@ -40,3 +40,5 @@ viewer
 *.png
 *.md
 openapi.json
+# Guidance for contributors.
+app/guide
