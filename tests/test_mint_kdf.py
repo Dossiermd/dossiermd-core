@@ -216,8 +216,6 @@ def _primitive_sites() -> set[tuple[str, str, str]]:
 
     sites: set[tuple[str, str, str]] = set()
     for path, _ in python_sources(ROOT):
-        if path.name == "route_policy.py":
-            continue
         visitor = Visitor(str(path.relative_to(ROOT)))
         visitor.visit(ast.parse(path.read_text()))
         sites |= visitor.sites

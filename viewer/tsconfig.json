@@ -41,5 +41,5 @@
       "lucide-react": ["./node_modules/lucide-react"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "unlock"]
 }

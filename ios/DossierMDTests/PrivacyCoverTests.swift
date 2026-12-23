@@ -176,8 +176,13 @@ final class PrivacyCoverTests: XCTestCase {
         }
         XCTAssertTrue(privacy.contains("NotificationCenter.default.removeObserver(self)"))
         XCTAssertTrue(privacy.contains("Self.controllers.removeValue(forKey: sceneID)"))
-        XCTAssertTrue(source.contains("case .background: vm.onAppBackgrounded()"))
-        XCTAssertTrue(source.contains("vm.onAppForegrounded()"))
+        // Nothing opens over a returning app until its lock is decided.
+        let undecided = try XCTUnwrap(source.range(of: "AppFront.lockDecided = false"))
+        let backgrounded = try XCTUnwrap(source.range(of: "vm.onAppBackgrounded()"))
+        let foregrounded = try XCTUnwrap(source.range(of: "vm.onAppForegrounded()"))
+        let decided = try XCTUnwrap(source.range(of: "AppFront.lockDecided = true"))
+        XCTAssertLessThan(undecided.lowerBound, backgrounded.lowerBound)
+        XCTAssertLessThan(foregrounded.lowerBound, decided.lowerBound)
         let data = try Data(contentsOf: root.appendingPathComponent("Info.plist"))
         let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         let manifest = try XCTUnwrap(plist["UIApplicationSceneManifest"] as? [String: Any])

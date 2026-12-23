@@ -6,7 +6,7 @@ ended red with ``missing_admission_observation`` for the whole /capabilities fam
 
 from __future__ import annotations
 
-from app.route_policy import OperationKey
+from scripts.route_policy import OperationKey
 from tests.route_policy_evidence import AdmissionEvidence
 
 BARE = "tests/test_x.py::test_enforced"

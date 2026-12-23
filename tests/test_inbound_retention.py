@@ -172,7 +172,10 @@ async def test_rotating_the_family_key_keeps_inbox_items_readable(
     if offloaded:
         store = FsBlobStore(str(tmp_path))
         monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
-        monkeypatch.setattr("app.security.rotation.get_blob_store", lambda: store)
+        monkeypatch.setattr(
+            "app.services.inbound_mail.storage.blob_store_for", lambda backend: store
+        )
+        monkeypatch.setattr("app.security.rotation.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, f"ret-rotate-{offloaded}@example.com")
     async with _db.SessionLocal() as session:
         row = await session.get(InboundMessage, msg.id)
@@ -354,6 +357,7 @@ async def test_offloaded_purge_keeps_raw_readable_until_commit_and_on_rollback(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "ret-rollback@example.com")
     now = _now()
     await _set(msg.id, expires_at=now - datetime.timedelta(days=1))
@@ -395,6 +399,7 @@ async def test_offloaded_purge_deletes_bytes_after_commit(
     blob_root = tmp_path / "blobs"
     store = FsBlobStore(str(blob_root))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.blob_mutation.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "ret-blob@example.com")
@@ -542,6 +547,7 @@ async def test_failed_commit_never_deletes_offloaded_mail(
     )
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, email)
     effects = (
@@ -897,6 +903,7 @@ async def test_close_discards_open_mail_with_durable_blob_receipt_at_cut(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "ret-cut-receipt@example.com")
     await add_co_member(
@@ -946,6 +953,7 @@ async def test_close_discards_mail_in_former_and_current_families_with_one_recei
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     ctx, _former = await _ready(client, monkeypatch, "ret-former@example.com")
     co = await add_co_member(

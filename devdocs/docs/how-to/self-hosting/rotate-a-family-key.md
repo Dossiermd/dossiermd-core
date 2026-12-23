@@ -18,7 +18,7 @@ its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L824)
 
 This works only for a family in the legacy custody mode. A family created under
 `DM_TNO_MODE=enforce` has no key on the server to rotate, and the command refuses it
-([`app/security/rotation.py`](gh:app/security/rotation.py#L887-L890)). An owner of
+([`app/security/rotation.py`](gh:app/security/rotation.py#L888-L891)). An owner of
 such a family changes its keys in the app instead, under **Security**, once you turn on the feature
 flag `family_key_change` ([Changing the keys](../../explanation/security/encryption-model.md#changing-the-keys)).
 

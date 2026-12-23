@@ -32,6 +32,18 @@ final class SignOutCopyTests: XCTestCase {
         )
     }
 
+    /// What opening the queue found, in every sign-out confirm: a queue that cannot be opened is never
+    /// "nothing waiting", and an entry this build cannot read counts.
+    func testTheCopyFollowsWhatTheQueueHolds() {
+        XCTAssertNil(signOutConfirmCopy(.empty))
+        XCTAssertEqual(signOutConfirmCopy(.cannotOpen()), QUEUE_CANNOT_OPEN_SIGN_OUT)
+        XCTAssertEqual(signOutConfirmCopy(.cannotOpen(damage: .file)), QUEUE_CANNOT_OPEN_SIGN_OUT)
+        XCTAssertEqual(
+            signOutConfirmCopy(.entries([], unreadable: [UnreadableEntry(kind: nil, capturedAtEpochMs: nil)])),
+            "1 entry saved on this device has not been sent yet. Signing out deletes it."
+        )
+    }
+
     // MARK: - Tripwires
 
     /// A 204 password change ended this phone's sign-in: the dialog signs out through the shared
@@ -54,8 +66,8 @@ final class SignOutCopyTests: XCTestCase {
 
     /// Every voluntary sign-out reads the unsent count first. Without it Settings, the unreachable
     /// screen, the PIN lock's "Use password instead" and the biometric confirm deleted queued entries
-    /// without a count or a question. The count is read and the copy chosen in ONE place
-    /// (`SignOutConfirm` in AppRoot.swift); the biometric alert appends the copy to its own message.
+    /// without a count or a question. The queue is read and the copy chosen in ONE place
+    /// (`MainViewModel.signOutQueueLine`); the biometric alert appends the copy to its own message.
     func testEverySignOutSiteReadsTheQueuedCount() throws {
         let settings = try source("Screens/SettingsScreen.swift")
         XCTAssertTrue(
@@ -63,9 +75,10 @@ final class SignOutCopyTests: XCTestCase {
             "Settings' Sign out no longer asks before deleting unsent entries"
         )
         let root = try source("App/AppRoot.swift")
-        XCTAssertTrue(root.contains("await vm.queuedEntryCount()"), "the sign-out confirm no longer reads the unsent count")
-        XCTAssertTrue(root.contains("signOutConfirmCopy(count: count)"), "the shared sign-out confirm no longer chooses its copy")
-        XCTAssertTrue(root.contains("signOutConfirmCopy(count: queued)"), "the biometric confirm no longer says what it deletes")
+        XCTAssertTrue(root.contains("let line = await vm.signOutQueueLine()"), "the shared sign-out confirm no longer reads the queue")
+        XCTAssertTrue(root.contains("if let line { copy = line } else { signOut() }"), "the shared sign-out confirm no longer asks")
+        XCTAssertTrue(root.contains("unsent = await vm.signOutQueueLine()"), "the biometric confirm no longer reads the queue")
+        XCTAssertTrue(root.contains("guard let unsent else { return message }"), "the biometric confirm no longer says what it deletes")
         for site in [
             ".signOutConfirm($unreachableSignOut) { vm.signInWithPassword() }", // UnreachableScreen
             ".signOutConfirm($signOutAsked) { vm.logout() }", // DisclaimerGate

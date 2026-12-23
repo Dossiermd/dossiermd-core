@@ -26,7 +26,7 @@ struct SecurityScreen: View {
     @State private var emailCodeSent = false
     @ObservedObject private var offline = OfflineState.shared
     // Unsent entries, for the change-email warning: a change signs out, which deletes them.
-    @State private var queued = 0
+    @State private var unsentWarning: String?
     @State private var reissueOpen = false
     // Units whose reissue answer was lost ([reissueUnconfirmed]): kept here, not in the dialog, so
     // closing the dialog does not drop the warning.
@@ -242,7 +242,7 @@ struct SecurityScreen: View {
         .sheet(isPresented: $changeEmailOpen, onDismiss: { vm.reloadSession() }) {
             ChangeEmailDialog(
                 repo: repo,
-                queuedCount: queued,
+                unsentWarning: unsentWarning,
                 // Changing the email bumps token_version — every session is invalidated, so sign out.
                 onChanged: { changeEmailOpen = false; vm.logout() },
                 onDismiss: { changeEmailOpen = false },
@@ -252,7 +252,7 @@ struct SecurityScreen: View {
                 familyId: session.activeFamilyId,
                 me: session.me
             )
-            .task { queued = await vm.queuedEntryCount() }
+            .task { unsentWarning = await vm.signOutQueueLine() }
         }
         .sheet(isPresented: $verifyEmailOpen, onDismiss: { vm.reloadSession() }) {
             VerifyEmailDialog(
@@ -957,6 +957,15 @@ func strictModeFailureMessage(_ error: Error) -> String {
     }
 }
 
+/// `sent`: the request that binds the new key went out, so a lost answer may have bound it.
+/// TWIN: Android ui/Screens.kt secretKeyFailureMessage.
+func secretKeyFailureMessage(_ error: Error, sent: Bool) -> String {
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
+    if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
+    if sent && outcomeUnknown(error) { return SECRET_KEY_UNCONFIRMED }
+    return reauthFactorMessage(error) ?? "Could not activate Secret Key — check your password."
+}
+
 /// Key custody card: parity with web `SecurityCards.tsx` "Key custody" and Android `Screens.kt`.
 /// The visible copy is the web card's; keep the strings identical.
 private struct ZeroKnowledgeCustodyCard: View {
@@ -970,6 +979,8 @@ private struct ZeroKnowledgeCustodyCard: View {
     @State private var twoFactorEnabled: Bool?
     @State private var factorCode = ""
     @State private var vaultKeys: LoadState<VaultKeysOut> = .loading
+    /// A re-read must not hide a new Secret Key the server may already require.
+    @State private var lastKeys: VaultKeysOut?
     @State private var epochState: LoadState<VaultEpochOut> = .loading
     @State private var refreshTick = 0
     @State private var busy = false
@@ -977,6 +988,8 @@ private struct ZeroKnowledgeCustodyCard: View {
     @State private var strictConfirmPassword = ""
     @State private var strictConfirmSecretKey = ""
     @State private var previewSecretKey: String?
+    /// An activation of that key has no known outcome: the account may already need it.
+    @State private var keyUnconfirmed = false
     @State private var copiedSecretKey = false
     @State private var currentSecretKey = ""
     @State private var confirmPassword = ""
@@ -984,7 +997,7 @@ private struct ZeroKnowledgeCustodyCard: View {
 
     var body: some View {
         Group {
-            if let vk = vaultKeys.value,
+            if let vk = vaultKeys.value ?? (previewSecretKey == nil ? nil : lastKeys),
                let fk = (vk.family_keys ?? []).first(where: { $0.family_id == familyId }) {
                 SectionCard("Key custody") {
                     MutedText(
@@ -1151,6 +1164,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         }
                         // The key is gone after activation, so the copy's one-minute life must be said first.
                         MutedText("The copy lasts one minute and stays on this device. Paste it somewhere safe before activating.")
+                        if keyUnconfirmed && errorMsg != SECRET_KEY_UNCONFIRMED { MutedText(SECRET_KEY_UNCONFIRMED) }
                         if vk.has_secret_key {
                             TextField("Current 31-char Secret Key", text: $currentSecretKey)
                                 .textFieldStyle(.roundedBorder)
@@ -1168,6 +1182,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                             errorMsg = nil
                             Task {
                                 defer { busy = false }
+                                var sent = false
                                 do {
                                     let st = try TnoCrypto.opaqueClientStartLogin(
                                         password: confirmPassword,
@@ -1208,17 +1223,21 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
                                     let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
-                                    try await repo.setStrictTno(factor.on(rebindBody))
+                                    sent = true
+                                    try await repo.activateSecretKey(factor.on(rebindBody))
                                     confirmPassword = ""
                                     currentSecretKey = ""
                                     factorCode = ""
                                     previewSecretKey = nil
+                                    keyUnconfirmed = false
                                     refreshTick += 1
                                 } catch {
                                     reauth.learn(error)
-                                    errorMsg = (error as? ReauthPasskeyRefusal)?.message
-                                        ?? reauthFactorMessage(error)
-                                        ?? "Could not activate Secret Key — check your password."
+                                    errorMsg = secretKeyFailureMessage(error, sent: sent)
+                                    if sent && outcomeUnknown(error) {
+                                        keyUnconfirmed = true
+                                        refreshTick += 1
+                                    }
                                 }
                             }
                         } label: {
@@ -1231,12 +1250,13 @@ private struct ZeroKnowledgeCustodyCard: View {
                         )
                         Button {
                             previewSecretKey = nil
+                            keyUnconfirmed = false
                             confirmPassword = ""
                             currentSecretKey = ""
                             factorCode = ""
                             errorMsg = nil
                         } label: {
-                            Text("Cancel").frame(maxWidth: .infinity)
+                            Text(keyUnconfirmed ? SECRET_KEY_SAVED : "Cancel").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .disabled(busy)
@@ -1247,7 +1267,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                 }
             }
         }
-        .loadTask(id: "\(familyId):\(refreshTick)", into: $vaultKeys) { try await repo.api.vaultKeys() }
+        .loadTask(id: "\(familyId):\(refreshTick)", into: $vaultKeys) {
+            let read = try await repo.api.vaultKeys()
+            lastKeys = read
+            return read
+        }
         .loadTask(id: "epoch:\(familyId):\(refreshTick)", into: $epochState) { try await repo.api.vaultEpoch() }
         .task(id: me?.mfa_enrolled == true) {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }

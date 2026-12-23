@@ -151,6 +151,7 @@ function stubReads() {
   vi.mocked(api.getBiologicalAge).mockRejectedValue(new ApiError(404, "not computable"));
   vi.mocked(api.conditionCatalog).mockResolvedValue({ concepts: [], source_status: {} } as never);
   vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+  vi.spyOn(api, "getMeasurementIndex").mockResolvedValue({ complete: true, readings: [] });
   vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ days: [], coverage: { complete: false, rebuilding: false } } as never);
   vi.spyOn(api, "listRelationships").mockResolvedValue([]);
   vi.spyOn(api, "getMeasurementReference").mockResolvedValue({metrics: {}} as never);

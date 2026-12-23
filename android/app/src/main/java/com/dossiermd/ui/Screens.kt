@@ -1560,7 +1560,7 @@ private fun DataPortabilityCard(
                         }
                         busy = false
                         message = r.fold(
-                            onSuccess = { "Archive ready — choose where to save or share it." },
+                            onSuccess = { DataPortabilityCopy.archiveReady(capturedPassphrase != null) },
                             // Carry through the friendly rate-limit message; else a generic one.
                             onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.") },
                         )
@@ -1589,6 +1589,21 @@ private fun DataPortabilityCard(
     }
 
     MutedText(DataPortabilityCopy.offline)
+    OutlinedButton(
+        onClick = {
+            scope.launch {
+                message = try {
+                    shareUnlockPage(context)
+                    null
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    "Could not save the unlock page."
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(DataPortabilityCopy.unlockAction) }
     SectionCard("Encrypted backup") {
         MutedText(
             DataPortabilityCopy.recovery,
@@ -1714,6 +1729,22 @@ internal suspend fun downloadZip(
         if (e is retrofit2.HttpException && e.code() == 429) error("You can export up to 6 times per hour — try again shortly.")
         throw e
     } finally { temp?.delete() }
+}
+
+/** Hand the bundled page that opens a protected download to the save/share sheet. It is built from
+ *  viewer/unlock/ and holds no personal data. */
+internal suspend fun shareUnlockPage(context: android.content.Context) {
+    val name = "dossiermd-unlock.html"
+    val page = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        java.io.File(LocalPhi.cacheDir(context, "exports"), name).also { file ->
+            context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+        }
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", page)
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = "text/html"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(share, DataPortabilityCopy.unlockAction))
 }
 
 // --- shared list/row rendering -------------------------------------------
@@ -1869,7 +1900,7 @@ fun RowItem(
  *  DossierMD's body) says nothing about it; calling that "check your current one" sent people back
  *  to a password the server had already retired. Only DossierMD's own 4xx refuses up front. */
 internal fun outcomeUnknown(e: Throwable): Boolean =
-    e !is com.dossiermd.data.PasswordNotChanged && authRetryMessage(e) == null && (!(e is retrofit2.HttpException && e.code() in 400..499) || OfflinePolicy.isUnreachable(e))
+    e !is com.dossiermd.data.ChangeNotSaved && authRetryMessage(e) == null && (!(e is retrofit2.HttpException && e.code() in 400..499) || OfflinePolicy.isUnreachable(e))
 
 /** TWIN: web `PASSWORD_NOT_CHANGED` (shared browserSession.ts) ↔ iOS `passwordNotChangedMessage`. */
 internal const val PASSWORD_NOT_CHANGED = "Your password wasn't changed. Check your connection and try again."
@@ -1883,7 +1914,7 @@ internal const val PASSWORD_CHANGED_SIGN_IN_AGAIN =
 internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPolicyIssue? = AuthMessages.passwordPolicyError(e)): String = when {
     policyError != null -> policyError.message
     authRetryMessage(e) != null -> authRetryMessage(e)!!
-    e is com.dossiermd.data.PasswordNotChanged -> PASSWORD_NOT_CHANGED
+    e is com.dossiermd.data.ChangeNotSaved -> e.message!!
     // An older server's 204: it changed the password and revoked this device's tokens.
     e is com.dossiermd.data.PasswordChangedWithoutTokens ->
         PASSWORD_CHANGED_SIGN_IN_AGAIN
@@ -2421,6 +2452,7 @@ internal fun intimacyRefusals(writes: List<com.dossiermd.data.offline.OfflineQue
 // TWIN: web/src/components/SecurityCards.tsx ↔ iOS Screens/TwoFactorSettings.swift twofaEnableError.
 internal fun twofaEnableError(error: Throwable): String {
     authRetryMessage(error)?.let { return it }
+    if (error is com.dossiermd.data.ChangeNotSaved) return error.message!!
     if (error is com.dossiermd.data.offline.KnownOfflineException) return OFFLINE_WRITE_MESSAGE
     if (passwordWriteOutcomeUnknown(error)) return UNCONFIRMED_WRITE_MESSAGE
     val http = error as? retrofit2.HttpException
@@ -2431,12 +2463,21 @@ internal fun twofaEnableError(error: Throwable): String {
 // TWIN: web/src/components/SecurityCards.tsx ↔ iOS Screens/TwoFactorSettings.swift twofaDisableError.
 internal fun twofaDisableError(error: Throwable): String {
     authRetryMessage(error)?.let { return it }
+    if (error is com.dossiermd.data.ChangeNotSaved) return error.message!!
     if (error is com.dossiermd.data.offline.KnownOfflineException) return OFFLINE_WRITE_MESSAGE
     if (passwordWriteOutcomeUnknown(error)) return UNCONFIRMED_WRITE_MESSAGE
     val http = error as? retrofit2.HttpException
     if (http?.code() == 422) return "Enter the 6-digit code from your app or a recovery code."
     return http?.let(::authDetail) ?: "Invalid code."
 }
+
+/** Two refreshes that may settle an earlier change, the change's own deadline, then the two that may
+ *  ask what became of it (DossierMDRepository.replaceSession). Ending earlier would drop recovery
+ *  codes that did arrive. TWIN: iOS `factorChangeDeadline`. */
+private const val FACTOR_CHANGE_DEADLINE_MS = OfflinePolicy.FORM_WRITE_DEADLINE_MS + 4 * OfflinePolicy.READ_DEADLINE_MS
+
+private fun recoveryStepOf(answer: com.dossiermd.data.TwoFAEnableResponse?): RecoveryStep =
+    answer?.let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } ?: recoveryStepNotShown()
 
 /** Two-factor (TOTP) enrolment/management — Android twin of the web Settings TwoFactorCard. */
 @Composable
@@ -2479,7 +2520,7 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
         if ((!owner.ready && !retries.canRetry("enable"))) return
         var codes: RecoveryStep? = null
         write.run("Could not enable two-factor authentication.", write = {
-            try { codes = owner.attempt { proof -> repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(code.trim(), password, proof?.nonce, proof?.grant)).let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } } }
+            try { codes = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(code.trim(), password, proof?.nonce, proof?.grant))) } }
             catch (failure: Exception) {
                 retries.record("enable", failure)
                 if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
@@ -2494,7 +2535,7 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
             retries.clear("enable")
             recovery = codes; setup = null; code = ""; password = ""; enableUnknown = false
             refresh++; msg = "Enabled."
-        })
+        }, FACTOR_CHANGE_DEADLINE_MS)
     }
 
     Text("Two-factor authentication", style = MaterialTheme.typography.bodyLarge)
@@ -2534,6 +2575,7 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
     }
     recovery?.let { step ->
         if (step.phase == RecoveryPhase.REPLACED) MutedText(RECOVERY_REPLACED)
+        if (step.phase == RecoveryPhase.NOT_SHOWN) MutedText(RECOVERY_NOT_SHOWN)
         if (step.codes.isNotEmpty()) SectionCard("Save your recovery codes") {
             MutedText("Each works once if you lose your device — store them safely; shown only now.")
             step.codes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -2591,7 +2633,7 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
                             if (failure is kotlinx.coroutines.CancellationException) throw failure
                             throw IllegalStateException(twofaDisableError(failure), failure)
                         }
-                    }, onSuccess = { retries.clear("disable"); code = ""; password = ""; recovery = null; refresh++; msg = "Disabled." })
+                    }, onSuccess = { retries.clear("disable"); code = ""; password = ""; recovery = null; refresh++; msg = "Disabled." }, FACTOR_CHANGE_DEADLINE_MS)
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(retries.label("disable", "Disable", retryNow)) }
@@ -2613,13 +2655,13 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
                     msg = null
                     var step: RecoveryStep? = null
                     write.run("Could not create new recovery codes.", write = {
-                        try { step = owner.attempt { proof -> repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(reissueCode.trim(), password, proof?.nonce, proof?.grant)).let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } } }
+                        try { step = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(reissueCode.trim(), password, proof?.nonce, proof?.grant))) } }
                         catch (failure: Exception) {
                             retries.record("reissue", failure)
                             if (failure is kotlinx.coroutines.CancellationException) throw failure
                             throw IllegalStateException(twofaEnableError(failure), failure)
                         }
-                    }, onSuccess = { retries.clear("reissue"); recovery = step; reissueCode = ""; password = ""; refresh++ })
+                    }, onSuccess = { retries.clear("reissue"); recovery = step; reissueCode = ""; password = ""; refresh++ }, FACTOR_CHANGE_DEADLINE_MS)
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(retries.label("reissue", RECOVERY_GET_NEW, retryNow)) }
@@ -2720,6 +2762,14 @@ fun qrBitmap(content: String, size: Int = 480): android.graphics.Bitmap? = runCa
     bmp
 }.getOrNull()
 
+/** [sent]: the request that binds the new key went out, so a lost answer may have bound it.
+ *  TWIN: iOS SecurityScreen.swift secretKeyFailureMessage. */
+internal fun secretKeyFailureMessage(e: Throwable, sent: Boolean): String = when {
+    e is com.dossiermd.data.ChangeNotSaved -> e.message!!
+    sent && outcomeUnknown(e) -> SECRET_KEY_UNCONFIRMED
+    else -> reauthRefusalMessage(e) ?: "Could not activate Secret Key — check your password."
+}
+
 /** Key custody card: parity with web `SecurityCards.tsx` "Key custody" and iOS `SecurityScreen`. */
 @Composable
 internal fun ZeroKnowledgeCustodyCard(
@@ -2740,6 +2790,8 @@ internal fun ZeroKnowledgeCustodyCard(
     var factorCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var previewSecretKey by remember { mutableStateOf<String?>(null) }
+    // An activation of that key has no known outcome: the account may already need it.
+    var keyUnconfirmed by remember { mutableStateOf(false) }
     var currentSecretKey by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -2750,7 +2802,10 @@ internal fun ZeroKnowledgeCustodyCard(
     var strictError by remember { mutableStateOf<String?>(null) }
     val vaultKeys by load(familyId to refreshTick) { repo.api.vaultKeys() }
     val epochState by load("epoch-$familyId" to refreshTick) { repo.api.vaultEpoch() }
-    val vk = vaultKeys?.getOrNull() ?: return
+    // A re-read that fails must not hide a new Secret Key the server may already require.
+    val lastKeys = remember { arrayOfNulls<com.dossiermd.data.VaultKeysOut>(1) }
+    val vk = vaultKeys?.getOrNull()?.also { lastKeys[0] = it }
+        ?: lastKeys[0]?.takeIf { previewSecretKey != null } ?: return
     val epochOut = epochState?.getOrNull()
     val fk = vk.family_keys.orEmpty().firstOrNull { it.family_id == familyId } ?: return
 
@@ -2819,6 +2874,7 @@ internal fun ZeroKnowledgeCustodyCard(
             TextButton(onClick = { copyShareText(appContext, "Secret Key", sk, sensitive = true); copied = true }) {
                 Text(if (copied) "Secret Key copied" else "Copy Secret Key")
             }
+            if (keyUnconfirmed && errorMsg != SECRET_KEY_UNCONFIRMED) MutedText(SECRET_KEY_UNCONFIRMED)
             if (vk.has_secret_key) {
                 OutlinedTextField(
                     value = currentSecretKey,
@@ -2846,6 +2902,7 @@ internal fun ZeroKnowledgeCustodyCard(
                     busy = true
                     errorMsg = null
                     scope.launch {
+                        var activating = false
                         runCatching {
                             val st = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
                                 password = confirmPassword,
@@ -2906,17 +2963,24 @@ internal fun ZeroKnowledgeCustodyCard(
                                 rebindCeremonyId = rebindCeremonyId,
                                 rebindKe3 = rebindKe3,
                             )
-                            repo.setStrictTno(reauth.secondFactor(familyId, factorCode).on(rebindBody))
+                            val body = reauth.secondFactor(familyId, factorCode).on(rebindBody)
+                            activating = true
+                            repo.activateSecretKey(body)
                         }.onSuccess {
                             confirmPassword = ""
                             currentSecretKey = ""
                             factorCode = ""
                             previewSecretKey = null
+                            keyUnconfirmed = false
                             refreshTick++
                         }.onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             reauth.learn(e)
-                            errorMsg = reauthRefusalMessage(e) ?: "Could not activate Secret Key — check your password."
+                            errorMsg = secretKeyFailureMessage(e, activating)
+                            if (activating && outcomeUnknown(e)) {
+                                keyUnconfirmed = true
+                                refreshTick++
+                            }
                         }
                         busy = false
                     }
@@ -2929,6 +2993,7 @@ internal fun ZeroKnowledgeCustodyCard(
                 enabled = !busy,
                 onClick = {
                     previewSecretKey = null
+                    keyUnconfirmed = false
                     confirmPassword = ""
                     currentSecretKey = ""
                     factorCode = ""
@@ -2936,7 +3001,7 @@ internal fun ZeroKnowledgeCustodyCard(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Cancel")
+                Text(if (keyUnconfirmed) SECRET_KEY_SAVED else "Cancel")
             }
         }
         errorMsg?.let { err ->

@@ -411,7 +411,7 @@ async def test_mutation_proof_rejects_changed_authority(client, mail, mutation, 
 async def test_functional_grant_budget_is_closed_and_precedes_effects(
     client, mail, operation, monkeypatch
 ):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
     from tests.test_auth_step_up import MemoryRedis
 

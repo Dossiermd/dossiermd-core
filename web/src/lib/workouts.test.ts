@@ -61,6 +61,9 @@ import {
   rpeToRir,
   sessionDistanceM,
   sessionDurationMinutes,
+  liveWorkoutSeconds,
+  realLengthPrompt,
+  sessionDurationInput,
   sessionDurationSeconds,
   sessionElapsedSeconds,
   sessionLoad,
@@ -1249,7 +1252,7 @@ describe("sessionSpanForSave", () => {
   it("live mode stamps the run from startedAtMs to now", () => {
     const t0 = Date.UTC(2026, 6, 20, 10, 0, 0);
     const t1 = Date.UTC(2026, 6, 20, 10, 45, 0);
-    expect(sessionSpanForSave(true, t0, undefined, t1)).toEqual({
+    expect(sessionSpanForSave(true, t0, undefined, null, t1)).toEqual({
       started_at: "2026-07-20T10:00:00.000Z",
       ended_at: "2026-07-20T10:45:00.000Z",
     });
@@ -1274,6 +1277,36 @@ describe("sessionSpanForSave", () => {
   it("a fresh retrospective log sends neither key", () => {
     expect(sessionSpanForSave(false, null, undefined)).toEqual({});
     expect(sessionSpanForSave(true, null, undefined)).toEqual({}); // live but never started
+  });
+});
+
+// TWIN vectors: Android WorkoutSaveRequirementTest.kt / iOS WorkoutSaveRequirementTests.swift.
+describe("workout length corrections", () => {
+  it("trusts a live clock up to three hours, then needs a typed length within it", () => {
+    for (const [elapsed, typed, seconds] of [
+      [2400, "", 2400], [10800, "", 10800], [10801, "", null], [82800, "40", 2400], [82800, "1:02:10", 3730],
+      [12630, "3:30", 12600], [82800, "1:15 ", 4500], [82800, "45:30", null],
+      [82800, "23:00:00", 82800], [82800, "23:00:01", null], [82800, "0", null], [82800, "abc", null],
+    ] as const) expect(liveWorkoutSeconds(elapsed, typed), `${elapsed} ${typed}`).toBe(seconds);
+    expect(realLengthPrompt(83100)).toBe("The clock ran for 23h 5m. How long was the workout?");
+  });
+
+  it("opens an edit on the length the card shows", () => {
+    const span = { started_at: "2026-07-19T18:00:00", ended_at: "2026-07-19T18:50:00Z" };
+    expect(sessionDurationInput(makeSession({ ...span, duration_min: 45 }))).toBe("50:00");
+    expect(sessionDurationInput(makeSession({ ...span, duration_min: 45, source: "strava" }))).toBe("45:00");
+    expect(sessionDurationInput(makeSession({ duration_min: 45 }))).toBe("45:00");
+    expect(sessionDurationInput(makeSession({ duration_min: 0 }))).toBe("0:00");
+    expect(sessionDurationInput(makeSession())).toBe("");
+  });
+
+  it("a typed length moves the recorded end, never Strava's", () => {
+    const span = { started_at: "2026-07-19T18:00:00", ended_at: "2026-07-20T17:00:00Z" };
+    expect(sessionSpanForSave(false, null, makeSession(span), 2700))
+      .toEqual({ started_at: span.started_at, ended_at: "2026-07-19T18:45:00.000Z" });
+    expect(sessionSpanForSave(false, null, makeSession({ ...span, source: "strava" }), 2700)).toEqual(span);
+    expect(sessionSpanForSave(false, null, makeSession({ ...span, ended_at: null }), 2700))
+      .toEqual({ ...span, ended_at: null });
   });
 });
 

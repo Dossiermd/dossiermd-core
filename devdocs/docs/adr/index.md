@@ -143,6 +143,7 @@ or address.
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
 
 ### Health data
 
@@ -275,3 +276,4 @@ or address.
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 | 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
+| 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |

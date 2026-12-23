@@ -1030,23 +1030,59 @@ export function parseMinSec(text: string): number | null {
   return Number.isFinite(seconds) && seconds <= limit ? seconds : null;
 }
 
+/** A live clock that has run longer than this may have been forgotten, so Finish asks for the real
+ *  length instead of saving the clock. TWIN: Android / iOS WorkoutSaveRequirement. */
+export const LIVE_CLOCK_CHECK_SECONDS = 3 * 3600;
+export const REAL_LENGTH_ERROR = "Enter a time no longer than the clock ran, such as 45 or 1:15.";
+export const realLengthPrompt = (elapsedSeconds: number): string =>
+  `The clock ran for ${formatDuration(elapsedSeconds)}. How long was the workout?`;
+
+/** A live workout's length: its clock, or past the check the typed length (above zero, at most the
+ *  clock); null while that is still to be entered. Two parts read as h:mm: after a clock of over
+ *  three hours "3:30" means hours, and a mm:ss reading would save minutes. */
+export function liveWorkoutSeconds(elapsedSeconds: number, typed: string): number | null {
+  if (elapsedSeconds <= LIVE_CLOCK_CHECK_SECONDS) return elapsedSeconds;
+  const seconds = parseMinSec(typed.split(":").length === 2 ? `${typed.trim()}:00` : typed);
+  return seconds != null && seconds > 0 && seconds <= elapsedSeconds ? seconds : null;
+}
+
+/** What an edit's Duration field opens on: the recorded length the workout's card shows, so a typed
+ *  correction replaces it. TWIN: Android / iOS sessionDurationInputW. */
+export function sessionDurationInput(ws: WorkoutSession | undefined): string {
+  if (!ws) return "";
+  const span = ws.source === "strava" && ws.duration_min != null ? 0 : sessionElapsedSeconds(ws);
+  if (span > 0) return formatMinSec(span);
+  if (ws.duration_min == null) return "";
+  return ws.duration_min === 0 ? "0:00" : formatMinSec(Math.round(ws.duration_min * 60));
+}
+
 /**
  * The `started_at`/`ended_at` keys for a workout-session save body. Live mode stamps the
  * session's actual run; EDITING an existing session must carry the recorded span through
  * (the backend PUT is a full replace, so an absent key wipes a live-recorded session's
  * duration — the weekly ring / ACWR / feed all lose it); a fresh retrospective log sends
- * neither. Canonical across clients (Android preserves the same way on edit).
+ * neither. A length the person typed (`typedSeconds`) moves the end, because the recorded span is
+ * what every surface shows; Strava's own duration already wins over its span, which is kept.
+ * Canonical across clients (Android / iOS correctedEndedAt).
  */
 export function sessionSpanForSave(
   liveMode: boolean,
   startedAtMs: number | null,
-  session: { started_at: string | null; ended_at: string | null } | undefined,
+  session: Pick<WorkoutSession, "started_at" | "ended_at" | "source"> | undefined,
+  typedSeconds: number | null = null,
   nowMs = Date.now(),
 ): { started_at?: string | null; ended_at?: string | null } {
   if (liveMode && startedAtMs) {
     return {
       started_at: new Date(startedAtMs).toISOString(),
-      ended_at: new Date(nowMs).toISOString(),
+      ended_at: new Date(typedSeconds != null ? startedAtMs + typedSeconds * 1000 : nowMs).toISOString(),
+    };
+  }
+  if (session?.started_at && typedSeconds != null && typedSeconds > 0 && session.source !== "strava"
+    && sessionElapsedSeconds(session) > 0) {
+    return {
+      started_at: session.started_at,
+      ended_at: new Date(utcMillis(session.started_at) + typedSeconds * 1000).toISOString(),
     };
   }
   if (session) return { started_at: session.started_at, ended_at: session.ended_at };

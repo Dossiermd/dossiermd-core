@@ -135,7 +135,7 @@ enum Reminders {
         let io = reads ?? ReminderPollReads(
             authorize: { await ensureAuthorization() },
             session: { preferredFamilyId in
-                try await repo.loadSession(callDeadline: OfflinePolicy.readDeadline, preferredFamilyId: preferredFamilyId)
+                try await repo.loadSession(callDeadline: OfflinePolicy.readDeadline, preferredFamilyId: preferredFamilyId, background: true)
             },
             widgets: { await WidgetRefresh.refresh(repo: repo, session: $0) },
             feed: { familyId in
@@ -612,7 +612,7 @@ enum Reminders {
                   )
             else { return true }
         }
-        guard let session = try? await repo.loadSession() else { return false }
+        guard let session = try? await repo.loadSession(background: true) else { return false }
         if Task.isCancelled { return false }
         switch kind {
         case .health:

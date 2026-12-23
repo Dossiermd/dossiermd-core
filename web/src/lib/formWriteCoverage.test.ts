@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { auditCreateSites, discoverCreateSites, loadCreateSources } from "@/test/formWriteCoverage";
+import { auditCreateSites, type CoverageManifest, discoverCreateSites, loadCreateSources, type Operation, type SourceFiles } from "@/test/formWriteCoverage";
 import { formWriteManifest as manifest } from "@/test/formWriteManifest";
 
-// ↔ tests/form_write_adoption.py.
-// Scanner regressions below and adopted-site suites remain enabled by default.
-it.skipIf(process.env.DM_FORM_WRITE_ADOPTION !== "1")("covers all current operations and saving hosts", () => {
+it("covers every create that keeps a receipt, on web, Android and iOS", () => {
   expect(auditCreateSites(loadCreateSources(".."), manifest)).toEqual([]);
-});
+}, 300_000);
+
+it("finds a new unlisted create and a new unlisted client method in the real sources", () => {
+  const sources = loadCreateSources("..");
+  sources["web/src/components/New.tsx"] = "export function New() { return api.createRecord('f', body); }";
+  sources["web/src/lib/api.ts"] += "\nexport const saveWidget = () => request('/widgets', { method: 'POST' });";
+  expect(auditCreateSites(sources, manifest)).toEqual([
+    "unclassified create: web:web/src/components/New.tsx:New:createRecord:1",
+    "unclassified operation: web/src/lib/api.ts:saveWidget POST /widgets",
+  ]);
+}, 300_000);
+
+// The scanner's own tests: small sources without an API file, whose client methods are given instead.
+type Fixture = { operations: (Operation & { mode: string; reason?: string })[]; sites: CoverageManifest["sites"] };
+const audit = (sources: SourceFiles, fixture: Fixture) => auditCreateSites(sources, fixture, fixture.operations);
 
 describe("create inventory scanner", () => {
   const file = "web/src/components/Example.tsx";
@@ -17,29 +29,29 @@ describe("create inventory scanner", () => {
   const operation = {platform: "web", adapter: "logFood", method: "POST", path: "/families/{family_id}/food-entries", mode: "queue"};
   function fixture(files: Record<string, string>) {
     const discovered = discoverCreateSites(files, [operation]);
-    return {operations: [operation], sites: discovered.sites.map(s => ({...s, mode: "queue", primitive: "useFormWrite", presenter: "FormWriteError", testCaseId: s.id, reason: ""}))};
+    return {operations: [operation], sites: discovered.sites.map(s => ({...s, mode: "form"}))};
   }
   it("reads JSX presenters despite apostrophes in patient copy", () => {
     const code = source.replace("return <FormWriteError write={write}/>;", "return <><p>Your family's details stay here.</p><FormWriteError write={write}/><p>Don't reload.</p></>;");
     const files = {[file]: code};
-    expect(auditCreateSites(files, fixture(files))).toEqual([]);
-    expect(auditCreateSites({[file]: code.replace("<FormWriteError write={write}/>", "")}, fixture(files)).join("\n")).toContain("canonical presenter missing");
+    expect(audit(files, fixture(files))).toEqual([]);
+    expect(audit({[file]: code.replace("<FormWriteError write={write}/>", "")}, fixture(files)).join("\n")).toContain("canonical presenter missing");
   });
   it("finds a second call beside an adopted form", () => {
     const files = {[file]: source};
     const classified = fixture(files);
     files[file] += `\nexport function bypass(api: any) { return api.logFood('f', {}); }`;
-    expect(auditCreateSites(files, classified).join("\n")).toContain("unclassified create");
+    expect(audit(files, classified).join("\n")).toContain("unclassified create");
   });
   it("does not let an import supply the canonical submission", () => {
     const files = {[file]: source};
     const classified = fixture(files);
     files[file] = `import {useFormWrite} from './hook';\n` + source.replace("useFormWrite(", "bypassWrite(");
-    expect(auditCreateSites(files, classified).join("\n")).toContain("canonical submit missing");
+    expect(audit(files, classified).join("\n")).toContain("canonical submit missing");
   });
   it("discovers arbitrary POST transport names", () => {
     const files = {"web/src/lib/api.ts": `export const saveWidget = () => fetch('/widgets', {method: 'POST'});`};
-    expect(auditCreateSites(files, {operations: [], sites: []}).join("\n")).toContain("unclassified operation");
+    expect(audit(files, {operations: [], sites: []}).join("\n")).toContain("unclassified operation");
   });
   it("ignores comments and quoted sample calls", () => {
     const files = {[file]: source + `\n// api.logFood('f', {})\nconst sample = "api.logFood('f', {})";`};
@@ -57,22 +69,22 @@ describe("create inventory scanner", () => {
     expect(auditCreateSites({}, {operations: [], sites: [{mode: "invented"}]}).join("\n")).toContain("invalid manifest");
     const files = {[file]: source};
     const classified = fixture(files);
-    expect(auditCreateSites({}, classified).join("\n")).toContain("stale site");
+    expect(audit({}, classified).join("\n")).toContain("stale site");
     classified.sites.push(classified.sites[0]);
-    expect(auditCreateSites(files, classified).join("\n")).toContain("duplicate site");
+    expect(audit(files, classified).join("\n")).toContain("duplicate site");
   });
 
   it("checks the key on the actual create call", () => {
     const files = {[file]: source};
     const classified = fixture(files);
     files[file] = source.replace(", {idempotencyKey: snapshot.key}", "") + "\nconst idempotencyKey = 'unrelated';";
-    expect(auditCreateSites(files, classified).join("\n")).toContain("create key missing");
+    expect(audit(files, classified).join("\n")).toContain("create key missing");
   });
   it.each(["undefined", "body"])("rejects an ineffective %s key", change => {
     const files = {[file]: source};
     const classified = fixture(files);
     files[file] = change === "undefined" ? source.replace("idempotencyKey: snapshot.key", "idempotencyKey: undefined") : source.replace("snapshot.body, {idempotencyKey: snapshot.key}", "{key: snapshot.key}");
-    expect(auditCreateSites(files, classified).join("\n")).toContain("create key missing");
+    expect(audit(files, classified).join("\n")).toContain("create key missing");
   });
   it("requires the create call to be owned by the canonical sender", () => {
     const files = {[file]: source};
@@ -82,7 +94,7 @@ describe("create inventory scanner", () => {
       api.logFood('f', snapshot.body, {idempotencyKey: snapshot.key});
       return <FormWriteError write={write}/>;
     }`;
-    expect(auditCreateSites(files, classified).join("\n")).toContain("canonical sender edge missing");
+    expect(audit(files, classified).join("\n")).toContain("canonical sender edge missing");
   });
   it("discovers a new imported and aliased web helper caller", () => {
     const helper = "web/src/lib/persist.tsx";
@@ -90,21 +102,19 @@ describe("create inventory scanner", () => {
     const classified = fixture(files);
     files[file] = `import {persist as save} from '../lib/persist';
       export function NewEditor() { return <button onClick={() => save()}>Save</button>; }`;
-    expect(auditCreateSites(files, classified).join("\n")).toContain(`unclassified create: web:${file}`);
+    expect(audit(files, classified).join("\n")).toContain(`unclassified create: web:${file}`);
   });
-  it("discovers an aliased adapter and a forwarded saving host", () => {
+  it("discovers an aliased adapter and a create in the closure a dialog is given", () => {
     const files = {[file]: `export function Editor() { const send = api.logFood; return send('f', body); }
-      export function Host() { return <NewDialog onSave={save}/>; }`};
-    const found = discoverCreateSites(files, [operation]);
-    expect(found.sites.some(s => s.adapter === "logFood")).toBe(true);
-    expect(found.sites.some(s => s.adapter === "NewDialog")).toBe(true);
+      export function Host() { return <NewDialog onSave={body => api.logFood('f', body)}/>; }`};
+    expect(discoverCreateSites(files, [operation]).sites.map(s => s.scope)).toEqual(["Editor", "Host"]);
   });
   it.each(["logFood: send", "logFood"])("discovers destructured adapter bindings (%s)", binding => {
     const files = {[file]: source};
     const classified = fixture(files);
     const name = binding.includes(":") ? "send" : "logFood";
     files[file] += `\nexport function Bypass() { const {${binding}} = api; return ${name}('f', body); }`;
-    expect(auditCreateSites(files, classified)).toContain(`unclassified create: web:${file}:Bypass:logFood:1`);
+    expect(audit(files, classified)).toContain(`unclassified create: web:${file}:Bypass:logFood:1`);
   });
   it.each(["web", "android", "ios"])("propagates every target through %s multi-resource helpers", platform => {
     const ext = platform === "web" ? "tsx" : platform === "android" ? "kt" : "swift";
@@ -114,13 +124,13 @@ describe("create inventory scanner", () => {
     const ops = [{...operation, platform}, {...operation, platform, adapter: "createEvent", path: "/families/{family_id}/events"}];
     const files: Record<string, string> = {[helper]: `${keyword} forward() { api.logFood("f", body, key); persist() }
       ${keyword} persist() { api.logFood("f", body, key); api.createEvent("f", body, key) }`};
-    const classified = {operations: ops, sites: discoverCreateSites(files, ops).sites.map(s => ({...s, mode: "queue", primitive: "missing", presenter: "missing", testCaseId: s.id}))};
-    const before = auditCreateSites(files, classified);
+    const classified = {operations: ops, sites: discoverCreateSites(files, ops).sites.map(s => ({...s, mode: "form"}))};
+    const before = audit(files, classified);
     files[caller] = `${platform === "web" ? "import {forward as save} from '../lib/persist';" : ""}
       ${keyword} NewEditor() { ${platform === "web" ? "save" : "repo.forward"}() }`;
     const found = discoverCreateSites(files, ops).sites.filter(s => s.file === caller);
     expect(found.map(s => s.operation).sort()).toEqual(["POST /families/{}/events", "POST /families/{}/food-entries"]);
-    expect(auditCreateSites(files, classified).filter(error => !before.includes(error))).toEqual(
+    expect(audit(files, classified).filter(error => !before.includes(error))).toEqual(
       found.map(s => `unclassified create: ${s.id}`).sort(),
     );
   });
@@ -136,7 +146,7 @@ describe("create inventory scanner", () => {
   it.each(["android", "ios"])("discovers a new %s operation without a create name", platform => {
     const path = platform === "android" ? "android/app/src/main/java/com/dossiermd/data/ApiService.kt" : "ios/DossierMD/Data/ApiService.swift";
     const code = platform === "android" ? '@POST("widgets") suspend fun saveWidget(@Body body: Body): Widget' : 'func saveWidget() async throws { try await request("POST", "widgets", body: body) }';
-    expect(auditCreateSites({[path]: code}, {operations: [], sites: []}).join("\n")).toContain("unclassified operation");
+    expect(audit({[path]: code}, {operations: [], sites: []}).join("\n")).toContain("unclassified operation");
   });
 
   it.each(["android", "ios"])("rejects %s key and presenter removal in the submitting declaration", platform => {
@@ -146,11 +156,11 @@ describe("create inventory scanner", () => {
       : 'func Editor() { runFormWrite(snapshot) { api.logFood("f", body, idempotencyKey: key) }; FormActionMessage(write) }';
     const files = {[path]: code};
     const op = {...operation, platform};
-    const classified = {operations: [op], sites: discoverCreateSites(files, [op]).sites.map(s => ({...s, mode: "queue", primitive: platform === "android" ? "runKeyed" : "runFormWrite", presenter: "FormActionMessage", testCaseId: s.id}))};
-    expect(auditCreateSites(files, classified)).toEqual([]);
-    expect(auditCreateSites({[path]: code.replace(/, idempotencyKey(?:: key)?/, "")}, classified).join("\n")).toContain("create key missing");
-    expect(auditCreateSites({[path]: code.replace(/, idempotencyKey(?:: key)?/, platform === "android" ? ", idempotencyKey = null" : ", idempotencyKey: nil")}, classified).join("\n")).toContain("create key missing");
-    expect(auditCreateSites({[path]: code.replace("FormActionMessage", "Toast")}, classified).join("\n")).toContain("canonical presenter missing");
+    const classified = {operations: [op], sites: discoverCreateSites(files, [op]).sites.map(s => ({...s, mode: "form"}))};
+    expect(audit(files, classified)).toEqual([]);
+    expect(audit({[path]: code.replace(/, idempotencyKey(?:: key)?/, "")}, classified).join("\n")).toContain("create key missing");
+    expect(audit({[path]: code.replace(/, idempotencyKey(?:: key)?/, platform === "android" ? ", idempotencyKey = null" : ", idempotencyKey: nil")}, classified).join("\n")).toContain("create key missing");
+    expect(audit({[path]: code.replace("FormActionMessage", "Toast")}, classified).join("\n")).toContain("canonical presenter missing");
   });
 
   it.each(["android", "ios"])("rejects a detached %s sender despite a key, primitive and presenter", platform => {
@@ -162,18 +172,18 @@ describe("create inventory scanner", () => {
     const editor = (body: string) => `${platform === "android" ? "fun" : "func"} Editor() { ${body}; FormActionMessage(write) }`;
     const files = {[path]: editor(wrap(send))};
     const op = {...operation, platform};
-    const classified = {operations: [op], sites: discoverCreateSites(files, [op]).sites.map(s => ({...s, mode: "queue", primitive: platform === "android" ? "runKeyed" : "runFormWrite", presenter: "FormActionMessage", testCaseId: s.id}))};
-    expect(auditCreateSites(files, classified)).toEqual([]);
-    expect(auditCreateSites({[path]: editor(`${wrap("")}; ${send}`)}, classified)).toEqual([
+    const classified = {operations: [op], sites: discoverCreateSites(files, [op]).sites.map(s => ({...s, mode: "form"}))};
+    expect(audit(files, classified)).toEqual([]);
+    expect(audit({[path]: editor(`${wrap("")}; ${send}`)}, classified)).toEqual([
       `canonical sender edge missing: ${platform}:${path}:Editor:logFood:1`,
     ]);
     if (platform === "android") {
-      expect(auditCreateSites({[path]: editor(`write.runKeyed(snapshot, write = {}) { ${send} }`)}, classified)).toEqual([
+      expect(audit({[path]: editor(`write.runKeyed(snapshot, write = {}) { ${send} }`)}, classified)).toEqual([
         `canonical sender edge missing: ${platform}:${path}:Editor:logFood:1`,
       ]);
-      expect(auditCreateSites({[path]: editor(`write.runKeyed(snapshot, { ${send} }, {})`)}, classified)).toEqual([]);
+      expect(audit({[path]: editor(`write.runKeyed(snapshot, { ${send} }, {})`)}, classified)).toEqual([]);
     } else {
-      expect(auditCreateSites({[path]: editor(`runFormWrite(snapshot: snapshot, deadline: 20, { ${send} })`)}, classified)).toEqual([]);
+      expect(audit({[path]: editor(`runFormWrite(snapshot: snapshot, deadline: 20, { ${send} })`)}, classified)).toEqual([]);
     }
   });
 
@@ -187,7 +197,7 @@ describe("create inventory scanner", () => {
     const found = discoverCreateSites(files, [{...operation, platform}]);
     expect(found.sites.some(s => s.file.endsWith(`Editor.${ext}`) && s.adapter === "persist")).toBe(true);
     expect(found.sites.find(s => s.adapter === "logFood")?.scope).toBe("persist");
-    expect(auditCreateSites(files, {operations: [{...operation, platform}], sites: []}).join("\n")).toContain(`Editor.${ext}`);
+    expect(audit(files, {operations: [{...operation, platform}], sites: []}).join("\n")).toContain(`Editor.${ext}`);
   });
 
   // A sync/import entry point or widget drain is a headless forwarding
@@ -206,29 +216,43 @@ describe("create inventory scanner", () => {
       ...s, mode: "headless", reason: "Headless fixture",
       ...(s.file === caller ? {editor: `decl:${platform}:${repository}:importDays`} : {}),
     }))});
-    expect(auditCreateSites(files(true), classify(files(true)))).toEqual([]);
-    const unkeyed = auditCreateSites(files(false), classify(files(false)));
+    expect(audit(files(true), classify(files(true)))).toEqual([]);
+    const unkeyed = audit(files(false), classify(files(false)));
     expect(unkeyed).toContain(`create key missing: ${platform}:${caller}:startImport:importDays:1`);
     expect(unkeyed).toContain(`create key missing: ${platform}:${repository}:importDays:logFood:1`);
     // An adopted (queue) row never borrows the headless rule: it still needs its own runner.
     const queued = classify(files(true));
-    queued.sites = queued.sites.map(s => s.file === caller ? {...s, mode: "queue", primitive: "runKeyed", presenter: "FormActionMessage", testCaseId: s.id} : s);
-    expect(auditCreateSites(files(true), queued).join("\n")).toContain(`canonical presenter missing: ${platform}:${caller}:startImport:importDays:1`);
+    queued.sites = queued.sites.map(s => s.file === caller ? {...s, mode: "form"} : s);
+    expect(audit(files(true), queued).join("\n")).toContain(`canonical presenter missing: ${platform}:${caller}:startImport:importDays:1`);
   });
 
-  it("rejects invalid operation modes, duplicate operations and deleted exclusions", () => {
-    const op = {...operation, file: "web/src/lib/api.ts"};
-    const files = {[op.file]: `export const logFood = () => fetch('/families/{family_id}/food-entries', {method: 'POST'});`};
-    expect(auditCreateSites(files, {operations: [{...op, mode: "invented"}], sites: []}).join("\n")).toContain("invalid manifest");
-    expect(auditCreateSites(files, {operations: [op, op], sites: []}).join("\n")).toContain("duplicate operation");
-    expect(auditCreateSites({}, {operations: [{...op, mode: "protocol", reason: "Explicit protocol"}], sites: []}).join("\n")).toContain("stale operation");
+  it("rejects invalid operation modes, duplicate operations and stale client-only calls", () => {
+    const op = {...operation, path: "/food"};
+    expect(audit({}, {operations: [{...op, mode: "invented"}], sites: []}).join("\n")).toContain("invalid manifest");
+    expect(audit({}, {operations: [op, op], sites: []}).join("\n")).toContain("duplicate operation");
+    expect(audit({}, {operations: [{...op, mode: "protocol"}], sites: []}).join("\n")).toContain("operation reason missing");
+    expect(auditCreateSites({}, {operations: [], clientOnly: {gone: "No longer called"}, sites: []})).toEqual(["stale client-only call: gone"]);
+  });
+  it("lets a client-only name cover only the API file, or the one file it names", () => {
+    const post = "web/src/bootstrap/post.ts", other = "web/src/pages/Other.tsx";
+    const code = "export function openPost(f: string) { return fetch(`/families/${f}/records`, {method: 'POST'}); }";
+    const manifest = (name: string) => ({operations: [], sites: [], clientOnly: {[name]: "Opens a link"}});
+    expect(auditCreateSites({[post]: code}, manifest(`${post}:openPost`))).toEqual([]);
+    expect(auditCreateSites({[post]: code, [other]: code}, manifest(`${post}:openPost`)).join("\n")).toContain(`raw HTTP outside transport: ${other}:openPost`);
+    expect(auditCreateSites({[post]: code}, manifest("openPost")).join("\n")).toContain(`raw HTTP outside transport: ${post}:openPost`);
+  });
+  it("rejects a listed site whose route keeps no receipt", () => {
+    const files = {[file]: source};
+    const classified = fixture(files);
+    classified.operations = classified.operations.map(o => ({...o, mode: "protocol", reason: "Explicit protocol"}));
+    expect(audit(files, classified).join("\n")).toContain("site of an operation without a receipt");
   });
 
-  it("requires a forwarded host edge to resolve to a real saving site", () => {
-    const files = {[file]: 'export function Host() { return <Sheet onSave={save}/>; }'};
-    const site = discoverCreateSites(files).sites[0];
-    const classified = {operations: [], sites: [{...site, mode: "local-only", reason: "Forwards", editor: "missing-editor"}]};
-    expect(auditCreateSites(files, classified).join("\n")).toContain("saving editor missing");
+  it("requires a named editor to exist", () => {
+    const files = {[file]: source};
+    const classified = fixture(files);
+    classified.sites = classified.sites.map(s => ({...s, editor: "missing-editor"}));
+    expect(audit(files, classified).join("\n")).toContain("saving editor missing");
   });
 });
 
@@ -240,10 +264,10 @@ it("recognizes an owned typed web submit without accepting an unused hook import
   }` };
   const operation = { platform: "web", adapter: "createEvent", method: "POST", path: "/families/{id}/events", mode: "form" };
   const discovered = discoverCreateSites(sources, [operation]);
-  const typed = { operations: [operation], sites: discovered.sites.map(s => ({...s, mode: "form", primitive: "useFormWrite", presenter: "FormWriteError", testCaseId: s.id})) };
-  expect(auditCreateSites(sources, typed)).toEqual([]);
+  const typed = { operations: [operation], sites: discovered.sites.map(s => ({...s, mode: "form"})) };
+  expect(audit(sources, typed)).toEqual([]);
   const bypass = { [file]: sources[file].replace("useFormWrite<", "bypass<") };
-  expect(auditCreateSites(bypass, typed).join("\n")).toContain("canonical submit missing");
+  expect(audit(bypass, typed).join("\n")).toContain("canonical submit missing");
 });
 
 describe("resolved canonical native editors", () => {
@@ -258,18 +282,16 @@ describe("resolved canonical native editors", () => {
   }`;
   function manifestFor(code: string) {
     const sites = discoverCreateSites({[file]: code}, [op]).sites;
-    return { operations: [op], sites: sites.map(s => s.adapter === "createMember"
-      ? {...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", editor: `decl:ios:${file}:PersonEditor`, testCaseId: s.id}
-      : {...s, mode: "local-only", reason: "Forwards to the tested canonical editor", testCaseId: s.id}) };
+    return { operations: [op], sites: sites.map(s => ({...s, mode: "form", editor: `decl:ios:${file}:PersonEditor`})) };
   }
   it("proves the callback's real editor and rejects a disconnected lookalike", () => {
     const manifest = manifestFor(source);
-    expect(auditCreateSites({[file]: source}, manifest)).toEqual([]);
-    expect(auditCreateSites({[file]: source.replace("PersonEditor(onSave:", "OtherEditor(onSave:")}, manifest).join("\n")).toContain("saving editor edge missing");
-    expect(auditCreateSites({[file]: source.replace("runFormWrite(snapshot:", "bypass(snapshot:")}, manifest).join("\n")).toContain("canonical submit missing");
-    expect(auditCreateSites({[file]: source.replace("onSave(s.body, s.key)", "onSave(s.body, freshKey())")}, manifest).join("\n")).toContain("canonical sender edge missing");
-    expect(auditCreateSites({[file]: source.replace("FormActionMessage", "Toast")}, manifest).join("\n")).toContain("canonical presenter missing");
-    expect(auditCreateSites({[file]: source.replace("idempotencyKey: memberKey", "idempotencyKey: nil")}, manifest).join("\n")).toContain("create key missing");
+    expect(audit({[file]: source}, manifest)).toEqual([]);
+    expect(audit({[file]: source.replace("PersonEditor(onSave:", "OtherEditor(onSave:")}, manifest).join("\n")).toContain("saving editor edge missing");
+    expect(audit({[file]: source.replace("runFormWrite(snapshot:", "bypass(snapshot:")}, manifest).join("\n")).toContain("canonical submit missing");
+    expect(audit({[file]: source.replace("onSave(s.body, s.key)", "onSave(s.body, freshKey())")}, manifest).join("\n")).toContain("canonical sender edge missing");
+    expect(audit({[file]: source.replace("FormActionMessage", "Toast")}, manifest).join("\n")).toContain("canonical presenter missing");
+    expect(audit({[file]: source.replace("idempotencyKey: memberKey", "idempotencyKey: nil")}, manifest).join("\n")).toContain("create key missing");
   });
   it("resolves a helper's presenter only in its explicit enclosing view", () => {
     const code = `struct Host {
@@ -278,10 +300,10 @@ describe("resolved canonical native editors", () => {
     }
     struct Unrelated { var body: View { FormActionMessage(error: other.error) } }`;
     const sites = discoverCreateSites({[file]: code}, [op]).sites;
-    const manifest = { operations: [op], sites: sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", presentation: `decl:ios:${file}:Host`, testCaseId: s.id})) };
-    expect(auditCreateSites({[file]: code}, manifest)).toEqual([]);
-    expect(auditCreateSites({[file]: code.replace("FormActionMessage(error: submit.error)", "Toast(error: submit.error)")}, manifest).join("\n")).toContain("canonical presenter missing");
-    expect(auditCreateSites({[file]: code}, {...manifest, sites: manifest.sites.map(s => ({...s, presentation: `decl:ios:${file}:Unrelated`}))}).join("\n")).toContain("presenter edge missing");
+    const manifest = { operations: [op], sites: sites.map(s => ({...s, mode: "form", presentation: `decl:ios:${file}:Host`})) };
+    expect(audit({[file]: code}, manifest)).toEqual([]);
+    expect(audit({[file]: code.replace("FormActionMessage(error: submit.error)", "Toast(error: submit.error)")}, manifest).join("\n")).toContain("canonical presenter missing");
+    expect(audit({[file]: code}, {...manifest, sites: manifest.sites.map(s => ({...s, presentation: `decl:ios:${file}:Unrelated`}))}).join("\n")).toContain("presenter edge missing");
   });
 });
 
@@ -294,12 +316,10 @@ it.each(["android", "ios"])("resolves a %s snapshot callback without trusting an
        struct Editor { func send() { runFormWrite(snapshot: frozen) { s in onCreate(s) } }; var body: View { FormActionMessage(error: submit.error) } }`;
   const operation = {platform, adapter: "createEvent", method: "POST", path: "/events", mode: "form"};
   const sites = discoverCreateSites({[file]: source}, [operation]).sites;
-  const manifest = {operations: [operation], sites: sites.map(s => s.adapter === "createEvent"
-    ? {...s, mode: "form", primitive: platform === "android" ? "runKeyed" : "runFormWrite", presenter: "FormActionMessage", editor: `decl:${platform}:${file}:Editor`, testCaseId: s.id}
-    : {...s, mode: "local-only", reason: "Forwarded editor", testCaseId: s.id})};
-  expect(auditCreateSites({[file]: source}, manifest)).toEqual([]);
+  const manifest = {operations: [operation], sites: sites.map(s => ({...s, mode: "form", editor: `decl:${platform}:${file}:Editor`}))};
+  expect(audit({[file]: source}, manifest)).toEqual([]);
   const detached = source.replace("write = onCreate", "write = bypass").replace("onCreate(s)", "bypass(s)");
-  expect(auditCreateSites({[file]: detached}, manifest).join("\n")).toContain("canonical sender edge missing");
+  expect(audit({[file]: detached}, manifest).join("\n")).toContain("canonical sender edge missing");
 });
 
 it("follows imported keyed helpers only through their actual owned sender", () => {
@@ -314,13 +334,13 @@ it("follows imported keyed helpers only through their actual owned sender", () =
     }`,
   };
   const discovered = discoverCreateSites(sources, [op]).sites;
-  const manifest = {operations: [op], sites: discovered.map(s => ({...s, mode: "form", primitive: "useFormWrite", presenter: "FormWriteError", testCaseId: "web/resolve", editor: `decl:web:${host}:Host`}))};
-  expect(auditCreateSites(sources, manifest)).toEqual([]);
+  const manifest = {operations: [op], sites: discovered.map(s => ({...s, mode: "form", editor: `decl:web:${host}:Host`}))};
+  expect(audit(sources, manifest)).toEqual([]);
   for (const [path, before, after] of [
     [host, 'useFormWrite(', 'bypass('], [host, 's.key', 'freshKey()'],
     [helper, 'idempotencyKey: createKey', 'idempotencyKey: undefined'],
     [host, "'./action'", "'./unrelated'"], [host, 'FormWriteError', 'Toast'],
-  ]) expect(auditCreateSites({...sources, [path]: sources[path].replace(before, after)}, manifest).length).toBeGreaterThan(0);
+  ]) expect(audit({...sources, [path]: sources[path].replace(before, after)}, manifest).length).toBeGreaterThan(0);
 });
 
 it("follows transitive native helpers to the same tested presenter and owned send", () => {
@@ -332,12 +352,12 @@ it("follows transitive native helpers to the same tested presenter and owned sen
     func dispatch() { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } }
   }`;
   const sites = discoverCreateSites({[file]: source}, [op]).sites;
-  const manifest = {operations: [op], sites: sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "ios/event",
+  const manifest = {operations: [op], sites: sites.map(s => ({...s, mode: "form",
     ...(s.adapter === "createEvent" ? {} : {editor: `decl:ios:${file}:${s.adapter}`}), presentation: `decl:ios:${file}:Host`}))};
-  expect(auditCreateSites({[file]: source}, manifest)).toEqual([]);
-  expect(auditCreateSites({[file]: source}, {...manifest, sites: manifest.sites.map(s => ({...s, primitive: "unrelated"}))})).toContain(`canonical submit missing: ios:${file}:Host:capture:1`);
+  expect(audit({[file]: source}, manifest)).toEqual([]);
+  expect(audit({[file]: source.replace("runFormWrite(", "bypass(")}, manifest)).toContain(`canonical submit missing: ios:${file}:Host:capture:1`);
   for (const [before, after] of [['runFormWrite(', 'bypass('], ['s.key', 'nil'], ['FormActionMessage', 'Toast']]) {
-    expect(auditCreateSites({[file]: source.replace(before, after)}, manifest).length).toBeGreaterThan(0);
+    expect(audit({[file]: source.replace(before, after)}, manifest).length).toBeGreaterThan(0);
   }
 });
 
@@ -348,11 +368,11 @@ it("links a child sender to its real parent presenter without accepting a discon
     function Parent() { return <><Child report={report}/><FormWriteError write={writes}/></>; }
     function Other() { return <FormWriteError write={other}/>; }`;
   const sites = discoverCreateSites({[file]: source}, [op]).sites;
-  const manifest = {operations: [op], sites: sites.map(s => s.operation.startsWith("HOST ") ? {...s, mode: "local-only", reason: "Forwards to child", testCaseId: "web/event"} : {...s, mode: "form", primitive: "useFormWrite", presenter: "FormWriteError", testCaseId: "web/event", presentation: `decl:web:${file}:Parent`})};
-  expect(auditCreateSites({[file]: source}, manifest)).toEqual([]);
-  expect(auditCreateSites({[file]: source.replace('<Child report={report}/>', '<Other/>')}, manifest).join('\n')).toContain('presenter edge missing');
-  expect(auditCreateSites({[file]: source.replace('report(write)', 'discard(write)')}, manifest).join('\n')).toContain('presenter edge missing');
-  expect(auditCreateSites({[file]: source.replace('report(write)', 'report(other)')}, manifest).join('\n')).toContain('presenter edge missing');
+  const manifest = {operations: [op], sites: sites.map(s => ({...s, mode: "form", presentation: `decl:web:${file}:Parent`}))};
+  expect(audit({[file]: source}, manifest)).toEqual([]);
+  expect(audit({[file]: source.replace('<Child report={report}/>', '<Other/>')}, manifest).join('\n')).toContain('presenter edge missing');
+  expect(audit({[file]: source.replace('report(write)', 'discard(write)')}, manifest).join('\n')).toContain('presenter edge missing');
+  expect(audit({[file]: source.replace('report(write)', 'report(other)')}, manifest).join('\n')).toContain('presenter edge missing');
 });
 
 it.each(["android", "ios"])("proves the actual %s trailing editor callback", platform => {
@@ -364,11 +384,9 @@ it.each(["android", "ios"])("proves the actual %s trailing editor callback", pla
     : `struct Host { var body: View { Editor(onDismiss: {}) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } }
        struct Editor { let onDismiss: () -> Void; let onConfirm: (WriteSnapshot) async throws -> Void
          func send() { runFormWrite(snapshot: frozen) { s in onConfirm(s) } }; var body: View { FormActionMessage(error: submit.error) } }`;
-  const manifest = {operations: [op], sites: discoverCreateSites({[file]: source}, [op]).sites.map(s => s.operation.startsWith("HOST ")
-    ? {...s, mode: "local-only", reason: "Forwarded editor", testCaseId: "event"}
-    : {...s, mode: "form", primitive: platform === "android" ? "runKeyed" : "runFormWrite", presenter: "FormActionMessage", editor: `decl:${platform}:${file}:Editor`, testCaseId: "event"})};
-  expect(auditCreateSites({[file]: source}, manifest)).toEqual([]);
-  expect(auditCreateSites({[file]: source.replace('write = onConfirm', 'write = bypass').replace('onConfirm(s)', 'bypass(s)')}, manifest).join('\n')).toContain('canonical sender edge missing');
+  const manifest = {operations: [op], sites: discoverCreateSites({[file]: source}, [op]).sites.map(s => ({...s, mode: "form", editor: `decl:${platform}:${file}:Editor`}))};
+  expect(audit({[file]: source}, manifest)).toEqual([]);
+  expect(audit({[file]: source.replace('write = onConfirm', 'write = bypass').replace('onConfirm(s)', 'bypass(s)')}, manifest).join('\n')).toContain('canonical sender edge missing');
 });
 
 it("accepts the shared iOS DialogSheet only while it shows the failure it is given", () => {
@@ -377,20 +395,20 @@ it("accepts the shared iOS DialogSheet only while it shows the failure it is giv
   const source = `struct Editor { var body: View { DialogSheet(title: "Event", error: submit.error) { Text("x") } }
     func save() { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } }`;
   const sources = {[host]: source, [chrome]: `struct DialogSheet { let error: String?; var body: View { FormActionMessage(error: error) } }`};
-  const manifest = {operations: [op], sites: discoverCreateSites(sources, [op]).sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "event", editor: `decl:ios:${host}:Editor`}))};
+  const manifest = {operations: [op], sites: discoverCreateSites(sources, [op]).sites.map(s => ({...s, mode: "form", editor: `decl:ios:${host}:Editor`}))};
   const missing = "canonical presenter missing";
-  expect(auditCreateSites(sources, manifest)).toEqual([]);
-  expect(auditCreateSites({...sources, [host]: source.replace("error: submit.error", "edit: submit")}, manifest)).toEqual([]);
+  expect(audit(sources, manifest)).toEqual([]);
+  expect(audit({...sources, [host]: source.replace("error: submit.error", "edit: submit")}, manifest)).toEqual([]);
   // A dialog that sends inline names no editor and is judged on its own scope.
   const inline = {...sources, [host]: `struct Editor { var body: View { DialogSheet(title: "Event", error: submit.error) {
     Button("Save") { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } } } }`};
-  const inlineManifest = {operations: [op], sites: discoverCreateSites(inline, [op]).sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "event"}))};
-  expect(auditCreateSites(inline, inlineManifest)).toEqual([]);
-  expect(auditCreateSites({...inline, [host]: inline[host].replace("error: submit.error", "busy: false")}, inlineManifest).join("\n")).toContain(missing);
+  const inlineManifest = {operations: [op], sites: discoverCreateSites(inline, [op]).sites.map(s => ({...s, mode: "form"}))};
+  expect(audit(inline, inlineManifest)).toEqual([]);
+  expect(audit({...inline, [host]: inline[host].replace("error: submit.error", "busy: false")}, inlineManifest).join("\n")).toContain(missing);
   // The chrome stops drawing failures, or an editor stops handing it one.
-  expect(auditCreateSites({...sources, [chrome]: sources[chrome].replace("FormActionMessage", "Toast")}, manifest).join("\n")).toContain(missing);
+  expect(audit({...sources, [chrome]: sources[chrome].replace("FormActionMessage", "Toast")}, manifest).join("\n")).toContain(missing);
   for (const dropped of ["busy: false", "error: nil"]) {
-    expect(auditCreateSites({...sources, [host]: source.replace("error: submit.error", dropped)}, manifest).join("\n")).toContain(missing);
+    expect(audit({...sources, [host]: source.replace("error: submit.error", dropped)}, manifest).join("\n")).toContain(missing);
   }
 });
 
@@ -400,9 +418,9 @@ it("resolves a helper's presenter through the enclosing launcher's state argumen
   const source = `struct Host { var body: View { Editor(write: submit, onRetry: { dispatch() }) }
     func dispatch() { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } }`;
   const sources = {[host]: source, [editor]: `struct Editor { var body: View { FormActionMessage(error: write.error) } }`};
-  const manifest = {operations: [op], sites: discoverCreateSites(sources, [op]).sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "event",
+  const manifest = {operations: [op], sites: discoverCreateSites(sources, [op]).sites.map(s => ({...s, mode: "form",
     ...(s.adapter === "createEvent" ? {} : {editor: `decl:ios:${host}:dispatch`}), presentation: `decl:ios:${editor}:Editor`}))};
-  expect(auditCreateSites(sources, manifest)).toEqual([]);
-  expect(auditCreateSites({...sources, [host]: source.replace('Editor(write:', 'Other(write:')}, manifest).join('\n')).toContain('presenter edge missing');
-  expect(auditCreateSites({...sources, [editor]: sources[editor].replace('FormActionMessage', 'Toast')}, manifest).join('\n')).toContain('canonical presenter missing');
+  expect(audit(sources, manifest)).toEqual([]);
+  expect(audit({...sources, [host]: source.replace('Editor(write:', 'Other(write:')}, manifest).join('\n')).toContain('presenter edge missing');
+  expect(audit({...sources, [editor]: sources[editor].replace('FormActionMessage', 'Toast')}, manifest).join('\n')).toContain('canonical presenter missing');
 });

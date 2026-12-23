@@ -12,7 +12,7 @@ import { LOCAL_PHI_CLEARED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/a
 import { countLiveWorkout, liveWorkoutRunning } from "@/lib/liveWorkout";
 import type { WorkoutExercise, WorkoutSet } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { formatTime } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 
 // --- draft persistence ------------------------------------------------------------------
 
@@ -172,7 +172,7 @@ export function ResumeWorkoutBanner({
 }) {
   const formatContext = useFormatPreferences();
   const startedLabel = draft.startedAtMs != null
-    ? formatTime(draft.startedAtMs, formatContext)
+    ? formatDateTime(draft.startedAtMs, formatContext)
     : null;
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">

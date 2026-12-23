@@ -39,7 +39,7 @@ from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.blobstore import BACKEND_DB, BlobStore, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, BlobStore, blob_store_for, get_blob_store, new_ref
 from app.services.catalogue_budget import (
     LIKE_ESCAPE,
     catalogue_is_short,
@@ -232,7 +232,7 @@ async def load_route_ciphertext(session: AsyncSession, ws: WorkoutSession) -> by
     Returns the raw ciphertext (no decrypt — for cold egress paths), or ``None`` when there is no
     route. Mirrors :func:`app.services.documents.load_document_blob`."""
     if ws.route_storage_backend != BACKEND_DB or ws.route_storage_ref:
-        return await get_blob_store().get(ws.route_storage_ref)
+        return await blob_store_for(ws.route_storage_backend).get(ws.route_storage_ref)
     return (
         await session.execute(
             select(WorkoutSession.route_ciphertext).where(WorkoutSession.id == ws.id)
@@ -940,7 +940,7 @@ async def get_workout_route(
     async lazy-load and fail). A legacy "db" route reads unchanged. Audited; returns
     {"points": [...]}."""
     if ws.route_storage_backend != BACKEND_DB or ws.route_storage_ref:
-        ct: bytes | None = await get_blob_store().get(ws.route_storage_ref)
+        ct: bytes | None = await blob_store_for(ws.route_storage_backend).get(ws.route_storage_ref)
     else:
         ct = (
             await session.execute(
