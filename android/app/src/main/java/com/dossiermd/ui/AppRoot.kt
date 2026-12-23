@@ -2320,12 +2320,16 @@ private fun MainShellContent(
                     preselectMemberId = entry.arguments?.getString("memberId"),
                 )
             }
-            appComposable(Dest.Immunizations.route) { ImmunizationsScreen(vm.repo, state.session) }
+            appComposable(Dest.Immunizations.route) {
+                ImmunizationsScreen(vm.repo, state.session,
+                    onMarkOnboarding = { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, it) })
+            }
             appComposable("immunizations/{memberId}") { entry ->
                 ImmunizationsScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onMarkOnboarding = { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, it) },
                 )
             }
             appComposable(Dest.Journal.route) { JournalScreen(vm.repo, state.session) }
