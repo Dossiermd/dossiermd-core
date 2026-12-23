@@ -95,3 +95,54 @@ async def test_cli_admitted_failure_rolls_back_every_restore_row(
     finally:
         if failure == "late-write":
             event.remove(Document, "before_insert", fail_document)
+
+
+@pytest.mark.parametrize(
+    ("flags", "refused"),
+    [
+        (["--storage-mb", "3"], "--member-seats"),
+        (["--member-seats", "2"], "--storage-mb"),
+        (["--member-seats", "2", "--storage-mb", "3"], None),
+    ],
+)
+async def test_restore_takes_the_familys_limits_from_its_flags(
+    backup_case, monkeypatch, tmp_path, capsys, flags, refused
+):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.config import get_settings
+    from app.models.family import Family
+
+    case = backup_case
+    # Defaults that admit no person and no file.
+    monkeypatch.setattr(get_settings(), "default_member_seats", 0)
+    monkeypatch.setattr(get_settings(), "default_storage_mb", 0)
+    path = tmp_path / "source.zip"
+    path.write_bytes(case.encode(case.manifest))
+    factory = async_sessionmaker(case.destination.bind, expire_on_commit=False)
+    monkeypatch.setattr(cli, "SessionLocal", factory)
+    monkeypatch.setattr("app.db.SessionLocal", factory)
+    before = await case.snapshot_destination()
+    args = cli.build_parser().parse_args(
+        ["restore", "--in", str(path), "--recovery-code", case.phrase, *flags]
+    )
+    if refused:
+        with pytest.raises(SystemExit) as error:
+            await cli._restore(args)
+        assert error.value.code == 1
+        assert f"set a higher limit with {refused}\n" in capsys.readouterr().err
+        assert await case.snapshot_destination() == before
+        return
+    await cli._restore(args)
+    async with factory() as session:
+        family = await session.get(Family, case.family_id)
+    assert (family.member_seats, family.storage_quota_bytes) == (2, 3 * 1024 * 1024)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "many"])
+@pytest.mark.parametrize("flag", ["--member-seats", "--storage-mb"])
+def test_restore_refuses_a_limit_below_one(flag, value, capsys):
+    with pytest.raises(SystemExit) as error:
+        cli.build_parser().parse_args(["restore", "--in", "b.zip", flag, value])
+    assert error.value.code == 2
+    assert flag in capsys.readouterr().err

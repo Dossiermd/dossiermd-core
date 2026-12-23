@@ -309,7 +309,8 @@ What the command does, and refuses:
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit
-  them.
+  them. To give it limits of its own, add `--member-seats <people>` or `--storage-mb <megabytes>`
+  to the command. They stay with the family.
 - It prints `restored family <id>` only once the erasure replay for that family has finished.
 
 After a restore:

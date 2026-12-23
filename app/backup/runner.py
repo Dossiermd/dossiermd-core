@@ -11,6 +11,7 @@ import ctypes
 import hashlib
 import io
 import json
+import logging
 import os
 import stat
 import struct
@@ -30,6 +31,8 @@ from parser_runner.contract import ParserFailure
 from parser_runner.runtime import _ENV, DOCKER, ContainerRuntime
 from restore_runner.graph import check_graph
 from restore_runner.protocol import OPERATION, frame
+
+logger = logging.getLogger("dossiermd.restore")
 
 
 @dataclass(frozen=True)
@@ -448,8 +451,17 @@ class OperatorRestoreRunner:
             await asyncio.gather(*tasks, return_exceptions=True)
 
             async def cancel() -> None:
-                async with asyncio.timeout(5):
-                    await self.runtime.cancel(self.job_id)
+                try:
+                    async with asyncio.timeout(5):
+                        await self.runtime.cancel(self.job_id)
+                except (ParserFailure, OSError, TimeoutError):
+                    logger.error(
+                        "restore runner cleanup did not finish; container %s%s (id %s) may remain",
+                        self.runtime.prefix,
+                        self.job_id,
+                        state.container_id,
+                    )
+                    raise
 
             cleanup = asyncio.create_task(cancel())
             try:
@@ -461,7 +473,8 @@ class OperatorRestoreRunner:
                     pass
                 raise
             except (ParserFailure, OSError, TimeoutError):
-                if isinstance(original_failure, asyncio.CancelledError):
+                # A refusal of the file is the answer, whatever became of its container.
+                if isinstance(original_failure, (asyncio.CancelledError, BackupValidationError)):
                     raise original_failure from None
                 raise BackupValidationError("runner_unavailable") from None
 
@@ -611,7 +624,7 @@ async def prepare_backup_restore(
             try:
                 await runner.close()
             except BackupValidationError:
-                if isinstance(failure, asyncio.CancelledError):
+                if isinstance(failure, (asyncio.CancelledError, BackupValidationError)):
                     raise failure from None
                 raise
         raise
