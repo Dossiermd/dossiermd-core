@@ -95,7 +95,30 @@ describe("AiAssistantsPage", () => {
     await waitFor(() => expect(api.createMcpToken).toHaveBeenCalledTimes(1));
     expect(withSharingAuth).toHaveBeenCalledWith("family-1", expect.any(Function));
     expect(api.createMcpToken).toHaveBeenCalledWith(
-      { family_id: "family-1", name: "Laptop", scope: "write", expires_in: "90d" }, { stepUp: "receipt" });
+      { family_id: "family-1", name: "Laptop", scope: "write", expires_in: "90d" }, { stepUp: "receipt", idempotencyKey: expect.any(String) });
+  });
+
+  it("a retry of one form keeps its key, even edited, and the next form has a new one", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.createMcpToken).mockRejectedValueOnce(new Error("lost answer"));
+    mount();
+    let dialog = await openMint(user);
+    await user.type(dialog.getByLabelText(/Name/), "Laptop");
+    await user.click(dialog.getByRole("button", { name: "Create token" }));
+    await dialog.findByRole("alert");
+    await user.type(dialog.getByLabelText(/Name/), " two");
+    await user.click(dialog.getByRole("button", { name: "Create token" }));
+    await user.click(await dialog.findByRole("button", { name: "Done, I've saved it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await openMint(user);
+    await user.type(dialog.getByLabelText(/Name/), "Laptop");
+    await user.click(dialog.getByRole("button", { name: "Create token" }));
+    await waitFor(() => expect(api.createMcpToken).toHaveBeenCalledTimes(3));
+    const [first, second, third] = vi.mocked(api.createMcpToken).mock.calls.map(([, opts]) => opts?.idempotencyKey);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+    expect(third).toBeTruthy();
+    expect(third).not.toBe(first);
   });
 
   it("token shown once", async () => {
@@ -140,7 +163,7 @@ describe("AiAssistantsPage", () => {
     expect(dialog.getByText("You can only view this family's records, so the assistant can only read.")).toBeTruthy();
     await user.type(dialog.getByLabelText(/Name/), "Laptop");
     await user.click(dialog.getByRole("button", { name: "Create token" }));
-    await waitFor(() => expect(api.createMcpToken).toHaveBeenCalledWith(expect.objectContaining({ scope: "read" }), { stepUp: "receipt" }));
+    await waitFor(() => expect(api.createMcpToken).toHaveBeenCalledWith(expect.objectContaining({ scope: "read" }), { stepUp: "receipt", idempotencyKey: expect.any(String) }));
   });
 
   it("hides minting when the family can't use assistants", async () => {

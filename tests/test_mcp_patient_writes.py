@@ -252,6 +252,89 @@ async def test_log_measurement_commit_and_replay(client, store, connector_on):
     assert again["would_fail"] is True and again["code"] == "idempotency_key_used"
 
 
+async def test_late_retry_answers_already_written(client, store, connector_on, monkeypatch):
+    """A confirm whose answer was lost, retried after its preview token expired, through a new
+    connection, or as a fresh preview: always the first entry, never a refusal that would make
+    the assistant save it again under a new key."""
+    session_token, fid, member_id, raw = await _writer(client, "mcp-writes-late@example.com")
+    medication = await add_supplement(
+        client, session_token, fid, member_id, "Metformin", kind="medication"
+    )
+    cases: list[tuple[str, Any, dict[str, Any], list[dict[str, Any]]]] = [
+        (
+            "log_measurement",
+            Measurement,
+            _weight(member_id),
+            [{"value": 90.0}, {"unit": "lb"}, {"measured_at": "2026-11-01T08:00:00Z"}],
+        ),
+        (
+            "log_dose",
+            SupplementIntake,
+            {
+                "member_id": str(member_id),
+                "medication_id": str(medication),
+                "dose": "half a tablet",
+                "idempotency_key": "dose-entry-late-01",
+            },
+            [{"dose": None}, {"dose": "two tablets"}, {"taken_at": "2026-11-01T08:00:00Z"}],
+        ),
+        (
+            "add_event",
+            CalendarEvent,
+            {
+                "member_id": str(member_id),
+                "title": "Dentist",
+                "date": "2027-02-01",
+                "time": "09:30",
+                "idempotency_key": "event-entry-late-1",
+            },
+            [{"title": "Optician"}, {"time": "10:30"}, {"notes": "Bring X-rays"}],
+        ),
+    ]
+    second = await _token(client, session_token, fid, scope="write")
+    for name, model, args, changes in cases:
+        with monkeypatch.context() as patched:
+            patched.setattr(core_writes, "PREVIEW_TTL_SECONDS", 1)
+            token = (await _preview(client, raw, name, args))["preview_token"]
+            written = await _confirm(client, raw, name, args, token)
+        assert written["written"] is True and "already_written" not in written, written
+        expired = f"1.{token.partition('.')[2]}"
+        same = {
+            "written": True,
+            "already_written": True,
+            "id": written["id"],
+            "_is_error": False,
+        }
+        assert await _confirm(client, raw, name, args, expired) == same, name
+        assert await _confirm(client, second, name, args, token) == same, name
+        assert await _result(client, raw, name, **args) == same, name
+        for change in changes:
+            other = {**args, **change}
+            for answer in (
+                await _result(client, raw, name, **other),
+                await _confirm(client, raw, name, other, expired),
+            ):
+                assert answer["code"] == "idempotency_key_used", (name, change, answer)
+                assert "id" not in answer
+        assert await _count(model, fid) == 1, name
+
+    # The item was stopped after the dose: the retry still hears that the dose is saved.
+    patched_item = await client.patch(
+        f"/families/{fid}/supplements/{medication}",
+        json={"active": False},
+        headers=auth(session_token),
+    )
+    assert patched_item.status_code == 200, patched_item.text
+    stopped = await _result(client, raw, "log_dose", **cases[1][2])
+    assert stopped["already_written"] is True, stopped
+    # An event made private after it was written keeps its text closed to the assistant.
+    async with db.SessionLocal() as session:
+        await session.execute(update(CalendarEvent).values(exclude_from_processing=True))
+        await session.commit()
+    probe = await _result(client, raw, "add_event", **{**cases[2][2], "title": "Optician"})
+    assert probe["already_written"] is True, probe
+
+
 async def test_two_previews_under_one_key_never_mis_acknowledge(client, store, connector_on):
     """Both previews succeed while the key has no receipt. Confirming the first
     writes it; confirming the second must not answer "already written" with the first's id,
@@ -271,6 +354,15 @@ async def test_two_previews_under_one_key_never_mis_acknowledge(client, store, c
     replay = await _confirm(client, raw, "log_measurement", first, first_token)
     assert replay["already_written"] is True and replay["id"] == written["id"]
     assert await _count(Measurement, fid) == 1
+
+    # Entries that differ only in their value are told apart too.
+    now = _weight(member_id, idempotency_key="weight-twokeys-now")
+    heavier = {**now, "value": 90.0}
+    now_token = (await _preview(client, raw, "log_measurement", now))["preview_token"]
+    heavier_token = (await _preview(client, raw, "log_measurement", heavier))["preview_token"]
+    assert (await _confirm(client, raw, "log_measurement", now, now_token))["written"] is True
+    unsaved = await _confirm(client, raw, "log_measurement", heavier, heavier_token)
+    assert unsaved["code"] == "idempotency_key_used", unsaved
 
     # The same rule for an event: the stored day and kind are compared.
     day_one = {

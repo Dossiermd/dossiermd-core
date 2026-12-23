@@ -4951,7 +4951,8 @@ refused everywhere else; no process or bridge holds both.
 **Patient realm `app/mcp_patient/`** (`POST /api/v1/mcp`, mounted in the v1 sub-app). Credentials
 (`app/services/mcp_connector/`, models `McpClient`/`McpGrant`/`McpToken` in
 `app/models/mcp_connector.py`): `dmc_` connector tokens minted on the AI assistants page (`POST
-/me/mcp/tokens`, `30d|90d|365d`, default `90d`), and OAuth 2.1 (`app/api/v1/oauth.py`:
+/me/mcp/tokens`, `30d|90d|365d`, default `90d`; keyed (`mcp_token`): the raw token is never stored, so a
+retry revokes the connection the first try made and mints a new token), and OAuth 2.1 (`app/api/v1/oauth.py`:
 `/api/v1/oauth/{register,authorize,token,revoke}`; DCR and CIMD, PKCE S256, RFC 8707 `resource`;
 `dma_` access 3600 s, `dmr_` refresh 30 d rotating, reuse revokes the grant), with discovery at the
 root (`app/api/wellknown_oauth.py`: `/.well-known/oauth-protected-resource[/api/v1/mcp]`,
@@ -4986,7 +4987,7 @@ reads (`reads.py`) `list_people`,
 `-32000` error with `code: "rate_limited"` + `retry_after_seconds`); writes (`writes.py`,
 scope `write`, listed only while the login can still write) `log_measurement`, `log_dose`,
 `add_event`, each preview → confirm through the app's own quick-log service paths, idempotent on
-`idempotency_keys` (a reused key with a different Tier-0 identity answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
+`idempotency_keys` (the receipt is read BEFORE the preview token: a preview or confirm of an entry its key already wrote answers `already_written`, at any token age; the written row's values, encrypted ones included, are compared, and a different entry under a reused key answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
 `ClientSourceText` refuse it on every client schema), with `source_app` = the grant name frozen at
 consent (`tokens.consent_label`: "Claude (claude.ai)"). Prompts (`prompts.py`):
 `weekly_review(member_id)`, `doctor_visit_prep(member_id, days: 30|90|180)`,

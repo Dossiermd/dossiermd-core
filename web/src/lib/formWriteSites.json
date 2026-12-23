@@ -262,7 +262,7 @@
       "POST /me/devices/{device_id}/revoke": "X-security",
       "POST /me/inbound-address": "X-inbound",
       "POST /me/mcp/authorize/{handle}": "X-auth",
-      "POST /me/mcp/tokens": "X-security",
+      "POST /me/mcp/tokens": "X-security: keyed (mcp_token); a repeat replaces the token whose answer was lost",
       "POST /me/trusted-senders": "X-inbound",
       "POST /shared/intake/{token}": "X-capability: retired link format, fixed 410 legacy_link_retired",
       "POST /shared/intake/{token}/": "X-capability: retired link format, fixed 410 legacy_link_retired",

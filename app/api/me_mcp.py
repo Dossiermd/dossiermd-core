@@ -14,13 +14,14 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis, user_can_write
 from app.models.family import Family, Membership
+from app.models.idempotency import IdempotencyKey
 from app.models.mcp_connector import McpClient, McpGrant
 from app.schemas.mcp_connector import (
     McpAuthorizeDecision,
@@ -42,6 +43,7 @@ from app.services.feature_flags import (
     evaluate_target_policy,
     require_target_policy,
 )
+from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.mcp_connector import clients, oauth, tokens
 from app.services.recent_auth import require_sharing_auth
@@ -184,6 +186,14 @@ async def create_mcp_token(
     request: Request,
     response: Response,
     current: CurrentUser = Depends(get_current_user),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description=(
+            "Optional opaque create key. The token is shown once and never stored, so the same "
+            "key makes a new token and ends the connection the earlier try made."
+        ),
+    ),
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> McpTokenCreatedOut:
@@ -197,18 +207,45 @@ async def create_mcp_token(
     await _freeze(session, current, req.family_id)
     if req.scope == "write" and not await user_can_write(session, current.user_id, req.family_id):
         raise _role_read_only()
+    # A retry after a lost answer: only the first token's hash is stored, so it cannot be shown
+    # again. The retry replaces it, before the connection limit is counted, and one try or ten
+    # leave one live connection. ``reserve`` can expire what the request loaded.
+    user_id, principal, now = current.user_id, current.principal, datetime.now(UTC)
+    endpoint = form_endpoint("mcp_token", req.family_id)
+    reservation = await reserve(session, request, user_id, endpoint)
+    if isinstance(reservation, Replayed):
+        lost = await session.scalar(
+            select(McpGrant)
+            .where(McpGrant.id == reservation.resource_id, McpGrant.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if lost is not None and lost.revoked_at is None:
+            await tokens.revoke_grant(session, lost, principal=principal, now=now)
     grant, _, raw = await tokens.mint_connector(
         session,
-        user_id=current.user_id,
+        user_id=user_id,
         family_id=req.family_id,
         name=req.name,
         scope=req.scope,
         expires_in=req.expires_in,
-        principal=current.principal,
-        now=datetime.now(UTC),
+        principal=principal,
+        now=now,
     )
+    if isinstance(reservation, Replayed):
+        await session.execute(
+            update(IdempotencyKey)
+            .where(
+                IdempotencyKey.user_id == user_id,
+                IdempotencyKey.endpoint == endpoint,
+                IdempotencyKey.resource_id == reservation.resource_id,
+            )
+            .values(resource_id=grant.id)
+        )
+    elif reservation is not None:
+        reservation.resource_id = grant.id
     await session.commit()
-    (out,) = [row for row in await _grant_rows(session, current.user_id) if row.id == grant.id]
+    (out,) = [row for row in await _grant_rows(session, user_id) if row.id == grant.id]
     response.headers.update(_NO_STORE)
     return McpTokenCreatedOut(grant=out, token=raw)
 

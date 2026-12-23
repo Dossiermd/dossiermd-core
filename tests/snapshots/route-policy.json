@@ -2342,7 +2342,10 @@
         "app.schemas.mcp_connector.McpTokenCreatedOut",
         "app.services.cost_admission.admit_mcp_manage",
         "app.services.device_hold.require_settled_device",
+        "app.services.idempotency.form_endpoint",
+        "app.services.idempotency.reserve",
         "app.services.mcp_connector.tokens.mint_connector",
+        "app.services.mcp_connector.tokens.revoke_grant",
         "app.services.recent_auth.require_sharing_auth"
       ],
       "endpoint": "app.api.me_mcp.create_mcp_token",
