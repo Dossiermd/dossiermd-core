@@ -106,8 +106,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/RecordExplanationTests \
-            -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
+            -only-testing:DossierMDTests/AssessmentLauncherTests \
+            -only-testing:DossierMDTests/TwinLogicTests \
             -resultBundlePath RecordExplanationTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee record-explanation-tests.log | tail -60
