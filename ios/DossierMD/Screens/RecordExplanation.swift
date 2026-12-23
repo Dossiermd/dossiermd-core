@@ -321,12 +321,11 @@ struct RecordExplanation: View {
     private func closeEvidence() { if let evidence { pendingReturnCitation = evidence.key }; original = nil; evidence = nil }
     private func withdraw(_ id: String) { if evidence?.out.id == id { evidence = nil }; if original?.ownerId == id { original = nil }; savedItems.removeAll { $0.id == id } }
     private func accept(_ next: ExplanationRead) {
-        // One still being written withdraws nothing: an Original opened beside it stays open. A stale
-        // one does: its record changed, or may no longer be read.
-        let writing = next.out.state != .stale && reading.read.map { $0.out.id == next.out.id && $0.out.result == nil } ?? false
         reading.read = next
         if let person = next.out.result?.sources.first?.member_id { authorizedMember = person }
-        if next.out.result == nil { if !writing { withdraw(next.out.id) } }
+        // An Original opened beside one still being written has no owner ("Show original"), so it stays
+        // open here and answers only to its own access check. Android's has one: see its accept.
+        if next.out.result == nil { withdraw(next.out.id) }
         else if evidence?.out.id == next.out.id { evidence?.out = next.out }
     }
     private func invalidate() {

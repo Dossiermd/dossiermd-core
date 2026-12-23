@@ -706,8 +706,9 @@ final class RecordExplanationTests: XCTestCase {
             let before = server.count("read")
             try await reader.settle("two poll ticks", timeout: 20) { server.count("read") >= before + 2 }
             XCTAssertNotNil(reader.host.presentedViewController, "a poll tick closed the Original")
-            // Its record changed, or may no longer be read: that does close it.
-            server.set(ExplanationOut(id: server.ready.id, reason: .source_changed, result: nil, state: .stale))
+            // Its own check closes it once the record may no longer be read.
+            server.fail("source", 404, "source_not_found")
+            RecordExplanationsRefresh.shared.bump()
             try await reader.settle("the Original to close", timeout: 20) { reader.host.presentedViewController == nil }
         }
     }
