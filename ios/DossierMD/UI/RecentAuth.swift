@@ -200,7 +200,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
     func dispose(){controller?.ownerChanged();cancel();controller=nil;announcement=nil}
     func prove(_ repo:DossierMDRepository,_ method:String,password:String?=nil,code:String?=nil,passkeys:StepUpPasskeys) async {
         guard let owner=capturedOwner,!busy,ownerCode.canSubmit(retry,method) else{return}
-        let identity=promptIdentity
+        let identity=promptIdentity,login=repo.tokens.formEpoch()
         busy=true;error=nil
         defer{if promptIdentity==identity{busy=false}}
         do {
@@ -210,6 +210,8 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
                 guard promptIdentity==identity,capturedOwner==owner else{return}
                 let raw=try JSONEncoder().encode(begin.options)
                 let options=(try JSONSerialization.jsonObject(with:raw)) as? [String:Any] ?? [:]
+                try await HiddenShell.awaitUnlocked(repo.tokens,login:login)
+                guard promptIdentity==identity,capturedOwner==owner else{return}
                 let result=try await passkeys.assertion(options)
                 guard promptIdentity==identity,capturedOwner==owner else{return}
                 guard let assertion=result else{error=RECENT_AUTH_CANCELLED;return}

@@ -290,6 +290,27 @@ import XCTest
         XCTAssertNil(h.vm.leavingFamily)
     }
 
+    /// The answer can land just before the unlock, so the sheet must not be closing by then.
+    func testALeaveAnswerBehindTheLockKeepsItsPhraseForTheUnlock() async throws {
+        show(AppRoot().environmentObject(h.vm))
+        guard case .LoggedIn(let session) = h.vm.auth else { return XCTFail("not signed in") }
+        h.vm.leavingFamily = LeaveFamilyDraft(familyId: "family-1", familyName: "Family")
+        try await waitUntil { self.h.window.rootViewController?.presentedViewController?.isBeingPresented == false }
+        let sheet = h.window.rootViewController?.presentedViewController
+        lock()
+        h.vm.acceptLeave(AcceptedLeave(userId: session.me.id, familyId: "family-1", familyName: "Family",
+                                       result: LeaveFamilyOut(copy_family_id: "family-2", recovery_code: "SYNTHETIC TEST PHRASE"),
+                                       onDismiss: {}, unconfirmed: true))
+        XCTAssertNil(h.vm.leavingFamily)
+        try await assertOnlyTheLockIsExposed()
+        XCTAssertTrue(h.window.rootViewController?.presentedViewController === sheet)
+        XCTAssertEqual(sheet?.isBeingDismissed, false)
+
+        try await enter(VMFixture.pin)
+        try await waitUntil { self.h.containsText("Save your recovery phrase") }
+        XCTAssertEqual(h.vm.acceptedLeave?.result.recovery_code, "SYNTHETIC TEST PHRASE")
+    }
+
     /// The reset screen stands in front of the lock, so a lock must not start it again.
     func testAnOpenResetLinkStaysWhereItIs() async throws {
         show(AppRoot().environmentObject(h.vm))

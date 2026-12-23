@@ -220,16 +220,17 @@ struct LeaveFamilyDialog: View {
 struct LeaveFamilyResultHost: View {
     @ObservedObject var vm: MainViewModel
 
-    /// A form waits behind the app lock like any other sheet. A result comes back at the unlock.
-    private var formOpen: Bool {
+    /// The sheet stays up behind the app lock, also when the answer replaces the form there: a sheet
+    /// still closing at the unlock would report a dismissal and drop the recovery phrase.
+    private var waiting: Bool {
         guard !vm.locked || vm.keepsShellBehindLock, case .LoggedIn = vm.auth else { return false }
-        return vm.leavingFamily != nil || vm.movingOut != nil
+        return vm.leavingFamily != nil || vm.movingOut != nil || (vm.locked && vm.acceptedLeave != nil)
     }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .sheet(isPresented: Binding(
-                get: { formOpen || vm.canPresentAcceptedLeave },
+                get: { waiting || vm.canPresentAcceptedLeave },
                 set: { presented in
                     if !presented, !vm.locked, case .LoggedIn = vm.auth {
                         vm.leavingFamily = nil
@@ -247,6 +248,8 @@ struct LeaveFamilyResultHost: View {
                 } else if let draft = vm.movingOut {
                     MoveOutDialog(vm: vm, familyId: draft.familyId, memberId: draft.memberId, memberName: draft.memberName,
                                   onDismiss: { vm.movingOut = nil }, onMovedOut: draft.onMovedOut)
+                } else {
+                    Color.brandBackground.interactiveDismissDisabled() // The result shows at the unlock.
                 }
             }
     }
