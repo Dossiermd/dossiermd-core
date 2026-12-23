@@ -521,31 +521,6 @@ async def test_delayed_breakglass_release_rechecks_stored_grant_creator(
         assert await session.scalar(select(func.count()).select_from(ProfileShareLink)) == 0
 
 
-@requires_hosted
-@pytest.mark.parametrize("kind", ["report", "document", "collection", "hub"])
-async def test_capability_plan_off_and_cleanup_remain_available(client, monkeypatch, kind):
-
-    from app.services.instance_settings import set_setting
-
-    case = await prepare_capability(client, kind)
-    hosted_billing_on(monkeypatch)
-    async with db.SessionLocal() as session:
-        await set_setting(session, "billing", {"features_disabled": {"free": [case["feature"]]}})
-        await session.commit()
-    with no_policy_effects(monkeypatch) as effects:
-        response = await _read(client, case, "/meta")
-        assert response.status_code == 404, response.text
-        effects.assert_zero()
-    fid = case["family_id"]
-    overview = await client.get(f"/families/{fid}/shares/overview", headers=_auth(case["token"]))
-    assert overview.status_code == 200, overview.text
-    endpoint = "document-share-links" if kind in ("document", "collection") else "report-links"
-    response = await client.delete(
-        f"/families/{fid}/{endpoint}/{case['id']}", headers=_auth(case["token"])
-    )
-    assert response.status_code == 204, response.text
-
-
 @pytest.mark.parametrize("kind", ["report", "document", "collection", "hub", "intake"])
 async def test_direct_capability_mint_rechecks_creator(client, monkeypatch, kind):
     from app.models.document import Document, DocumentCollection

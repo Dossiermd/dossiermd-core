@@ -24,16 +24,16 @@ class AuditViewTest {
     @Test fun recentChangesCombinesTheExistingQueryFilters() = runBlocking {
         server.enqueue(MockResponse().setBody("[]"))
         assertEquals(emptyList<AuditEntryOut>(), api().auditLog(
-            "f1", 6, 6, "record_create", "system", "Action recorded.",
+            "f1", 6, "older", "record_create", "system", "Action recorded.",
             "2026-10-16T09:00:00Z", "2026-10-16T10:00:00Z", view = "recent_changes",
-        ))
+        ).historyPage().items)
         val sent = server.takeRequest()
         val url = requireNotNull(sent.requestUrl)
         assertEquals("GET", sent.method)
         assertEquals("/families/f1/audit", url.encodedPath)
         assertEquals("recent_changes", url.queryParameter("view"))
         assertEquals("6", url.queryParameter("limit"))
-        assertEquals("6", url.queryParameter("offset"))
+        assertEquals("older", url.queryParameter("cursor"))
         assertEquals("record_create", url.queryParameter("action"))
         assertEquals("system", url.queryParameter("actor"))
         assertEquals("Action recorded.", url.queryParameter("q"))
@@ -44,12 +44,12 @@ class AuditViewTest {
     @Test fun oldPositionalLedgerAndExportCallsOmitViewAndExplicitAllIsSupported() = runBlocking {
         val api = api()
         repeat(3) { server.enqueue(MockResponse().setBody("[]")) }
-        api.auditLog("f1", 100, 0, null, "people", "record", null, null)
+        api.auditLog("f1", 100, null, null, "people", "record", null, null)
         assertNull(server.takeRequest().requestUrl?.queryParameter("view"))
-        api.auditLog("f1", limit = 500, offset = 500, actor = "system")
+        api.auditLog("f1", limit = 500, cursor = "older", actor = "system")
         val export = requireNotNull(server.takeRequest().requestUrl)
         assertEquals("500", export.queryParameter("limit"))
-        assertEquals("500", export.queryParameter("offset"))
+        assertEquals("older", export.queryParameter("cursor"))
         assertNull(export.queryParameter("view"))
         api.auditLog("f1", view = "all")
         assertEquals("all", server.takeRequest().requestUrl?.queryParameter("view"))

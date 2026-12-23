@@ -25,7 +25,6 @@ def test_the_lists_that_page_by_offset_are_found() -> None:
         "/families/{family_id}/records",
         "/families/{family_id}/documents",
         "/families/{family_id}/treatment-cycles",
-        "/families/{family_id}/audit",
         "/api/v1/measurements",
         "/admin/users",
     } <= paths, paths

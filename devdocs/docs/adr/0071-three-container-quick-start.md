@@ -9,7 +9,7 @@ description: "compose.quickstart.yml runs the key service, the API, the worker a
 
 # ADR-0071: A three-container quick start beside the full setup
 
-- **Status:** Accepted
+- **Status:** Accepted (the optional parser runner superseded by [ADR-0085](/adr/0085-quick-start-runs-the-parser))
 - **Date:** 2026-12-21
 - **Deciders:** Project maintainers
 

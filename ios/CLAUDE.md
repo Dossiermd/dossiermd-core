@@ -15,9 +15,9 @@ login security (devices) & offline vault").
 **Tests.** Two pre-merge iOS lanes run on macOS when a pull request touches iOS. `ios`
 (`.github/workflows/ios.yml`) builds the app and the test bundles and blocks a merge through `CI
 passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
-block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
-names any failure that is not on that list, so check it for your change. When you fix a listed test,
-delete its line in the same change: a listed test that passes fails the lane. So does a test that
+block a merge until three full runs in a row show no random failure (#1326), so read its result for
+your change. No test is known to fail: `ios/known-test-failures.txt` is empty. If a test is ever
+listed there, delete its line when you fix it: a listed test that passes fails the lane. So does a test that
 never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
 and names any that still have no result. One or two tests stopped only by the time limit also get a
 second run, because the simulator can stall; the summary names one that then passes, and a test named

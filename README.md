@@ -27,7 +27,8 @@ or WireGuard when you are away.
 - [Install DossierMD on a server](devdocs/docs/how-to/self-hosting/install-on-a-server.md) is the
   full install for a family, with production settings and HTTPS.
 - [Quick start on a server](devdocs/docs/how-to/self-hosting/quick-start-on-a-server.md) is the
-  same install in three containers (DossierMD, Postgres and Redis), for a small home server.
+  same install in four containers (DossierMD, its document reader, Postgres and Redis), for a
+  small home server.
 
 **Quick start:** the [quick-start builder](https://docs.dossiermd.com/quick-start) asks a few
 questions in your browser and writes your server's `.env`, any Compose addition your choices

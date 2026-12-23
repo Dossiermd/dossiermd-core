@@ -111,6 +111,63 @@ async def test_the_ledger_survives_until_a_pending_second_factor_completes(
     assert _failures(memory_auth_policy, email) >= 1
 
 
+async def test_the_right_password_is_accepted_on_a_form_after_four_wrong_ones(
+    client, memory_auth_policy
+):
+    """A form's request carries the KE3 of a start that already waited: the delay which that
+    start's own charge set must not refuse it, or the right password never works again."""
+    email = "delayed-form@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    headers = bearer(account["tokens"])
+
+    async def mint(password: str):
+        proof = await reauth_proof(client, account, password=password)
+        return await client.post(
+            "/me/api-tokens",
+            headers={**headers, **vault_grant(account, "POST", "/me/api-tokens")},
+            json={"name": "After waiting", "current_password": "", **proof},
+        )
+
+    for _ in range(4):
+        refused = await mint("Wrong-Every-Single-Time-3!")
+        assert refused.status_code == 400, refused.text
+    made = await mint(PASSWORD)  # its start is failure five
+    assert made.status_code == 201, made.text
+    assert _failures(memory_auth_policy, email) == 0
+
+    # The same for a proof used only on the device.
+    memory_auth_policy.now += 61_000  # past the per-session cap on form requests
+    for _ in range(4):
+        assert (await mint("Wrong-Every-Single-Time-3!")).status_code == 400
+    proof = await reauth_proof(client, account)
+    settled = await client.post(
+        "/auth/opaque/reauth/finish",
+        headers=headers,
+        json={"ceremony_id": proof["opaque_ceremony_id"], "ke3": proof["opaque_ke3"]},
+    )
+    assert settled.status_code == 204, settled.text
+
+
+async def test_a_wrong_password_on_a_form_still_makes_the_next_one_wait(client, memory_auth_policy):
+    email = "guessing-form@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    headers = bearer(account["tokens"])
+    for _ in range(5):
+        proof = await reauth_proof(client, account, password="Wrong-Every-Single-Time-3!")
+        refused = await client.post(
+            "/me/api-tokens",
+            headers=headers,
+            json={"name": "Guess", "current_password": "", **proof},
+        )
+        assert refused.status_code == 400, refused.text
+    state = proof_start(PASSWORD, email)
+    waiting = await client.post(
+        "/auth/opaque/reauth/start", headers=headers, json={"ke1": b64u_encode(state.ke1)}
+    )
+    assert waiting.status_code == 429
+    assert waiting.headers["Retry-After"] == "2"
+
+
 # --- password change --------------------------------------------------------------------------
 
 
@@ -590,3 +647,131 @@ async def test_password_change_needs_the_enrolled_second_factor(client):
     assert done.status_code == 200, done.text
     async with appdb.SessionLocal() as db:
         assert (await db.get(User, account["user_id"])).opaque_cred_version == 2
+
+
+async def test_password_change_after_four_failures_checks_one_factor_per_start(
+    client, memory_auth_policy
+):
+    """The finish does not wait for its own start, and the factor is only checked once that
+    start's KE3 is spent and valid: a start allows one guess of the code, never more."""
+    email = "delayed-change@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    code = await _enable_totp(account["user_id"])
+    wrong_code = "000000" if code != "000000" else "111111"
+    sent: list[dict] = []
+
+    def with_code(value):
+        def tamper(body):
+            body["totp_code"] = value
+            sent.append(dict(body))
+
+        return tamper
+
+    async def change(current: str, value: str):
+        return (
+            await _change_password(
+                client, account, current=current, new=NEW_PASSWORD, tamper=with_code(value)
+            )
+        )[0]
+
+    refused = await change(PASSWORD, wrong_code)
+    assert refused.json()["detail"] == "invalid two-factor code"
+    assert _failures(memory_auth_policy, email) == 2  # the start and the wrong code
+    # The spent ceremony cannot carry a second guess, even of the right code.
+    again = await client.post(
+        "/auth/opaque/change-password/finish",
+        headers=bearer(account["tokens"]),
+        json={**sent[-1], "totp_code": code},
+    )
+    assert again.status_code == 400
+    assert again.json()["detail"] == "current password is incorrect"
+
+    for _ in range(2):
+        assert (await change("Wrong-Every-Single-Time-3!", code)).status_code == 400
+    done = await change(PASSWORD, code)  # its start is failure five
+    assert done.status_code == 200, done.text
+    assert _failures(memory_auth_policy, email) == 0
+
+
+async def test_the_password_alone_does_not_reset_the_count_of_wrong_codes(
+    client, memory_auth_policy
+):
+    """With an authenticator app, a proof of the password takes back its own charge and no
+    more: otherwise whoever knows the password could guess codes without ever waiting."""
+    email = "half-proof@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    code = await _enable_totp(account["user_id"])
+    headers = bearer(account["tokens"])
+
+    def wrong(body):
+        body["totp_code"] = "000000" if code != "000000" else "111111"
+
+    refused, _ = await _change_password(
+        client, account, current=PASSWORD, new=NEW_PASSWORD, tamper=wrong
+    )
+    assert refused.json()["detail"] == "invalid two-factor code"
+    assert _failures(memory_auth_policy, email) == 2
+
+    proof = await reauth_proof(client, account)
+    settled = await client.post(
+        "/auth/opaque/reauth/finish",
+        headers=headers,
+        json={"ceremony_id": proof["opaque_ceremony_id"], "ke3": proof["opaque_ke3"]},
+    )
+    assert settled.status_code == 204, settled.text
+    assert _failures(memory_auth_policy, email) == 2
+    # A form that asks only for the password behaves the same, even one that then refuses.
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=headers,
+        json={"current_password": "", **await reauth_proof(client, account)},
+    )
+    assert setup.json()["detail"] == "two-factor auth is already enabled"
+    assert _failures(memory_auth_policy, email) == 2
+
+
+async def test_a_request_with_a_made_up_proof_adds_no_failure(client, memory_auth_policy):
+    """It skips the wait, so it must not lengthen it: a stolen session could otherwise keep
+    the owner from signing in."""
+    email = "junk-proof@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    headers = bearer(account["tokens"])
+    junk = {
+        "opaque_ceremony_id": "a" * 32,
+        "opaque_ke3": b64u_encode(os.urandom(32)),
+    }
+    refused = [
+        await client.post(
+            "/auth/strict-tno",
+            headers=headers,
+            json={
+                "family_id": str(account["family_id"]),
+                "strict_tno": True,
+                "rebind_ceremony_id": junk["opaque_ceremony_id"],
+                "rebind_ke3": junk["opaque_ke3"],
+            },
+        ),
+        await client.post(
+            "/me/api-tokens",
+            headers=headers,
+            json={
+                "name": "Junk",
+                "current_password": "",
+                "passkey_handle": "b" * 32,
+                "passkey_assertion": {"id": "junk"},
+                **junk,
+            },
+        ),
+        await client.post(
+            "/auth/close-account",
+            headers=headers,
+            json={
+                "confirm": True,
+                "passkey_handle": "b" * 32,
+                "passkey_assertion": {"id": "junk"},
+                **junk,
+            },
+        ),
+    ]
+    assert [r.status_code for r in refused] == [400, 400, 400], [r.text for r in refused]
+    assert _failures(memory_auth_policy, email) == 0
