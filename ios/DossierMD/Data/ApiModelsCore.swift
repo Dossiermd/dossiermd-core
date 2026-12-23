@@ -346,6 +346,7 @@ struct TwoFACodeRequest: Codable, Hashable {
     var preauth_nonce: String? = nil
     var attempt_grant: String? = nil
     var current_password: String? = nil
+    var change_id: String? = nil
 }
 
 struct TwoFAEnableRequest: Codable, Hashable {
@@ -353,6 +354,7 @@ struct TwoFAEnableRequest: Codable, Hashable {
     var current_password: String
     var preauth_nonce: String? = nil
     var attempt_grant: String? = nil
+    var change_id: String? = nil
 }
 
 // TWIN: Android data/ApiModels.kt. Missing additive fields mean unknown on old servers.
@@ -1506,6 +1508,8 @@ struct StrictTnoIn: Codable, Hashable {
     var totp_code: String? = nil
     var passkey_handle: String? = nil
     var passkey_assertion: [String: JSONValue]? = nil
+    // Only with a rebuilt sign-in record, which replaces the session.
+    var change_id: String? = nil
 }
 
 struct StrictTnoOut: Codable, Hashable {

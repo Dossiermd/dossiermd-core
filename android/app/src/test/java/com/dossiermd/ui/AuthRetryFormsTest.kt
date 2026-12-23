@@ -146,6 +146,7 @@ class AuthRetryFormsTest {
         api.on("auth/2fa/setup", """{"secret":"secret","uri":"otpauth://test"}""")
         waits("auth/2fa/enable")
         val repo = api.repository()
+        kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
         compose.awaitText("Set up two-factor authentication")
         // The password typed to start setup is the one the enable step keeps.

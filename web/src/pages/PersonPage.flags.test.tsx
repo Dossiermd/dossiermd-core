@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.spyOn(api, "getMember").mockResolvedValue(memberFixture);
   vi.spyOn(api, "listMembers").mockResolvedValue([memberFixture]);
   for (const method of ["listRecords", "listDocuments", "listCollections", "hereditaryRisk", "listGeneticVariants", "listMeasurements", "listMetricRanges", "listSupplements"] as const) vi.spyOn(api, method).mockResolvedValue([]);
+  vi.spyOn(api, "getMeasurementIndex").mockResolvedValue({ complete: true, readings: [] });
   vi.spyOn(api, "familyHistory").mockResolvedValue({entries: []});
   vi.spyOn(api, "unitUsage").mockResolvedValue({members: 1, users: 1, member_seats: null, user_seats: null} as never);
 });

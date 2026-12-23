@@ -6026,6 +6026,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/families/{family_id}/measurements/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Measurement Index
+         * @description One person's series over the last 90 days, without reading a dense series in full.
+         *
+         *     Names every series, its first and newest readings, and the body measurements, all from one
+         *     answer. A person with at most 1,000 readings in the window gets all of them (`complete`).
+         */
+        get: operations["get_measurement_index_families__family_id__measurements_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/measurements/latest": {
         parameters: {
             query?: never;
@@ -11374,7 +11397,7 @@ export interface components {
         BrowserRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -19192,6 +19215,22 @@ export interface components {
             /** Skipped */
             skipped: number;
         };
+        /**
+         * MeasurementIndexOut
+         * @description Which series a person has, from the last 90 days.
+         */
+        MeasurementIndexOut: {
+            /**
+             * Complete
+             * @description Whether `readings` holds every reading of the 90 days.
+             */
+            complete: boolean;
+            /**
+             * Readings
+             * @description Ascending by time. When not complete: the first and the newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip reading left out of calculations.
+             */
+            readings: components["schemas"]["MeasurementOut"][];
+        };
         /** MeasurementOut */
         MeasurementOut: {
             /**
@@ -20201,7 +20240,7 @@ export interface components {
         NativeRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -26860,6 +26899,11 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version?: number | null;
             /**
@@ -27954,6 +27998,11 @@ export interface components {
         TwoFACodeRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -27977,6 +28026,11 @@ export interface components {
         TwoFAEnableRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -47517,6 +47571,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeasurementSchemaValidationResponse"] | components["schemas"]["ImportDedupWindowTooLargeOut"];
+                };
+            };
+        };
+    };
+    get_measurement_index_families__family_id__measurements_index_get: {
+        parameters: {
+            query: {
+                member_id: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementIndexOut"];
+                };
+            };
+            /** @description Invalid measurement dates or time zone, or the window holds more than 100,000 readings (raw_window_too_large): choose a shorter range or the hourly/daily views. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementWindowErrorResponse"] | components["schemas"]["RawWindowTooLargeOut"];
                 };
             };
         };
