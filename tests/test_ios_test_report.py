@@ -54,7 +54,7 @@ def _summary(results: dict[str, str]) -> dict:
 def _run(
     results: dict[str, str], known: list[str], left_out: tuple[str, ...] = ()
 ) -> tuple[str, bool]:
-    bundle = [f"AppTests/{name}" for name in (*results, *left_out)]
+    bundle = [f"DossierMDTests/{name}" for name in (*results, *left_out)]
     lines, ok = ios_test_report.report(_summary(results), _tree(results), known, bundle)
     return "\n".join(lines), ok
 
@@ -92,10 +92,15 @@ def test_a_test_that_never_ran_fails_the_job_and_is_named() -> None:
     assert "- `A/testOld()`" in text and "- `Unlock/testPin()`" in text
 
 
-def _enumeration(*identifiers: str) -> dict:
+def _enumeration(enabled: list[str], disabled: list[str]) -> dict:
     return {
         "errors": [],
-        "values": [{"enabledTests": [{"identifier": name} for name in identifiers]}],
+        "values": [
+            {
+                "enabledTests": [{"identifier": name} for name in enabled],
+                "disabledTests": [{"identifier": name} for name in disabled],
+            }
+        ],
     }
 
 
@@ -104,11 +109,14 @@ def test_left_out_prints_what_only_testing_takes(tmp_path, capsys) -> None:
     results.write_text(json.dumps(_tree({"B/testFine()": "Passed", "B/testBad()": "Failed"})))
     bundle.write_text(
         json.dumps(
-            _enumeration("AppTests/B/testFine", "AppTests/B/testBad()", "AppTests/A/testPin()")
+            _enumeration(
+                ["DossierMDTests/B/testFine", "DossierMDUITests/U/testTap()"],
+                ["DossierMDTests/B/testBad()", "DossierMDTests/A/testPin()"],
+            )
         )
     )
     assert ios_test_report.main(["--left-out", str(results), str(bundle)]) == 0
-    assert capsys.readouterr().out == "AppTests/A/testPin\n"
+    assert capsys.readouterr().out == "DossierMDTests/A/testPin\n"
 
 
 def test_a_test_without_a_verdict_never_ran() -> None:

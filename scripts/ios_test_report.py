@@ -32,6 +32,8 @@ def read_known(path: Path) -> list[str]:
     return known
 
 
+TARGET = "DossierMDTests/"
+
 # A test whose process died can be in the tree without one of these: it has no result.
 VERDICTS = {"Passed", "Failed", "Skipped", "Expected Failure"}
 
@@ -57,14 +59,17 @@ def test_results(tree: dict) -> dict[str, str]:
 
 
 def bundle_tests(path: Path) -> list[str]:
-    """Every test in the built bundle, as "Target/Suite/name()"; none if they couldn't be listed."""
+    """Every unit test there is, as "Target/Suite/name()"; none if they couldn't be listed."""
     enumeration = json.loads(path.read_text()) if path.is_file() else {"errors": ["no list"]}
     if enumeration.get("errors"):
         return []
+    # Xcode 16.4 applies -only-testing to a listing unreliably (the UI tests stay in, whole classes
+    # come out as disabled), so take every test and pick the target here.
     return sorted(
         f"{test['identifier'].removesuffix('()')}()"
         for value in enumeration["values"]
-        for test in value["enabledTests"]
+        for test in value["enabledTests"] + value["disabledTests"]
+        if test["identifier"].startswith(TARGET)
     )
 
 
