@@ -22,6 +22,11 @@ object FamilyKeyChange {
     const val POLL_MS = 3_000L
     /** A request whose answer was lost may still arrive at the server. */
     const val LOST_ANSWER_GRACE_MS = 60_000L
+    /**
+     * The server refuses the status read (the role or the feature is gone), but the change may
+     * still be running.
+     */
+    const val REFUSED_READS_MS = 60 * 60_000L
 
     /** What only this phone knows until the attempt has ended. */
     class Pending internal constructor(
@@ -34,6 +39,12 @@ object FamilyKeyChange {
         internal val bundle: TnoCrypto.VaultKeyBundle,
     ) {
         internal fun finished() = Pending(familyId, attemptId, recoveryPhrase, true, userId, bundle)
+
+        /** Whether the family's keys in [keys] are the ones this phone made. */
+        internal fun isUsed(keys: VaultKeysOut): Boolean =
+            keys.family_keys.orEmpty().firstOrNull { it.family_id == familyId }?.pub_vault ==
+                TnoCrypto.b64uEncode(TnoCrypto.xwingKeygenDerand(bundle.privVaultSeed!!).publicKey)
+
         override fun toString() = "Pending([redacted])"
     }
 

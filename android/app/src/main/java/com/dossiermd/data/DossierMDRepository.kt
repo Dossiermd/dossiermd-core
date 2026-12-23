@@ -807,7 +807,7 @@ class DossierMDRepository(
         // On the repository's scope: leaving the screen must not lose the phrase of a change the
         // server may already be making.
         vaultScope.async {
-            var knownBy = 0L
+            var knownBy: Long? = null
             try {
                 rawApi.requestFamilyKeyChange(familyId, grant, body)
             } catch (error: Exception) {
@@ -825,10 +825,12 @@ class DossierMDRepository(
 
     /**
      * Follow the attempt to its end, whichever screen is showing. The phrase is dropped only on the
-     * server's word: the attempt failed, or a read that began after [knownBy] doesn't know it.
+     * server's word: the attempt failed, or the server no longer tells about it and the family's
+     * keys are not the ones made here. [knownBy] is set when the request's answer was lost.
      * Nothing is read or adopted while the app is locked.
      */
-    private suspend fun followFamilyKeyChange(mine: FamilyKeyChange.Pending, login: Int, knownBy: Long) {
+    private suspend fun followFamilyKeyChange(mine: FamilyKeyChange.Pending, login: Int, knownBy: Long?) {
+        var refusedSince: Long? = null
         while (FamilyKeyChange.pending === mine) {
             kotlinx.coroutines.delay(FamilyKeyChange.POLL_MS)
             if (tokens.loginGeneration() != login) { FamilyKeyChange.advance(mine, null); return }
@@ -836,28 +838,52 @@ class DossierMDRepository(
             val readAt = keyChangeClockMs()
             val attempt = try {
                 if (tokens.accessToken() == null) continue
-                rawApi.familyKeyChange(mine.familyId).attempt
+                rawApi.familyKeyChange(mine.familyId).attempt.also { refusedSince = null }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                continue
+            } catch (e: Exception) {
+                if (!OfflinePolicy.isApiRejection(e, setOf(403, 404))) continue
+                refusedSince = refusedSince ?: readAt
+                null
             }
             fun end(message: String) = FamilyKeyChange.advance(mine, null, FamilyKeyChange.Ended(mine.familyId, message))
-            if (attempt?.attempt_id != mine.attemptId) {
-                if (readAt >= knownBy) end(com.dossiermd.ui.KeyChangeCopy.NOT_RECEIVED)
-            } else if (attempt.status == "failed") {
-                end(com.dossiermd.ui.KeyChangeCopy.failure(attempt.error))
-            } else if (attempt.status == "done") {
-                val lockEnabled = appLockArmed()
-                // This phone then doesn't ask for the password again; if it fails, the prompt does.
-                val current = tokens.withSessionGeneration(generation) {
-                    runCatching {
-                        com.dossiermd.security.VaultCustody.adoptChangedFamilyKeys(mine.userId, mine.bundle, appContext, lockEnabled)
-                    }
-                }
-                if (!current) continue // locked meanwhile: again once it is open
-                if (FamilyKeyChange.advance(mine, mine.finished())) keepNewVaultKeys()
+            val own = attempt?.takeIf { it.attempt_id == mine.attemptId }
+            if (own?.status == "failed") {
+                end(com.dossiermd.ui.KeyChangeCopy.failure(own.error))
+                return
             }
+            if (own == null) {
+                // Another attempt may have replaced a finished one: the keys themselves tell.
+                val used = try {
+                    mine.isUsed(rawApi.vaultKeys())
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    continue
+                }
+                if (!used) {
+                    val refused = refusedSince
+                    if (refused != null) {
+                        if (readAt - refused >= FamilyKeyChange.REFUSED_READS_MS) end(com.dossiermd.ui.KeyChangeCopy.failure("owner_changed"))
+                    } else if (knownBy == null) {
+                        end(com.dossiermd.ui.KeyChangeCopy.failure(null))
+                    } else if (readAt >= knownBy) {
+                        end(com.dossiermd.ui.KeyChangeCopy.NOT_RECEIVED)
+                    }
+                    continue
+                }
+            } else if (own.status != "done") {
+                continue
+            }
+            val lockEnabled = appLockArmed()
+            // This phone then doesn't ask for the password again; if it fails, the prompt does.
+            val current = tokens.withSessionGeneration(generation) {
+                runCatching {
+                    com.dossiermd.security.VaultCustody.adoptChangedFamilyKeys(mine.userId, mine.bundle, appContext, lockEnabled)
+                }
+            }
+            if (!current) continue // locked meanwhile: again once it is open
+            if (FamilyKeyChange.advance(mine, mine.finished())) keepNewVaultKeys()
         }
     }
 
