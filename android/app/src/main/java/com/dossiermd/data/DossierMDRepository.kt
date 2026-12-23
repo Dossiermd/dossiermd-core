@@ -2520,6 +2520,11 @@ class DossierMDRepository(
         }
     }
 
+    /** A ticked dose whose own save never ran or was cut off: the queue sends the stored one. True
+     *  when it does. TWIN: iOS releaseTicked. */
+    internal fun releaseTicked(keys: Set<String>): Boolean =
+        (offlineQueue()?.releaseHeld(keys) == true).also { if (it) scheduleUserRetry() }
+
     /** Undo of [holdTicked]. TWIN: iOS undoTicked. */
     internal suspend fun undoTicked(keys: Set<String>) {
         val queue = offlineQueue() ?: return

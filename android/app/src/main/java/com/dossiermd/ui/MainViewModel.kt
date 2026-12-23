@@ -3129,6 +3129,7 @@ class MainViewModel(
             },
             onTick = repo::holdTicked,
             onUndo = repo::undoTicked,
+            onRelease = repo::releaseTicked,
         ).also { heldDoseLog = owner to it }
     }
 

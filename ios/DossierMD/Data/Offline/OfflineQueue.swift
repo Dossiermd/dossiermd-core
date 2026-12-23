@@ -182,7 +182,7 @@ final class OfflineQueue {
     /// on the monotonic clock. In memory only, so after the process dies nothing is held and the next
     /// drain sends the dose. TWIN: Android OfflineQueue.holds.
     private var holds: [String: Int64] = [:]
-    /// Far longer than the Undo window: an entry nobody released or undid sends itself after this.
+    /// Far longer than the Undo window: a hold nobody ended is over after this, so none lasts for ever.
     private static let HOLD_MS: Int64 = 60_000
     private func isHeld(_ write: PendingWrite) -> Bool {
         guard let until = holds[write.idempotencyKey] else { return false }
@@ -407,11 +407,24 @@ final class OfflineQueue {
             if entries.contains(where: { keys.contains($0.idempotencyKey) && !isHeld($0) }) { return false }
             let next = entries.filter { !keys.contains($0.idempotencyKey) }
             do { try publish(next); return true } catch {
-                // Gone from memory all the same: nothing sends it now, and the next save drops it from the file.
+                // Gone from memory all the same, and the next save drops it from the file. Until then a
+                // reopened queue reads it back, which is why the person is told it may still be saved.
                 entries = next; publishMemory()
                 DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
                 return false
             }
+        }
+    }
+
+    /// The held dose's own save never reached this queue: end the hold, so a drain sends it like any
+    /// other entry. False when none of `keys` was held. TWIN: Android OfflineQueue.releaseHeld.
+    func releaseHeld(_ keys: Set<String>) -> Bool {
+        locked {
+            guard holds.keys.contains(where: keys.contains) else { return false }
+            holds = holds.filter { !keys.contains($0.key) }
+            if loaded { publishMemory() }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+            return true
         }
     }
 

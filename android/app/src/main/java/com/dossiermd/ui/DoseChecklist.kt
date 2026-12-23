@@ -78,6 +78,9 @@ internal class DoseLogState(
     private val onTick: suspend (List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>, Long?) -> Boolean = { _, _ -> false },
     /** Takes them off again on Undo (repository `undoTicked`). */
     private val onUndo: suspend (Set<String>) -> Unit = {},
+    /** Leaves a stored dose whose own send never took it to the queue (repository `releaseTicked`).
+     *  True when the queue now has it to send. */
+    private val onRelease: (Set<String>) -> Boolean = { false },
 ) {
     private val dispatch: (FormWriteState, WriteSnapshot, (QuickLogOutcome) -> Unit) -> Unit = dispatch
         ?: { attempt, frozen, onSuccess -> attempt.runKeyed(frozen, write = requireNotNull(onSend) { "a dose sender" }, onSuccess = onSuccess) }
@@ -181,7 +184,12 @@ internal class DoseLogState(
                 repeat(count) { index ->
                     val (key, dose) = captures[regimen.id]?.getOrNull(index)
                         ?: (newCreateKey() to provisionalDose(regimen, captured, null))
-                    val (sent, end) = sendDose(regimen, WriteSnapshot(ownerOf(regimen), dose.bodyJson, key, dose.capturedAtMs))
+                    val (sent, sendEnd) = sendDose(regimen, WriteSnapshot(ownerOf(regimen), dose.bodyJson, key, dose.capturedAtMs))
+                    var end = sendEnd
+                    if (end == DoseEnd.HELD && onRelease(setOf(key))) {
+                        // The queue sends the stored dose, so there is nothing to retry here.
+                        held = held - sent; sent.outcome = QuickLogOutcome.CAPTURED; end = DoseEnd.LANDED
+                    }
                     // A direct/test writer can settle without a durable projection; a held or refused
                     // dose retracts its echo (the held row stays guarded by its attempt).
                     if (end != DoseEnd.LANDED || sent.outcome == QuickLogOutcome.SYNCED) provisional = provisional - key
@@ -201,6 +209,8 @@ internal class DoseLogState(
             // A batch whose every dose is held settles nothing yet: each settles on its Retry.
             if (settled.isNotEmpty()) settle(counts, settled.values)
         } finally {
+            // Cut off (the session ended, the app is closing): what was never sent is the queue's now.
+            onRelease(captures.values.flatten().map { it.first }.toSet())
             inflightIds = inflightIds - ids
         }
     }

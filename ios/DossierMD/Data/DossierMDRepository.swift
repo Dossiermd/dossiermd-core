@@ -2188,6 +2188,14 @@ final class DossierMDRepository: @unchecked Sendable {
         }.value
     }
 
+    /// A ticked dose whose own save never ran or was cut off (the app locked, which starts a new
+    /// session generation): the queue sends the stored one. True when it does. TWIN: Android releaseTicked.
+    func releaseTicked(_ keys: Set<String>) -> Bool {
+        guard offlineQueue()?.releaseHeld(keys) == true else { return false }
+        scheduleUserRetry()
+        return true
+    }
+
     /// Undo of `holdTicked`. TWIN: Android undoTicked.
     func undoTicked(_ keys: Set<String>) async {
         guard let queue = offlineQueue() else { return }

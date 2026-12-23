@@ -152,7 +152,7 @@ class OfflineQueue(
          *  the older versions in [decode]. */
         const val QUEUE_SCHEMA_VERSION = 1
 
-        /** Far longer than the Undo window: an entry nobody released or undid sends itself after this. */
+        /** Far longer than the Undo window: a hold nobody ended is over after this, so none lasts for ever. */
         private const val HOLD_MS = 60_000L
         private val REQUIRED_FIELDS = listOf("idempotencyKey", "kind", "familyId", "pathSuffix", "bodyJson")
     }
@@ -429,10 +429,19 @@ class OfflineQueue(
         if (entries.any { it.idempotencyKey in keys && !isHeld(it) }) return@synchronized false
         val next = entries.filterNot { it.idempotencyKey in keys }
         try { publish(next); true } catch (_: Exception) {
-            // Gone from memory all the same: nothing sends it now, and the next save drops it from the file.
+            // Gone from memory all the same, and the next save drops it from the file. Until then a
+            // reopened queue reads it back, which is why the person is told it may still be saved.
             entries.clear(); entries.addAll(next); publishMemory(); changes.value++
             false
         }
+    }
+
+    /** The held dose's own save never reached this queue: end the hold, so a drain sends it like any
+     *  other entry. False when none of [keys] was held. TWIN: iOS OfflineQueue.releaseHeld. */
+    internal fun releaseHeld(keys: Set<String>): Boolean = synchronized(lock) {
+        val released = holds.keys.removeAll(keys)
+        if (released) { if (loaded) publishMemory(); changes.value++ }
+        released
     }
 
     // TWIN: iOS observeAge. Count the first lease/offline wait, never renew an existing origin.

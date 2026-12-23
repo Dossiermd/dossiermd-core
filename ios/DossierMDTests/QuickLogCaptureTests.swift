@@ -664,6 +664,19 @@ final class QuickLogCaptureTests: XCTestCase {
         let sent = RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log")
             .compactMap { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }
         XCTAssertEqual(sent, ["held-tick-1"])
+
+        // Its own save never ran: the app locked first.
+        final class Drains: @unchecked Sendable { var count = 0 }
+        let drains = Drains()
+        repo.scheduleUserRetry = { drains.count += 1 }
+        let third = await repo.holdTicked([try dose("held-tick-3")], generation: epoch)
+        XCTAssertTrue(third)
+        tokens.clearMemory()
+        XCTAssertTrue(repo.releaseTicked(["held-tick-3"]))
+        XCTAssertFalse(repo.releaseTicked(["held-tick-3", "held-tick-1"]))
+        XCTAssertEqual(drains.count, 1)
+        rows = await queued()
+        XCTAssertTrue(rows.contains { $0.idempotencyKey == "held-tick-3" })
     }
 
     /// A network that accepts the connection and never answers: the write is captured at

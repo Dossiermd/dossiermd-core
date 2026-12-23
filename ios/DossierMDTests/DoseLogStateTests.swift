@@ -124,6 +124,25 @@ import XCTest
         }
     }
 
+    /// TWIN: Android aStoredDoseItsSendNeverTookIsLeftToTheQueue. The app locking starts a new session
+    /// generation, which refuses the dose's own save.
+    func testAStoredDoseItsSendNeverTookIsLeftToTheQueue() async {
+        for queued in [true, false] {
+            let state = DoseLogState()
+            state.configure("user", "family")
+            var releases = 0
+            state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D", onTick: { true },
+                onRelease: { releases += 1; return queued }) { _ in FormWriteResult(outcome: nil, error: CancellationError()) }
+            state.flush()
+            for _ in 0..<100 where releases == 0 { await Task.yield() }
+            for _ in 0..<20 { await Task.yield() }
+            XCTAssertEqual(releases, 1)
+            XCTAssertEqual(state.held.count, queued ? 0 : 1)
+            XCTAssertTrue(state.blockedIds.contains("regimen"))
+            state.reset()
+        }
+    }
+
     func testReadForAnotherPersonCannotReleaseAnOfflineDose() async throws {
         let state = DoseLogState()
         state.configure("user", "family")

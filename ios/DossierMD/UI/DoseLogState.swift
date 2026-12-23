@@ -73,7 +73,8 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
         let writeOwner = formWriteOwner(repo, family, regimen.member_id, entry.pathSuffix)
         deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id, owner: writeOwner,
             onTick: { await repo.holdTicked([entry], generation: writeOwner.epoch) },
-            onUndo: { await repo.undoTicked([entry.idempotencyKey]) }) { frozen in
+            onUndo: { await repo.undoTicked([entry.idempotencyKey]) },
+            onRelease: { repo.releaseTicked([entry.idempotencyKey]) }) { frozen in
             await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logSupplementIntake(snapshot.owner.familyId, regimen.id,
                     try snapshot.decoded(SupplementIntakeCreate.self), idempotencyKey: snapshot.key)
@@ -83,11 +84,12 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
 
     // The same provisional transaction is used by every checklist; nothing is sent until Undo closes.
     // [onTick] puts the dose on disk meanwhile, held back, so the app closing cannot lose it (true
-    // once it is there), and [onUndo] takes it off again. TWIN: Android DoseLogState onTick/onUndo.
+    // once it is there), and [onUndo] takes it off again. [onRelease] leaves a stored dose whose own send
+    // never took it to the queue (true when the queue sends it). TWIN: Android DoseLogState's.
     // [send] is the dose's keyed sender (deferDose's runFormWrite); [owner] the attempt's owner.
     func deferCapture(_ entry: OfflineQueue.PendingWrite, regimenId: String, name: String, memberId: String? = nil,
         owner writeOwner: WriteOwner? = nil, onTick: (() async -> Bool)? = nil, onUndo: (() async -> Void)? = nil,
-        send: @escaping (WriteSnapshot) async -> FormWriteResult) {
+        onRelease: (() -> Bool)? = nil, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
         guard !blockedIds.contains(regimenId) else { return }
         flush()
         let key = entry.idempotencyKey
@@ -107,7 +109,9 @@ let UNDO_FAILED = "Could not undo this dose. It may still be saved."
                 _ = await ticked?.value
                 var submit = CreateSubmit()
                 guard let frozen = submit.begin(snapshot: snapshot) else { return }
-                let result = await send(frozen)
+                var result = await send(frozen)
+                // The queue sends the stored dose, so there is nothing to retry here.
+                if result.outcome == nil, onRelease?() == true { result = FormWriteResult(outcome: .CAPTURED, error: nil) }
                 submit.end(outcome: result.outcome, error: result.error)
                 self?.settleSend(HeldDose(regimenId: regimenId, name: name, memberId: memberId, snapshot: frozen, submit: submit, send: send),
                     result, capturedOwner)

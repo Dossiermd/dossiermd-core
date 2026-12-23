@@ -178,6 +178,15 @@ class QuickLogCaptureTest {
         assertEquals("only the saved dose is left", listOf(dose.idempotencyKey),
             (queue.open() as com.dossiermd.data.offline.QueueOpen.Entries).entries.map { it.idempotencyKey })
         assertEquals(1, sent.size)
+
+        val cutOff = dose.copy(idempotencyKey = "held-tick-3")
+        var drains = 0
+        repo.scheduleUserRetry = { drains++ }
+        assertTrue(repo.holdTicked(listOf(cutOff), epoch))
+        assertTrue("its own save never ran", repo.releaseTicked(setOf(cutOff.idempotencyKey)))
+        assertFalse(repo.releaseTicked(setOf(cutOff.idempotencyKey, dose.idempotencyKey)))
+        assertEquals(1, drains)
+        assertTrue(queue.snapshot().any { it.idempotencyKey == cutOff.idempotencyKey })
     }
 
     @Test fun everyWrapperKeepsMalformedSuccessReplayableWithoutInventingARefusal() = runSessionIo {

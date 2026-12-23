@@ -84,6 +84,22 @@ class DoseLogStateTest {
         }
     }
 
+    /** A send cut off before it took the stored dose: the queue sends it, so no Retry is offered. */
+    @Test fun aStoredDoseItsSendNeverTookIsLeftToTheQueue() = runTest {
+        for (queued in listOf(true, false)) {
+            val undo = UndoQueue()
+            val released = mutableListOf<Set<String>>()
+            val state = DoseLogState(undo, this, { throw java.io.IOException("cut off") },
+                onTick = { _, _ -> true }, onRelease = { released += it; queued })
+            state.defer(listOf(regimen("a") to 1), "2026-10-08T08:00:00Z")
+            undo.flush()!!()
+            assertTrue(released.isNotEmpty())
+            assertEquals(if (queued) 0 else 1, state.held.size)
+            assertTrue(state.blockedFor("a"))
+            assertEquals(if (queued) DoseCounts(saved = 1, captured = 1).sentence else null, state.takeOutcomeFor("mem-1")?.text)
+        }
+    }
+
     private fun httpError(status: Int) = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
         """{"detail":"Fictional refusal"}""".toResponseBody("application/json".toMediaType())))
 
