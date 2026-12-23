@@ -328,6 +328,11 @@ Twin: Android `data/offline/OfflineQueue.kt` / `VaultKey.kt` (same names).
   a phone still locked, a Keychain that did not answer or a newer build's file, and offers nothing.
   `OfflineQueue.discardUnreadable(_:)` deletes exactly the damage the confirmation named, checked
   again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: Android, same names.
 - **Saved copies.** A snapshot that is there and cannot be opened throws `SavedCopyUnreadableError`
   (`ReadFailureKind.savedCopy`), never "nothing saved".
 - **Wipes** go through `OfflineVault.wipe` / `wipeAll`, which delete the file whatever its state.

@@ -82,7 +82,8 @@ struct DashboardScreen: View {
                 members: members.value,
                 records: records.value,
                 measurements: measurements.value,
-                documents: documents.value,
+                // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
+                documents: session.flag("documents") || session.flagResolution != .resolved ? documents.value : [],
                 medications: session.flag("medications") ? medications.value : [],
                 onOpen: onOpen
             )

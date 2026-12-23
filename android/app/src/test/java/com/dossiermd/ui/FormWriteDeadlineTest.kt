@@ -287,11 +287,15 @@ class FormWriteDeadlineTest {
         assertEquals(WritePhase.FAILED, state.phase)
         assertFalse(state.editsLocked)
         assertEquals(original, state.snapshot)
+        assertEquals("Could not save on this device. Your details are still here.", state.error)
+        state.runKeyed(original, write = { throw com.dossiermd.data.offline.CaptureStorageException(com.dossiermd.data.offline.VAULT_KEY_DAMAGED_MESSAGE) }) {}
+        runCurrent()
+        assertEquals("the form says what to do about a damaged key", com.dossiermd.data.offline.VAULT_KEY_DAMAGED_MESSAGE, state.error)
         state.runKeyed(original.copy(bodyJson = """{"value":73}"""), write = { awaitCancellation() }) {}
         advanceTimeBy(OfflinePolicy.FORM_WRITE_DEADLINE_MS + 1)
         assertEquals(WritePhase.UNKNOWN, state.phase)
         assertEquals(original.key, state.snapshot!!.key)
-        assertEquals(2, state.failureRevision)
+        assertEquals(3, state.failureRevision)
     }
 
     @Test fun keyedHttpPolicyRetainsIdentityAndNeverUnlocksAnEarlierUnknown() = runTest {

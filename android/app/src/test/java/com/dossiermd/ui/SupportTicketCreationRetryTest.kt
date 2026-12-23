@@ -57,7 +57,6 @@ class SupportTicketCreationRetryTest {
         field("How can we help?").assertTextContains(body)
         compose.onNode(hasText("My data", substring = false) and hasClickAction()).assertIsSelected()
         compose.onNodeWithText("Couldn't send — please try again.", substring = true).performScrollTo()
-        compose.settlePlatformRipples()
         compose.captureDialog("support-new-ticket-failure-light")
         api.onMethod(path, "POST", receipt, 200)
         compose.onNodeWithText("Send", substring = false).performClick()

@@ -2299,20 +2299,53 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
-    /// The newest day with unsaved words for this person, or nil.
-    func journalDraft(_ userId: String, _ familyId: String, _ memberId: String) async -> (day: String, draft: StoredJournalDraft)? {
-        guard let vault else { return nil }
+    /// Every day with unsaved words for this person, newest first, and the days whose words are there
+    /// but do not open. TWIN: Android DossierMDRepository.journalDrafts.
+    func journalDrafts(_ userId: String, _ familyId: String, _ memberId: String) async -> StoredJournalDrafts {
+        guard let vault else { return StoredJournalDrafts() }
         return await withCheckedContinuation { answer in
             Self.journalDraftLane.async {
+                var found = StoredJournalDrafts()
+                defer { answer.resume(returning: found) }
+                guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId else { return }
                 let prefix = VaultDatasets.journalDraft(memberId, "")
-                guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId,
-                      let dataset = vault.datasets(withPrefix: prefix, userId, familyId).map(\.name).max(),
-                      let json = vault.read(userId, familyId, dataset)?.json,
-                      let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)) else {
-                    answer.resume(returning: nil)
-                    return
+                for dataset in vault.datasetFiles(withPrefix: prefix, userId, familyId).sorted(by: >) {
+                    let day = String(dataset.dropFirst(prefix.count))
+                    switch vault.open(userId, familyId, dataset) {
+                    case .absent: break
+                    case .cannotOpen(let damaged): found.unreadable.append(UnreadableJournalDraft(day: day, damaged: damaged))
+                    case .opened(let json):
+                        // Words that open but are not a draft this build knows are another build's: kept, never offered for deletion.
+                        if let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)) { found.kept.append((day, draft)) }
+                        else { found.unreadable.append(UnreadableJournalDraft(day: day, damaged: false)) }
+                    }
                 }
-                answer.resume(returning: (String(dataset.dropFirst(prefix.count)), draft))
+            }
+        }
+    }
+
+    /// Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
+    /// nothing deleted, when they open or may open later. TWIN: Android DossierMDRepository.discardJournalDraft.
+    func discardJournalDraft(_ userId: String, _ familyId: String, _ memberId: String, _ day: String) async -> Bool {
+        guard let vault else { return false }
+        let publication = withSweepState { vaultPublication }
+        let dataset = VaultDatasets.journalDraft(memberId, day)
+        return await withCheckedContinuation { answer in
+            Self.journalDraftLane.async {
+                var gone = false
+                publication.publish {
+                    guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId else { return }
+                    switch vault.open(userId, familyId, dataset) {
+                    case .absent: gone = true; return
+                    case .cannotOpen(damaged: true): break
+                    case .opened(let json):
+                        guard let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)), draft.neverOpens(userId, day) else { return }
+                    default: return
+                    }
+                    vault.remove(userId, familyId, dataset)
+                    gone = !vault.hasSnapshot(userId, familyId, dataset)
+                }
+                answer.resume(returning: gone)
             }
         }
     }

@@ -62,6 +62,6 @@ internal fun followUpDef(key: String): FollowUpDef = when (key) {
     FollowUpKey.DEVICE -> FollowUpDef(
         "Connect a device", "Bring in readings from a watch, a scale or a health app.") { DeviceStep(it) }
     FollowUpKey.TARGETS -> FollowUpDef(
-        "Set your targets", "Pick daily goals for steps, sleep, calories and weight. All optional.") { TargetsStep(it) }
+        "Set your targets", "Pick a few daily goals. All optional.") { TargetsStep(it) }
     else -> error("Unknown follow-up step: $key")
 }
