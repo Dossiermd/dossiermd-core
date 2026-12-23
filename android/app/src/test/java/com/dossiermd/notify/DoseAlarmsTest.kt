@@ -8,10 +8,15 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DoseSlotDto
+import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.FAMILY_ID
+import com.dossiermd.ui.displayZone
+import com.dossiermd.ui.isoAtLocal
+import com.dossiermd.ui.lateDoseDay
+import com.dossiermd.ui.takenAt
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -96,6 +101,27 @@ class DoseSlotsTest {
             coveredByQueue(slot, listOf(one, one.copy(bodyJson = "{\"taken_at\":\"2026-10-18T23:59:00Z\"}"))))
         assertTrue("the schedule's own day", coveredByQueue(slot.copy(day = "2026-10-20", tz = "Pacific/Auckland"), listOf(one, one)))
         assertFalse("refused", coveredByQueue(slot, listOf(one, one.copy(failureStatus = 404))))
+    }
+
+    @Test fun `the reminder dialog files a late dose on its own day`() {
+        val late = Instant.parse("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
+        val item = dose("23:59", tz = "Europe/Zurich")
+        assertEquals("2026-12-22", lateDoseDay(item, "2026-12-22", late))
+        assertEquals("its day still lasts", null, lateDoseDay(item, "2026-12-22", Instant.parse("2026-12-22T22:59:30Z")))
+        assertEquals(null, lateDoseDay(item, "2026-12-23", late))
+        assertEquals("no zone, no day to compare", null,
+            lateDoseDay(item.copy(schedule = item.schedule!!.copy(tz = null)), "2026-12-22", late))
+        assertEquals(null, lateDoseDay(null, "2026-12-22", late))
+    }
+
+    @Test fun `a typed time over an hour ahead is yesterday's for a late dose`() {
+        val at = Instant.parse("2026-12-22T12:00:00Z")
+        fun day(back: Long) = at.atZone(displayZone()).toLocalDate().minusDays(back).toString()
+        fun clock(seconds: Long) = at.plusSeconds(seconds).atZone(displayZone()).toLocalTime().toString()
+        assertEquals(isoAtLocal(day(0), clock(-60)), takenAt(clock(-60), day(1), at))
+        assertEquals(isoAtLocal(day(0), clock(300)), takenAt(clock(300), day(1), at))
+        assertEquals(isoAtLocal(day(1), clock(7_200)), takenAt(clock(7_200), day(1), at))
+        assertEquals(isoAtLocal(day(0), clock(7_200)), takenAt(clock(7_200), null, at))
     }
 
     @Test fun `saved slots read back, and damage reads as none`() {
@@ -341,6 +367,44 @@ class DoseAlarmsTest {
             assertEquals(emptySet<Int>(), f.shadeIds())
             assertEquals("the poll still catches up", 1, f.active("mm-reminders-now").size)
         }
+    }
+
+    @Test fun aDoseJustBeforeMidnightIsRemindedWhenItsAlarmRunsAfterIt() = runTest {
+        val due = Instant.parse("2026-10-19T23:59:00Z")
+        for ((lateSeconds, shown) in listOf(330L to setOf(DOSE_FALLBACK_NOTIF_ID), 7_200L to emptySet()))
+            ReminderPollFixture().use { f ->
+                f.regimen = listOf(dose("23:59")); f.feedEmpty = true
+                f.runLive()
+                f.offline = true
+                f.fireAt(due.plusSeconds(lateSeconds))
+                assertEquals("$lateSeconds s late", shown, f.shadeIds())
+            }
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("23:59")); f.feedEmpty = true
+            f.runLive()
+            f.offline = true
+            f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", due.toEpochMilli() - 60_000))
+            f.fireAt(due.plusSeconds(330))
+            assertEquals("logged here before midnight", emptySet<Int>(), f.shadeIds())
+        }
+    }
+
+    @Test fun yesterdaysLateDoseIsHeldBackOnlyOnceTheQueueCoversThatDay() = runTest {
+        val due = Instant.parse("2026-10-19T23:59:00Z")
+        val shown = setOf("n-$FAMILY_ID".hashCode())
+        suspend fun poll(why: String, loggedAt: Long, sent: Int, expected: Set<Int>, vararg times: String) =
+            ReminderPollFixture().use { f ->
+                f.clock = Clock.fixed(due.plusSeconds(360), ZoneOffset.UTC)
+                f.regimen = listOf(dose(*times)); f.dueOn = "2026-10-19"
+                f.intakes = List(sent) { SupplementIntakeOut("i$it", "sup-1", "mem-1", "2026-10-19") }
+                f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", due.toEpochMilli() + loggedAt * 1_000))
+                f.runLive()
+                assertEquals(why, expected, f.shadeIds())
+            }
+        poll("logged before midnight", -60, 0, emptySet(), "23:59")
+        poll("logged for the new day", 120, 0, shown, "23:59")
+        poll("only the morning dose is waiting", -57_000, 0, shown, "08:00", "23:59")
+        poll("the morning dose was sent, the late one is waiting", -60, 1, emptySet(), "08:00", "23:59")
     }
 
     @Test fun backOnlineADoseStillInTheQueueIsNotRemindedAgain() = runTest {
