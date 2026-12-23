@@ -233,6 +233,8 @@ object OfflinePolicy {
                 is java.io.EOFException,
                 is okhttp3.internal.http2.StreamResetException,
                 is okhttp3.internal.http2.ConnectionShutdownException,
+                // DossierMD could not be reached and the saved copy did not open either.
+                is SavedCopyUnreadableException,
                 -> return true
             }
             if (cur is java.io.IOException && cur.message in OFFLINE_SENTINELS) return true
