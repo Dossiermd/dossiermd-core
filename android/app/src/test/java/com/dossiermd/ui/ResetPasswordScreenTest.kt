@@ -250,7 +250,7 @@ class ResetPasswordScreenTest {
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performTextReplacement("https://health.example.org/reset#token=abc")
         compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
         compose.onNodeWithText(resetWrongServer("health.example.org")).assertExists()
-        val server = java.net.URI(vm.apiEnv.baseUrl).host
+        val server = java.net.URI(vm.apiEnv.baseUrl).authority
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performTextReplacement("https://$server/reset#token=abc")
         compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
         compose.runOnIdle {
