@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.pregnancyHistory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
@@ -868,7 +869,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 date = date,
                 today = currentDay,
                 current = current,
-                draft = reviewDay?.let { com.google.gson.Gson().fromJson(it.bodyJson, CycleLogCreate::class.java) },
+                draft = reviewDay?.let { AppGson.fromJson(it.bodyJson, CycleLogCreate::class.java) },
                 prefill = cycleChipPrefill(logChip),
                 chipLabel = CYCLE_LOG_CHIP_LABEL[logChip],
                 queued = queuedByDay[date],
@@ -2271,5 +2272,5 @@ fun PersonCycleCard(
 internal fun reviewDayFor(pending: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>, key: String?, date: String) =
     pending.firstOrNull {
         it.idempotencyKey == key && it.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(it.bodyJson, CycleLogCreate::class.java).logged_on }.getOrNull() == date
+            runCatching { AppGson.fromJson(it.bodyJson, CycleLogCreate::class.java).logged_on }.getOrNull() == date
     }

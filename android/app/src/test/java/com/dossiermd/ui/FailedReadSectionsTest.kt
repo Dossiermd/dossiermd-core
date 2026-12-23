@@ -53,7 +53,7 @@ class FailedReadSectionsTest {
         api = FakeApi().withEmptyAssessments()
         member("1950-01-15")
         api.on("$base/usage", "{}")
-        api.on("$base/cycle-preference", "{}")
+        api.on("$base/cycle-preference", """{"member_id":"mem-1"}""")
         api.on("$base/cycle-logs", CYCLE_LOG)
     }
 

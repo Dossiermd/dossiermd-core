@@ -39,8 +39,8 @@ class PeopleTailoredSummaryTest {
         }
         api.on("$base/sleep-entries", """[{"id":"night","member_id":"mem-1","night_of":"2026-09-01","duration_min":408,"source":"manual"}]""")
         api.on("$base/supplements", """[
-          {"id":"dose","member_id":"mem-2","kind":"medication","active":true,"target_per_day":3,"doses_today":1},
-          {"id":"private","member_id":"mem-2","kind":"medication","active":true,"target_per_day":8,"doses_today":0,"exclude_from_processing":true}]""")
+          {"id":"dose","member_id":"mem-2","name":"Example medicine","kind":"medication","active":true,"target_per_day":3,"doses_today":1},
+          {"id":"private","member_id":"mem-2","name":"Example medicine","kind":"medication","active":true,"target_per_day":8,"doses_today":0,"exclude_from_processing":true}]""")
     }
     @After fun cleanup() { api.stop() }
     private fun getCount(path: String) = api.requests.count { it == "GET $path" }

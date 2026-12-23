@@ -254,7 +254,7 @@ internal class OpaquePasswordProofInterceptor(
     private val baseUrl: String,
     private val send: (Request) -> Response,
 ) : Interceptor {
-    private val gson = com.google.gson.Gson()
+    private val gson = AppGson
     private val json = "application/json".toMediaType()
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -553,7 +553,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             .build()
         val vaultKeys = chain.proceed(keysRequest).use { answer ->
             if (!answer.isSuccessful) return false
-            com.google.gson.Gson().fromJson(answer.body.string(), VaultKeysOut::class.java)
+            AppGson.fromJson(answer.body.string(), VaultKeysOut::class.java)
         } ?: return false
         val appLock = runBlocking { tokens.biometricEnabled() || tokens.pinLockEnabled() }
         val held = com.dossiermd.security.VaultCustody.refreshFamilyBundle(vaultKeys, familyId, tokens.appContext, appLock)
@@ -885,7 +885,7 @@ object Network {
     private fun apiService(client: OkHttpClient, baseUrl: String): ApiService = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(client)
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 }

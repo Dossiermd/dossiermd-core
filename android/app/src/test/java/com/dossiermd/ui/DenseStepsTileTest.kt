@@ -35,7 +35,7 @@ class DenseStepsTileTest {
         var total = 8214.0
         api.onMethodResponse("families/$FAMILY_ID/measurements/summary", "GET") { request ->
             answer.await(30, TimeUnit.SECONDS)
-            summaryPolicyResponse(request, { _, _ -> DailyTotalsSummaryOut(days_logged = 1, last = total) }) { _, _ -> null }
+            summaryPolicyResponse(request, { _, _ -> DailyTotalsSummaryOut(days_logged = 1, first = total, last = total, max = total, mean = total, min = total, total = total) }) { _, _ -> null }
         }
         val repo = api.repository()
         val rows = listOf(canonicalReadingFixture(MeasurementOut("s", "m", "steps", "steps", "2026-11-05T08:00:00Z", 12.0, source = "manual")))

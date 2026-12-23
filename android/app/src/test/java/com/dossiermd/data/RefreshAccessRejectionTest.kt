@@ -41,7 +41,7 @@ class RefreshAccessRejectionTest {
     @Before fun setup() {
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()

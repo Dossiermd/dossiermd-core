@@ -83,14 +83,16 @@ one for one.
    Keep the client's deliberate differences: enums are often `String`, unused fields are omitted,
    and some classes have client names.
 
-6. Check that no hand-written Android field points at a field the contract no longer has:
+6. Check that no hand-written Android field or endpoint points at one the contract no longer has:
 
    ```bash
    python3 scripts/check_android_dtos.py
+   python3 scripts/check_android_routes.py
    ```
 
-   The script prints `Android DTOs in sync: …`. The Android pre-merge gate runs it and fails on
-   drift, because a renamed field would otherwise decode to `null` on the phone with no error.
+   The first prints `Android DTOs in sync: …`. The Android pre-merge gate runs both and fails on
+   drift, because a renamed field would otherwise stay empty on the phone, and a renamed path
+   would answer 404.
 
 7. Port the same change to the iOS DTOs in `ios/DossierMD/Data/ApiModels*.swift`. Keep the Kotlin
    type and property names (snake_case properties, no `CodingKeys`), as
@@ -113,7 +115,7 @@ one for one.
 | Check | Where | Blocks |
 | --- | --- | --- |
 | Live schema equals committed `openapi.json` (`tests/test_contract.py`) | backend pre-merge gate | yes |
-| No stale hand-written Android field (`check_android_dtos.py`) | Android pre-merge gate, when Android files or `openapi.json` change | yes |
+| No stale hand-written Android field or endpoint (`check_android_dtos.py`, `check_android_routes.py`) | Android pre-merge gate, when Android files or `openapi.json` change | yes |
 | `openapi.json` stays compatible with released clients ([`check_openapi_compat.py`](gh:scripts/check_openapi_compat.py)) | API compatibility pre-merge gate | once it is a required check |
 
 No gate regenerates `api.gen.ts` and compares it with the committed file, so a stale one can

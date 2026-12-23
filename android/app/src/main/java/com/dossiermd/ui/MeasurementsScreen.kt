@@ -1384,8 +1384,7 @@ internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domai
 
 /** A recent reading's line under its value: its date AND time in the account's zone and format, so
  *  two same-day readings can be told apart (it was the bare UTC date), then its source.
- *  `source` is read defensively: it is non-null with a Kotlin default, but Gson skips constructors,
- *  so a payload that omits it delivers null — and the provenance LABEL must not crash the list.
+ *  A blank `source` is unknown and adds no label.
  *  Twin: iOS `recentReadingLine`. */
 internal fun recentReadingLine(m: MeasurementOut): String =
     listOf(fmtInstant(measuredMillis(m.measured_at)), sourceLabel(m.source, m.source_label, m.source_app))

@@ -44,7 +44,7 @@ class FoodBatchCreateResultTest {
         val server = MockWebServer()
         try {
             val api = Retrofit.Builder().baseUrl(server.url("/"))
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val body = FoodEntryBatch("m-batch", "2026-10-16", "lunch", entries = listOf(FoodEntryItem("Fictional oats", nutrients = Nutrients(calories = 100.0))))
             server.enqueue(MockResponse().setResponseCode(201).setBody("[$row]"))
             assertTrue(api.logFoodBatch("f-batch", body).verifiedFor(body.member_id) is FoodBatchCreateResult.Created)

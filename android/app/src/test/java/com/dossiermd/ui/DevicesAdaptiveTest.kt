@@ -1210,7 +1210,7 @@ class DevicesAdaptiveTest {
     private companion object {
         const val API_KEYS_PATH = "me/api-tokens"
         const val API_KEYS_NOTE = "This doesn't revoke your API keys — you can revoke them in Settings."
-        const val LIVE_KEYS = """[{"id":"key-1","name":"Script","last_four":"1234","scopes":["measurements:read"],"read_only":true,"created_at":"2026-01-01T00:00:00Z","revoked_at":null,"expires_at":null}]"""
+        const val LIVE_KEYS = """[{"id":"key-1","family_id":"fam-1","name":"Script","last_four":"1234","scopes":["measurements:read"],"read_only":true,"created_at":"2026-01-01T00:00:00Z","revoked_at":null,"expires_at":null}]"""
         const val DEVICES_PATH = "me/devices"
         const val REVOKE_ALL_PATH = "me/devices/revoke-all"
         const val LOGOUT_PATH = "auth/logout"

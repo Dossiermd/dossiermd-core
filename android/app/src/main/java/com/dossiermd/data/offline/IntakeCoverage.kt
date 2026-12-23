@@ -1,5 +1,6 @@
 package com.dossiermd.data.offline
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.SupplementIntakeOut
 
 /** A read matched by `taken_on` (legacy and the 30-day sweep). */
@@ -53,7 +54,7 @@ internal fun intakeRowsJson(json: String): String {
 internal fun savedIntakeCoverage(json: String, stamp: Long): IntakeCoverage {
     val value = com.google.gson.JsonParser.parseString(json)
     if (value.isJsonObject && value.asJsonObject.has("coverage")) {
-        return com.google.gson.Gson().fromJson(value.asJsonObject["coverage"], IntakeCoverage::class.java)
+        return AppGson.fromJson(value.asJsonObject["coverage"], IntakeCoverage::class.java)
     }
     // Legacy snapshots have no fetch calendar. The overlap across all device zones is conservative.
     val day = java.time.Instant.ofEpochMilli(stamp).atZone(java.time.ZoneOffset.UTC).toLocalDate()

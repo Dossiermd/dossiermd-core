@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenStore
@@ -89,7 +90,7 @@ class TricklingServer(private val bodyBytes: Int = 1 shl 20) {
     fun service(): ApiService = Retrofit.Builder()
         .baseUrl(server.url("/"))
         .client(OkHttpClient.Builder().eventListener(listener).build())
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 

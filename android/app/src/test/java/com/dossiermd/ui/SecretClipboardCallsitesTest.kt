@@ -69,7 +69,7 @@ class SecretClipboardCallsitesTest {
     }
 
     @Test fun intakePasswordAndItsLinkAreBothCopiedAsSensitive() {
-        api.onMethod("$base/intake-links", "POST", """{"id":"link","member_id":"mem-1","url":"https://example.test/intake","password":"intake-secret","password_protected":true,"expires_at":"2026-12-01","created_at":"2026-10-11"}""")
+        api.onMethod("$base/intake-links", "POST", """{"id":"link","member_id":"mem-1","url":"https://example.test/intake","password":"intake-secret","password_protected":true,"max_uses":1,"expires_at":"2026-12-01","created_at":"2026-10-11"}""")
         val repo = api.repository()
         compose.renderScreen { SendIntakeLinkDialog(repo, FAMILY_ID, "mem-1", "Robert", {}) }
         compose.awaitText("Create link")
@@ -85,7 +85,7 @@ class SecretClipboardCallsitesTest {
     // the link is marked sensitive like the password (`copyShareLink`, SharePasswordsTest).
     @Test fun sharedReportLinkMarksSecretAndItsLinkSensitive() {
         val link = com.google.gson.Gson().fromJson(
-            """{"id":"link","url":"https://example.test/shared-report","password":"shared-secret","password_protected":true,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
+            """{"id":"link","url":"https://example.test/shared-report","password":"shared-secret","password_protected":true,"max_uses":1,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
             com.dossiermd.data.ReportLinkOut::class.java,
         )
         compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share hub link") } }

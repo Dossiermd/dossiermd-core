@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
@@ -298,7 +299,7 @@ private fun ScopedSleepScreen(
         .filter { !it.id.startsWith("pending:") || (it.night_of >= fetchStart && (fetchEnd == null || it.night_of <= fetchEnd)) }
     val refusedSleep = pendingWrites.filter { write ->
         write.familyId == fid && write.kind == "sleep" && write.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(write.bodyJson, SleepEntryCreate::class.java).member_id == memberId }.getOrDefault(false)
+            runCatching { AppGson.fromJson(write.bodyJson, SleepEntryCreate::class.java).member_id == memberId }.getOrDefault(false)
     }
     val selectedNight = allEntries.firstOrNull { it.id == selectedNightId }
     LaunchedEffect(entriesState, selectedNightId) {
@@ -430,7 +431,7 @@ private fun ScopedSleepScreen(
         ScreenColumn("Sleep", eyebrow = "Track · Sleep") {
         
             refusedSleep.forEach { write ->
-                    val night = runCatching { com.google.gson.Gson().fromJson(write.bodyJson, SleepEntryCreate::class.java).night_of }.getOrDefault("")
+                    val night = runCatching { AppGson.fromJson(write.bodyJson, SleepEntryCreate::class.java).night_of }.getOrDefault("")
                     val existingId = write.failureBody?.let(::sleepConflictEntryId)
                     RefusedCaptureReceipt(repo, write, "Sleep refused: ${fmtDate(night)}", "night",
                         reviewLabel = if (existingId != null) "Review existing night" else null,

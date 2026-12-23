@@ -902,3 +902,49 @@ async def test_cut_family_retires_breakglass_grants_instead_of_deleting(client):
         assert row.wrapped_share_a is None
         assert row.wrapped_share_b is None
         assert row.wrapped_vault_bundle is None
+
+
+async def test_a_client_key_familys_document_and_photo_open(client):
+    """Opening a file reads its sealed name first, which adds a ``key_unwrap`` audit row; the
+    capture that follows must not refuse the request because that row is still waiting."""
+    from app.models.document import DocumentType, ScanStatus
+    from app.security.principal import Principal
+    from app.services.documents import UploadedFile, store_documents
+
+    reg = await _opaque_register_helper(
+        client, email="tno-doc-open@example.com", password="Open-Sealed-Doc-1!"
+    )
+    fid: uuid.UUID = reg["family_id"]
+    member_id = await _self_member_id(fid)
+    async with _appdb.SessionLocal() as db:
+        with with_vault_bundle(_reg_bundle(reg)):
+            docs = await store_documents(
+                db,
+                family_id=fid,
+                member_id=member_id,
+                files=[UploadedFile("letter.pdf", "application/pdf", b"%PDF-1.4 letter")],
+                document_type=DocumentType.other,
+                document_date=None,
+                exclude_from_processing=False,
+                principal=Principal.user(str(reg["user_id"])),
+                scan_status=ScanStatus.clean,
+            )
+            doc_id = docs[0].id
+            await db.commit()
+
+    path = f"/families/{fid}/documents/{doc_id}/content"
+    resp = await client.get(path, headers=_reg_grant(reg, "GET", path))
+    assert resp.status_code == 200, resp.text
+    assert resp.content == b"%PDF-1.4 letter"
+
+    path = f"/families/{fid}/members/{member_id}/photo"
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082"
+    )
+    put = await client.put(
+        path, headers=_reg_grant(reg, "PUT", path), files={"file": ("me.png", png, "image/png")}
+    )
+    assert put.status_code < 300, put.text
+    resp = await client.get(path, headers=_reg_grant(reg, "GET", path))
+    assert resp.status_code == 200, resp.text

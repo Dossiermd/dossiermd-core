@@ -16,9 +16,8 @@ package com.dossiermd
  * assembled into memory to be thrown away.
  *
  * Two things this deliberately is not:
- * - It is not an R8 `assumenosideeffects` rule. R8 is OFF in this app's release build
- *   (`optimization { enable = false }` in `build.gradle.kts`, and no `proguardFiles`), so such a
- *   rule would be inert while looking like protection.
+ * - It is not an R8 `assumenosideeffects` rule. That would drop the log call but may still build
+ *   its message, and no unit test runs the shrunk build that would show a rule gone wrong.
  * - It is not a release-safe channel with a PHI filter. If a release diagnostic is ever genuinely
  *   needed it must be a separate, deliberately reviewed surface — not a `DevLog` someone widened.
  *

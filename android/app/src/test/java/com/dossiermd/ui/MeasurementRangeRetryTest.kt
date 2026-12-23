@@ -72,7 +72,8 @@ class MeasurementRangeRetryTest {
         compose.onNodeWithText("Target (optional)").performScrollTo().assertTextContains("122")
         compose.onNodeWithText("Could not save reference range. Your changes are still here. Try again.").performScrollTo()
         compose.captureDialog("measurement-range-save-retry-dark-large")
-        api.onMethod(path, "PUT", "{}", 200, 1200)
+        api.onMethod(path, "PUT",
+            """{"id":"bp-band","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","favorite":false}""", 200, 1200)
         compose.onNodeWithText("Save", substring = false).performClick()
         compose.awaitText("Saving…")
         compose.onNodeWithText("Saving…").assertIsNotEnabled(); compose.onNodeWithText("Cancel").assertIsNotEnabled()

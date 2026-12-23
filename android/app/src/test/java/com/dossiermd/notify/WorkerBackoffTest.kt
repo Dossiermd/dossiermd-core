@@ -22,6 +22,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.impl.model.WorkSpec
 import androidx.work.impl.utils.taskexecutor.WorkManagerTaskExecutor
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.BackgroundJob
 import com.dossiermd.data.BackgroundLevel
@@ -165,7 +166,7 @@ class WorkerBackoffTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         return DossierMDRepository(service, TokenStore(ctx), HealthConnectManager(ctx)).also { signIn(it) }
