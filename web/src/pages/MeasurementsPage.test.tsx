@@ -571,6 +571,31 @@ it("shows the selected series' own readings when the index is refused", async ()
   expect(screen.queryByText("Could not load measurement history")).toBeNull();
 });
 
+it("does not chart another series in place of one a refused index could not name", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 + i }));
+  serve(rows, { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=other%3AMood");
+  expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Weight over time/ })).toBeNull();
+});
+
+it("keeps readings being typed when a refused index answers late", async () => {
+  serve([], { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self");
+  await screen.findByText("Could not load measurement history");
+  fireEvent.click(screen.getByRole("button", { name: "Enter several readings" }));
+  const value = () => within(screen.getByRole("group", { name: "Reading 1" })).getByLabelText("Value") as HTMLInputElement;
+  fireEvent.change(value(), { target: { value: "71" } });
+  act(() => { qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [reading(1, 1)] }); });
+  expect(value().value).toBe("71");
+});
+
 it("keeps the chart on screen when a refresh of the index is refused", async () => {
   const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1));
   serve(rows, { failure: "index" });

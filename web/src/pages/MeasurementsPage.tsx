@@ -349,10 +349,13 @@ export function MeasurementsPage() {
   });
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
-  // A missing index hides nothing the selected series has read for itself. Counted, because the
+  // A missing index hides nothing the series that was asked for has read for itself, but a series
+  // it could not name is an error, never another one shown in its place. Counted, because the
   // next try clears the error and an unread history must not look empty meanwhile.
   const indexFailed = !measurements.data && measurements.errorUpdateCount > 0
-    && series.length === 0 && !recentQuery.data?.length;
+    && (activeKey !== (metricParam || metric) || (series.length === 0 && !recentQuery.data?.length));
+  // Without an index the series is a fallback, which a late answer would move from under an open form.
+  const pinSeries = measurements.data ? undefined : () => setMetric(activeKey);
   const historyFailed = indexFailed || recentQuery.isError || !!chart.error;
   const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexFailed ? measurements.error : null)
     ?? readBudgetErrorMessage(recentQuery.error);
@@ -652,7 +655,7 @@ export function MeasurementsPage() {
           {newestOriginal && !newest && <p>Latest unavailable — Unit needs review — excluded from calculations</p>}
 
           {/* Reference-range summary + inline editor */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm" onClickCapture={pinSeries}>
             <span className="text-muted-foreground">
               Reference range:{" "}
               <span className="font-medium text-foreground">
@@ -716,7 +719,7 @@ export function MeasurementsPage() {
               the importer link is offered only where the file importer is switched on. */}
           {member && (
             <WriteGate>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onClickCapture={pinSeries}>
                 <AddMeasurementDialog
                   key={`day-${activeKey}`}
                   familyId={activeUnit.id}
