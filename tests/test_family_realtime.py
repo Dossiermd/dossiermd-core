@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.account_acceptance import valid_acceptance
 from tests.event_helpers import resolve_body
 from tests.record_share_helpers import incoming_shares, share_with
+from tests.window_counter import CountsInWindow
 
 
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-class _Bus:
+class _Bus(CountsInWindow):
     """Fake Redis: records every realtime publish (and, via _track_commits, every commit)."""
 
     def __init__(self):

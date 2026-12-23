@@ -18,9 +18,10 @@ from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.secops import SecopsAlert, SecopsEvent, SecopsMute
 from app.models.user import User
 from app.observability.metrics import METRICS
-from app.services.email import MailResult
+from app.services.email import MailResult, drain_spawned_emails
 from app.services.secops import audit_rules as detection
 from app.services.secops import jobs, notify
+from app.worker.main import WorkerSettings
 from tests.account_takeover_support import _register, account
 from tests.test_auth_step_up import MemoryRedis
 
@@ -348,6 +349,48 @@ async def test_an_interrupted_run_has_already_sent_the_earlier_rules(client, web
     assert webhook.alerts == [{"rule": "service_failures", "count": 50}]
 
 
+async def test_a_run_cut_off_inside_a_rule_still_reports_what_it_raised(
+    client, webhook, monkeypatch
+):
+    alert = detection._alert
+    raised = []
+
+    async def second_hangs(*args) -> bool:
+        if raised:
+            raise asyncio.CancelledError
+        raised.append(args[2])
+        return await alert(*args)
+
+    monkeypatch.setattr(detection, "_alert", second_hangs)
+    for _ in range(2):
+        await _rows(10, actor=str(uuid.uuid4()), subjects=False)
+    with pytest.raises(asyncio.CancelledError):
+        await _run()
+    await drain_spawned_emails(timeout=5)
+    assert webhook.alerts == [{"rule": "account_failures", "count": 10}]
+
+
+async def test_a_stopping_worker_waits_for_an_alert_webhook(client, monkeypatch):
+    posting, release, posted = asyncio.Event(), asyncio.Event(), []
+
+    async def slow(payload) -> bool:
+        posting.set()
+        await release.wait()
+        posted.append(payload["alerts"][0]["rule"])
+        return True
+
+    monkeypatch.setattr(notify, "try_webhook", slow)
+    await _rows(50, subjects=False)
+    run = asyncio.create_task(_run())
+    await asyncio.wait_for(posting.wait(), timeout=20)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    release.set()
+    await drain_spawned_emails(timeout=5)
+    assert posted == ["service_failures"]
+
+
 async def test_the_operator_hears_even_when_the_owners_mail_cannot_be_made(
     client, webhook, monkeypatch
 ):
@@ -390,9 +433,50 @@ async def test_a_dead_webhook_does_not_hold_back_the_next_rules(client, webhook,
         return []
 
     monkeypatch.setattr(notify, "post_webhook", hangs)
-    monkeypatch.setitem(detection._RULES, "sensitive_on_new_device", last)
+    monkeypatch.setitem(detection._RULES, "reset_spike", last)
     await _rows(50, subjects=False)
     assert await asyncio.wait_for(_run(), timeout=20) == 1
+
+
+async def test_a_slow_run_stops_inside_its_lock_and_the_next_one_finishes(
+    client, webhook, monkeypatch
+):
+    """Each alert takes 20 s here. The run used to go on past the lock, over the next run."""
+    clock = [1000.0]
+    monkeypatch.setattr(detection, "_clock", lambda: clock[0])
+    alert = detection._alert
+
+    async def slow(*args) -> bool:
+        clock[0] += 20
+        return await alert(*args)
+
+    monkeypatch.setattr(detection, "_alert", slow)
+    for _ in range(4):
+        await _rows(10, actor=str(uuid.uuid4()), subjects=False)
+    await _rows(1, AuditAction.security_hold_refused, actor=str(uuid.uuid4()))
+    redis = MemoryRedis()
+
+    async def run() -> tuple[int, float]:
+        started = clock[0]
+        return await _run(redis), clock[0] - started
+
+    assert await run() == (3, 60)  # 60 s with the alert that was under way, of a 120 s lock
+    assert len(webhook.alerts) == 3
+    assert detection.LOCK_KEY not in redis.values
+
+    monkeypatch.setattr(detection, "_alert", alert)
+    assert await run() == (2, 0)
+    assert len(webhook.alerts) == 5
+    assert {row["rule"] for row in webhook.alerts} == {
+        "account_failures",
+        "sensitive_on_new_device",
+    }
+
+
+def test_the_job_ends_before_its_lock():
+    job = next(j for j in WorkerSettings.cron_jobs if j.name == "cron:secops_audit_rules")
+    assert detection.RUN_BUDGET_SECONDS < 60
+    assert job.timeout_s == detection.JOB_TIMEOUT_SECONDS < detection.LOCK_SECONDS
 
 
 async def test_messages_carry_no_account_address_or_network(client, webhook, mail, monkeypatch):

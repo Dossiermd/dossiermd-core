@@ -2109,7 +2109,10 @@ data class FamilyHistoryEntry(
     val owner_family_name: String? = null,
     val source_member_id: String? = null,
     val source_member_name: String? = null,
+    val linked_member_id: String? = null, // the person here this is identity-linked to
     val degree: Int? = null,
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    val relatedness_known: Boolean? = null,
     val record_type: String,
     val title: String,
     val body: String? = null,
@@ -5806,7 +5809,8 @@ data class InboxFileRequest(
     val member_id: String,
     val keep_email: Boolean = true,
     // JSON key "private" (Gson uses the field name); back-ticked because it is a Kotlin modifier.
-    val `private`: Boolean = false,
+    // Null (left out) = the family's "Private by default" when the email is filed.
+    val `private`: Boolean? = null,
     val parts: List<InboxFilePart> = emptyList(),
     val appointments: List<InboxFileAppointment> = emptyList(),
     // Records filed with the email. A private filing sends all four empty.

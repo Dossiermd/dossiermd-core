@@ -623,6 +623,9 @@ export interface FamilyHistoryEntry {
 // `relation`/`degree` are derived relative to the person whose risk this is.
 export interface HereditaryRiskItem {
   title: string;
+  // The relative's own condition code, to group records of one condition; null on the report.
+  code_system?: string | null;
+  code?: string | null;
   relative_id: string;
   relative_name: string | null; // null on the shared physician report (third-party privacy)
   relation: string | null;

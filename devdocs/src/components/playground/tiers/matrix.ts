@@ -120,7 +120,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
       { path: "app/backup/archive.py", from: 474, to: 490, contains: "return select(model).where(model.family_id == family_id)" },
-      { path: "app/api/data.py", from: 304, to: 308, contains: "Depends(require_family_admin)" },
+      { path: "app/api/data.py", from: 299, to: 303, contains: "Depends(require_family_admin)" },
     ],
   },
   {
@@ -203,7 +203,7 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "The summary always uses the public-share filter, so a private condition is never read for a report, not even an emergency release."),
     },
     cites: [
-      { path: "app/services/hereditary.py", from: 76, to: 88, contains: "else EgressPurpose.PUBLIC_SHARE" },
+      { path: "app/services/hereditary.py", from: 81, to: 93, contains: "else EgressPurpose.PUBLIC_SHARE" },
       { path: "app/services/report_share.py", from: 1697, to: 1699, contains: "include_relative_names=False" },
     ],
   },

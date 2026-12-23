@@ -2633,11 +2633,14 @@
         "app.api.units.unit_usage > app.db.get_session"
       ],
       "direct_calls": [
+        "app.config.get_settings",
         "app.extensions.entitlements",
         "app.schemas.NutritionUnits",
         "app.schemas.TaxonomySystem",
+        "app.schemas.UploadLimitsOut",
         "app.schemas.UsageOut",
         "app.services.archive_import.archive_import_enabled_for",
+        "app.services.parser_client.upload_limits",
         "app.services.plan_summary.usage_plan_summary",
         "app.services.quota.get_family",
         "app.services.quota.get_usage"

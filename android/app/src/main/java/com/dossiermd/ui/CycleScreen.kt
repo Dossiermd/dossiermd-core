@@ -1340,7 +1340,7 @@ private fun DayEditorCard(
     onClear: suspend (String?) -> Unit,
 ) {
     val seed = draft?.let { CycleLogOut("review", it.member_id, it.logged_on, it.flow, it.symptoms, it.mood, it.notes,
-        it.bbt, it.lh_test, it.cervical_mucus, it.sexual_activity, it.exclude_from_processing ?: (defaultPrivate ?: false)) } ?: current
+        it.bbt, it.lh_test, it.cervical_mucus, it.sexual_activity) } ?: current
     // Form mirrors the selected day's existing log; reset whenever the day changes. A chip's
     // preselection wins over the stored value — tapping "Spotting" on a day already logged
     // heavy is the user saying it is spotting now.
@@ -1394,9 +1394,14 @@ private fun DayEditorCard(
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
-    val keepPrivate = cycleDayPrivacy(chosenPrivacy, draft?.exclude_from_processing, (current ?: base)?.exclude_from_processing, defaultPrivate)
+    // The privacy already recorded: the reviewed capture's own choice, else the saved day's. Null on a
+    // new day, which follows the family's "Private by default".
+    val storedPrivacy = draft?.exclude_from_processing ?: (current ?: base)?.exclude_from_processing
+    // While a save has no confirmed answer the editor shows what that save sent.
+    val keepPrivate = write.sentPrivacy
+        ?: cycleDayPrivacy(chosenPrivacy, draft?.exclude_from_processing, (current ?: base)?.exclude_from_processing, defaultPrivate)
     val dayExists = current != null || base != null
-    val privacyReady = chosenPrivacy != null || seed != null || base != null || defaultPrivate != null
+    val privacyReady = chosenPrivacy != null || storedPrivacy != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
     // The revision on screen when the question was asked; null for a reviewed capture, whose fields
     // are not the saved day's.
@@ -1492,7 +1497,7 @@ private fun DayEditorCard(
         )
 
         if (write.busy) MutedText("Keep this day private: ${if (keepPrivate) "Yes" else "No"}")
-        else ToggleRow("Keep this day private", keepPrivate, enabled = !dayHeld) {
+        else ToggleRow("Keep this day private", keepPrivate, enabled = fieldsEnabled) {
             chosenPrivacy = it
         }
         if (!privacyReady) {
@@ -1517,7 +1522,10 @@ private fun DayEditorCard(
         else if (dayExists && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(dayExists, OfflineState.offline), onClick = {
-                chosenPrivacy = keepPrivate
+                // An "off" nobody chose is left out: the server applies the setting as it is when the
+                // day is saved, however long it waited in the queue.
+                val privacy = keepPrivate.takeIf { it || chosenPrivacy != null || storedPrivacy != null }
+                chosenPrivacy = privacy
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller
                         logged_on = date,
@@ -1531,7 +1539,7 @@ private fun DayEditorCard(
                         lh_test = lhTest,
                         cervical_mucus = mucus,
                         sexual_activity = activity,
-                        exclude_from_processing = keepPrivate,
+                        exclude_from_processing = privacy,
                         expected_updated_at = base?.updated_at,
                     )
                 onSave(captured)

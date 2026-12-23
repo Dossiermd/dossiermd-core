@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import invite_accept
 from tests.invitation_helpers import complete_invite_accept, complete_invite_signup
+from tests.window_counter import CountsInWindow
 
 
 async def _verify_link(client, token, body=None, headers=None):  # type: ignore[no-untyped-def]
@@ -1133,7 +1134,7 @@ async def test_change_rate_limit_precedes_password_check_in_both_modes(
     tok = await _signed_in(client, mail, "throttled@example.com")
     monkeypatch.setattr(get_settings(), "email_verification", enabled)
 
-    class Redis:
+    class Redis(CountsInWindow):
         def __init__(self):
             self.counts = {}
             self.expiries = {}

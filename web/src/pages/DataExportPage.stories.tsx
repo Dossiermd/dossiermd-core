@@ -58,7 +58,7 @@ const importEnabledUsage: UnitUsage = {
   users_used: 1,
   user_seats: null,
   storage_used_bytes: 200_000_000,
-  storage_quota_bytes: null,
+  storage_quota_bytes: null, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 },
   preferred_taxonomy: "icd10",
   nutrition_units: "metric",
   default_private: false,
