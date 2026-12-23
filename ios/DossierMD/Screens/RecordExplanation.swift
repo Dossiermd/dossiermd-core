@@ -107,6 +107,8 @@ struct RecordExplanation: View {
     @State private var candidatesFailed = false
     // The picker's Try again retries exactly the read that failed (twin: Android `candidatesFailedMore`).
     @State private var candidatesFailedMore = false
+    // A saved explanation or comparison that could not be opened, and why (twin: Android `comparisonFailed`).
+    @State private var cachedFailed: (saved: ExplanationRead, line: String)?
     // A related or earlier record discovery could not re-check: it stays as it was, and says so.
     @State private var relatedUnchecked = false
 
@@ -153,6 +155,7 @@ struct RecordExplanation: View {
                     if !connection.offline { Button("Reread") { guard mounted, ticket == epoch, admits(activeSource) else { return }; retry += 1 } }
                     if let saved = offlineComparison, reading.id != saved.out.id { Button("View saved comparison") { Task { guard mounted, ticket == epoch else { return }; await selectCached(saved) } } }
                     if let saved = offlineNormal, reading.id != saved.out.id { Button("View saved explanation") { Task { guard mounted, ticket == epoch else { return }; await selectCached(saved) } } }
+                    cachedFailure
                     if let id = preview?.latest_historical_result_id { Button("View saved historical explanation") { openArtifact(id) } }
                     if let id = preview?.latest_comparison_result_id { Button("View saved comparison") { openArtifact(id) } }
                     if !showSaved, canWrite { writeControls.disabled(checks > 0) }
@@ -187,6 +190,12 @@ struct RecordExplanation: View {
         }
         .onAppear { mounted = true }
         .onDisappear { mounted = false; epoch = UUID(); candidates = []; picker = nil }
+    }
+    @ViewBuilder private var cachedFailure: some View {
+        if let failed = cachedFailed {
+            Text(failed.line).foregroundStyle(Color.brandDestructive)
+            Button("Try again") { let ticket = epoch; Task { guard mounted, ticket == epoch else { return }; await selectCached(failed.saved) } }
+        }
     }
     private var savedList: some View {
         VStack(alignment:.leading,spacing:14) {
@@ -312,21 +321,30 @@ struct RecordExplanation: View {
     private func closeEvidence() { if let evidence { pendingReturnCitation = evidence.key }; original = nil; evidence = nil }
     private func withdraw(_ id: String) { if evidence?.out.id == id { evidence = nil }; if original?.ownerId == id { original = nil }; savedItems.removeAll { $0.id == id } }
     private func accept(_ next: ExplanationRead) {
+        // One still being written withdraws nothing: an Original opened beside it stays open.
+        let writing = reading.read.map { $0.out.id == next.out.id && $0.out.result == nil } ?? false
         reading.read = next
         if let person = next.out.result?.sources.first?.member_id { authorizedMember = person }
-        if next.out.result == nil { withdraw(next.out.id) }
+        if next.out.result == nil { if !writing { withdraw(next.out.id) } }
         else if evidence?.out.id == next.out.id { evidence?.out = next.out }
     }
     private func invalidate() {
-        status.withdrawn()
-        epoch = UUID(); reading.discard(); evidence = nil; original = nil; preview = nil; capability = nil; authorizedMember = nil; related = []; comparator = nil; selected = []; comparisonSelected = []; savedItems = []; savedCursors = [nil]; nextCursor = nil; offlineComparison = nil; offlineNormal = nil; relatedUnchecked = false
+        epoch = UUID(); reading.discard(); evidence = nil; original = nil; preview = nil; capability = nil; authorizedMember = nil; related = []; comparator = nil; selected = []; comparisonSelected = []; savedItems = []; savedCursors = [nil]; nextCursor = nil; offlineComparison = nil; offlineNormal = nil; relatedUnchecked = false; cachedFailed = nil
         // Nothing was read: the saved-questions view must not say there are none. Back to the
         // record, where the Reread the line names is. Twin: Android invalidate().
         showSaved = false; savedFailed = false; savedFromCache = false
     }
     /// What the reader shows was built from a source DossierMD says is gone: drop it, and read
     /// whatever discovery points the reader at next afresh, even the same id. Twin: Android `withdrawShown`.
-    private func withdrawShown() { if let id = reading.id { withdraw(id) }; reading.discard(); readVersion += 1 }
+    private func withdrawShown() { if let id = reading.id { withdraw(id) }; reading.discard() }
+    /// `askAgainPastFence`, each ask bounded, until the reader moves on: a revocation moves the fence
+    /// too, and withdrew the reader, so there is nothing to ask again for. Twin: Android `askAgain`.
+    @MainActor private func askAgain<T: Sendable>(_ expected: UUID, _ ask: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await askAgainPastFence {
+            guard expected == epoch else { throw CancellationError() }
+            return try await boundedExplanationRead(ask)
+        }
+    }
     private func openArtifact(_ id: String) { reading.read = nil; evidence = nil; original = nil; reading.id = id; readVersion += 1 }
     @MainActor private func selectCached(_ cached: ExplanationRead) async {
         guard mounted, offline || (cached.out.result?.sources.allSatisfy { admits($0.source) } ?? admits(activeSource)) else { return }
@@ -337,8 +355,9 @@ struct RecordExplanation: View {
         }
         let expected = epoch, ref = activeSource, stamp = repo.explanationScopeStamp()
         checks += 1; defer { checks -= 1 }
+        cachedFailed = nil
         do {
-            let next = try await boundedExplanationRead { [repo, family, member] in try await selectCachedExplanation(family,cached,ref,member,read:{ family, id in
+            let next = try await askAgain(expected) { [repo, family, member] in try await selectCachedExplanation(family,cached,ref,member,read:{ family, id in
                 try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
                 return try await repo.readRecordExplanation(family,id)
             }) }
@@ -350,10 +369,13 @@ struct RecordExplanation: View {
             }
         } catch {
             guard !Task.isCancelled, !explanationCancelled(error), expected == epoch, stamp == repo.explanationScopeStamp() else { return }
+            let line = explanationReadFailure(error,"This saved explanation is unavailable. Reread to check access.")
+            // Only DossierMD's own denial withdraws it; otherwise what is on screen stays, with a retry.
+            guard explanationDenied(error) else { cachedFailed = (cached, line); return }
             withdraw(cached.out.id)
             if offlineComparison?.out.id == cached.out.id { offlineComparison = nil }
             if offlineNormal?.out.id == cached.out.id { offlineNormal = nil }
-            self.error = "This saved explanation is unavailable. Reread to check access."
+            self.error = line
         }
     }
     private func openSaved(_ out: ExplanationOut) {
@@ -386,23 +408,24 @@ struct RecordExplanation: View {
         var expected = epoch; let ref = activeSource, stamp = repo.explanationScopeStamp()
         let previous = preview?.source
         let said = status.discoveryStarted()
+        cachedFailed = nil
         checks += 1; defer { checks -= 1 }
         do {
-            let opening = try await boundedExplanationRead { [repo, family] in
+            let opening = try await askAgain(expected) { [repo, family] in
                 try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
                 return try await repo.openRecordExplanation(family,ref)
             }
             guard admits(ref), expected == epoch, stamp == repo.explanationScopeStamp(), ref == activeSource else { return }
             status.discoveryLanded(since: said); relatedUnchecked = false
             if let current = opening.preview?.source {
-                guard current.family_id == family, current.source == ref, member == nil || current.member_id == member else { invalidate(); error = "This record changed person. Reread to check the current record."; return }
+                guard current.family_id == family, current.source == ref, member == nil || current.member_id == member else { status.withdrawn(); invalidate(); error = "This record changed person. Reread to check the current record."; return }
                 preview = opening.preview; authorizedMember = current.member_id
                 if reading.id == nil && selected.isEmpty && explanationWithinBudget(current.blocks) { selected = Set(current.blocks.map(\.id)) }
                 for old in related {
-                    let value = await recheck(old.source)
+                    let value = await recheck(old.source, expected)
                     guard admits(activeSource), expected == epoch, stamp == repo.explanationScopeStamp() else { return }
-                    // A cancellation says nothing: the saved copies changed mid-check, and a
-                    // revocation announces itself. Twin: Android rethrows the CancellationException.
+                    // A cancellation says nothing: a revocation announces itself. Twin: Android
+                    // rethrows the CancellationException.
                     if case .cancelled = value { return }
                     // The first record that could not be checked stops the rest (the earlier record
                     // too): each would spend a full budget behind "Checking access…". Twin: Android.
@@ -410,21 +433,22 @@ struct RecordExplanation: View {
                     if let next = checked, next.member_id == current.member_id, next.family_id == family, next.source == old.source { related = related.map { $0.source == old.source ? next : $0 } }
                     else {
                         // DossierMD says this one can no longer be used: drop it, say so, and check the
-                        // rest, the earlier record and the saved copies too. Twin: Android.
-                        related.removeAll { $0.source == old.source }; selected.subtract(old.blocks.map(\.id)); epoch = UUID(); expected = epoch
+                        // rest, the earlier record and the saved copies too. The new epoch ends the
+                        // poll, so readVersion starts it again. Twin: Android.
+                        related.removeAll { $0.source == old.source }; selected.subtract(old.blocks.map(\.id)); epoch = UUID(); expected = epoch; readVersion += 1
                         if reading.read?.out.result?.sources.contains(where:{ $0.source == old.source }) == true { withdrawShown() }
                         error = "A related record is no longer available."
                     }
                 }
                 if !relatedUnchecked, let old = comparator {
-                    let value = await recheck(old.source)
+                    let value = await recheck(old.source, expected)
                     guard admits(activeSource), expected == epoch, stamp == repo.explanationScopeStamp() else { return }
                     switch value {
                     case .cancelled: return
                     case .unchecked: relatedUnchecked = true
                     case .current(let checked):
                         if let next = checked, next.member_id == current.member_id, next.family_id == family, next.source == old.source { comparator = next }
-                        else { comparator = nil; comparisonSelected = []; epoch = UUID(); expected = epoch; if reading.read?.out.result?.comparison != nil { withdrawShown() }; error = "The earlier record is no longer available." }
+                        else { comparator = nil; comparisonSelected = []; epoch = UUID(); expected = epoch; readVersion += 1; if reading.read?.out.result?.comparison != nil { withdrawShown() }; error = "The earlier record is no longer available." }
                     }
                 }
             } else {
@@ -444,19 +468,19 @@ struct RecordExplanation: View {
             if let saved = opening.saved, reading.id == nil || reading.id == saved.out.id { accept(saved) }
             reading.id = reading.id ?? opening.saved?.out.id ?? opening.preview?.latest_result_id
         } catch {
-            // A cancellation is not DossierMD's answer: the saved-copy fence moved mid-call, and a
-            // revocation announces itself. Nothing is withdrawn and nothing reads as unavailable.
+            // A cancellation is not DossierMD's answer, and a revocation announces itself. Nothing is
+            // withdrawn and nothing reads as unavailable.
             guard !Task.isCancelled, !explanationCancelled(error), expected == epoch, stamp == repo.explanationScopeStamp() else { return }
-            invalidate()
-            // Not reaching DossierMD is not "this record is unavailable".
-            let unreachable = OfflinePolicy.isUnreachable(error)
-            status.failedRead(unreachable ? LoadState<Void>.timedOutMessage : "This record is unavailable. Try again.", unreachable: unreachable)
+            // Only DossierMD's own denial withdraws what is on screen. Any other failure keeps it.
+            let denied = explanationDenied(error)
+            if denied { status.withdrawn(); invalidate() }
+            status.failedRead(explanationReadFailure(error,"This record is unavailable. Try again."), denied: denied)
         }
     }
     /// See `recheckExplanationSource`: only DossierMD's own answer says the record is gone.
-    private func recheck(_ ref: SourceRef) async -> ExplanationRecheck {
+    private func recheck(_ ref: SourceRef, _ expected: UUID) async -> ExplanationRecheck {
         await recheckExplanationSource { [repo, family] in
-            try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
+            try await MainActor.run { guard expected == epoch else { throw CancellationError() }; try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
             return try await repo.openRecordExplanation(family,ref)
         }
     }
@@ -477,7 +501,7 @@ struct RecordExplanation: View {
             while admits(activeSource) {
                 checks += 1
                 let next: ExplanationRead
-                do { next = try await boundedExplanationRead { [repo, family] in try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(activeSource), currentSession: currentSession) }; return try await repo.readRecordExplanation(family,id) }; checks -= 1 }
+                do { next = try await askAgain(expected) { [repo, family] in try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(activeSource), currentSession: currentSession) }; return try await repo.readRecordExplanation(family,id) }; checks -= 1 }
                 catch { checks -= 1; throw error }
                 guard admits(activeSource), expected == epoch, stamp == repo.explanationScopeStamp(), reading.id == id else { return }
                 status.pollLanded()
@@ -486,7 +510,12 @@ struct RecordExplanation: View {
                 guard let interval = explanationPollInterval(next.out.state,Int64(Date().timeIntervalSince(start)*1000),phase == .active,!next.isSaved && !connection.offline) else { break }
                 try await Task.sleep(nanoseconds:UInt64(interval)*1_000_000)
             }
-        } catch { if !Task.isCancelled, !explanationCancelled(error), expected == epoch, stamp == repo.explanationScopeStamp() { withdraw(id); reading.read = nil; let unreachable = OfflinePolicy.isUnreachable(error); status.failedRead(unreachable ? LoadState<Void>.timedOutMessage : "This explanation is unavailable. Try again.", unreachable: unreachable) } }
+        } catch { if !Task.isCancelled, !explanationCancelled(error), expected == epoch, stamp == repo.explanationScopeStamp() {
+            // Only DossierMD's own denial withdraws the explanation on screen.
+            let denied = explanationDenied(error)
+            if denied { withdraw(id); reading.read = nil }
+            status.failedRead(explanationReadFailure(error,"This explanation is unavailable. Try again."), denied: denied)
+        } }
     }
     @MainActor private func generate(compare: Bool, mode: ExplanationCreateMode) async {
         guard admits(activeSource), !offline, canWrite, let primary = preview?.source else { return }
@@ -495,7 +524,7 @@ struct RecordExplanation: View {
         busy = true; defer { busy = false }
         let mark = status.writeStarted()
         do {
-            var body = ExplanationCreate(block_ids:(compare ? comparisonSelected : selected).sorted(),mode:compare ? .basic : mode,refresh:!compare && reading.read?.out.result != nil,related_sources:compare ? [comparator!.source] : related.map(\.source),source:activeSource)
+            var body = ExplanationCreate(block_ids:(compare ? comparisonSelected : selected).sorted(),mode:compare ? .basic : mode,refresh:!compare && (reading.read?.out.result != nil || reading.read?.out.state == .failed),related_sources:compare ? [comparator!.source] : related.map(\.source),source:activeSource)
             body.comparison = compare
             let value = try await boundedFormWrite { [repo, family, body] in
                 try await MainActor.run {
@@ -537,7 +566,7 @@ struct RecordExplanation: View {
                 // Only DossierMD's own answer withdraws the explanation or the saved entry. A request
                 // that never reached it, or one the client stopped waiting for (it may have landed),
                 // keeps what is on screen rather than reading as unavailable or "none".
-                if explanationAnswered(error) { withdraw(out.id); if reading.read?.out.id == out.id { reading.read = nil } }
+                if explanationDenied(error) { withdraw(out.id); if reading.read?.out.id == out.id { reading.read = nil } }
                 self.error = explanationWriteFailure(error,"Couldn't save this question. Reread to check access.")
             }
         }
@@ -552,7 +581,7 @@ struct RecordExplanation: View {
             else {
                 do {
                     for requested in savedCursors {
-                        let page = try await boundedExplanationRead { [repo, family] in
+                        let page = try await askAgain(expected) { [repo, family] in
                             try await MainActor.run { try session.assertCurrentRead(["record_explanations"], currentSession: currentSession) }
                             return try await repo.savedRecordExplanationQuestions(family,member,requested)
                         }
@@ -612,7 +641,7 @@ struct RecordExplanation: View {
         guard admits(ref) else { return }
         let expected = epoch, stamp = repo.explanationScopeStamp()
         do {
-            let next = try await boundedExplanationRead { [repo, family] in
+            let next = try await askAgain(expected) { [repo, family] in
                 try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
                 return try await repo.openRecordExplanation(family,ref)
             }
@@ -625,7 +654,7 @@ struct RecordExplanation: View {
         } catch {
             // Only DossierMD's own answer says the record is unavailable (twin: Android's picker).
             guard expected == epoch, !explanationCancelled(error) else { return }
-            self.error = explanationAnswered(error) ? "This related record is unavailable." : OfflinePolicy.isUnreachable(error) ? LoadState<Void>.timedOutMessage : "Couldn't check this related record. Try again."
+            self.error = explanationDenied(error) ? "This related record is unavailable." : OfflinePolicy.isUnreachable(error) ? LoadState<Void>.timedOutMessage : "Couldn't check this related record. Try again."
         }
     }
 }

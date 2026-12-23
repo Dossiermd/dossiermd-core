@@ -37,14 +37,15 @@ struct RecordExplanationReading {
     mutating func discard() { id = nil; read = nil; evidence = nil; original = nil }
 }
 
-/// The reader's status line, and `readFailed`: the last read could not reach DossierMD, so the
+/// The reader's status line, and `readFailed`: the last read failed without a denial, so the
 /// reason copy is withheld. One model of who may retire a line, name for name with the Android
 /// twin `RecordExplanationStatus` (ui/RecordExplanation.kt), pinned by the same steps in
 /// `testTheReaderStatusLineHasOneLifetime` and Android's `the reader status line has one lifetime`:
 /// - A write clears the line when it starts (`writeStarted`). If it fails it says its own outcome
 ///   whatever else moved meanwhile, unless the reader was withdrawn since it started
-///   (`withdrawnSince`; only `withdrawn`, which the reader's `invalidate()` calls, moves that): the
-///   withdrawal's own line says why.
+///   (`withdrawnSince`; only `withdrawn`, DossierMD's own answer that the record can no longer be
+///   shown, moves that): the withdrawal's own line says why. A saved copy evicted meanwhile clears
+///   the reader too, but may be another record's, so the write still says its outcome.
 /// - A discovery clears the line when it starts (`discoveryStarted`). When it lands it retires only
 ///   a read failure said before it started, never a line said while it ran (`discoveryLanded`).
 /// - A poll tick that lands retires only a failed read's line (`pollLanded`). A write's outcome or a
@@ -59,8 +60,8 @@ struct RecordExplanationStatus {
     private var withdrawals = 0
     /// A write's outcome or a notice about what changed.
     mutating func say(_ line: String?) { self.line = line; lineIsRead = false; said += 1 }
-    /// A discovery or poll read failed; `unreachable` when DossierMD could not be asked.
-    mutating func failedRead(_ line: String, unreachable: Bool) { self.line = line; lineIsRead = true; readFailed = unreachable; said += 1; failedAt = said }
+    /// A discovery or poll read failed; `denied` when DossierMD itself refused it.
+    mutating func failedRead(_ line: String, denied: Bool) { self.line = line; lineIsRead = true; readFailed = !denied; said += 1; failedAt = said }
     /// Returns the mark its `discoveryLanded(since:)` takes.
     mutating func discoveryStarted() -> Int { line = nil; lineIsRead = false; return said }
     mutating func discoveryLanded(since mark: Int) { if failedAt <= mark { readFailed = false } }
@@ -68,7 +69,7 @@ struct RecordExplanationStatus {
         readFailed = false
         if lineIsRead { line = nil; lineIsRead = false }
     }
-    /// The reader's content was withdrawn (`invalidate()`).
+    /// DossierMD answered that the record can no longer be shown.
     mutating func withdrawn() { withdrawals += 1 }
     /// Returns the mark its `withdrawnSince` takes.
     mutating func writeStarted() -> Int { say(nil); return withdrawals }
@@ -106,17 +107,6 @@ final class RecordExplanationAccess {
     private func check(_ stamp: OfflineVault.ScopeStamp?) throws {
         if let stamp { try vault?.withScope(stamp) {} }
     }
-    /// Only DossierMD's own denial revokes a saved copy: a 401/403 must be its JSON
-    /// (`OfflinePolicy.isApiRejection`). A captive portal's or proxy's HTML 403 means "we could not
-    /// ask", and evicting on it deleted the saved explanation at the moment it was needed.
-    private func revocation(_ e: ApiError) -> Bool {
-        if OfflinePolicy.isApiRejection(e) || apiNotFound(e) { return true }
-        let body = try? JSONSerialization.jsonObject(with: Data(e.body.utf8)) as? [String: String]
-        return e.status == 422 && body?["detail"] == "excluded_from_processing"
-    }
-    /// DossierMD's own "not found" is JSON, as its 401/403 is (`isApiRejection`). A reverse proxy's
-    /// or an older server's HTML 404 on the route says nothing about the saved copies.
-    private func apiNotFound(_ e: ApiError) -> Bool { e.status == 404 && explanationAnswered(e) }
     private func authorized<T>(_ stamp: OfflineVault.ScopeStamp?, _ revision: Int64?, _ action: () throws -> T) throws -> T {
         try check(stamp)
         if let stamp, let revision, let cache { return try cache.withRevision(stamp, revision, action) }
@@ -140,7 +130,7 @@ final class RecordExplanationAccess {
             guard explanationTransportFailure(error) else {
                 if let error = error as? ApiError {
                     try check(stamp)
-                    if let stamp, revocation(error) { try cache?.removeIds(stamp, [id]) }
+                    if let stamp, explanationDenied(error) { try cache?.removeIds(stamp, [id]) }
                 }
                 throw error
             }
@@ -163,7 +153,7 @@ final class RecordExplanationAccess {
             guard explanationTransportFailure(error) else {
                 if let error = error as? ApiError {
                     try check(stamp)
-                    if let stamp, revocation(error) { try cache?.removeSource(stamp, source) }
+                    if let stamp, explanationDenied(error) { try cache?.removeSource(stamp, source) }
                 }
                 throw error
             }
@@ -202,7 +192,7 @@ final class RecordExplanationAccess {
                 return ExplanationRead(out: confirmed)
             }
         } catch let error as ApiError {
-            try authorized(stamp, revision) { if let stamp, revocation(error) { try cache?.removeIds(stamp, [id]) } }
+            try authorized(stamp, revision) { if let stamp, explanationDenied(error) { try cache?.removeIds(stamp, [id]) } }
             throw error
         }
     }
@@ -216,7 +206,7 @@ final class RecordExplanationAccess {
                 return page
             }
         } catch let error as ApiError {
-            try authorized(stamp, revision) { if let stamp, revocation(error), let ids = try cache?.questions(stamp, member).map({ $0.out.id }) { try cache?.removeIds(stamp, ids) } }
+            try authorized(stamp, revision) { if let stamp, explanationDenied(error), let ids = try cache?.questions(stamp, member).map({ $0.out.id }) { try cache?.removeIds(stamp, ids) } }
             throw error
         }
     }
@@ -237,7 +227,9 @@ final class RecordExplanationAccess {
     }
     func delete(_ family: String, _ id: String) async throws {
         let stamp = try stamp(family)
-        try await api.deleteExplanation(family, id)
+        do { try await api.deleteExplanation(family, id) }
+        // Already gone, as after a first delete whose answer was lost: that is what was asked for.
+        catch let error as ApiError where error.status == 404 && explanationAnswered(error) {}
         try check(stamp)
         if let stamp { try cache?.removeIds(stamp, [id]) }
     }
@@ -254,8 +246,8 @@ final class RecordExplanationAccess {
                 try authorized(stamp, revision) { try cache.reconcile(stamp, batch, statuses) }
             } catch let error as ApiError {
                 try authorized(stamp, revision) {
-                    // DossierMD's own denial only (see [revocation]): a portal's HTML 403 emptied every saved id.
-                    if OfflinePolicy.isApiRejection(error) || apiNotFound(error) { try cache.removeIds(stamp, ids) }
+                    // DossierMD's own denial only: a portal's HTML 403 emptied every saved id.
+                    if explanationDenied(error) { try cache.removeIds(stamp, ids) }
                 }
                 throw error
             }
@@ -291,29 +283,55 @@ func explanationTransportFailure(_ error: Error) -> Bool { OfflinePolicy.isUnrea
 /// or the saved copies change mid-call. A change that revokes announces itself through
 /// `recordExplanationAuthorizationChanged`; this call's answer is only stale. Twin: Android rethrows
 /// `CancellationException` in every reader catch.
-func explanationCancelled(_ error: Error) -> Bool { error is CancellationError || (error as? URLError)?.code == .cancelled }
+func explanationCancelled(_ error: Error) -> Bool { error is CancellationError || error is ExplanationFenceMoved || (error as? URLError)?.code == .cancelled }
+/// The saved copies changed while a call was in flight, so its answer is stale. Not a revocation,
+/// which announces itself: the same call may be made again. Twin: Android `ExplanationFenceMoved`.
+struct ExplanationFenceMoved: Error {}
+/// Makes `ask` again when the saved copies changed while it was in flight: nothing else would, and the
+/// poll, a first discovery or a picked record ended without a word. Every ask is a fresh authorized
+/// call, and a revocation also withdraws the reader, so its late answer is dropped. Twin: Android
+/// `askAgainPastFence`.
+func askAgainPastFence<T>(_ ask: () async throws -> T) async throws -> T {
+    while true {
+        do { return try await ask() } catch is ExplanationFenceMoved { try Task.checkCancellation() }
+    }
+}
 /// DossierMD itself refused: an `ApiError` in JSON, as all of its answers are (the content-type rule
-/// of `OfflinePolicy.isApiRejection`), and not `OfflinePolicy.isUnreachable`. Only this withdraws what
-/// the reader shows, drops a related record or revokes a saved copy. A cancellation, an unreachable
-/// server, a proxy's HTML page and an unreadable answer are failed reads. Twin: Android
-/// `recheckExplanationSource`.
+/// of `OfflinePolicy.isApiRejection`), and not `OfflinePolicy.isUnreachable`. A 404 must also be the
+/// explanation routes' own `source_not_found`: any other means the route is missing, for example on a
+/// server rolled back to an older version, and says nothing about the record. A cancellation, an
+/// unreachable server, a proxy's HTML page and an unreadable answer are failed reads. Twin: Android `explanationAnswered`.
 func explanationAnswered(_ error: Error) -> Bool {
     guard let api = error as? ApiError, api.contentType?.range(of: "json", options: .caseInsensitive) != nil else { return false }
-    return !OfflinePolicy.isUnreachable(api)
+    return !OfflinePolicy.isUnreachable(api) && (api.status != 404 || httpDetail(api) == "source_not_found")
+}
+/// DossierMD's own denial (`explanationAnswered`): this person may no longer read the record or the
+/// explanation. Only this evicts a saved copy, drops a related record or withdraws what the reader
+/// shows; any other failure keeps them. Twin: Android `explanationDenied`.
+func explanationDenied(_ error: Error) -> Bool {
+    guard explanationAnswered(error), let api = error as? ApiError else { return false }
+    return [401, 403, 404].contains(api.status) || (api.status == 422 && httpDetail(api) == "excluded_from_processing")
+}
+/// The line for a failed read: `unavailable` only when DossierMD itself denied it, and could-not-reach
+/// only when it did not answer, a proxy's page included. Twin: Android `explanationReadFailure`.
+func explanationReadFailure(_ error: Error, _ unavailable: String) -> String {
+    if explanationDenied(error) { return unavailable }
+    if !explanationAnswered(error), error is ApiError || OfflinePolicy.isUnreachable(error) { return LoadState<Void>.timedOutMessage }
+    return "Couldn't load this. Try again."
 }
 
 enum ExplanationRecheck { case current(SourceSnapshot?), unchecked, cancelled }
-/// A related or earlier record re-checked by discovery. `.unchecked` when DossierMD could not be
-/// asked (see `explanationAnswered`; a discovery answered from the saved copy included), so the
-/// record stays as it was instead of reading as "no longer available". `.cancelled` when the check
-/// was (`explanationCancelled`: the caller left, or the saved-copy fence moved mid-check), which
-/// discovery ends on silently, never "Couldn't check the related records.". Twin: Android
-/// `recheckExplanationSource`, which rethrows the fence's CancellationException.
+/// A related or earlier record re-checked by discovery. `.unchecked` when DossierMD did not deny it
+/// (see `explanationDenied`; a discovery answered from the saved copy included), so the record stays
+/// as it was instead of reading as "no longer available". `.cancelled` when the check was
+/// (`explanationCancelled`: the caller left, or the reader moved on), which discovery ends on
+/// silently, never "Couldn't check the related records.". Twin: Android `recheckExplanationSource`,
+/// which rethrows the CancellationException.
 func recheckExplanationSource(_ open: @escaping @Sendable () async throws -> ExplanationOpening) async -> ExplanationRecheck {
     do {
-        let opening = try await boundedExplanationRead(open)
+        let opening = try await askAgainPastFence { try await boundedExplanationRead(open) }
         return opening.preview == nil ? .unchecked : .current(opening.preview?.source)
-    } catch { return explanationCancelled(error) ? .cancelled : explanationAnswered(error) ? .current(nil) : .unchecked }
+    } catch { return explanationCancelled(error) ? .cancelled : explanationDenied(error) ? .current(nil) : .unchecked }
 }
 
 enum SavedOriginal { case passages(SourceSnapshot), unchecked, denied }

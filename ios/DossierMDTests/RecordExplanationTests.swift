@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import SwiftUI
 @testable import DossierMD
 
 final class RecordExplanationTests: XCTestCase {
@@ -276,7 +277,8 @@ final class RecordExplanationTests: XCTestCase {
         }
         for status in [401, 403, 404, 422] {
             try RecordExplanationCache(vault).put(vault.scopeStamp(), out)
-            ExplanationURLProtocol.respond = { _ in (status, Data("{\"detail\":\"excluded_from_processing\"}".utf8)) }
+            let detail = status == 404 ? "source_not_found" : "excluded_from_processing"
+            ExplanationURLProtocol.respond = { _ in (status, Data("{\"detail\":\"\(detail)\"}".utf8)) }
             do { _ = try await access.open(source.family_id, source.source); XCTFail("denial must surface") } catch { XCTAssertTrue(error is ApiError) }
             ExplanationURLProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
             do { _ = try await access.open(source.family_id, source.source); XCTFail("revocation must evict") } catch { XCTAssertTrue(error is URLError) }
@@ -440,9 +442,11 @@ final class RecordExplanationTests: XCTestCase {
         XCTAssertEqual(try cache.revision(vault.scopeStamp()), revision + 1, "a real eviction still moves the fence")
         XCTAssertNil(try cache.get(vault.scopeStamp(), out.id))
     }
-    /// Only DossierMD's own "not found" (JSON, like its 401/403) revokes. A reverse proxy's HTML 404 on
-    /// the route kept nothing: on the sweep's status check it emptied EVERY saved explanation.
-    func testOnlyDossierMDsJSONNotFoundRevokesASavedExplanation() async throws {
+    /// Only the explanation routes' own "source_not_found" revokes. A reverse proxy's HTML 404, or the
+    /// JSON "Not Found" of a server without the route (rolled back to an older version), kept nothing:
+    /// on the sweep's status check it emptied EVERY saved explanation. Twin: Android
+    /// `only DossierMD's own source not found revokes a saved explanation`.
+    func testOnlyDossierMDsOwnSourceNotFoundRevokesASavedExplanation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let vault = OfflineVault(baseDir: root, key: { SymmetricKey(data: Data(repeating: 7, count: 32)) })
@@ -454,15 +458,15 @@ final class RecordExplanationTests: XCTestCase {
         let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault)
         for path in ["read", "open", "revalidate"] {
             try cache.put(vault.scopeStamp(), out)
-            ExplanationURLProtocol.respond = { _ in (404, Data("<html>Not Found</html>".utf8)) }
-            for type in ["text/html", "application/json"] {
+            for (type, body) in [("text/html", "<html>Not Found</html>"), ("application/json", #"{"detail":"Not Found"}"#), ("application/json", #"{"detail":"source_not_found"}"#)] {
                 ExplanationURLProtocol.contentType = type
+                ExplanationURLProtocol.respond = { _ in (404, Data(body.utf8)) }
                 switch path {
                 case "read": _ = try? await access.read(source.family_id, out.id)
                 case "open": _ = try? await access.open(source.family_id, source.source)
                 default: _ = try? await access.revalidate()
                 }
-                XCTAssertEqual(try cache.allIds(vault.scopeStamp()).isEmpty, type == "application/json", "\(path) \(type)")
+                XCTAssertEqual(try cache.allIds(vault.scopeStamp()).isEmpty, body.contains("source_not_found"), "\(path) \(body)")
             }
         }
     }
@@ -471,28 +475,31 @@ final class RecordExplanationTests: XCTestCase {
     /// withdraw an explanation (a Save or Remove question that timed out kept nothing on screen and
     /// read as "No saved appointment questions") or drop a related record.
     func testOnlyDossierMDsOwnAnswerWithdrawsOrDropsAnything() async throws {
-        let answered: [Error] = [ApiError.http(status: 403, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 404, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 422, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)]
-        let notAnswered: [Error] = [CancellationError(), URLError(.cancelled), URLError(.timedOut), URLError(.notConnectedToInternet), ApiError.http(status: 403, body: "<html/>", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 404, body: "<html/>", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 502, body: "", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ExplanationJSONError.invalid]
+        let answered: [Error] = [ApiError.http(status: 403, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 404, body: #"{"detail":"source_not_found"}"#, contentType: "application/json", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 422, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)]
+        let notAnswered: [Error] = [ApiError.http(status: 404, body: #"{"detail":"Not Found"}"#, contentType: "application/json", requestId: nil, retryAfterSeconds: nil), CancellationError(), URLError(.cancelled), URLError(.timedOut), URLError(.notConnectedToInternet), ApiError.http(status: 403, body: "<html/>", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 404, body: "<html/>", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ApiError.http(status: 502, body: "", contentType: "text/html", requestId: nil, retryAfterSeconds: nil), ExplanationJSONError.invalid]
         answered.forEach { XCTAssertTrue(explanationAnswered($0), "\($0)"); XCTAssertFalse(explanationCancelled($0)) }
         notAnswered.forEach { XCTAssertFalse(explanationAnswered($0), "\($0)") }
-        XCTAssertTrue(explanationCancelled(CancellationError())); XCTAssertTrue(explanationCancelled(URLError(.cancelled)))
+        XCTAssertTrue(explanationCancelled(ExplanationFenceMoved())); XCTAssertTrue(explanationCancelled(CancellationError())); XCTAssertTrue(explanationCancelled(URLError(.cancelled)))
         XCTAssertFalse(explanationCancelled(URLError(.timedOut)))
         let item = try fixture().cases[0]
         func outcome(_ open: @escaping @Sendable () async throws -> ExplanationOpening) async -> String {
             switch await recheckExplanationSource(open) { case .unchecked: return "unchecked"; case .cancelled: return "cancelled"; case .current(let value): return value == nil ? "gone" : "current" }
         }
         let preview = item.source_preview, saved = ExplanationRead(out: item.explanation, isSaved: true)
-        // The saved-copy fence moving mid-check (RecordExplanationCache.withRevision) is a
-        // cancellation, which discovery ends on silently: it read as "Couldn't check the related
-        // records.". Twin: Android rethrows the fence's CancellationException.
-        let fence = await outcome { throw CancellationError() }
+        // The saved-copy fence moving mid-check (RecordExplanationCache.withRevision) asks again.
+        let asks = Asks()
+        let fence = await outcome { if asks.next() == 1 { throw ExplanationFenceMoved() }; return ExplanationOpening(preview: preview) }
+        XCTAssertEqual(asks.count, 2)
+        // A cancellation is what discovery ends on silently: it read as "Couldn't check the related
+        // records.". Twin: Android rethrows the CancellationException.
+        let cancelled = await outcome { throw CancellationError() }
         let left = await outcome { throw URLError(.cancelled) }
         let fromSaved = await outcome { ExplanationOpening(saved: saved) }
         let gateway = await outcome { throw ApiError.http(status: 502, body: "", contentType: "text/html", requestId: nil, retryAfterSeconds: nil) }
         let unreadable = await outcome { throw ExplanationJSONError.invalid }
-        let gone = await outcome { throw ApiError.http(status: 404, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil) }
+        let gone = await outcome { throw ApiError.http(status: 404, body: #"{"detail":"source_not_found"}"#, contentType: "application/json", requestId: nil, retryAfterSeconds: nil) }
         let live = await outcome { ExplanationOpening(preview: preview) }
-        XCTAssertEqual([fence, left, fromSaved, gateway, unreadable, gone, live], ["cancelled", "cancelled", "unchecked", "unchecked", "unchecked", "gone", "current"])
+        XCTAssertEqual([fence, cancelled, left, fromSaved, gateway, unreadable, gone, live], ["current", "cancelled", "cancelled", "unchecked", "unchecked", "unchecked", "gone", "current"])
     }
     /// Offline alone is not a denial: an Original opened offline with no saved passages for its
     /// source said "This original is no longer available" (Android keeps it allowed). A historical
@@ -529,11 +536,11 @@ final class RecordExplanationTests: XCTestCase {
         XCTAssertEqual(unreachable, "Couldn't reach DossierMD. Check your connection and try again.")
         var status = RecordExplanationStatus()
         // A landed poll tick retires a failed read's line, never a write's outcome or a notice.
-        status.failedRead(unreachable, unreachable: true)
+        status.failedRead(unreachable, denied: false)
         XCTAssertEqual(status.line, unreachable); XCTAssertTrue(status.readFailed)
         status.pollLanded()
         XCTAssertNil(status.line); XCTAssertFalse(status.readFailed)
-        status.failedRead("This explanation is unavailable. Try again.", unreachable: false)
+        status.failedRead("This explanation is unavailable. Try again.", denied: true)
         XCTAssertFalse(status.readFailed)
         status.pollLanded()
         XCTAssertNil(status.line)
@@ -543,14 +550,14 @@ final class RecordExplanationTests: XCTestCase {
         XCTAssertEqual(status.line, "A related record is no longer available.")
         // A discovery clears the line when it starts; the reason copy stays withheld until it lands,
         // and its landing retires the read failure said before it started.
-        status.failedRead(unreachable, unreachable: true)
+        status.failedRead(unreachable, denied: false)
         var mark = status.discoveryStarted()
         XCTAssertNil(status.line); XCTAssertTrue(status.readFailed)
         status.discoveryLanded(since: mark)
         XCTAssertFalse(status.readFailed)
         // What is said while it runs stands when it lands: a failed poll read ...
         mark = status.discoveryStarted()
-        status.failedRead(unreachable, unreachable: true)
+        status.failedRead(unreachable, denied: false)
         status.discoveryLanded(since: mark)
         XCTAssertEqual(status.line, unreachable); XCTAssertTrue(status.readFailed)
         // ... and a write's outcome.
@@ -599,10 +606,203 @@ final class RecordExplanationTests: XCTestCase {
             }
             XCTAssertEqual(try cache.allIds(vault.scopeStamp()), [out.id])
         }
-        ExplanationURLProtocol.respond = { request in request.httpMethod == "PUT" ? (200, savedData) : (404, Data("{\"detail\":\"Not found\"}".utf8)) }
+        ExplanationURLProtocol.respond = { request in request.httpMethod == "PUT" ? (200, savedData) : (404, Data("{\"detail\":\"source_not_found\"}".utf8)) }
         do { _ = try await access.saveQuestions(family, out.id, [0]); XCTFail("DossierMD's own answer must surface") }
         catch { XCTAssertEqual((error as? ApiError)?.status, 404) }
         XCTAssertTrue(try cache.allIds(vault.scopeStamp()).isEmpty, "DossierMD's own not-found still revokes")
+    }
+    /// A second delete after a lost answer finds nothing: that is what was asked for, so the saved copy
+    /// goes and nothing fails. Any other 404 did not ask. Twin: Android `deleting an explanation already
+    /// gone succeeds and any other not found does not`.
+    func testDeletingAnExplanationAlreadyGoneSucceeds() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = OfflineVault(baseDir: root, key: { SymmetricKey(data: Data(repeating: 7, count: 32)) })
+        let out = try fixture().cases[0].explanation, family = out.result!.sources[0].family_id
+        vault.setActiveScope("user", family)
+        let cache = RecordExplanationCache(vault); try cache.put(vault.scopeStamp(), out)
+        let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
+        let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
+        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault)
+        for (status, body) in [(404, #"{"detail":"Not Found"}"#), (403, #"{"detail":"Forbidden"}"#)] {
+            ExplanationURLProtocol.respond = { _ in (status, Data(body.utf8)) }
+            do { try await access.delete(family, out.id); XCTFail("\(body) must surface") } catch { XCTAssertEqual((error as? ApiError)?.status, status) }
+            XCTAssertEqual(try cache.allIds(vault.scopeStamp()), [out.id])
+        }
+        ExplanationURLProtocol.respond = { _ in (404, Data(#"{"detail":"source_not_found"}"#.utf8)) }
+        try await access.delete(family, out.id)
+        XCTAssertTrue(try cache.allIds(vault.scopeStamp()).isEmpty)
+    }
+    /// An answer that is not a denial (a rate limit, another 422) evicts nothing and says so plainly.
+    /// Twin: Android `only a denial reads as unavailable`.
+    func testOnlyADenialReadsAsUnavailable() {
+        func failure(_ status: Int, _ detail: String) -> ApiError {
+            .http(status: status, body: "{\"detail\":\"\(detail)\"}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        }
+        for denied in [failure(401, "x"), failure(403, "x"), failure(404, "source_not_found"), failure(422, "excluded_from_processing")] {
+            XCTAssertTrue(explanationDenied(denied))
+            XCTAssertEqual(explanationReadFailure(denied, "Gone."), "Gone.")
+        }
+        for answered in [failure(429, "slow_down"), failure(422, "selection_required")] {
+            XCTAssertFalse(explanationDenied(answered)); XCTAssertTrue(explanationAnswered(answered))
+            XCTAssertEqual(explanationReadFailure(answered, "Gone."), "Couldn't load this. Try again.")
+        }
+        let unasked: [Error] = [failure(404, "Not Found"), failure(503, "down"), URLError(.notConnectedToInternet)]
+        for error in unasked {
+            XCTAssertFalse(explanationDenied(error)); XCTAssertFalse(explanationAnswered(error))
+            XCTAssertEqual(explanationReadFailure(error, "Gone."), LoadState<Void>.timedOutMessage)
+        }
+    }
+    /// A create is answered after the AI provider is, which can take 15 s: the session's 10 s
+    /// inactivity timer ended it. Twin: Android anExplanationCreateAnsweredAfterFifteenSecondsSucceeds.
+    func testACreateAnsweredAfterFifteenSecondsSucceeds() async throws {
+        let item = try fixture().cases[0], out = item.explanation, source = out.result!.sources[0]
+        let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
+        configuration.timeoutIntervalForRequest = 10
+        let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
+        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), nil)
+        ExplanationURLProtocol.respond = { _ in Thread.sleep(forTimeInterval: 15); return (201, try ExplanationJSONCodec.encode(out)) }
+        let created = try await access.create(source.family_id, ExplanationCreate(block_ids: [], mode: .auto, refresh: false, related_sources: [], source: source.source))
+        XCTAssertEqual(created.id, out.id)
+    }
+
+    // MARK: the reader itself, hosted
+
+    /// A poll or discovery DossierMD did not deny keeps the explanation on screen and says what went
+    /// wrong; its own denial withdraws it. Both used to clear the reader on any failure. Twin: Android
+    /// onlyADenialWithdrawsTheExplanationOnScreen.
+    @MainActor func testOnlyADenialWithdrawsTheExplanationOnScreen() async throws {
+        let server = try ReaderServer(fixture().cases[0].source_preview, fixture().cases[0].explanation)
+        try await reader(server) { reader in
+            try await reader.shows(server.statement)
+            for path in ["read", "source"] {
+                for (status, line) in [(503, LoadState<Void>.timedOutMessage), (429, "Couldn't load this. Try again.")] {
+                    server.fail(path, status, "later")
+                    RecordExplanationsRefresh.shared.bump()
+                    try await reader.shows(line)
+                    XCTAssertTrue(reader.has(server.statement), "\(path) \(status) withdrew the explanation")
+                    server.fail(path, nil, "")
+                    try await reader.press("Reread")
+                    try await reader.settle("the retry") { !reader.has(line) }
+                }
+            }
+            server.fail("read", 422, "excluded_from_processing")
+            RecordExplanationsRefresh.shared.bump()
+            try await reader.shows("This explanation is unavailable. Try again.")
+            XCTAssertFalse(reader.has(server.statement))
+        }
+    }
+    /// An Original opened while its explanation is being written stays open: each poll tick closed it.
+    /// Twin: Android anOriginalOpenedWhileAnExplanationIsWrittenStaysOpenAcrossPollTicks.
+    @MainActor func testAnOriginalOpenedWhileAnExplanationIsWrittenStaysOpenAcrossPollTicks() async throws {
+        let server = try ReaderServer(fixture().cases[0].source_preview, fixture().cases[0].explanation)
+        server.set(ExplanationOut(id: server.ready.id, reason: nil, result: nil, state: .queued))
+        try await reader(server) { reader in
+            try await reader.shows("Queued")
+            try await reader.press("Show original")
+            try await reader.settle("the Original") { reader.host.presentedViewController != nil }
+            let before = server.count("read")
+            try await reader.settle("two poll ticks", timeout: 20) { server.count("read") >= before + 2 }
+            XCTAssertNotNil(reader.host.presentedViewController, "a poll tick closed the Original")
+        }
+    }
+    /// Explain after a failed explanation asks for a new one: without `refresh` the server answers with
+    /// the same failed one. A first explanation is not a refresh. Twin: Android
+    /// explainingAgainAfterAFailedExplanationAsksForANewOne and aFirstExplanationIsNotARefresh ↔ web.
+    @MainActor func testExplainingAgainAfterAFailureAsksForANewExplanation() async throws {
+        for failed in [true, false] {
+            var preview = try fixture().cases[0].source_preview
+            if !failed { preview.latest_result_id = nil }
+            let server = try ReaderServer(preview, fixture().cases[0].explanation)
+            server.set(ExplanationOut(id: server.ready.id, reason: .provider_unavailable, result: nil, state: .failed))
+            try await reader(server) { reader in
+                try await reader.settle("Explain") {
+                    (!failed || server.count("read") > 0) && reader.button("Explain")?.accessibilityTraits.contains(.notEnabled) == false && !reader.has("Checking access…")
+                }
+                try await reader.press("Explain")
+                try await reader.settle("the create") { server.createRefresh != nil }
+                XCTAssertEqual(server.createRefresh, failed)
+            }
+        }
+    }
+    /// An eviction that overtakes a first discovery or a poll read makes it ask again. Each ended
+    /// silently: an empty reader or a stopped poll. Twin: Android aDiscoveryOvertakenByAnEvictionAsksAgain
+    /// and aPollOvertakenByAnEvictionAsksAgain.
+    @MainActor func testADiscoveryAndAPollOvertakenByAnEvictionAskAgain() async throws {
+        for path in ["source", "read"] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let vault = OfflineVault(baseDir: root, key: { SymmetricKey(data: Data(repeating: 7, count: 32)) })
+            let server = try ReaderServer(fixture().cases[0].source_preview, fixture().cases[0].explanation)
+            vault.setActiveScope("user-1", server.source.family_id)
+            let cache = RecordExplanationCache(vault)
+            var other = server.ready; other.id = "another-explanation"
+            try cache.put(vault.scopeStamp(), other)
+            server.holdFirst(path)
+            try await reader(server, vault: vault) { reader in
+                try await reader.settle("the held \(path)") { server.count(path) == 1 }
+                // Evicts an unrelated saved copy, which moves the fence without a notice.
+                other.state = .failed; other.result = nil
+                try cache.put(vault.scopeStamp(), other)
+                server.release()
+                try await reader.shows(server.statement)
+            }
+        }
+    }
+    /// A saved explanation opened offline that DossierMD did not refuse says it could not reach it, with
+    /// a retry, and what is on screen stays. It said the copy was unavailable and dropped it. Twin:
+    /// Android aSavedComparisonThatCouldNotBeOpenedOfflineOffersARetry.
+    @MainActor func testASavedExplanationThatCouldNotBeOpenedOffersARetry() async throws {
+        struct Vectors: Decodable { struct Row: Decodable { let sources: [SourceSnapshot]; let expected: RecordComparison }; let cases: [Row] }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "record_comparison_conformance_v1", withExtension: "json"))
+        let row = try ExplanationJSONCodec.decode(Vectors.self, from: Data(contentsOf: url)).cases[0], source = row.sources[0]
+        let base = try fixture().cases[0].explanation
+        var normal = base; normal.result!.sources = [source]; normal.state = .basic; normal.result!.mode = .basic; normal.result!.statements = []; normal.result!.terms = []; normal.result!.comparison = nil
+        var comparison = normal; comparison.id = "saved-comparison"; comparison.result!.sources = row.sources; comparison.result!.comparison = row.expected
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = OfflineVault(baseDir: root, key: { SymmetricKey(data: Data(repeating: 7, count: 32)) })
+        vault.setActiveScope("user-1", source.family_id)
+        let cache = RecordExplanationCache(vault)
+        try cache.put(vault.scopeStamp(), normal); try cache.put(vault.scopeStamp(), comparison)
+        var preview = try fixture().cases[0].source_preview; preview.source = source
+        let server = try ReaderServer(preview, normal)
+        server.offline = true
+        try await reader(server, vault: vault) { reader in
+            try await reader.settle("the saved comparison") { reader.button("View saved comparison") != nil }
+            server.fail("read", 404, "Not Found")
+            try await reader.press("View saved comparison")
+            try await reader.shows(LoadState<Void>.timedOutMessage)
+            XCTAssertNotNil(reader.button("Try again"))
+            XCTAssertNotNil(reader.button("View saved comparison"), "the saved copy was dropped")
+            XCTAssertEqual(try cache.allIds(vault.scopeStamp()).count, 2)
+            server.fail("read", nil, "")
+            try await reader.press("Try again")
+            try await reader.settle("the comparison to open") { !reader.has(LoadState<Void>.timedOutMessage) && reader.button("View saved comparison") == nil }
+        }
+    }
+
+    /// Mounts the reader on `server` for `check`, and unmounts it.
+    @MainActor private func reader(_ server: ReaderServer, vault: OfflineVault? = nil, _ check: (HostedReader) async throws -> Void) async throws {
+        OfflineState.shared.markOnline()
+        let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
+        let urlSession = URLSession(configuration: configuration)
+        ExplanationURLProtocol.respond = { try server.respond($0) }
+        let tokens = TokenStore()
+        let repo = DossierMDRepository(api: ApiService(tokens: tokens, session: urlSession, baseURL: { URL(string: "https://fixture.invalid/")! }), tokens: tokens, vault: vault)
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"test@example.com","display_name":"Person"}"#.utf8))
+        let session = Session(me: me, activeFamilyId: server.source.family_id, selfMemberId: nil, featureFlags: ["record_explanations": true], role: "owner", flagResolution: .resolved)
+        let host = UIHostingController(rootView: AnyView(RecordExplanation(repo: repo, session: session, source: server.source.source)
+            .environment(\.currentFeatureSession, { session }).environment(\.scenePhase, .active)))
+        // Tall, so nothing the tests press is scrolled away.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2400))
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer {
+            server.release(); host.presentedViewController?.dismiss(animated: false)
+            window.rootViewController = nil; window.isHidden = true
+            urlSession.invalidateAndCancel(); OfflineState.shared.markOnline()
+        }
+        try await check(HostedReader(host: host))
     }
     func testOldStatusCannotEvictFreshAuthorizationOfSameId() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -631,7 +831,7 @@ final class RecordExplanationTests: XCTestCase {
             do { _ = try await access.open(source.family_id, source.source); XCTFail("denial must surface") } catch { XCTAssertTrue(error is ApiError) }
             let fresh = try await access.read(source.family_id, out.id); XCTAssertFalse(fresh.isSaved)
             gate.signal()
-            do { try await pending.value; XCTFail("old status must be cancelled") } catch { XCTAssertTrue(error is CancellationError) }
+            do { try await pending.value; XCTFail("old status must be cancelled") } catch { XCTAssertTrue(error is ExplanationFenceMoved) }
             ExplanationURLProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
             let saved = try await access.read(source.family_id, out.id); XCTAssertTrue(saved.isSaved)
         }
@@ -747,7 +947,7 @@ final class RecordExplanationTests: XCTestCase {
                 else if denial == "id" { try cache.removeIds(vault.scopeStamp(), [out.id]) }
                 else { try cache.reconcile(vault.scopeStamp(), [out.id], [CacheStatusOut(id: out.id, status: .discard)]) }
                 gate.signal()
-                do { _ = try await pending.value; XCTFail("pre-revocation response must be cancelled") } catch { XCTAssertTrue(error is CancellationError) }
+                do { _ = try await pending.value; XCTFail("pre-revocation response must be cancelled") } catch { XCTAssertTrue(error is ExplanationFenceMoved) }
                 XCTAssertTrue(try cache.allIds(vault.scopeStamp()).isEmpty)
                 ExplanationURLProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
                 do { _ = try await access.read(source.family_id, out.id); XCTFail("revoked result must not return offline") } catch { XCTAssertTrue(error is URLError) }
@@ -881,7 +1081,7 @@ final class RecordExplanationTests: XCTestCase {
         let pending = Task { try await access.saveQuestions(family,out.id,[0]) }
         await fulfillment(of:[started],timeout:5)
         try cache.removeIds(vault.scopeStamp(),[out.id]); gate.signal()
-        do { _ = try await pending.value; XCTFail("revoked save completed") } catch { XCTAssertTrue(error is CancellationError) }
+        do { _ = try await pending.value; XCTFail("revoked save completed") } catch { XCTAssertTrue(error is ExplanationFenceMoved) }
         XCTAssertNil(try cache.get(vault.scopeStamp(),out.id))
     }
 
@@ -952,6 +1152,94 @@ final class RecordExplanationTests: XCTestCase {
 
 }
 
+
+/// Counts calls from any thread.
+private final class Asks: @unchecked Sendable {
+    private let lock = NSLock(); private var value = 0
+    var count: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
+}
+
+/// The reader on screen, read through its accessibility tree.
+@MainActor private struct HostedReader {
+    let host: UIViewController
+    func has(_ text: String) -> Bool { AccessibilityTree.labels(host.view).contains { $0.contains(text) } }
+    func button(_ label: String) -> NSObject? { AccessibilityTree.button(host.view, label) }
+    func settle(_ what: String, timeout: TimeInterval = 10, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail("\(what) did not settle: \(AccessibilityTree.labels(host.view))")
+                throw CancellationError()
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+    func shows(_ text: String) async throws { try await settle(text) { has(text) && !has("Checking access…") } }
+    func press(_ label: String) async throws {
+        try await settle(label) { button(label)?.accessibilityTraits.contains(.notEnabled) == false && !has("Checking access…") }
+        let target = try XCTUnwrap(button(label))
+        if let control = target as? UIControl { control.sendActions(for: .touchUpInside) } else { XCTAssertTrue(target.accessibilityActivate(), label) }
+    }
+}
+
+/// DossierMD's explanation routes for one record, answering from memory.
+private final class ReaderServer: @unchecked Sendable {
+    let source: SourceSnapshot, ready: ExplanationOut
+    private let preview: SourcePreviewOut
+    private let lock = NSLock()
+    private var shown: ExplanationOut
+    private var failures: [String: (Int, String)] = [:], counts: [String: Int] = [:]
+    private var held: String?, refresh: Bool?, isOffline = false
+    private let gate = DispatchSemaphore(value: 0)
+    init(_ preview: SourcePreviewOut, _ ready: ExplanationOut) throws {
+        self.preview = preview; self.ready = ready; shown = ready; source = try XCTUnwrap(preview.source)
+    }
+    var statement: String { ready.result!.statements[0].text }
+    var createRefresh: Bool? { lock.withLock { refresh } }
+    /// Every route fails to connect, except one that `fail` answers for.
+    var offline: Bool { get { lock.withLock { isOffline } } set { lock.withLock { isOffline = newValue } } }
+    func set(_ out: ExplanationOut) { lock.withLock { shown = out } }
+    func count(_ path: String) -> Int { lock.withLock { counts[path] ?? 0 } }
+    /// `path` is "source" or "read"; a nil status lets it answer again.
+    func fail(_ path: String, _ status: Int?, _ detail: String) { lock.withLock { failures[path] = status.map { ($0, detail) } } }
+    func holdFirst(_ path: String) { lock.withLock { held = path } }
+    func release() { gate.signal() }
+    func respond(_ request: URLRequest) throws -> (Int, Data) {
+        let path = request.url!.path
+        let name = path.contains("/record-explanations/sources/") ? "source" : path.hasSuffix("/capability") ? "capability"
+            : path.hasSuffix("/record-explanations") ? "create" : path.contains("/record-explanations/") ? "read" : "other"
+        let (hold, failure, out, down) = lock.withLock { () -> (Bool, (Int, String)?, ExplanationOut, Bool) in
+            counts[name, default: 0] += 1
+            let hold = held == name; if hold { held = nil }
+            return (hold, failures[name], shown, isOffline)
+        }
+        if hold { _ = gate.wait(timeout: .now() + 8) }
+        if let failure { return (failure.0, Data("{\"detail\":\"\(failure.1)\"}".utf8)) }
+        if down { throw URLError(.notConnectedToInternet) }
+        switch name {
+        case "source": return (200, try ExplanationJSONCodec.encode(preview))
+        case "read": return (200, try ExplanationJSONCodec.encode(out))
+        case "capability": return (200, Data(#"{"available":true,"max_block_ids":32,"max_characters":32000,"max_related_sources":4}"#.utf8))
+        case "create":
+            let sent = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            lock.withLock { refresh = sent?["refresh"] as? Bool }
+            return (201, try ExplanationJSONCodec.encode(ready))
+        default: return (200, Data("[]".utf8))
+        }
+    }
+}
+private extension URLRequest {
+    /// URLSession hands a protocol the body as a stream.
+    var body: Data? {
+        if let httpBody { return httpBody }
+        guard let stream = httpBodyStream else { return nil }
+        stream.open(); defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        while case let read = stream.read(&buffer, maxLength: buffer.count), read > 0 { data.append(contentsOf: buffer[0..<read]) }
+        return data
+    }
+}
 
 /// Fixture-only transport. Every URL is intercepted; no account or live backend is contacted.
 private final class ExplanationURLProtocol: URLProtocol {
