@@ -642,10 +642,7 @@ private struct AddEpisodeDialog: View {
                 retryEnabled: !write.saving, failureRevision: write.failureRevision,
                 onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .onAppear {
             guard let initial else { return }
             kind = EPISODE_KINDS.contains { $0.0 == initial.kind } ? initial.kind : "custom"

@@ -191,7 +191,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     save();
     await calledTimes(write, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
@@ -1213,7 +1213,7 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));

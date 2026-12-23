@@ -168,7 +168,7 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     expect(state.uploadDocument).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(dialog, { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = openDocument();
     await settle();

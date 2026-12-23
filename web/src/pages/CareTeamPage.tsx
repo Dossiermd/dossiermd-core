@@ -1,12 +1,4 @@
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
-import { useAuth } from "@/providers/AuthProvider";
-import { FormWriteError } from "@/components/FormWriteError";
-import { useFormWrite } from "@/lib/useFormWrite";
-import { LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
-import { sessionEpoch } from "@/lib/api";
-import { useId } from "react";
-import { useRef } from "react";
-import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, MapPin, Pencil, Phone, Stethoscope, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -14,21 +6,14 @@ import { toast } from "sonner";
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
+import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { BlurredPreview, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
+import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation } from "@/components/HistoryContinuation";
 import type { Schemas } from "@/lib/schema";
@@ -200,7 +185,7 @@ export function CareTeamPage() {
           conditions={conditions}
           existing={editing}
           open
-          onClose={() => setEditing(null)}
+          onOpenChange={(o) => !o && setEditing(null)}
         />
       )}
       <ConfirmDialog
@@ -218,254 +203,183 @@ export function CareTeamPage() {
   );
 }
 
+function providerFields(p?: Provider) {
+  return {
+    name: p?.name ?? "",
+    specialty: p?.specialty ?? "",
+    phone: p?.phone ?? "",
+    email: p?.email ?? "",
+    address: p?.address ?? "",
+    notes: p?.notes ?? "",
+    memberId: p?.member_id ?? "",
+    recordIds: p?.record_ids ?? [],
+  };
+}
+
 function ProviderDialog({
   familyId,
   conditions,
   existing,
-  open: forcedOpen,
-  onClose,
+  open,
+  onOpenChange,
 }: {
   familyId: string;
   conditions: MedicalRecord[];
   existing?: Provider;
   open?: boolean;
-  onClose?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(forcedOpen ?? false);
-  const [name, setName] = useState(existing?.name ?? "");
-  const [specialty, setSpecialty] = useState(existing?.specialty ?? "");
-  const [phone, setPhone] = useState(existing?.phone ?? "");
-  const [email, setEmail] = useState(existing?.email ?? "");
-  const [address, setAddress] = useState(existing?.address ?? "");
-  const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [memberId, setMemberId] = useState(existing?.member_id ?? "");
-  const [recordIds, setRecordIds] = useState<Set<string>>(
-    () => new Set(existing?.record_ids ?? []),
-  );
-  const qc = useQueryClient();
-
+  const [f, setF] = useState(() => providerFields(existing));
+  const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
   const members = useQuery({
     queryKey: ["members", familyId],
     queryFn: () => api.listMembers(familyId),
     enabled: !!familyId,
   });
-
-  const reset = () => {
-    setName("");
-    setSpecialty("");
-    setPhone("");
-    setEmail("");
-    setAddress("");
-    setNotes("");
-    setMemberId("");
-    setRecordIds(new Set());
-  };
-
-  const close = () => {
-    if (save.isPending || write.busy) return;
-    if (!existing && write.snapshot) { setConfirmLeave(true); return; }
-    setOpen(false);
-    onClose?.();
-    // The add dialog stays mounted between opens — clear the last submission.
-    if (!existing) reset();
-  };
-
-  const toggleRecord = (id: string) =>
-    setRecordIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
-  const { user } = useAuth();
-  const epoch = sessionEpoch();
-  const errorId = useId();
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const buildBody = () => {
-      const body = {
-        member_id: memberId || null,
-        name: name.trim(),
-        specialty: specialty.trim() || (existing ? "" : null),
-        phone: phone.trim() || (existing ? "" : null),
-        email: email.trim() || (existing ? "" : null),
-        address: address.trim() || (existing ? "" : null),
-        notes: notes.trim() || (existing ? "" : null),
-        record_ids: [...recordIds],
-      };
-      return body;
-  };
-  const saved = () => {
-      qc.invalidateQueries({ queryKey: ["care-providers", familyId] });
-      toast.success(existing ? "Provider updated" : "Provider added");
-      setOpen(false); onClose?.(); if (!existing) reset();
-  };
-  const save = useMutation({
-    mutationFn: () => api.updateCareProvider(familyId, existing!.id, buildBody()),
-    onSuccess: saved,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save this provider. Your details are still here."),
-  });
-  const write = useFormWrite<Parameters<typeof api.createCareProvider>[1], Awaited<ReturnType<typeof api.createCareProvider>>>({
-    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: "", endpoint: "care-providers" },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createCareProvider(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    failureMessage: (err) => err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null,
-    onAcknowledged: saved,
+  const dialog = useRecordDialog<Schemas["CareProviderCreate"], Provider>({
+    familyId,
+    endpoint: "care-providers",
+    editing: !!existing,
+    open,
+    onOpenChange,
+    send: async (snapshot) => ({
+      outcome: "confirmed",
+      result: await api.createCareProvider(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
+    }),
+    update: (body) => api.updateCareProvider(familyId, existing!.id, body),
+    reset: () => setF(providerFields()),
+    refresh: [["care-providers", familyId]],
+    messages: {
+      added: "Provider added",
+      updated: "Provider updated",
+      updateFailed: "Could not save this provider. Your details are still here.",
+    },
   });
   const submit = () => {
-    if (existing) { save.mutate(); return; }
-    const body = buildBody();
-    if (write.phase === "failed" && !write.editsLocked) write.correct(body);
-    void write.submit(body);
+    const text = (s: string) => s.trim() || (existing ? "" : null);
+    dialog.save({
+      member_id: f.memberId || null,
+      name: f.name.trim(),
+      specialty: text(f.specialty),
+      phone: text(f.phone),
+      email: text(f.email),
+      address: text(f.address),
+      notes: text(f.notes),
+      record_ids: f.recordIds,
+    });
   };
-  const scope = [familyId, user?.id, epoch, ""].join(":");
-  const previousScope = useRef(scope);
-  useEffect(() => {
-    if (previousScope.current === scope) return;
-    previousScope.current = scope; reset(); setConfirmLeave(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-  useEffect(() => {
-    const clear = () => { reset(); setConfirmLeave(false); };
-    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-
-  const valid = name.trim() !== "";
 
   return (
-    <>
-    <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
-      {!existing && (
-        <DialogTrigger asChild>
-          <Button>
-            <Stethoscope /> Add provider
-          </Button>
-        </DialogTrigger>
+    <RecordDialog
+      dialog={dialog}
+      trigger={
+        <Button>
+          <Stethoscope /> Add provider
+        </Button>
+      }
+      title={existing ? "Edit provider" : "Add a provider"}
+      description="A doctor, clinic or pharmacy. Your medical data is encrypted with a key unique to your family."
+      valid={f.name.trim() !== ""}
+      submitLabel={existing ? "Save changes" : "Add provider"}
+      onSubmit={submit}
+    >
+      <Field label="Name" htmlFor="cp-name">
+        <Input
+          id="cp-name"
+          required
+          value={f.name}
+          onChange={(e) => set({ name: e.target.value })}
+          placeholder="e.g. Dr Elena Marsh, Greenway Pharmacy"
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Specialty" htmlFor="cp-specialty" hint="Optional.">
+          <Input
+            id="cp-specialty"
+            value={f.specialty}
+            onChange={(e) => set({ specialty: e.target.value })}
+            placeholder="e.g. General practice"
+          />
+        </Field>
+        <Field label="Mainly for" htmlFor="cp-member" hint="Optional.">
+          <Select
+            id="cp-member"
+            value={f.memberId}
+            onChange={(e) => set({ memberId: e.target.value })}
+          >
+            <option value="">Whole family</option>
+            {(members.data ?? []).map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.display_name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Phone" htmlFor="cp-phone" hint="Optional.">
+          <Input
+            id="cp-phone"
+            type="tel"
+            value={f.phone}
+            onChange={(e) => set({ phone: e.target.value })}
+          />
+        </Field>
+        <Field label="Email" htmlFor="cp-email" hint="Optional.">
+          <Input
+            id="cp-email"
+            type="email"
+            value={f.email}
+            onChange={(e) => set({ email: e.target.value })}
+          />
+        </Field>
+      </div>
+      <Field label="Address" htmlFor="cp-address" hint="Optional.">
+        <Input id="cp-address" value={f.address} onChange={(e) => set({ address: e.target.value })} />
+      </Field>
+      <Field label="Notes" htmlFor="cp-notes" hint="Optional — clinic hours, who to ask for.">
+        <Textarea id="cp-notes" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
+      </Field>
+      {conditions.length > 0 && (
+        <div className="space-y-1.5">
+          <p id="cp-linked-conditions" className="text-sm font-medium text-ink-1">
+            Linked conditions
+          </p>
+          <div
+            role="group"
+            aria-labelledby="cp-linked-conditions"
+            className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-border p-1.5"
+          >
+            {conditions.map((r) => (
+              <label
+                key={r.id}
+                className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-muted"
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={f.recordIds.includes(r.id)}
+                  onChange={(e) =>
+                      set({ recordIds: e.target.checked ? [...f.recordIds, r.id] : f.recordIds.filter((id) => id !== r.id) })
+                    }
+                />
+                <span>
+                  {r.title}
+                  {members.data && members.data.length > 1 && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — {members.data.find((m) => m.id === r.member_id)?.display_name}
+                    </span>
+                  )}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Optional — the conditions this provider treats.
+          </p>
+        </div>
       )}
-      <DialogContent>
-        <form aria-describedby={write.error ? errorId : undefined}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (valid) submit();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{existing ? "Edit provider" : "Add a provider"}</DialogTitle>
-            <DialogDescription>
-              A doctor, clinic or pharmacy. Your medical data is encrypted with a key unique to your family.
-            </DialogDescription>
-          </DialogHeader>
-          <fieldset disabled={!existing && write.editsLocked} className="mt-4 min-w-0 space-y-4">
-            <Field label="Name" htmlFor="cp-name">
-              <Input
-                id="cp-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Dr Elena Marsh, Greenway Pharmacy"
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Specialty" htmlFor="cp-specialty" hint="Optional.">
-                <Input
-                  id="cp-specialty"
-                  value={specialty}
-                  onChange={(e) => setSpecialty(e.target.value)}
-                  placeholder="e.g. General practice"
-                />
-              </Field>
-              <Field label="Mainly for" htmlFor="cp-member" hint="Optional.">
-                <Select
-                  id="cp-member"
-                  value={memberId}
-                  onChange={(e) => setMemberId(e.target.value)}
-                >
-                  <option value="">Whole family</option>
-                  {(members.data ?? []).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.display_name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Phone" htmlFor="cp-phone" hint="Optional.">
-                <Input
-                  id="cp-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </Field>
-              <Field label="Email" htmlFor="cp-email" hint="Optional.">
-                <Input
-                  id="cp-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </Field>
-            </div>
-            <Field label="Address" htmlFor="cp-address" hint="Optional.">
-              <Input id="cp-address" value={address} onChange={(e) => setAddress(e.target.value)} />
-            </Field>
-            <Field label="Notes" htmlFor="cp-notes" hint="Optional — clinic hours, who to ask for.">
-              <Textarea id="cp-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-            </Field>
-            {conditions.length > 0 && (
-              <div className="space-y-1.5">
-                <p id="cp-linked-conditions" className="text-sm font-medium text-ink-1">
-                  Linked conditions
-                </p>
-                <div
-                  role="group"
-                  aria-labelledby="cp-linked-conditions"
-                  className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-border p-1.5"
-                >
-                  {conditions.map((r) => (
-                    <label
-                      key={r.id}
-                      className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-muted"
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-4 accent-primary"
-                        checked={recordIds.has(r.id)}
-                        onChange={() => toggleRecord(r.id)}
-                      />
-                      <span>
-                        {r.title}
-                        {members.data && members.data.length > 1 && (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            — {members.data.find((m) => m.id === r.member_id)?.display_name}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Optional — the conditions this provider treats.
-                </p>
-              </div>
-            )}
-            <Button type="submit" className="w-full" disabled={!valid || (save.isPending || write.busy)}>
-              {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
-              {existing ? "Save changes" : "Add provider"}
-            </Button>
-          </fieldset>
-          {!existing && <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />}
-        </form>
-      </DialogContent>
-    </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
-    </>
+    </RecordDialog>
   );
 }

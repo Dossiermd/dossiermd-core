@@ -21,6 +21,7 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { Button } from "@/components/ui/button";
 import { CopyRow } from "@/components/ui/copy-row";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
@@ -939,10 +940,7 @@ function SaveTemplateDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); save.clear(); setName(""); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { save.clear(); setName(""); onOpenChange(false); }} />
     </>
   );
 }

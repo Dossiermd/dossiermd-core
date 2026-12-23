@@ -56,6 +56,7 @@ import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditi
 import { FormWriteError } from "@/components/FormWriteError";
 import { RECORD_TYPE_LABELS, RecordForm } from "@/components/RecordForm";
 import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordFormValue } from "@/lib/records";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
 import { parseNumber } from "@/lib/utils";
@@ -1346,11 +1347,7 @@ export function GettingStartedWizard({
       <MeasurementForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
         onDone={advance} renderContent={renderDialog} />
     ) : renderDialog()}
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting again if you reload."
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { setOpen(false); onOpenChange(false); }} />
     <ConfirmDialog open={discardAction !== null} onOpenChange={(o) => { if (!o) setDiscardAction(null); }}
       title="Discard what you've typed?"
       description="What you typed in this step hasn't been saved."

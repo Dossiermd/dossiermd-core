@@ -1113,10 +1113,7 @@ struct ReviewPregnancySession: View {
             }.navigationTitle("Review session")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close).disabled(busy) } }
         }.interactiveDismissDisabled(busy || submit.snapshot != nil)
-            .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-                Button("Leave form", role: .destructive, action: onDismiss)
-                Button("Keep editing", role: .cancel) {}
-            } message: { Text("Check your saved history before starting a new entry.") }
+            .leaveFormPrompt($leaving, onLeave: onDismiss)
             .onAppear {
                 guard let original else { return }
                 start = Date(timeIntervalSince1970: Double(measuredMillis(original.started_at)) / 1000)
