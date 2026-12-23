@@ -2354,10 +2354,12 @@ fun MeasurementChart(
             memberPoints
         } else {
             val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault()
+            val dayOf = { m: MeasurementOut ->
+                java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
+            }
             val byDay = LinkedHashMap<java.time.LocalDate, MeasurementOut>()
-            memberPoints.forEach { m ->
-                val d = java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at))
-                    .atZone(zone).toLocalDate()
+            countedInDayTotal(memberPoints, dayOf).forEach { m ->
+                val d = dayOf(m)
                 val ex = byDay[d]
                 byDay[d] = if (ex == null) m else ex.copy(value = ex.value + m.value)
             }

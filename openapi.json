@@ -10205,6 +10205,18 @@
             "$ref": "#/components/schemas/EventType",
             "default": "appointment"
           },
+          "is_reminder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder"
+          },
           "location": {
             "anyOf": [
               {
@@ -10352,6 +10364,19 @@
             ],
             "title": "Scheduled Time"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
+          },
           "title": {
             "title": "Title",
             "type": "string",
@@ -10438,6 +10463,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_reminder": {
+            "default": false,
+            "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+            "title": "Is Reminder",
+            "type": "boolean"
           },
           "location": {
             "anyOf": [
@@ -10558,6 +10589,32 @@
             "title": "Reminder Days Before",
             "type": "integer"
           },
+          "reminder_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due At"
+          },
+          "reminder_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due On"
+          },
           "scheduled_for": {
             "format": "date",
             "title": "Scheduled For",
@@ -10589,6 +10646,18 @@
             ],
             "readOnly": true,
             "title": "Supplement Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "title": "Title",
@@ -10703,6 +10772,18 @@
                 "type": "null"
               }
             ]
+          },
+          "is_reminder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder"
           },
           "location": {
             "anyOf": [
@@ -10856,6 +10937,19 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "anyOf": [
@@ -34616,6 +34710,11 @@
               }
             ],
             "title": "Canonical Version"
+          },
+          "counted_in_day_total": {
+            "default": true,
+            "title": "Counted In Day Total",
+            "type": "boolean"
           },
           "custom_metric": {
             "anyOf": [
@@ -74779,6 +74878,25 @@
             }
           },
           {
+            "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
+            "in": "query",
+            "name": "viewer_tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
+              "title": "Viewer Tz"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -101343,6 +101461,18 @@
                 "$ref": "#/components/schemas/EventType",
                 "default": "appointment"
               },
+              "is_reminder": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+                "title": "Is Reminder"
+              },
               "location": {
                 "anyOf": [
                   {
@@ -101490,6 +101620,19 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
+              },
               "title": {
                 "title": "Title",
                 "type": "string",
@@ -101576,6 +101719,12 @@
                 "format": "uuid",
                 "title": "Id",
                 "type": "string"
+              },
+              "is_reminder": {
+                "default": false,
+                "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+                "title": "Is Reminder",
+                "type": "boolean"
               },
               "location": {
                 "anyOf": [
@@ -101696,6 +101845,32 @@
                 "title": "Reminder Days Before",
                 "type": "integer"
               },
+              "reminder_due_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due At"
+              },
+              "reminder_due_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due On"
+              },
               "scheduled_for": {
                 "format": "date",
                 "title": "Scheduled For",
@@ -101727,6 +101902,18 @@
                 ],
                 "readOnly": true,
                 "title": "Supplement Id"
+              },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
               },
               "title": {
                 "title": "Title",

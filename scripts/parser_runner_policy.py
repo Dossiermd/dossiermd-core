@@ -1,12 +1,12 @@
-"""Reviewed inventory inputs. Tooling-only: the broker never imports this module."""
+"""Reviewed inventory inputs of the parser broker. Tooling: the broker never imports this."""
 
 from pathlib import Path
 from types import MappingProxyType
 
 
 def policy_inputs():
-    from app.services.ratelimit import EnforcementRef, LimiterDefinition
     from scripts.generate_route_policy import load_review
+    from scripts.limiter_policy import EnforcementRef, LimiterDefinition
 
     directory = Path(__file__).resolve().parents[1] / "tests/snapshots"
     policies, _ = load_review(directory / "parser-runner-policy-review.json")

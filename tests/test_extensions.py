@@ -450,17 +450,41 @@ def test_erasure_and_retention_import_no_billing_or_support_code() -> None:
     ] == []
 
 
-def test_an_extension_adds_route_policies_and_cannot_replace_a_core_one(configured) -> None:
+def test_an_extension_reviews_its_own_routes_and_cannot_review_a_core_one(
+    configured, monkeypatch, tmp_path
+) -> None:
+    from scripts import generate_route_policy as generator
+
     configured("")
-    assert extensions.extension_operation_policies({}) == {}
-    assert extensions.extension_operation_policy_modules() == {}
+    assert generator.extension_review_dirs() == {}
     configured(SAMPLE)
-    assert list(extensions.extension_operation_policies({})) == ["sample-policy"]
-    assert extensions.extension_operation_policy_modules()[SAMPLE].endswith(
-        "sample_extension/route_policy.py"
-    )
-    with pytest.raises(ExtensionError, match="redefines the route policy"):
-        extensions.extension_operation_policies({"sample-policy": object()})
+    assert generator.extension_review_dirs() == {}
+    core = {
+        name: json.loads((ROOT / f"tests/snapshots/route-policy-{name}.json").read_text())
+        for name in ("review", "baseline", "legacy-debt")
+    }
+    directory = tmp_path / "route_policy_review"
+    directory.mkdir()
+
+    def write(path):
+        row = json.loads(json.dumps(core["review"]["operations"][0]))
+        row["key"]["path"] = path or row["key"]["path"]
+        row["legacy_cost_debt"] = None
+        for name, operations in (("review", [row]), ("baseline", []), ("legacy-debt", [])):
+            (directory / f"route-policy-{name}.json").write_text(
+                json.dumps({"schema_version": 1, "operations": operations})
+            )
+        return generator.OperationKey(row["key"]["method"], row["key"]["path"])
+
+    monkeypatch.setattr(sys.modules[SAMPLE], "__file__", str(tmp_path / "__init__.py"))
+    assert generator.extension_review_dirs() == {SAMPLE: directory}
+    key = write("/sample-only")
+    policies, _, _, _, owners = generator.load_inputs()
+    assert policies[key].key == key
+    assert dict(owners) == {key: SAMPLE}
+    write(None)
+    with pytest.raises(generator.InventoryError, match="extension_review_row"):
+        generator.load_inputs()
 
 
 def test_capability_openers_and_recovery_policies_come_from_the_extension(configured) -> None:
@@ -510,37 +534,36 @@ async def test_a_capability_purpose_with_no_opener_answers_like_an_unknown_token
 
 
 def test_security_monitoring_hooks_do_nothing_without_an_extension(configured) -> None:
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     configured("")
     assert extensions.decoys() is None
     assert extensions.operator_agents() == []
-    assert extensions.extension_limiters({}, Settings()) == {}
     registry = limiter_registry(Settings())
     assert not [id for id in registry if id.startswith("admin.secops.agent")]
-    assert extensions.extension_capability_adapters() == ()
 
 
 def test_capability_adapters_come_from_the_extension(configured) -> None:
     """An extension's /capabilities adapters are bound to the anonymous global gate."""
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     configured(SAMPLE)
     adapter = "tests.fixtures.sample_extension.capability_adapter"
-    assert extensions.extension_capability_adapters() == (adapter,)
     chains = [
         ref.call_chain for ref in limiter_registry(Settings())["anonymous.global"].enforcement
     ]
     assert any(chain and chain[0] == adapter for chain in chains)
 
 
-def test_limiters_come_from_the_extension(configured) -> None:
-    from app.services.ratelimit import limiter_registry
+def test_limiters_come_from_the_extension(configured, monkeypatch) -> None:
+    from scripts.limiter_policy import limiter_registry
+    from tests.fixtures.sample_extension import limiter_policy
 
     configured(SAMPLE)
     assert limiter_registry(Settings())["sample_extension.ping"].ceiling == 5
-    with pytest.raises(ExtensionError, match="redefines the limiter"):
-        extensions.extension_limiters({"sample_extension.ping": object()}, Settings())
+    monkeypatch.setattr(limiter_policy, "limiters", lambda settings: {"ai.minute": object()})
+    with pytest.raises(ExtensionError, match="redefines the limiter for 'ai.minute'"):
+        limiter_registry(Settings())
 
 
 def test_secops_rules_come_from_the_extension(configured) -> None:

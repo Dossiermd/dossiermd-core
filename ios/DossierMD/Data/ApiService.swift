@@ -1983,6 +1983,8 @@ class ApiService: @unchecked Sendable {
     ) async throws -> [EventOut] {
         try await request("GET", "families/\(p(familyId))/events", query: [
             ("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)),
+            // The zone a reminder's time is read in when neither it nor the account names one.
+            ("viewer_tz", displayZone().identifier),
         ])
     }
 
@@ -2573,8 +2575,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/records/\(p(recordId))")
     }
 
-    func updateEvent(_ familyId: String, _ eventId: String, _ body: EventCreate) async throws -> EventOut {
-        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))", body: body)
+    func updateEvent(
+        _ familyId: String, _ eventId: String, _ body: EventCreate, clear: [EventUpdateBody.Key] = []
+    ) async throws -> EventOut {
+        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))",
+                          body: EventUpdateBody(event: body, clear: clear))
     }
 
     func deleteEvent(_ familyId: String, _ eventId: String) async throws {

@@ -828,7 +828,7 @@ def test_connection_admission_requires_exact_dimensions():
 
 
 async def test_connection_admission_review_records_actual_http_decisions(codes, monkeypatch):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
 
     evidence = AdmissionEvidence()

@@ -614,11 +614,11 @@ def _adopts_primitives(tree: ast.AST) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in (
             "app.services.cost_admission",
-            "app.route_policy",
+            "scripts.route_policy",
         ):
             return True
         if isinstance(node, ast.Import) and any(
-            alias.name == "app.route_policy" for alias in node.names
+            alias.name == "scripts.route_policy" for alias in node.names
         ):
             return True
         if isinstance(node, ast.Call):

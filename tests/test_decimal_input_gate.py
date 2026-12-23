@@ -82,7 +82,6 @@ def test_comments_literals_and_line_numbers():
         "web/src/test/helpers.ts",
         "web/src/lib/api.gen.ts",
         "android/app/src/test/java/com/dossiermd/Test.kt",
-        "android/generated/ApiModels.generated.kt",
         "ios/DossierMDTests/Test.swift",
     ],
 )

@@ -1073,7 +1073,6 @@
       "MeScreenContent.content.nights": ["Double ( $0 . score )"]
     },
     "ios/DossierMD/Screens/MeasurementsScreen.swift": {
-      "MeasurementSparklines.allTiles.tiles.d": ["Double ( measuredMillis ( m . measured_at ) )"],
       "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"]
     },
     "ios/DossierMD/Screens/MuscleBodyMap.swift": {
@@ -1210,6 +1209,9 @@
       "fmtShortDay.now": ["Double ( nowMs )"],
       "todayAt": ["Double ( nowMs )"]
     },
+    "ios/DossierMD/UI/DayTotals.swift": {
+      "measuredDay": ["Double ( measuredMillis ( m . measured_at ) )"]
+    },
     "ios/DossierMD/UI/DoseSchedule.swift": {
       "doseDueAt.start": ["Double ( doseEpochDay ( civil ) )"],
       "nextDue.on": ["Double ( first + i )"]
@@ -1247,7 +1249,6 @@
       "MeasurementChart.draw.point": ["Double ( c )"],
       "MeasurementChart.draw.px": ["Double ( t - win . winMin )", "Double ( win . span )"],
       "MeasurementChart.draw.spanDays": ["Double ( CHART_DAY )", "Double ( win . winMax - win . winMin )"],
-      "MeasurementChart.prepared.day": ["Double ( t )"],
       "millisDate.c": ["Double ( t )"],
       "trendInsightValues.newer": ["Double ( values . count - mid )"],
       "trendInsightValues.older": ["Double ( mid )"]

@@ -204,10 +204,16 @@ async def read_meal_photo(
     return plaintext
 
 
+def _delete_photo_blob(session: AsyncSession, photo: MealPhoto) -> None:
+    """Delete the stored object once the transaction deleting its row commits."""
+    from app.services.blob_mutation import defer_blob_delete
+
+    defer_blob_delete(session, backend=photo.image_storage_backend, ref=photo.image_storage_ref)
+
+
 async def delete_meal_photo(session: AsyncSession, photo: MealPhoto, principal: Principal) -> None:
     """Delete a photo row AND its blob. Referencing diary rows keep their data (SET NULL)."""
-    if photo.image_storage_backend != BACKEND_DB and photo.image_storage_ref:
-        await get_blob_store().delete(photo.image_storage_ref)
+    _delete_photo_blob(session, photo)
     family_id, photo_id = photo.family_id, photo.id
     await session.delete(photo)
     await record_audit(
@@ -269,9 +275,7 @@ async def prune_orphan_meal_photos(session: AsyncSession, *, older_than_hours: i
             )
         ).scalars()
     )
-    store = get_blob_store()
     for photo in orphans:
-        if photo.image_storage_backend != BACKEND_DB and photo.image_storage_ref:
-            await store.delete(photo.image_storage_ref)
+        _delete_photo_blob(session, photo)
         await session.delete(photo)
     return len(orphans)

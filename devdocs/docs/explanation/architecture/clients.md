@@ -117,9 +117,8 @@ companion.
 
 The phone app is Kotlin with Jetpack Compose. It talks to the API through Retrofit and OkHttp
 (including OkHttp's server-sent events client), with DTOs written by hand in `data/ApiModels.kt`.
-Those are reconciled against a reference file generated from `openapi.json`
-(`android/generated/ApiModels.generated.kt`), because the hand-written classes are tuned for the
-JSON library. `DossierMDRepository` is the one place screens get data from.
+They are hand-written because they are tuned for the JSON library, and a check compares them with
+`openapi.json`. `DossierMDRepository` is the one place screens get data from.
 
 Background work runs as WorkManager workers: reminders and the notification feed
 (`ReminderWorker`), health-store sync (`HealthSyncWorker`), CGM sync (`CgmSyncWorker`), screen-time
