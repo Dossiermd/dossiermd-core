@@ -569,7 +569,14 @@ private struct JournalDayEditor: View {
             if draftReady && day != todayIso && !editor.dirty && journalSubmit.snapshot == nil { finishDay() }
         }
         // Leaving the screen or the app inside that half second still keeps the last words.
-        .onChange(of: scenePhase) { _, phase in if phase != .active { flushDraft() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { flushDraft() }
+            // Words that did not open may open now: read them again, unless that would replace words on screen.
+            else if draftReady && unreadable.contains(where: { !$0.damaged }) && !editor.dirty && !locked {
+                draftReady = false
+                draftRound += 1
+            }
+        }
         .onDisappear { flushDraft() }
         .retainsCreateSubmit(owner: journalOwner)
     }

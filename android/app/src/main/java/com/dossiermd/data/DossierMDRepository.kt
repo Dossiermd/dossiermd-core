@@ -1780,7 +1780,12 @@ class DossierMDRepository(
                     is com.dossiermd.data.offline.SavedFile.CannotOpen -> unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, found.damaged)
                     // Words that open but are not a draft this build knows are another build's: kept, never offered for deletion.
                     is com.dossiermd.data.offline.SavedFile.Opened ->
-                        runCatching { gson.fromJson(found.json, com.dossiermd.ui.StoredJournalDraft::class.java) }.getOrNull()
+                        runCatching {
+                            // Gson fills in what is missing, so another shape would read as an empty draft and be removed.
+                            val fields = com.google.gson.JsonParser.parseString(found.json).asJsonObject
+                            check(listOf("text", "tags", "conditions").all(fields::has))
+                            gson.fromJson(fields, com.dossiermd.ui.StoredJournalDraft::class.java)
+                        }.getOrNull()
                             ?.let { kept += day to it } ?: run { unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, damaged = false) }
                 }
             }
