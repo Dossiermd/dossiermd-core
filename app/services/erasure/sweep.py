@@ -420,9 +420,6 @@ async def sweep_person_rows(
             clauses.append(table.c.is_hereditary.is_not(True))
         predicate = and_(*clauses)
         await delete_where(session, table, predicate, counts, request_id=request_id)
-    from app.services.condition_catalog_repair import mark_catalog_repair_pending
-
-    await mark_catalog_repair_pending(session, family_id)
     return counts
 
 

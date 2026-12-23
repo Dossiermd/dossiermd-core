@@ -300,7 +300,8 @@ final class SignInDeadlineTests: XCTestCase {
     @MainActor func testACancelDuringTheVaultReadOpensNothing() async throws {
         try await signedOut()
         fixture.seedVault()
-        RecoveryURLProtocol.route("/me", .init(status: 404, body: #"{"detail":"Not found"}"#))
+        // Not a 404: that answer opens no saved account, so the vault would not be read.
+        RecoveryURLProtocol.route("/me", .init(status: 503))
         var cancelled = false
         let cancelOnVaultRead = OfflineState.shared.$offline.sink { [weak self] offline in
             guard offline, !cancelled else { return }

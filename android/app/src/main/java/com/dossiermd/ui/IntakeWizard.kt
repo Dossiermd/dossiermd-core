@@ -735,8 +735,9 @@ fun SendIntakeLinkDialog(
     var maxUses by remember { mutableStateOf("$INTAKE_MAX_USES_DEFAULT") }
     val links by load(memberId to refresh) { repo.intakeLinks(familyId, memberId) }
 
-    fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
-        copyShareText(context, label, value, sensitive = sensitive)
+    // The link and its password are both sensitive: whoever holds them can open the questionnaire.
+    fun copy(label: String, value: String, toast: String) {
+        copyShareText(context, label, value, sensitive = true)
         android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
     }
     fun shareUrl(url: String) {
@@ -853,7 +854,7 @@ fun SendIntakeLinkDialog(
                         RowItem(
                             title = pw,
                             subtitle = "Password · shown only once · tap to copy",
-                            onClick = { copy("intake password", pw, "Password copied", sensitive = true) },
+                            onClick = { copy("intake password", pw, "Password copied") },
                         )
                     }
                 }

@@ -38,8 +38,6 @@ def application_name(role: str, *, main_module: str | None, argv: Sequence[str])
     """
     if main_module == "app.cli" or (argv and PurePath(argv[0]).name == "dossiermd"):
         return "dm-cli"
-    if "app.worker.main.AuthorityRepairWorkerSettings" in argv:
-        return "dm-repair"
     return f"dm-{role}"[:_APPLICATION_NAME_MAX]
 
 

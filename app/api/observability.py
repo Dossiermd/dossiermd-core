@@ -17,6 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import engine, get_session
 from app.deps import CurrentAdmin, get_redis, require_admin
 from app.observability.metrics import METRICS
+from app.schemas.inbound_mail import InboundHealthOut
+from app.services.cost_admission import admit_operator_privileged
+from app.services.inbound_mail.health import inbound_health
 from app.services.observability import (
     db_health,
     growth,
@@ -229,3 +232,16 @@ async def growth_(
     session: AsyncSession = Depends(get_session),
 ) -> GrowthOut:
     return GrowthOut(days=days, series=await growth(session, days=days))
+
+
+@router.get("/email-in", response_model=InboundHealthOut)
+async def email_in(
+    current: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> InboundHealthOut:
+    """Whether forwarded mail arrives, what is dropped and why, and the scanner's limits check.
+    Counts, times and fixed codes across the whole installation: never a family, an address
+    or anything from an email."""
+    await admit_operator_privileged(redis, current.admin.id)
+    return await inbound_health(session, redis)

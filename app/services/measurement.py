@@ -3101,7 +3101,6 @@ async def backfill_rollups(
                         repair = ClinicalDataRepairState(
                             family_id=family_id,
                             repair_key=ROLLUP_REPAIR_KEY,
-                            registry_version=measurement_units.MEASUREMENT_REGISTRY_VERSION,
                         )
                         session.add(repair)
                     repair.phase = "paused"

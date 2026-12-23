@@ -19,7 +19,9 @@ from tests.source_roots import python_sources
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DRAFT_SKIP = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
-PG_SCOPE = "needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''"
+PG_SCOPE = "inputs.tests == ''"
+# ci.yml skips the backend lane only when scripts/ci_changes.py answers exactly 'false'.
+BACKEND_SCOPE = "needs.changes.outputs.backend != 'false'"
 PG_IMAGE = (
     "postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa"
 )
@@ -320,21 +322,26 @@ def workflow_errors(workflow, caller):
         ),
         "no nested full strict run",
     )
-    # The lane is called by backend.yml, after its scope job, whenever that job runs the WHOLE
-    # suite (a client-only or CI-only change runs a subset that holds none of these tests), and
-    # backend.yml is called by ci.yml on every ready pull request.
+    # The lane is called by backend.yml whenever it runs the WHOLE suite (a client-only or CI-only
+    # change runs a subset that holds none of these tests), and backend.yml is called by ci.yml on
+    # every ready pull request that touches a file the backend reads.
     call = caller["backend"].get("jobs", {}).get("postgresql", {})
     require(call.get("name") == "PostgreSQL", "caller check name")
     require(call.get("uses") == "./.github/workflows/backend-pg-security.yml", "same-commit call")
-    require(call.get("needs") == "scope" and call.get("if") == PG_SCOPE, "runs with the full suite")
+    require("needs" not in call and call.get("if") == PG_SCOPE, "runs with the full suite")
     require(
         not any(k in call for k in ("with", "continue-on-error")),
         "no caller bypass",
     )
     backend = caller["ci"].get("jobs", {}).get("backend", {})
     require(backend.get("uses") == "./.github/workflows/backend.yml", "ci calls backend.yml")
-    require(backend.get("if") == DRAFT_SKIP, "draft condition only in ci.yml")
-    require("needs" not in backend and "continue-on-error" not in backend, "no ci bypass")
+    changes = caller["ci"].get("jobs", {}).get("changes", {})
+    require(changes.get("if") == DRAFT_SKIP, "draft condition only in ci.yml")
+    require(
+        backend.get("needs") == "changes" and backend.get("if") == BACKEND_SCOPE,
+        "skips only on the change script's answer",
+    )
+    require("continue-on-error" not in backend, "no ci bypass")
     triggers = caller["ci"].get(True, {})
     require(
         set(triggers.get("pull_request", {}).get("types", []))
@@ -510,7 +517,7 @@ def test_gate_checks_reject_weakened_workflows(mutation):
     elif mutation == "paths":
         caller["ci"][True]["pull_request"]["paths"] = ["app/**"]
     elif mutation == "scope":
-        caller["backend"]["jobs"]["postgresql"]["with"] = {"scope_to_changes": True}
+        caller["backend"]["jobs"]["postgresql"]["with"] = {"tests": "x"}
     elif mutation == "events":
         caller["ci"][True]["pull_request"]["types"].remove("ready_for_review")
     elif mutation == "timeout":
@@ -532,6 +539,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/admin.py": "operator privileged-action admission",
     "app/api/admin_auth.py": "operator passkey ceremony, notice read and step-up admission",
     "app/api/admin_secops.py": "Security console: operator read and response admission gates",
+    "app/api/observability.py": "operator privileged admission on the Email-in health read",
     "app/api/documents.py": "record-document link admission",
     "app/api/measurement.py": "Home tiles: closed per-family admission on /measurements/latest",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",

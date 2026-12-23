@@ -9409,6 +9409,96 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             payload_bounds=(),
             session_adapter=None,
         ),
+        OperationKey(method="GET", path="/admin/observability/email-in"): OperationPolicy(
+            key=OperationKey(method="GET", path="/admin/observability/email-in"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_inbound_health.py::test_needs_an_operator_session"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Any operator (support and above). Closed per-operator "
+                    "budget. Installation-wide Email-in health: counts of f"
+                    "orwarded emails by status, the last receipt per entry "
+                    "point, dropped counts by fixed reason code from Redis,"
+                    " and the malware scanner's limits check, which may pro"
+                    "be the configured daemon at most once a minute. Never "
+                    "a family, a login, an address or anything from an emai"
+                    "l; changes nothing."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node=(
+                            "tests/test_inbound_health.py::test_needs_an_operator_session"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Any operator (support and above). Closed per-operator "
+                    "budget. Installation-wide Email-in health: counts of f"
+                    "orwarded emails by status, the last receipt per entry "
+                    "point, dropped counts by fixed reason code from Redis,"
+                    " and the malware scanner's limits check, which may pro"
+                    "be the configured daemon at most once a minute. Never "
+                    "a family, a login, an address or anything from an emai"
+                    "l; changes nothing."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+        ),
         OperationKey(method="GET", path="/admin/observability/growth"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/observability/growth"),
             realm="operator-session",
@@ -14735,73 +14825,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 owner_package="admission-reads",
                 reason="bounded-db, decrypt; missing closed-admission",
             ),
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-        ),
-        OperationKey(method="GET", path="/families/{family_id}/catalog-repair"): OperationPolicy(
-            key=OperationKey(method="GET", path="/families/{family_id}/catalog-repair"),
-            realm="patient-session",
-            authentication=(
-                EnforcementRef(
-                    callable="app.deps.get_current_user",
-                    arguments=(),
-                    kind="dependency",
-                    phase="handler",
-                    call_chain=(),
-                    regression_node="",
-                ),
-            ),
-            authority=AuthorityPolicy(
-                role="admin|owner",
-                scope=None,
-                subject_rule=(
-                    "Active session user in the explicit path family with t"
-                    "he stated role, refreshed under the family crypto tran"
-                    "saction lock."
-                ),
-                enforcement=(
-                    EnforcementRef(
-                        callable="app.deps.require_locked_family_admin",
-                        arguments=(),
-                        kind="dependency",
-                        phase="handler",
-                        call_chain=(),
-                        regression_node="",
-                    ),
-                ),
-                reason=(
-                    "Locked owner/admin authority; one family/key/checkpoin"
-                    "t snapshot, aggregate counts only and no decryption."
-                ),
-            ),
-            family_source="path",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db",),
-            limiter_ids=("catalog.repair",),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "capability",
-                    (
-                        "No public capability authenticates this operation; min"
-                        "ted tokens are outputs, and PAT proof is recorded in i"
-                        "ts separate realm."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "No require_flag dependency or inline registered featur"
-                        "e evaluation runs on this reviewed handler/service pat"
-                        "h. Provider switched-off checks, when mentioned, are c"
-                        "onfiguration checks rather than per-user feature-flag "
-                        "admission."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
@@ -52472,80 +52495,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     ),
                 ),
             ),
-            session_adapter=None,
-        ),
-        OperationKey(
-            method="POST", path=("/families/{family_id}/records/{record_id}/repair-catalog")
-        ): OperationPolicy(
-            key=OperationKey(
-                method="POST", path=("/families/{family_id}/records/{record_id}/repair-catalog")
-            ),
-            realm="patient-session",
-            authentication=(
-                EnforcementRef(
-                    callable="app.deps.get_current_user",
-                    arguments=(),
-                    kind="dependency",
-                    phase="handler",
-                    call_chain=(),
-                    regression_node="",
-                ),
-            ),
-            authority=AuthorityPolicy(
-                role="member|admin|owner",
-                scope=None,
-                subject_rule=(
-                    "Active session user in the explicit path family with t"
-                    "he stated role, refreshed under the family crypto tran"
-                    "saction lock."
-                ),
-                enforcement=(
-                    EnforcementRef(
-                        callable="app.deps.require_locked_family_member",
-                        arguments=(),
-                        kind="dependency",
-                        phase="handler",
-                        call_chain=(),
-                        regression_node="",
-                    ),
-                ),
-                reason=(
-                    "Locked session and membership revalidation; freshly sc"
-                    "oped live family/key/member/record before plaintext. O"
-                    "ne exact concept correction and audited readback; comm"
-                    "it then records/hubs publication, no parser or share d"
-                    "ispatch."
-                ),
-            ),
-            family_source="path",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "decrypt"),
-            limiter_ids=("catalog.repair",),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "capability",
-                    (
-                        "No public capability authenticates this operation; min"
-                        "ted tokens are outputs, and PAT proof is recorded in i"
-                        "ts separate realm."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "No require_flag dependency or inline registered featur"
-                        "e evaluation runs on this reviewed handler/service pat"
-                        "h. Provider switched-off checks, when mentioned, are c"
-                        "onfiguration checks rather than per-user feature-flag "
-                        "admission."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
             session_adapter=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/relationships"): OperationPolicy(

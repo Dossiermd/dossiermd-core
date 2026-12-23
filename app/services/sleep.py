@@ -196,78 +196,28 @@ def device_stage_minutes(payload: dict) -> float | None:
     return total if total > 0 else None
 
 
-def _legacy_device_total_is_established(
-    payload: dict, source: ObservationSource, source_app: str | None
-) -> bool:
-    total = payload.get("duration_min")
-    if not _finite(total) or not 0 < total <= MAX_NIGHT_MINUTES:
-        return False
-    provider = {"Oura": "oura", "Polar": "polar"}.get(source_app or "")
-    if source != ObservationSource.device or provider is None or int(total) != total:
-        return False
-    start, end = (_coerce_dt(payload.get(k)) for k in ("sleep_start", "sleep_end"))
-    offset, stages = payload.get("tz_offset_min"), payload.get("stages")
-    if (
-        start is None
-        or end is None
-        or start.tzinfo is None
-        or end.tzinfo is None
-        or not isinstance(offset, int)
-        or not -720 <= offset <= 840
-        or not isinstance(stages, list)
-        or in_bed_minutes(payload) is None
-    ):
-        return False
-    from app.services.connector_activity import PulledNight, SleepSegment, _fingerprint
-
-    try:
-        segments = [
-            SleepSegment(
-                s["stage"],
-                datetime.datetime.fromisoformat(s["start"]),
-                datetime.datetime.fromisoformat(s["end"]),
-            )
-            for s in stages
-        ]
-        reconstructed = PulledNight(start, end, offset, int(total), segments)
-        return payload.get("vendor_sha256") == _fingerprint(provider, reconstructed)
-    except (KeyError, TypeError, ValueError):
-        return False
-
-
 def prepare_sleep_payload(
     *,
     night_of: datetime.date,
     payload: dict,
     source: ObservationSource,
     source_app: str | None,
-    origin: Literal["patient", "sensor", "archive", "repair"],
+    origin: Literal["patient", "sensor", "archive"],
     validate_new: bool = True,
     today: datetime.date | None = None,
 ) -> dict:
-    """The sole sleep provenance resolver, shared by live writes, import and repair."""
+    """The sole sleep provenance resolver, shared by live writes and import."""
     out = dict(payload)
     out.pop("in_bed_min", None)
     if origin in ("patient", "sensor"):
         normalise_times(out)
     basis, total = out.get("duration_basis"), out.get("duration_min")
-    if origin in ("archive", "repair"):
+    if origin == "archive":
         if basis not in ("device", "reported"):
             if total is not None and out.get("legacy_duration_min") is None:
                 out["legacy_duration_min"] = total
             if basis != "unknown":
                 basis = "unknown"
-                if origin == "repair" and source == ObservationSource.health_app:
-                    # The previous phone wire stored the session span as the total: as at
-                    # ingress, its valid asleep stages are the independent asleep total, and
-                    # the old span stays in legacy_duration_min.
-                    staged = device_stage_minutes(out)
-                    if staged is not None:
-                        total, basis = staged, "device"
-                elif origin == "repair" and _legacy_device_total_is_established(
-                    out, source, source_app
-                ):
-                    basis = "device"
     else:
         if basis not in (None, "device", "reported", "unknown"):
             raise ValueError("Choose a valid asleep duration basis.")
@@ -528,22 +478,9 @@ async def update_sleep_entry(
             validate_new=bool(changed_fields),
             today=today,
         )
-        stored = merged
-        if raw.get("duration_basis") not in ("device", "reported", "unknown") and not (
-            {"duration_min", "duration_basis"} & patch.keys()
-        ):
-            # Still awaiting sleep_semantics_v1: keep the raw total and basis so the repair
-            # judges its evidence (vendor fingerprint, phone stages). A note or time edit
-            # never decides provenance; the response reads it conservatively as unknown.
-            stored = {
-                **merged,
-                "duration_min": raw.get("duration_min"),
-                "duration_basis": raw.get("duration_basis"),
-                "legacy_duration_min": raw.get("legacy_duration_min"),
-            }
         entry.night_of, entry.source = night_of, source
         entry.payload_ciphertext = boundary.encrypt_str(
-            _serialise(stored), context=entry.aad_context("payload_ciphertext")
+            _serialise(merged), context=entry.aad_context("payload_ciphertext")
         )
     await record_audit(
         session,

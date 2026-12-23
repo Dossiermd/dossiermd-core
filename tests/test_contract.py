@@ -35,40 +35,6 @@ from tests.test_sleep import _auth, _ctx, _night
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def test_catalog_repair_contract_is_additive_and_typed():
-    for spec in (_live_schema(), _committed_schema()):
-        schemas = spec["components"]["schemas"]
-        record = schemas["RecordOut"]
-        assert "catalog_repair_status" not in record["required"]
-        assert record["properties"]["catalog_repair_status"]["anyOf"] == [
-            {"enum": ["available", "needs_review"], "type": "string"},
-            {"type": "null"},
-        ]
-        action = spec["paths"]["/families/{family_id}/records/{record_id}/repair-catalog"]["post"]
-        assert "requestBody" not in action
-        for code, model in (
-            ("200", "RecordOut"),
-            ("404", "CatalogRepairNotFoundOut"),
-            ("409", "CatalogRepairConflictOut"),
-        ):
-            response = action["responses"][code]
-            assert response["description"]
-            assert response["content"]["application/json"]["schema"] == {
-                "$ref": f"#/components/schemas/{model}"
-            }
-        status = spec["paths"]["/families/{family_id}/catalog-repair"]["get"]
-        assert status["responses"]["200"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/CatalogRepairStatusOut"
-        }
-        for name in ("scanned", "changed", "ambiguous", "private_skipped", "unresolved"):
-            assert schemas["CatalogRepairStatusOut"]["properties"][name]["minimum"] == 0
-        assert not any(
-            "repair-catalog" in path or "catalog-repair" in path
-            for path in spec["paths"]
-            if path.startswith("/api/v1")
-        )
-
-
 def test_usage_plan_summary_is_additive_and_preserves_legacy_usage():
     for spec in (_live_schema(), _committed_schema()):
         schemas = spec["components"]["schemas"]

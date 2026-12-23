@@ -540,7 +540,7 @@ def _functional_invitation_store(request: Request):
             request.url.path.startswith("/admin/admins/")
             and request.url.path.endswith("/factor-reset")
         )
-        or request.url.path == "/admin/ownerless-families"
+        or request.url.path in ("/admin/ownerless-families", "/admin/observability/email-in")
         or request.url.path.startswith("/admin/families/")
     ):
         return _functional_stores["invitation"]
@@ -577,28 +577,6 @@ async def _sqlite_client(
         sessionmaker = async_sessionmaker(
             engine, expire_on_commit=False, sync_session_class=RestoreGuardedSession
         )
-        from app.models.instance_setting import InstanceSetting
-
-        async with sessionmaker() as seed:
-            for key in (
-                "authority_repair_actors_v1",
-                "authority_repair_bridges_v1",
-                "authority_repair_assistant_v1",
-            ):
-                seed.add(
-                    InstanceSetting(
-                        key=key,
-                        value={
-                            "state": "complete",
-                            "stage": "complete",
-                            "cursor": None,
-                            "scanned": 0,
-                            "invalidated": 0,
-                        },
-                    )
-                )
-            await seed.commit()
-
         app.dependency_overrides[get_session] = _override_session
         # Functional SQLite requests use the real decision sites with an admitted store.
         # PG/store/concurrency lanes keep their own real dependencies.

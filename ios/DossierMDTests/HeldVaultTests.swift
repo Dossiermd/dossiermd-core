@@ -27,7 +27,12 @@ final class HeldVaultTests: XCTestCase {
         let replays = replays
         fixture.repository.scheduleSessionReplay = { replays.increment() }
         // Signed in as user-1, with a snapshot and one entry still waiting to be sent.
-        try! fixture.tokens.save(TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer"))
+        // The last test's view model may still be clearing the Keychain they share, so try again once.
+        let pair = TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer")
+        do { try fixture.tokens.save(pair) } catch {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            try fixture.tokens.save(pair)
+        }
         fixture.seedVault()
         try await fixture.vault.queue("user-1").enqueue(entry)
     }
@@ -36,6 +41,9 @@ final class HeldVaultTests: XCTestCase {
         await MainActor.run {
             vm?.onAppBackgrounded()
             fixture?.tearDown()
+        }
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
         }
@@ -132,10 +140,11 @@ final class HeldVaultTests: XCTestCase {
         vm = model
         try await waitUntil { if case .LoggedOut = model.auth { return true } else { return false } }
         RecoveryURLProtocol.route("/me", .init())
-        RecoveryURLProtocol.route("/members", .init(delay: 30))
+        RecoveryURLProtocol.route("/members", .init(delay: 120))
 
+        model.deadlines.signIn = 60 // not about the deadline, and a busy machine can pass 20 s
         model.loginStubbed()
-        try await waitUntil { self.fixture.vault.heldUser() == nil && self.fixture.vault.activeScope() != nil }
+        try await waitUntil(timeout: 60) { self.fixture.vault.heldUser() == nil && self.fixture.vault.activeScope() != nil }
         model.cancelSignIn()
         try await waitUntil(timeout: 5) { !self.fixture.repository.hasSession() }
         try await waitUntil(timeout: 3) { self.fixture.vault.heldUser() != nil }

@@ -757,7 +757,6 @@ async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient
                     family_id=fid,
                     repair_key=svc.ROLLUP_REPAIR_KEY,
                     phase="paused",
-                    registry_version=1,
                 )
             )
         await s.commit()

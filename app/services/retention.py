@@ -90,11 +90,7 @@ RETENTION_RULES: dict[str, Rule] = {
     ),
     "instance_settings": Rule(
         "kept",
-        reason=(
-            "Installation settings and authority-repair checkpoints persist until instance "
-            "removal; "
-            "never patient authority."
-        ),
+        reason=("Installation settings persist until instance removal; never patient authority."),
     ),
     "claim_grants": Rule(
         "delete",

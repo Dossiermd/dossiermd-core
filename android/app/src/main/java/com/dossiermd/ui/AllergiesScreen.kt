@@ -419,8 +419,8 @@ private fun AllergiesPersonContent(
         editable,
         authorizationGeneration,
     )
-    val recordWrite = rememberCreateFormWrite(repo, fid, actionOwner, failureMessage = ::recordWriteError)
-    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "create/$actionOwner", failureMessage = ::recordWriteError)
+    val recordWrite = rememberCreateFormWrite(repo, fid, actionOwner)
+    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "create/$actionOwner")
     if (addOpen || recordCreateWrite.snapshot != null) {
         // One Idempotency-Key per open form (rememberCreateKey): a retry replays, never duplicates.
         AddRecordDialog(
@@ -458,11 +458,6 @@ private fun AllergiesPersonContent(
             onReadFailure = { failure -> onAuthorizationError(failure) },
             busy = recordWrite.busy, error = recordWrite.error,
             existing = target,
-            onRepairCatalogCode = if (editable) ({
-                recordWrite.run("Couldn't correct the code. Try again.",
-                    write = { allergiesOwnedRequest(onAuthorizationError) { repo.repairCatalogRecord(fid, target.id) } },
-                    onSuccess = { edit = null; refresh++; HubsRefresh.bump(HubRefreshKind.DATA) })
-            }) else null,
             onDismiss = { edit = null; recordWrite.clear() },
             onSave = { upd ->
                 recordWrite.run(

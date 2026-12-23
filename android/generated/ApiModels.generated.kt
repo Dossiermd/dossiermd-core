@@ -852,32 +852,6 @@ data class CaregiverOverviewOut(
     val members: List<CaregiverMemberRow>? = null,
 )
 
-data class CatalogRepairConflictDetail(
-    val code: String? = null,
-)
-
-data class CatalogRepairConflictOut(
-    val detail: CatalogRepairConflictDetail,
-)
-
-data class CatalogRepairNotFoundOut(
-    val detail: String? = null,
-)
-
-data class CatalogRepairStatusOut(
-    val ambiguous: Int? = null,
-    val busy: Boolean? = null,
-    val changed: Int? = null,
-    val counts_complete: Boolean? = null,
-    val phase: String? = null,
-    val private_skipped: Int? = null,
-    val repair_key: String? = null,
-    val scanned: Int? = null,
-    val unavailable: Boolean? = null,
-    val unresolved: Int? = null,
-    val version: Int? = null,
-)
-
 data class CatalogueBusyDetail(
     val code: String,
     val message: String,
@@ -2698,6 +2672,21 @@ data class InboundAddressOut(
     val setup_available: Boolean? = null,
 )
 
+data class InboundDropCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val reason: String,
+)
+
+data class InboundHealthOut(
+    val configured: Boolean,
+    val drops: List<InboundDropCount>? = null,
+    val receipts: List<InboundReceiptOut>,
+    val scanner: InboundScannerOut,
+    val statuses: List<InboundStatusCount>,
+    val switched_on: Boolean,
+)
+
 data class InboundProcessorConsent(
     val accepted: Boolean,
     val fingerprint: String? = null,
@@ -2713,6 +2702,27 @@ data class InboundProcessorPolicyOut(
     val retention_days: Int,
     val version: String,
 )
+
+data class InboundReceiptOut(
+    val configured: Boolean,
+    val last_received_at: String? = null,
+    val via: InboundVia,
+)
+
+data class InboundScannerOut(
+    val checked_at: String? = null,
+    val state: String,
+)
+
+typealias InboundStatus = String // enum: received | processing | policy_paused | ready | held | failed | filed | discarded | expired
+
+data class InboundStatusCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val status: InboundStatus,
+)
+
+typealias InboundVia = String // enum: postmark | imap | cli
 
 data class InboxAcceptRequest(
     val always_trust: Boolean? = null,
@@ -5012,7 +5022,6 @@ data class RecordErrorOut(
 
 data class RecordOut(
     val body: String? = null,
-    val catalog_repair_status: String? = null,
     val code: String? = null,
     val code_display: String? = null,
     val code_system: TaxonomySystem? = null,

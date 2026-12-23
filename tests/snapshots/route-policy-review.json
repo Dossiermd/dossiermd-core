@@ -19172,64 +19172,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_locked_family_admin",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "Locked owner/admin authority; one family/key/checkpoint snapshot, aggregate counts only and no decryption.",
-        "role": "admin|owner",
-        "scope": null,
-        "subject_rule": "Active session user in the explicit path family with the stated role, refreshed under the family crypto transaction lock."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db"
-      ],
-      "endpoint": "app.api.records.catalog_repair_status",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "GET",
-        "path": "/families/{family_id}/catalog-repair"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "catalog.repair"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "No public capability authenticates this operation; minted tokens are outputs, and PAT proof is recorded in its separate realm."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
         ],
         [
           "limiter",
@@ -33013,6 +32955,68 @@
       "key": {
         "method": "POST",
         "path": "/admin/admins/{admin_id}/factor-reset"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+          }
+        ],
+        "reason": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.observability.email_in",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/admin/observability/email-in"
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
@@ -51481,65 +51485,6 @@
           "unit": "bytes"
         }
       ],
-      "realm": "patient-session",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "No public capability authenticates this operation; minted tokens are outputs, and PAT proof is recorded in its separate realm."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_locked_family_member",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "Locked session and membership revalidation; freshly scoped live family/key/member/record before plaintext. One exact concept correction and audited readback; commit then records/hubs publication, no parser or share dispatch.",
-        "role": "member|admin|owner",
-        "scope": null,
-        "subject_rule": "Active session user in the explicit path family with the stated role, refreshed under the family crypto transaction lock."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
-      "endpoint": "app.api.records.repair_catalog_record",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/records/{record_id}/repair-catalog"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "catalog.repair"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [],
       "realm": "patient-session",
       "session_adapter": null
     },

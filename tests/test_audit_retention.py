@@ -704,12 +704,3 @@ async def test_prune_lost_commit_acknowledgement_reconciles_durable_evidence(
         else:
             assert not completed and len(stopped) == 1
             assert stopped[0].reason.startswith(f"Prune stopped. deleted={deleted} ")
-
-
-async def test_sleep_repair_audit_uses_standard_retention(db_session):
-    await _add(db_session, AuditAction.sleep_semantics_repair, age_days=400)
-    await db_session.commit()
-    row = (await db_session.scalars(select(AuditLog))).one()
-    assert row.retention_class == RETENTION_STANDARD
-    await db_session.commit()  # the bounded pruner needs a dedicated session
-    assert await prune_audit_log(db_session, now=NOW) == 1

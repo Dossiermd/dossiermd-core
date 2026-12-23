@@ -866,8 +866,7 @@ departure retains the conversation; dependencies and completeness have no age-ba
 
 Threads, messages and both dependency tables are explicitly excluded from encrypted
 backups, JSON/FHIR exports, portable archives and the viewer; originals and authorized
-journals keep their existing export paths. Repair state (`authority_repair_assistant_v1`
-in `instance_settings`) is installation-local retained state, never portable authority.
+journals keep their existing export paths.
 No conversation archive dataset exists.
 
 ## Architecture: erasure & retention
@@ -1230,11 +1229,7 @@ row-deleting loop in an endpoint or CLI.
   erasure until the window ends. Manual mutations remain closed pending genuine operator MFA; scheduled
   prune retains attributable security request/batch/result evidence. Audit resources
   are UUID/null, reasons fixed templates and evidence bounded UUIDs. All operator
-  roles receive generic actor labels and safe legacy projection. The shared
-  `audit_repair.py` service atomically commits at most 500 row normalizations and its
-  `instance_settings` checkpoint, preserving identity/timestamps/classes. Worker/CLI
-  use at most ten batches per invocation; indexed cursor-free rediscovery catches
-  late/restored legacy rows even after completion.
+  roles receive generic actor labels and safe legacy projection.
 - **Operator tools**: `app.cli erase --scope family|person|login`
   (`--family` / `--member` / `--email`, fixed non-personal `--reason`) calls
   the same cut/sweep. Admin "Stuck erasures" includes requests and side effects
@@ -2050,15 +2045,7 @@ coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly 
 documents/labs/events follow the same shape (tracked as an issue); managed
 duplicates (a non-login person tracked in two units) aren't `user_id`-linked so
 aren't mirrored. Unknown and restored connector actors require authenticated reconnect;
-workers never infer an actor. An integration with a NULL actor is disabled by the actor repair and needs an authenticated reconnect.
-The bridge and assistant-provenance repairs keep their own checkpoints. These are installation-local authority repairs, not restored consent.
-`repair-authority --phase actors|bridges|assistant --batch-size 1..500` and the repair-only worker
-commit bounded keyset batches and checkpoints together; API/ordinary worker startup stays
-closed until all THREE markers are complete (actors, bridges, assistant). Legacy bridges without independently matched
-endpoint acceptance/confirmation evidence are revoked, with recipient wraps and emergency
-capabilities removed; already independent copies remain. The assistant phase repairs legacy
-thread provenance conservatively; unproven history remains unavailable. `instance_settings` repair
-markers are installation state, excluded from patient backup/archive.
+workers never infer an actor.
 
 ## Architecture: treatment cycles (chemo / biologics / infusions)
 
@@ -2386,10 +2373,9 @@ finite, positive, ≤1440 and no greater than a valid recorded span. Latency is 
 the span, never subtracted from an asleep total. Unchanged historical fields survive note
 edits; imported inconsistencies remain visible and are excluded from calculations.
 
-**Legacy reads are conservative before repair.** `sleep_payload_for_read` preserves an
+**Legacy reads are conservative.** `sleep_payload_for_read` preserves an
 unqualified old total in `legacy_duration_min`, with unknown basis and null asleep time.
-The bounded, audited `sleep_semantics_v1` repair uses the existing family crypto lock and
-instance-local checkpoint; source labels alone never establish asleep provenance.
+Source labels alone never establish asleep provenance.
 
 Client statistics use `web/src/lib/sleep.ts` ↔ Android `ui/SleepScreen.kt` ↔ iOS
 `Screens/SleepScreen.swift`. Asleep means, debt, readiness and short-night factors use only
@@ -2399,7 +2385,7 @@ quality/latency/awakenings remain independent. `holisticSleepQuality` carries co
 There is no `/sleep/summary` or rollup path. Physician reports use the same eligibility core,
 keep separate averages/counts before their recent-table cap, and share assembly across live,
 print and public links. Offline reports use the client reducer. Tests: `tests/test_sleep.py`,
-`tests/test_report_builder.py`, sleep-repair/portability suites and native twin vectors.
+`tests/test_report_builder.py`, portability suites and native twin vectors.
 
 ## Architecture: quotas & medical taxonomy
 
@@ -3081,10 +3067,8 @@ starts on the first dose day ≥ today in that zone and never before `started_on
 armed), and is titled `Take {name}` for non-private items, or `Medication reminder` /
 `Supplement reminder` for private items. A rename or privacy flip retitles existing events,
 including history. Direct calendar edits and recurring-event writes also use the current
-regimen's canonical title under the family crypto lock. Worker startup and the hourly :12
-cron enqueue a single-flight, one-time bounded repair; `instance_settings` key
-`private_reminder_titles_v1` is written only after a failure-free sweep and stops later scans.
-Backup restore shares its non-committing batch core inside the restore transaction.
+regimen's canonical title under the family crypto lock. Backup restore retitles private items'
+events inside the restore transaction.
 PAT events and search filter linked private reminders before decryption, and cached search
 events must still exist in the caller's family and be permissible. Reminders are
 rebuilt only when the schedule changes, the item is reactivated, or a course's end moves. A
@@ -4372,6 +4356,11 @@ reached three ways over ONE shared wizard + ONE question set:
 Forward-to-ingest: each login gets a private address; forwarded mail waits in an encrypted
 **Inbox** until that login **files** it. Operator guide: `devdocs/docs/how-to/self-hosting/enable-email-in.md`.
 
+- **Operator health** (`GET /admin/observability/email-in`, `health.py`): the console's Email in
+  page. Counts, times and fixed codes only (`InboundHealthOut`), instance-wide: never an address,
+  a family or content. Drops leave no row, so `note_drops` counts them best-effort in Redis (one
+  hash per UTC hour, a week kept); a new drop reason must join `InboundDropReason` and the page's
+  labels, or it is ignored. Attachments of private mail are never counted.
 - **Processor policy and consent**: `policy.py` resolves explicit deployment residency
   and nonsecret processor/route/retention/wording metadata; `gate.py` is the single metadata
   admission service for setup, address display, receive, enqueue and worker re-entry/finalization.
