@@ -915,16 +915,32 @@ async def test_uncertain_logs_one_class_only_warning(monkeypatch, smtp_wire, cap
     assert records[0].exc_info is None
 
 
-async def test_a_stopped_event_loop_does_not_hold_the_send_thread(monkeypatch, smtp_wire):
+async def test_a_stopped_event_loop_does_not_hold_the_send_thread(monkeypatch):
     """At shutdown the loop can stop while a send thread is about to write the body."""
-    from concurrent.futures import Future
+    monkeypatch.setattr(mail, "_BODY_MARK_WAIT_S", 0.05)
+    monkeypatch.setattr(mail, "mark_email_body", lambda _: asyncio.sleep(0))
+    reservation = await mail.reserve_email(intent())
+    stopped = asyncio.new_event_loop()
+    try:
+        async with asyncio.timeout(5):
+            with pytest.raises(budgets.MailBodyUnconfirmed):
+                await asyncio.to_thread(mail._mark_body, reservation, stopped)
+        # Let the late marker finish before the loop closes.
+        await asyncio.to_thread(stopped.run_until_complete, asyncio.sleep(0.01))
+    finally:
+        stopped.close()
 
-    def never_run(coro, _loop):
-        coro.close()
-        return Future()
+
+async def test_a_busy_event_loop_does_not_lose_the_mail(monkeypatch, smtp_wire):
+    import time
+
+    mark = mail.mark_email_body
+
+    async def busy(reservation):
+        time.sleep(0.2)  # the loop is held for longer than one check
+        await mark(reservation)
 
     monkeypatch.setattr(mail, "_BODY_MARK_WAIT_S", 0.05)
-    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", never_run)
-    async with asyncio.timeout(5):
-        assert await mail.send_email(intent(), "s", "body") == "uncertain"
-    assert smtp_wire.bodies == []
+    monkeypatch.setattr(mail, "mark_email_body", busy)
+    assert await mail.send_email(intent(), "s", "body") == "sent"
+    assert len(smtp_wire.bodies) == 1

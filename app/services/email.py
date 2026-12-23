@@ -139,9 +139,20 @@ class _SMTP(smtplib.SMTP):
         return code, reply
 
 
-# How long a send thread waits for the event loop to record that the body is about to go out.
-# The record itself takes at most ADMISSION_TIMEOUT_S; past this the loop has stopped.
+# How often a send thread waiting for the event loop checks that the loop still runs.
 _BODY_MARK_WAIT_S = 5.0
+
+
+def _mark_body(reservation: MailReservation, loop: asyncio.AbstractEventLoop) -> None:
+    """From a send thread: record on ``loop`` that the body is about to go out. A busy loop gets
+    to it, but one that stopped at shutdown never does, and the thread would hold up the exit."""
+    marked = asyncio.run_coroutine_threadsafe(mark_email_body(reservation), loop)
+    while True:
+        try:
+            return marked.result(timeout=_BODY_MARK_WAIT_S)
+        except TimeoutError:
+            if not loop.is_running():
+                raise MailBodyUnconfirmed() from None
 
 
 class EmailSender(Protocol):
@@ -234,11 +245,7 @@ class SMTPEmailSender(EmailSender):
 
         def before_data() -> None:
             if reservation is not None:
-                marked = asyncio.run_coroutine_threadsafe(mark_email_body(reservation), loop)
-                try:
-                    marked.result(timeout=_BODY_MARK_WAIT_S)
-                except TimeoutError:  # the loop stopped, and the marker may still commit
-                    raise MailBodyUnconfirmed() from None
+                _mark_body(reservation, loop)
 
         purpose = reservation.intent.purpose if reservation is not None else None
         await asyncio.to_thread(self._send_sync, to, subject, text, before_data, purpose)
