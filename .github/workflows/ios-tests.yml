@@ -112,6 +112,7 @@ jobs:
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests/CycleDayConflictTests \
             -only-testing:DossierMDTests/JournalConflictTests \
+            -only-testing:DossierMDTests/TnoCryptoTwinTests/testADictatedNoteCarriesTheDaysWholeSealedProse \
             -only-testing:DossierMDTests/CycleDayEditorSeedTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
