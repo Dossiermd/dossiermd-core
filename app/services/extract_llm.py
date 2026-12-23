@@ -58,7 +58,9 @@ def llm_second_read_enabled() -> bool:
     return s.ai_external_enabled or not _is_external_host(s.ai_service_url)
 
 
-async def second_read(text: str, *, family_id: UUID) -> tuple[list[Candidate], list[LabCandidate]]:
+async def second_read(
+    text: str, *, family_id: UUID, wait: bool = False
+) -> tuple[list[Candidate], list[LabCandidate]]:
     """Stream bounded raw model data; validate and locate provenance in the runner."""
     from app.services.parser_algorithms import second_read_candidates_isolated
 
@@ -87,5 +89,7 @@ async def second_read(text: str, *, family_id: UUID) -> tuple[list[Candidate], l
     except Exception:  # noqa: BLE001 -- network failure is optional; never log response text
         logger.debug("second reader unavailable")
         return [], []
-    result = await second_read_candidates_isolated(text, bytes(payload), family_id=family_id)
+    result = await second_read_candidates_isolated(
+        text, bytes(payload), family_id=family_id, wait=wait
+    )
     return list(result.measurements), list(result.labs)

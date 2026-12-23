@@ -542,7 +542,7 @@ python -m app.cli compact [--family <family id>] [--mode shadow|on]
 | `--family` | no | One family. Default: every family with readings to pack |
 | `--mode` | no | Override `DM_MEASUREMENT_COMPACTION` for this run |
 
-Packs device and health-app readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` into encrypted day chunks now, instead of waiting for the nightly job. `shadow` runs the whole pipeline and commits only audit entries. Each run packs up to `DM_MEASUREMENT_COMPACT_MAX_GROUPS` groups per family; run it again to continue. Prints the mode and per-family `groups`, `rows_packed` and `chunks_written`. If the mode is `off` and no `--mode` is given, it prints a notice and does nothing. The command has no way to take a key, so it cannot pack a zero-standing-key family's readings.
+Packs device and health-app readings older than `DM_MEASUREMENT_COMPACT_AFTER_DAYS` into encrypted day chunks now, instead of waiting for the nightly job. `shadow` runs the whole pipeline and commits only audit entries. Each run packs up to `DM_MEASUREMENT_COMPACT_MAX_GROUPS` groups per family; run it again to continue. Prints the mode and per-family `groups`, `rows_packed` and `chunks_written`. If the mode is `off` and no `--mode` is given, it prints a notice and does nothing. The command has no way to take a key, so it cannot pack a zero-standing-key family's readings; the family's own chart reads do that.
 
 ### `backfill-rollups`
 
