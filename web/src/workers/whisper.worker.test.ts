@@ -45,11 +45,18 @@ afterEach(() => {
   vi.doUnmock("onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url");
 });
 
+function loadModel() {
+  return handleMessage(new MessageEvent("message", {
+    data: { type: "load", modelUrl: `${origin}/voice-models/`, modelId: "org/model" },
+  }));
+}
+
 async function transcribe() {
   await import("./whisper.worker");
-  await handleMessage(new MessageEvent("message", {
-    data: { id: 1, pcm: new Float32Array(4), modelUrl: `${origin}/voice-models/`, modelId: "org/model" },
-  }));
+  await loadModel();
+  // As the page does: the clip is sent only to a worker that has its model.
+  if (postMessage.mock.lastCall?.[0].type !== "ready") return;
+  await handleMessage(new MessageEvent("message", { data: { type: "clip", id: 1, pcm: new Float32Array(4) } }));
 }
 
 it("refuses a weight redirect after a successful main-thread config probe and replies with an error", async () => {
@@ -69,7 +76,7 @@ it("refuses a weight redirect after a successful main-thread config probe and re
   await transcribe();
 
   expect(network).toHaveBeenLastCalledWith(weights, expect.objectContaining({ credentials: "omit", redirect: "error" }));
-  expect(postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", error: "on-device speech unavailable" });
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "load-error", error: "on-device speech unavailable" });
   expect(postMessage.mock.calls.some(([reply]) => reply.type === "done")).toBe(false);
 });
 
@@ -85,7 +92,7 @@ it.each(["transformers", "runtime"])("refuses a foreign absolute URL before %s c
   await transcribe();
 
   expect(network).not.toHaveBeenCalled();
-  expect(postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", error: "on-device speech unavailable" });
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "load-error", error: "on-device speech unavailable" });
 });
 
 it("loads same-origin model and WASM bytes with credentials omitted and redirects disabled", async () => {
@@ -125,7 +132,7 @@ it("refuses a cross-origin WASM path override before any runtime request", async
 
   expect(network).not.toHaveBeenCalled();
   expect(transformers.pipeline).not.toHaveBeenCalled();
-  expect(postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", error: "on-device speech unavailable" });
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "load-error", error: "on-device speech unavailable" });
 });
 
 it.each([
@@ -147,5 +154,66 @@ it.each([
   await transcribe();
 
   expect(read).not.toHaveBeenCalled();
-  expect(postMessage).toHaveBeenLastCalledWith({ id: 1, type: "error", error: "on-device speech unavailable" });
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "load-error", error: "on-device speech unavailable" });
+});
+
+it("reports one figure for the whole download and never goes back to starting before it ends", async () => {
+  type Report = (p: { status: string; file?: string; progress?: number }) => void;
+  transformers.pipeline.mockImplementation(async (_task: string, _model: string, o: { progress_callback: Report }) => {
+    const say = o.progress_callback;
+    say({ status: "initiate", file: "config.json" });
+    say({ status: "progress_total", progress: 1 });
+    say({ status: "progress", file: "config.json", progress: 100 });
+    say({ status: "done", file: "config.json" });
+    say({ status: "initiate", file: "encoder.onnx" });
+    say({ status: "download", file: "encoder.onnx" });
+    say({ status: "progress_total", progress: 60 });
+    say({ status: "progress", file: "encoder.onnx", progress: 60 });
+    say({ status: "progress_total", progress: 100 });
+    say({ status: "progress", file: "encoder.onnx", progress: 100 });
+    say({ status: "done", file: "encoder.onnx" });
+    return async () => ({ text: "" });
+  });
+  await import("./whisper.worker");
+  await loadModel();
+
+  const heard = postMessage.mock.calls.map(([m]) => m).filter((m) => m.type === "progress");
+  expect(heard.map((m) => [m.status, m.pct])).toEqual([
+    ["loading", undefined], ["downloading", 1], ["downloading", 1], ["downloading", 1],
+    ["downloading", 1], ["downloading", 60], ["loading", 100], ["loading", 100],
+  ]);
+  // All bytes of a file of known size are in: storing it reports nothing, and is no stall.
+  expect(heard.map((m) => m.fetching)).toEqual([true, true, false, true, true, true, false, false]);
+});
+
+it("a file without a known length counts as on the wire until it is done", async () => {
+  type Report = (p: { status: string; file?: string; progress?: number }) => void;
+  transformers.pipeline.mockImplementation(async (_task: string, _model: string, o: { progress_callback: Report }) => {
+    o.progress_callback({ status: "initiate", file: "encoder.onnx" });
+    // With no length the library's total grows with what arrived, so every chunk reads as 100 %.
+    o.progress_callback({ status: "progress_total", progress: 100 });
+    o.progress_callback({ status: "progress", file: "encoder.onnx", progress: 100 });
+    return async () => ({ text: "" });
+  });
+  await import("./whisper.worker");
+  await loadModel();
+  expect(postMessage.mock.calls[postMessage.mock.calls.length - 2][0]).toMatchObject({ type: "progress", status: "downloading", fetching: true });
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "ready" });
+});
+
+it("repeats the load's last word to a page that joins it", async () => {
+  let finish = () => {};
+  transformers.pipeline.mockImplementation((_task: string, _model: string, o: { progress_callback: (p: unknown) => void }) => {
+    o.progress_callback({ status: "initiate", file: "encoder.onnx" });
+    return new Promise((done) => { finish = () => done(async () => ({ text: "" })); });
+  });
+  await import("./whisper.worker");
+  const first = loadModel();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
+  const second = loadModel();
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  expect(postMessage.mock.calls[1]).toEqual(postMessage.mock.calls[0]);
+  finish();
+  await Promise.all([first, second]);
+  expect(transformers.pipeline).toHaveBeenCalledTimes(1);
 });

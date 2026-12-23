@@ -102,7 +102,7 @@ struct LabStep: View {
         guard valid, let number, !submit.saving, !submit.editsLocked else { return }
         let body = labQuickBody(
             memberId: scope.selfId, typed: typed, entry: entry, value: number, unit: unit,
-            collectedOn: today(), keepPrivate: scope.session.usage?.default_private)
+            collectedOn: today())
         do { dispatch(try formWriteSnapshot(body, owner: formWriteOwner(repo, scope.familyId, scope.selfId, "lab-panels"), submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Could not prepare the result.")) }
     }

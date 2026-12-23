@@ -1,4 +1,5 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
 import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { CareTeamPage } from "@/pages/CareTeamPage";
 import { GeneticsPage } from "@/pages/GeneticsPage";
@@ -14,6 +15,13 @@ const insuranceReads = {
 };
 const tab = async (name: string) => { fireEvent.mouseDown(await screen.findByRole("tab", { name })); };
 const inDialog = async (name: string) => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name })); };
+/** The setting has answered, and the switch's hidden checkbox, updated a moment later, shows it too. */
+function privacySettled() {
+  const toggle = screen.getByRole("switch", { name: "Keep private" });
+  const mirror = toggle.parentElement!.querySelector<HTMLInputElement>("input[type=checkbox]");
+  return !toggle.hasAttribute("disabled") && (!mirror || String(mirror.checked) === toggle.getAttribute("aria-checked"));
+}
+
 export const createRetryClinicalCases = [
   createRenderedCase({ id: "web:web/src/components/AddLabPanelDialog.tsx:AddLabPanelDialog:createLabPanel:1", group: "clinical", path: `${familyPath}/lab-panels`,
     view: () => <AddLabPanelDialog familyId="f1" member={person} catalog={{ panels: [], analytes: [] }} open
@@ -30,7 +38,7 @@ export const createRetryClinicalCases = [
   }),
   createRenderedCase({ id: id("TreatmentsPage", "CycleDialog", "createTreatmentCycle"), group: "clinical", path: `${familyPath}/treatment-cycles`,
     view: () => <TreatmentsPage />, reads: { [`${familyPath}/treatment-cycles`]: [] },
-    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Add treatment" })).slice(-1)[0]); input("Regimen", "Fictional regimen"); input("Started on", "2026-10-16"); }, submit: () => inDialog("Add treatment"),
+    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Add treatment" })).slice(-1)[0]); input("Regimen", "Fictional regimen"); input("Started on", "2026-10-16"); await waitFor(() => expect(privacySettled()).toBe(true)); }, submit: () => inDialog("Add treatment"),
   }),
   createRenderedCase({ id: id("InsurancePage", "PolicyDialog", "createInsurancePolicy"), group: "clinical", path: `${familyPath}/insurance-policies`,
     view: () => <InsurancePage />, reads: insuranceReads,

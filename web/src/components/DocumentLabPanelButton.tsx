@@ -54,11 +54,12 @@ export function DocumentLabPanelButton({ familyId, doc, onSaved, label = "Add la
         {label}
       </Button>
       {open && failed && <p role="alert" className="text-sm text-destructive">Couldn't open lab entry. Try again.</p>}
-      {canOpen && member && catalog.data && (
+      {/* Mounted only while open: a report's unconfirmed panel belongs to whichever dialog is open. */}
+      {open && canOpen && member && catalog.data && (
         <AddLabPanelDialog
           familyId={familyId} member={member} catalog={catalog.data}
           seed={seed}
-          open={open} onOpenChange={setOpen}
+          open onOpenChange={setOpen}
           onSaved={onSaved}
         />
       )}

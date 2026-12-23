@@ -56,7 +56,7 @@ describe("lab panel optional text", () => {
     expect(create.mock.calls[1][1]).toMatchObject({ fasting: false, exclude_from_processing: null, results: [{ analyte: "fresh_analyte", value: 7.5 }] });
   });
 
-  it.each([true, false])("seeds Keep private from Private by default (%s) and leaves an untouched flag to the server", async (defaultPrivate) => {
+  it.each([true, false])("seeds Keep private from Private by default (%s) and leaves only an untouched off to the server", async (defaultPrivate) => {
     vi.spyOn(api, "unitUsage").mockResolvedValue({ default_private: defaultPrivate } as Awaited<ReturnType<typeof api.unitUsage>>);
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue(demoLabPanels[0]);
     render(<QueryClientProvider client={createQueryClient()}><ResolvedFlagFixture familyId="fam_demo">
@@ -68,7 +68,7 @@ describe("lab panel optional text", () => {
     fireEvent.change(screen.getByLabelText("Seeded analyte value"), { target: { value: "1.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Save results" }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    expect(create.mock.calls[0][1]).toMatchObject({ exclude_from_processing: null });
+    expect(create.mock.calls[0][1]).toMatchObject({ exclude_from_processing: defaultPrivate || null });
   });
 
   it.each(["Escape", "X", "outside"])("blocks %s while a lab save is pending and keeps the failed draft", async (route) => {

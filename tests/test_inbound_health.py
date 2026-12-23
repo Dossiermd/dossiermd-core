@@ -45,12 +45,6 @@ class Store(ScriptClient):
         self.hashes: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         self.ttl: dict[str, int] = {}
 
-    async def incr(self, key):
-        return 1
-
-    async def expire(self, key, seconds):
-        return True
-
     async def enqueue_job(self, *args, **kwargs):
         return None
 

@@ -23,6 +23,8 @@ enum CreateRetryFixtures {
 
     enum Action {
         case tap(String, Int = 0)
+        /// Wait for this text before going on: a wizard step's heading.
+        case see(String)
         case text(String, String)
         /// Typed into a search field that a pick then replaces: not part of the sent form.
         case search(String, String)
@@ -243,6 +245,15 @@ enum CreateRetryFixtures {
             return result
         }
 
+        /// A tap made while a sheet was still coming up can be dropped by SwiftUI. When the
+        /// screen is exactly as it was before the last tap, that tap did nothing: tap it again.
+        private func repeatDroppedTap(unless found: () -> Bool) async throws {
+            if !found(), let opener = lastTapped, let before = beforeLastTap {
+                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
+            }
+        }
+
         func tap(_ label: String, _ index: Int = 0) async throws {
             func controls() -> [NSObject] {
                 elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
@@ -267,12 +278,7 @@ enum CreateRetryFixtures {
                     try await tap(opener)
                 }
             }
-            // A tap made while a sheet was still coming up can be dropped by SwiftUI. When the
-            // screen is exactly as it was before the last tap, that tap did nothing: tap it again.
-            if !found(), let opener = lastTapped, let before = beforeLastTap {
-                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
-                if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
-            }
+            try await repeatDroppedTap(unless: found)
             try await wait("enabled button \(label) [\(index)]") { found() }
             beforeLastTap = shownLabels()
             lastTapped = label
@@ -377,17 +383,14 @@ enum CreateRetryFixtures {
         }
 
         func perform(_ actions: [Action]) async throws {
-            for (position, action) in actions.enumerated() {
+            for action in actions {
                 switch action {
                 case let .tap(label, index):
-                    // The same button tapped twice running ("Skip step", "Skip step") must hit the
-                    // next screen's, so wait for the first tap to change what is on screen.
-                    var repeats = false
-                    if position + 1 < actions.count, case let .tap(next, _) = actions[position + 1], next == label { repeats = true }
-                    func onScreen() -> [String] { elements().compactMap { $0.isAccessibilityElement ? $0.accessibilityLabel : nil } }
-                    let before = repeats ? onScreen() : []
                     try await tap(label, index)
-                    if repeats { try await wait("a new screen after \(label)") { onScreen() != before } }
+                case let .see(label):
+                    func shown() -> Bool { elements().contains { $0.accessibilityLabel == label } }
+                    try await repeatDroppedTap(unless: shown)
+                    try await wait("text \(label)", shown)
                 case let .text(label, value): try await enter(label, value)
                 case let .search(label, value):
                     try await enter(label, value)
@@ -597,8 +600,12 @@ enum CreateRetryFixtures {
                 try await driver.wait("committed create at \(spec.endpoint)") { rows.count == 1 }
                 XCTAssertEqual(rows.unmatchedRequests, [], "\(id): fixture must answer every setup read/write")
                 do {
-                    try await driver.wait("canonical unknown-outcome message") {
-                        driver.elements().contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }
+                    // Its Retry can come a render later, still disabled while the attempt settles.
+                    try await driver.wait("canonical unknown-outcome message with its Retry") {
+                        let all = driver.elements()
+                        return all.contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN } && all.contains {
+                            $0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled)
+                        }
                     }
                 } catch {
                     // A second send of the lost create waits at the held acknowledgement: say so.

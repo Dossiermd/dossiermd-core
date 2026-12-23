@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -45,14 +45,6 @@ export function MedicationStep({ familyId, self, onDone, initialName = "", onNam
   const [name, setName] = useState(initialName);
   const [preset, setPreset] = useState<PresetKey>("once");
   const setDirty = useReportDirty(name.trim() !== "");
-  // "Keep private" defaults from the space's setting for a new item, as the Add dialog does. Until
-  // that read has answered (or if it fails) the item is saved private: this step has no toggle to
-  // fix it afterwards, and a medical value must never be exposed by default (Android fails closed).
-  const usage = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId),
-    enabled: !!familyId,
-  });
 
   const typed = name.trim();
   const results = useCatalogueSearch({
@@ -66,6 +58,7 @@ export function MedicationStep({ familyId, self, onDone, initialName = "", onNam
     hint: i.default_dose != null ? `${i.default_dose} ${i.default_unit ?? ""}`.trim() : undefined,
   }));
 
+  // This step has no "Keep private" and sends none: the server applies the family's setting.
   const buildBody = (): MedicationBody => {
     // A name that is exactly a listed medication is saved as that entry (dose, form, class, code),
     // like picking it in the dialog; any other name is saved as typed.
@@ -94,7 +87,6 @@ export function MedicationStep({ familyId, self, onDone, initialName = "", onNam
       is_course: false,
       ended_on: null,
       storage: null,
-      exclude_from_processing: usage.data?.default_private ?? true,
     };
   };
 

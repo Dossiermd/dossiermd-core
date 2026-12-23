@@ -77,11 +77,11 @@ internal fun medicationBody(
     picked: SupplementCatalogItemOut?,
     startedOn: String,
     tz: String,
-    keepPrivate: Boolean,
 ): SupplementCreate {
     val schedule = normalizeForSave(applyPreset(defaultSchedule(tz), presetKey), tz)
     // Only a whole suggestion: half a dose would be refused.
     val dose = doseDraft(picked?.default_dose, picked?.default_unit).parsed()
+    // The step has no "Keep private" and sends none: the server applies the family's setting.
     return SupplementCreate(
         member_id = memberId,
         kind = "medication",
@@ -96,7 +96,6 @@ internal fun medicationBody(
         frequency = derivedFrequency(schedule),
         is_course = false,
         started_on = startedOn,
-        exclude_from_processing = keepPrivate,
         schedule = schedule,
     )
 }
@@ -142,7 +141,7 @@ internal fun MedicationStep(scope: FollowUpScope, nameState: MutableState<String
         OnboardSaveButton(!locked && !OfflineState.offline && canSaveMedication(name), "Add medication") {
             if (locked) return@OnboardSaveButton
             val body = medicationBody(scope.selfId, typed, preset, pickedMedication(typed, search.items),
-                today(), resolvedTimeZone(), scope.defaultPrivate)
+                today(), resolvedTimeZone())
             write.runKeyed(scope.repo, scope.familyId, scope.selfId, "supplements", body,
                 write = { frozen -> sendRegimen(frozen.bodyJson) { scope.repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) } },
                 onSuccess = { created ->

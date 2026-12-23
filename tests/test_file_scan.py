@@ -22,6 +22,7 @@ from app.services.blob_mutation import run_due_blob_deletes
 from app.services.malware import MalwareFound, ScanInterrupted, ScannerUnavailable
 from tests.file_safety_helpers import CORPUS
 from tests.test_malware_scan import CLEAN, EICAR, _auth, _ctx, _upload
+from tests.window_counter import CountsInWindow
 
 
 class ScriptedScanner:
@@ -269,7 +270,7 @@ async def test_outage_keeps_the_decrypt_audit(scanning_pending, app_session):
     assert (await app_session.get(Document, doc_id)).scan_status is ScanStatus.pending
 
 
-class FakeRedis:
+class FakeRedis(CountsInWindow):
     """The few Redis calls the scan path makes: the interruption counter, publish, enqueue."""
 
     def __init__(self):

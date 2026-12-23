@@ -76,7 +76,7 @@ const billedUsage: UnitUsage = {
   users_used: 1,
   user_seats: 2,
   storage_used_bytes: 200_000_000,
-  storage_quota_bytes: 1_073_741_824,
+  storage_quota_bytes: 1_073_741_824, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 },
   preferred_taxonomy: "icd10",
   nutrition_units: "metric",
   default_private: false,

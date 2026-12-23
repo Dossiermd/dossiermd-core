@@ -59,7 +59,7 @@ private func civilIso(_ date: Date) -> String {
     return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
 }
 
-private func minusDays(_ iso: String, _ days: Int64) -> String {
+func minusDays(_ iso: String, _ days: Int64) -> String {
     guard let d = civilDate(iso),
           let shifted = rangeCalendar.date(byAdding: .day, value: -Int(days), to: d)
     else { return iso }

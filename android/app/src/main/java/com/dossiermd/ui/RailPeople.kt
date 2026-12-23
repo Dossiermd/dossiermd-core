@@ -19,13 +19,15 @@ import java.time.LocalDate
  * overdue while [today] itself is due. [signals] is Home's blood-pressure sweep, which is a per
  * person measurement read and therefore only loaded where it is already being drawn — a surface that
  * does not have it passes null and gets a **gap** rather than a grey "unknown" dot, so the rail never
- * invents a status it has not looked up.
+ * invents a status it has not looked up. A person in [urgent] is marked for that first.
  */
 internal fun railPeople(
     members: List<MemberDto>,
     today: LocalDate,
     scheduled: List<EventOut> = emptyList(),
     signals: HomeHouseholdSignals? = null,
+    urgent: List<UrgentPrompt> = emptyList(),
+    glucoseUnit: String = "mmol/L",
 ): List<RailPerson> {
     val open = scheduled.filter { it.status == "scheduled" }
     val todayIso = today.toString()
@@ -33,18 +35,20 @@ internal fun railPeople(
         val overdue = open.any { it.member_id == m.id && it.scheduled_for < todayIso }
         val dueToday = open.any { it.member_id == m.id && it.scheduled_for == todayIso }
         val bpSignal = signals?.people?.find { it.memberId == m.id }?.signal
+        val urgentCopy = urgent.firstOrNull { it.memberId == m.id }?.let { urgentReadingCopy(it.urgency.trigger, glucoseUnit) }
         RailPerson(
             m.id,
             m.display_name,
             m.display_name.substringBefore(" "),
             status = when {
-                overdue -> Tone.CLAY
+                urgentCopy != null || overdue -> Tone.CLAY
                 dueToday || bpSignal?.elevated == true -> Tone.OCHRE
                 bpSignal != null -> Tone.SAGE
                 signals != null -> Tone.MUTED
                 else -> null
             },
             statusLabel = when {
+                urgentCopy != null -> urgentCopy
                 overdue -> "something overdue"
                 dueToday -> "something due today"
                 bpSignal != null -> bpSignal.headline
