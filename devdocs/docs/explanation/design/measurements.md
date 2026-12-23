@@ -240,6 +240,12 @@ so variability seemed to worsen when nothing had changed.
 whole window first, which is why wide charts use buckets rather than a large raw read. A raw
 request with no window and no limit defaults to the last 90 days.
 
+A page that only needs to know which series a person has, and the latest of each, asks
+`GET /families/{id}/measurements/index` instead
+([`app/services/measurement_index.py`](gh:app/services/measurement_index.py)). It returns every
+reading when the last 90 days hold at most 1,000. Otherwise it returns the first and the newest
+readings of each series, without opening the rest of a dense one.
+
 ## Summaries are computed on the server
 
 Because a client cannot derive honest statistics from what it plots, the server computes them.

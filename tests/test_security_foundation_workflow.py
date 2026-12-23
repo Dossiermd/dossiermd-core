@@ -531,7 +531,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/admin_auth.py": "operator passkey ceremony, notice read and step-up admission",
     "app/api/admin_secops.py": "Security console: operator read and response admission gates",
     "app/api/documents.py": "record-document link admission",
-    "app/api/measurement.py": "Home tiles: closed per-family admission on /measurements/latest",
+    "app/api/measurement.py": "closed per-family admission on /measurements/latest and /measurements/index",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",
     "app/api/public.py": "capability_work, share-password KDF and cancellation-safe work",
     "app/api/capabilities.py": "capability content routes map FamilyBusy to the work lease's 503 (work_busy)",

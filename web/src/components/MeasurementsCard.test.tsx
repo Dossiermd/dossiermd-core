@@ -98,6 +98,7 @@ function serve(readings: Measurement[], { count = 1, policies = {} }: { count?: 
     }
     // Complete summaries carry the server-resolved policy the card and rows read.
     if (url.pathname.endsWith("/measurements/summary")) return ok(summaryResponseFor(url, policies));
+    if (url.pathname.endsWith("/measurements/index")) return ok({ complete: true, readings });
     if (url.pathname.endsWith("/measurements")) return ok(rows);
     return new Promise<Response>(() => {});
   });
@@ -114,7 +115,7 @@ function renderCard(index: Measurement[], user: Me = demoMe) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
-  qc.setQueryData(["measurements", "fam_demo", self.id], index);
+  qc.setQueryData(["measurements", "fam_demo", self.id], { complete: true, readings: index });
   qc.setQueryData(["metric-ranges", "fam_demo", self.id], []);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
   const tree = (account: Me) => (
@@ -187,7 +188,7 @@ describe("MeasurementsCard sparse series", () => {
     // Logging today's reading refreshes the index; the fit already happened for this series, so
     // the older reading the window was widened for stays in view.
     act(() => {
-      qc.setQueryData(["measurements", "fam_demo", self.id], [reading(2, 0), reading(1, 32)]);
+      qc.setQueryData(["measurements", "fam_demo", self.id], { complete: true, readings: [reading(2, 0), reading(1, 32)] });
     });
     expect(await screen.findByText("Recent readings (2)")).toBeTruthy();
     expect(rangeTab("90D").getAttribute("aria-selected")).toBe("true");
@@ -330,10 +331,7 @@ describe("MeasurementsCard one refetch per write", () => {
     qc.setQueryData(["measurements", "fam_demo", "dashboard-probe"], []);
     setRealtimeStreamLive(true);
     fireEvent.click(await screen.findByRole("button", { name: /Recent readings/ }));
-    const isIndex = (u: URL) =>
-      u.pathname.endsWith("/measurements") &&
-      u.searchParams.get("max_points") === "1000" &&
-      !u.searchParams.has("metric_type");
+    const isIndex = (u: URL) => u.pathname.endsWith("/measurements/index");
     fireEvent.click((await screen.findAllByRole("button", { name: "Delete measurement" }))[0]);
     await waitFor(() => expect(urls.filter(isIndex)).toHaveLength(1));
     expect(qc.getQueryState(["measurements", "fam_demo", "dashboard-probe"])?.isInvalidated).toBe(true);

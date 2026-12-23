@@ -4701,6 +4701,17 @@ class MeasurementOut(BaseModel):
     )
 
 
+class MeasurementIndexOut(BaseModel):
+    """Which series a person has, from the last 90 days."""
+
+    complete: bool = Field(description="Whether `readings` holds every reading of the 90 days.")
+    readings: list[MeasurementOut] = Field(
+        description="Ascending by time. When not complete: the first and the newest nine readings "
+        "of every series, the newest in each unit, and every weight, height, waist or hip "
+        "reading left out of calculations."
+    )
+
+
 class MetricRangeUpsert(BaseModel):
     """Set (create or replace) one person's reference range for a metric. Omitting all
     of low/high/target is rejected — to revert to the built-in default, DELETE the row."""

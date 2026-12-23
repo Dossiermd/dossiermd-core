@@ -1712,8 +1712,11 @@ def test_measurement_reference_sealed_input_amendment():
         ("DELETE", "/api/v1/mcp"),
     }
     assert patient_mcp_operations <= reviewed_keys
-    # The home tiles' per-series latest read, closed-admitted (no baseline or debt row).
-    tile_operations = {("GET", "/families/{family_id}/measurements/latest")}
+    # The per-series newest and index reads, closed-admitted (no baseline or debt row).
+    tile_operations = {
+        ("GET", "/families/{family_id}/measurements/latest"),
+        ("GET", "/families/{family_id}/measurements/index"),
+    }
     assert tile_operations <= reviewed_keys
     # The review preview, under the closed report.work.family budget.
     review_operations = {("POST", "/families/{family_id}/members/{member_id}/report-preview")}

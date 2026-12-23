@@ -168,6 +168,17 @@ async def admit_latest_measurements(redis: RedisScriptClient | None, family_id: 
     )
 
 
+async def admit_measurement_index(redis: RedisScriptClient | None, family_id: UUID) -> None:
+    """A person's series and their newest readings, before any member lookup or decrypt."""
+    await _admit_closed(
+        redis,
+        key=f"rl:measurements-index:family:{family_id}",
+        limiter_id="measurements.index.family",
+        limit=120,
+        unavailable="Readings are temporarily unavailable. Try again.",
+    )
+
+
 async def admit_export_download(redis: RedisScriptClient | None, family_id: UUID) -> None:
     """A finished export's download opens the sealed artifact (one decrypt of the whole file):
     one closed per-family budget, after authority and the step-up receipt, before any bytes."""

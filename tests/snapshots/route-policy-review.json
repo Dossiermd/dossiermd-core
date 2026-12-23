@@ -24599,6 +24599,66 @@
         "reason": "",
         "role": "viewer",
         "scope": null,
+        "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. admit_measurement_index charges a closed per-family budget before any lookup. The required member_id resolves through get_member and answers an unknown or foreign person with an empty index. measurement_index reads one person's last 90 days in one audited boundary open: all of them up to COMPLETE_READINGS, else a few per series, never past RAW_READING_CAP."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "decrypt"
+      ],
+      "endpoint": "app.api.measurement.get_measurement_index",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/families/{family_id}/measurements/index"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "measurements.index.family"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
+        ],
+        [
+          "feature",
+          "No require_flag dependency or inline registered feature check on this operation; catalog/classification enums, data filters and input validation do not count as feature gates."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_family_access",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "",
+        "role": "viewer",
+        "scope": null,
         "subject_rule": "Current active access-token login must hold any family role (viewer allowed) in the path family. admit_latest_measurements charges a closed per-family budget before any lookup. An optional member_id resolves through get_member and answers an unknown or foreign person with an empty list. latest_per_series reads one row per series for at most LATEST_SERIES_CAP series inside one audited boundary open."
       },
       "capability": null,

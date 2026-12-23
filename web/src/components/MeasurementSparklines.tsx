@@ -18,18 +18,21 @@ import {
   accountDisplayUnit,
 } from "@/lib/schedule";
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
+import { isStoreUnavailable, measurementIndexQuery } from "@/lib/useMeasurementSeries";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import {
   TILE_WINDOW_DAYS,
   bucketTileLine,
   lastBucketPerSeries,
+  tileBucketsDraw,
   tileBucketsKey,
   tileFetchWindow,
   tileLatestKey,
+  tileRawKey,
   tileReadSource,
   tileSeriesKey,
 } from "@/lib/tileSeries";
-import type { Measurement } from "@/lib/types";
+import type { Measurement, MeasurementIndex } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
 import { cn, formatShortDay } from "@/lib/utils";
@@ -38,9 +41,9 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
 
-/** A missing rate-limit store also answers 503, but the raw read does not need that store. */
-const isBusy = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 429
-  || (error.status === 503 && (error.detail as { code?: string } | undefined)?.code !== "security_store_unavailable"));
+/** A missing rate-limit store also answers 503, but the index has a read that does not need it. */
+const isBusy = (error: unknown): error is ApiError => error instanceof ApiError
+  && (error.status === 429 || (error.status === 503 && !isStoreUnavailable(error)));
 
 /** When to ask a busy server again: when it says, from five seconds to an hour, else in a minute. */
 const busyRetryMs = (error: ApiError) => {
@@ -81,32 +84,35 @@ export function MeasurementSparklines({
   const queryClient = useQueryClient();
   const on = !!familyId && !!memberId;
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
-  // they land, any raw readings another card already holds show straight away.
+  // they land, a whole window another card already holds shows straight away.
   const fetchWindow = tileFetchWindow();
   const buckets = useQuery({
     queryKey: tileBucketsKey(familyId, memberId, fetchWindow),
     queryFn: () => api.getMeasurementsDaily(familyId, { member_id: memberId, grain: "day", ...fetchWindow }),
     enabled: on,
   });
-  const source = buckets.isError ? "raw"
-    : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
-  const rawKey = ["measurements", familyId, memberId];
-  const rawRowsHeld = () => !!queryClient.getQueryData<Measurement[]>(rawKey)?.length;
+  // A failed refresh keeps the buckets it had.
+  const drawn = buckets.data ? { coverage: buckets.data.coverage, days: buckets.data.days ?? [] } : null;
+  const source = drawn ? tileReadSource(drawn) : buckets.isError ? "index" : null;
+  const indexQuery = measurementIndexQuery(familyId, memberId);
+  const indexHeld = () => !!queryClient.getQueryData<MeasurementIndex>(indexQuery.queryKey)?.readings.length;
   const latestReadings = useQuery({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
-    // Not while raw rows are held: each try would turn their read off and on, and so repeat it.
-    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !rawRowsHeld() ? busyRetryMs(state.error) : false,
+    // Not while an index is held: each try would turn their read off and on, and so repeat it.
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !indexHeld() ? busyRetryMs(state.error) : false,
   });
-  // A busy server gets no raw read behind its refusal, unless raw rows are held already: those
-  // head the tiles, so they are kept up to date.
-  const rawFallback = latestReadings.isError && !latestReadings.data
-    && (!isBusy(latestReadings.error) || rawRowsHeld());
-  const measurements = useQuery({
-    queryKey: rawKey,
+  // A busy server gets no second read behind its refusal, unless an index is held already: that
+  // heads the tiles, so it is kept up to date.
+  const indexFallback = latestReadings.isError && !latestReadings.data
+    && (!isBusy(latestReadings.error) || indexHeld());
+  const index = useQuery({ ...indexQuery, enabled: on && (source === "index" || indexFallback) });
+  const bucketsDraw = !!drawn && tileBucketsDraw(drawn);
+  const raw = useQuery({
+    queryKey: tileRawKey(familyId, memberId),
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && (source === "raw" || rawFallback),
+    enabled: on && source === "index" && !bucketsDraw && index.data?.complete === false,
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
@@ -129,12 +135,15 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // With neither the newest readings nor raw rows, the lines stay and each figure says it is
+  // With neither the newest readings nor an index, the lines stay and each figure says it is
   // unavailable. Counted, because the next try clears the read's error.
-  const headlineRefused = source === "buckets" && !latestReadings.data && !measurements.data?.length
+  const headlineRefused = source === "buckets" && !latestReadings.data && !index.data?.readings.length
     && latestReadings.errorUpdateCount > 0;
-  const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
-  const all = fromBuckets ? [] : measurements.data ?? [];
+  // The readings that head bucket lines. Null: the tiles are drawn from readings alone.
+  const heads = source === "buckets" && latestReadings.data ? latestReadings.data
+    : headlineRefused ? lastBucketPerSeries(drawn?.days ?? [])
+      : bucketsDraw && index.data?.complete === false ? index.data.readings : null;
+  const all = heads ? [] : (index.data?.complete ? index.data.readings : raw.data) ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
     const k = tileSeriesKey(m);
@@ -142,13 +151,15 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  const newest = new Map((fromBuckets ? latestReadings.data ?? lastBucketPerSeries(buckets.data?.days ?? []) : []).map(m => [tileSeriesKey(m), m]));
+  // Oldest first, so each series ends on its newest.
+  const newest = new Map([...heads ?? []].sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at))
+    .map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
     const checkedLatest = headlineRefused ? null
       : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
-    const { values, count, excluded } = bucketTileLine(buckets.data?.days ?? [], row, { cutoffMs: cutoff, unit });
+    const { values, count, excluded } = bucketTileLine(drawn?.days ?? [], row, { cutoffMs: cutoff, unit });
     // A UTC bucket is not the person's day, so the headline waits for the account-day summary.
     const accountDayTotal = isCumulativeMetric(latest.metric_type, latest.custom_metric);
     return {

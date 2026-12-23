@@ -26,7 +26,7 @@ import {
 } from "@/lib/rollup";
 import { measurementSeriesKey } from "@/lib/schedule";
 import { clampMeasurementWindow, measurementContains, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
-import type { MeasurementDaily, MetricType, RollupCoverage, SeriesSummary } from "@/lib/types";
+import type { MeasurementDaily, MeasurementIndex, MetricType, RollupCoverage, SeriesSummary } from "@/lib/types";
 
 /**
  * The ONE chart-series fetcher for a measurement metric — used by the Measurements page and
@@ -118,22 +118,41 @@ export function rawSeriesQuery(
   };
 }
 
+/** The rate-limit store is down. The raw reads do not need it. */
+export function isStoreUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503
+    && (error.detail as { code?: string } | undefined)?.code === "security_store_unavailable";
+}
+
 /**
- * The person's measurement INDEX — the decimated all-metric read behind the metric picker, the
- * defaults and the latest figure — shared by the Measurements page and the person-page card (one
- * query key, so one reader). A person whose last 90 days hold more than 100,000 readings
- * (a 5-second heart-rate device) is refused that window read (422 `raw_window_too_large`). The
- * index only names the series that exist, so the newest readings answer instead, bounded; each
- * chart reads its own buckets. TWIN: Android MeasurementsRead (the newest-50 feed names the
- * series) ↔ iOS MeasurementsScreen (the same fallback read).
+ * The person's measurement INDEX: the readings behind the metric picker, the defaults, the latest
+ * figure and the card's recent list. Shared by the Measurements page, the person-page card and the
+ * tiles (one query key, so one reader). The server opens a few readings of a dense series instead
+ * of 90 days of them, so nothing here may draw a line from an index that is not `complete`.
+ *
+ * While the rate-limit store is down, the decimated window read answers instead. A window too large
+ * to read at all is answered by the newest readings, which name the series that still report.
  */
-export async function listMeasurementIndex(familyId: string, memberId: string) {
+export async function listMeasurementIndex(familyId: string, memberId: string): Promise<MeasurementIndex> {
   try {
-    return await api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 });
+    return await api.getMeasurementIndex(familyId, memberId);
   } catch (e) {
-    if (!isRawWindowRefusal(e)) throw e;
-    return api.listMeasurements(familyId, { member_id: memberId, limit: 50 });
+    if (isStoreUnavailable(e)) {
+      try {
+        return { complete: true, readings: await api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }) };
+      } catch (raw) {
+        if (!isRawWindowRefusal(raw)) throw raw;
+      }
+    } else if (!isRawWindowRefusal(e)) throw e;
+    return { complete: false, readings: await api.listMeasurements(familyId, { member_id: memberId, limit: 50 }) };
   }
+}
+
+export function measurementIndexQuery(familyId: string, memberId: string) {
+  return {
+    queryKey: ["measurements", familyId, memberId] as const,
+    queryFn: () => listMeasurementIndex(familyId, memberId),
+  };
 }
 
 export function useMeasurementSeries({

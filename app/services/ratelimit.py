@@ -3649,6 +3649,32 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             ),
         ),
     )
+    # A person's series with a few readings each: the Measurements and person pages.
+    definitions["measurements.index.family"] = LimiterDefinition(
+        "measurements.index.family",
+        "family",
+        120,
+        60,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        (
+            EnforcementRef(
+                "app.services.cost_admission.admit_measurement_index",
+                kind="service-call",
+                phase="handler",
+                call_chain=(
+                    "app.api.measurement.get_measurement_index",
+                    "app.services.cost_admission.admit_measurement_index",
+                ),
+                regression_node=(
+                    "tests/test_measurement_index.py::test_measurement_index_admission"
+                ),
+            ),
+        ),
+    )
     # A finished export's download decrypts the sealed artifact.
     definitions["export.download.family"] = LimiterDefinition(
         "export.download.family",

@@ -1572,6 +1572,16 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
+**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+`app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
+tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
+first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
+reading left out of calculations, so the picker, the latest figures, the person card's list and the body
+composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
+`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
+compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
 keeps both extremes of each bucket and throws the middle away, so CV taken from a 90-day CGM
@@ -1662,9 +1672,10 @@ stay; the snapshot is an overview. **Web reads a dense person's tiles without de
 headline, since a bucket has no reading identity, timestamp or systolic/diastolic pair. A daily total's
 headline comes from the one-day policy summary's `daily_totals.total` (the account day, never a UTC bucket):
 it reads "—" until that lands and says the total is unavailable if it fails, while a raw tile keeps its own
-sum only when no summary answers. An unbuilt, rebuilding or truncated cache, mixed units (including a custom
-series on two scales, which `/measurements/daily` splits into ordinary rows), a failed read, or a
-window holding at most `RAW_PROMOTE_MAX_READINGS` keeps the raw 90-day read. A dense tile's line is therefore
+sum only when no summary answers. A window holding at most
+`RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
+rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
+buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
 one daily mean per day. Android and iOS still read raw (tracked as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an

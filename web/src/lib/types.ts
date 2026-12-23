@@ -1143,6 +1143,12 @@ export type Measurement = Omit<Schemas["MeasurementOut"], "canonical_status"> & 
   canonical_status?: string | null;
   canonical_version?: number | null;
 };
+
+/** `GET /measurements/index`: a person's last 90 days, or enough of them to name every series. */
+export interface MeasurementIndex {
+  complete: boolean;
+  readings: Measurement[];
+}
 type MeasurementCounts = "n_total" | "excluded_unconvertible";
 export type MeasurementDaily = Omit<Schemas["MeasurementDailyOut"], MeasurementCounts> &
   Partial<Pick<Schemas["MeasurementDailyOut"], MeasurementCounts>>;

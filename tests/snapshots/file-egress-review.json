@@ -1347,6 +1347,12 @@
     "reason": "generated CSV attachment; no stored-file bytes; general CSV encoding is C4",
     "regression": "tests/test_no_store_headers.py"
   },
+  "GET /families/{family_id}/measurements/index": {
+    "edges": [],
+    "endpoint": "app.api.measurement.get_measurement_index",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
   "GET /families/{family_id}/measurements/latest": {
     "edges": [],
     "endpoint": "app.api.measurement.get_latest_measurements",

@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isSessionRejected } from "@/lib/api";
+import { api, ApiError, isSessionRejected } from "@/lib/api";
 import { fetchUrl } from "@/test/fetchUrl";
 import {
   fallbackNote,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/rollup";
 import { measurementContains, measurementFetchBounds, clampMeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
-import { rawSeriesQuery, useMeasurementSeries } from "./useMeasurementSeries";
+import { listMeasurementIndex, rawSeriesQuery, useMeasurementSeries } from "./useMeasurementSeries";
 import measurementWindows from "../../../tests/fixtures/measurement_windows_v1.json";
 import bucketPlans from "../../../tests/fixtures/measurement_bucket_plans_v1.json";
 
@@ -128,6 +128,45 @@ const localMidnight = (ymd: string) => new Date(`${ymd}T00:00:00`).getTime();
 const recentDay = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe("listMeasurementIndex", () => {
+  const refused = new ApiError(422, "too large", { code: "raw_window_too_large" });
+  const storeDown = new ApiError(503, "down", { code: "security_store_unavailable" });
+  const rows = [reading("r", 1)];
+
+  it("asks for the index alone", async () => {
+    vi.spyOn(api, "getMeasurementIndex").mockResolvedValue({ complete: false, readings: rows });
+    const raw = vi.spyOn(api, "listMeasurements");
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, readings: rows });
+    expect(raw).not.toHaveBeenCalled();
+  });
+
+  it("reads the window itself while the rate-limit store is down", async () => {
+    vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(storeDown);
+    const raw = vi.spyOn(api, "listMeasurements").mockResolvedValue(rows);
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: true, readings: rows });
+    expect(raw).toHaveBeenCalledExactlyOnceWith(FAM, { member_id: MEM, max_points: 1000 });
+  });
+
+  it("names the series from the newest readings when the window is too large to read", async () => {
+    const index = vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(refused);
+    const raw = vi.spyOn(api, "listMeasurements").mockResolvedValue(rows);
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, readings: rows });
+    expect(raw).toHaveBeenCalledExactlyOnceWith(FAM, { member_id: MEM, limit: 50 });
+
+    index.mockRejectedValue(storeDown);
+    raw.mockReset().mockRejectedValueOnce(refused).mockResolvedValueOnce(rows);
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, readings: rows });
+  });
+
+  it.each([["a busy server", new ApiError(429, "wait")], ["unreadable data", new ApiError(409, "unreadable")]])(
+    "starts no other read after %s", async (_why, error) => {
+      vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(error);
+      const raw = vi.spyOn(api, "listMeasurements");
+      await expect(listMeasurementIndex(FAM, MEM)).rejects.toBe(error);
+      expect(raw).not.toHaveBeenCalled();
+    });
+});
 
 describe("rawSeriesQuery", () => {
   it("keys and filters on the custom series, so siblings under 'other' never share a fetch", () => {

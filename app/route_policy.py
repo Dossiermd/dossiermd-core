@@ -20414,6 +20414,78 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             terminal_refusal=None,
         ),
         OperationKey(
+            method="GET", path="/families/{family_id}/measurements/index"
+        ): OperationPolicy(
+            key=OperationKey(method="GET", path="/families/{family_id}/measurements/index"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="viewer",
+                scope=None,
+                subject_rule=(
+                    "Current active access-token login must hold any family"
+                    " role (viewer allowed) in the path family. admit_measu"
+                    "rement_index charges a closed per-family budget before"
+                    " any lookup. The required member_id resolves through g"
+                    "et_member and answers an unknown or foreign person wit"
+                    "h an empty index. measurement_index reads one person's"
+                    " last 90 days in one audited boundary open: all of the"
+                    "m up to COMPLETE_READINGS, else a few per series, neve"
+                    "r past RAW_READING_CAP."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_family_access",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason="",
+            ),
+            family_source="path",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "decrypt"),
+            limiter_ids=("measurements.index.family",),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "capability",
+                    (
+                        "Bearer patient access-token session only; no public ca"
+                        "pability token/hash resolver or PAT is accepted on thi"
+                        "s reviewed operation."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No require_flag dependency or inline registered featur"
+                        "e check on this operation; catalog/classification enum"
+                        "s, data filters and input validation do not count as f"
+                        "eature gates."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(
             method="GET", path="/families/{family_id}/measurements/latest"
         ): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/measurements/latest"),

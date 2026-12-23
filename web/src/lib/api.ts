@@ -127,6 +127,7 @@ import type {
   Me,
   UnitUsage,
   Measurement,
+  MeasurementIndex,
   MeasurementDailyResponse,
   MeasurementOutlier,
   MetricBounds,
@@ -2627,6 +2628,11 @@ export const api = {
     const qs = q.toString();
     return request<Measurement[]>(`/families/${seg(familyId)}/measurements${qs ? `?${qs}` : ""}`);
   },
+  /** What names a person's series over the last 90 days: `complete` says `readings` is the whole
+   *  window, otherwise it holds each series' first and newest readings (and the body readings that
+   *  need review). Never draw a line from, or count, an incomplete one. */
+  getMeasurementIndex: (familyId: string, memberId: string) =>
+    request<MeasurementIndex>(`/families/${seg(familyId)}/measurements/index?member_id=${encodeURIComponent(memberId)}`),
   /** The newest reading of each series, one decrypt per series: a tile's headline, which a
    *  bucket can never supply. */
   listLatestMeasurements: (familyId: string, params: { member_id: string; active_days: number }) =>

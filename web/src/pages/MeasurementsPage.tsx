@@ -49,7 +49,7 @@ import {
   type TimeRangeSel,
 } from "@/lib/timeRange";
 import { SPARSE_READINGS, sparseNudge } from "@/lib/rollup";
-import { listMeasurementIndex, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { SUMMARY_AGP_SLOTS, summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
@@ -167,8 +167,7 @@ export function MeasurementsPage() {
   // metric, the sparklines snapshot and the "latest" headline — NOT the chart. Kept bounded
   // so the selector's options are stable regardless of the chart's chosen window.
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, activeMember],
-    queryFn: () => listMeasurementIndex(familyId!, activeMember!),
+    ...measurementIndexQuery(familyId!, activeMember!),
     enabled: !!familyId && !!activeMember,
   });
   const ranges = useQuery({
@@ -223,7 +222,7 @@ export function MeasurementsPage() {
     onError: () => toast.error("Could not remove note."),
   });
 
-  const all = useMemo(() => measurements.data ?? [], [measurements.data]);
+  const all = useMemo(() => measurements.data?.readings ?? [], [measurements.data]);
 
   // Series present in this person's data (each custom metric is its own series).
   const present = useMemo(() => {

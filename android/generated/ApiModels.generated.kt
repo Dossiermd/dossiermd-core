@@ -3751,6 +3751,11 @@ data class MeasurementImportResult(
     val skipped: Int,
 )
 
+data class MeasurementIndexOut(
+    val complete: Boolean,
+    val readings: List<MeasurementOut>,
+)
+
 data class MeasurementOut(
     val canonical_status: String? = null,
     val canonical_unit: String? = null,
