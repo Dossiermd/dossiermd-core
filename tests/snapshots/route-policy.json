@@ -4731,6 +4731,7 @@
         "app.api.schedule.snooze_notification > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.schedule._now",
         "app.realtime.publish_change"
       ],
       "endpoint": "app.api.schedule.snooze_notification",

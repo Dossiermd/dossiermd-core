@@ -223,6 +223,7 @@ struct NotificationsScreen: View {
                 supplementId: n.supplement_id ?? "",
                 memberId: n.member_id,
                 notificationId: n.id,
+                dueOn: n.due_on,
                 memberName: n.member_name,
                 onDismiss: { supplementTake = nil },
                 onLogged: { captured in
@@ -420,6 +421,7 @@ private struct SupplementTakeDialog: View {
     let supplementId: String
     let memberId: String?
     let notificationId: String
+    let dueOn: String?
     // Whose regimen this is — shown so a shared supplement (two people both take
     // Vitamin D) is unambiguous about who you're logging the dose for.
     var memberName: String? = nil
@@ -443,6 +445,7 @@ private struct SupplementTakeDialog: View {
         supplementId: String,
         memberId: String?,
         notificationId: String,
+        dueOn: String?,
         memberName: String? = nil,
         onDismiss: @escaping () -> Void,
         onLogged: @escaping (CaptureReceipt) -> Void
@@ -452,6 +455,7 @@ private struct SupplementTakeDialog: View {
         self.supplementId = supplementId
         self.memberId = memberId
         self.notificationId = notificationId
+        self.dueOn = dueOn
         self.memberName = memberName
         self.onDismiss = onDismiss
         self.onLogged = onLogged
@@ -550,8 +554,11 @@ private struct SupplementTakeDialog: View {
                     if adjust {
                         Button(submit.saving ? "Saving…" : "Log adjusted") {
                             let trimmed = dose.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let now = Date()
+                            let lateDay = lateDoseDay(supplement, dueOn: dueOn, now: now)
                             logTaken(SupplementIntakeCreate(
-                                taken_at: isoAt(time),
+                                taken_on: lateDay,
+                                taken_at: takenAt(time, lateDay: lateDay, now: now),
                                 dose: trimmed.isEmpty ? nil : trimmed
                             ))
                         }
@@ -559,9 +566,13 @@ private struct SupplementTakeDialog: View {
                         .disabled(supplement == nil || locked)
                     } else {
                         // No dose = took the prescribed dose; the moment is captured once, here, so
-                        // a Retry never re-times it.
+                        // a Retry never re-times it. For a day that has ended, when it was taken isn't known.
                         Button(submit.saving ? "Saving…" : "Taken as prescribed") {
-                            logTaken(SupplementIntakeCreate(taken_at: ISO8601DateFormatter().string(from: Date())))
+                            let now = Date()
+                            let lateDay = lateDoseDay(supplement, dueOn: dueOn, now: now)
+                            logTaken(SupplementIntakeCreate(
+                                taken_on: lateDay,
+                                taken_at: lateDay == nil ? ISO8601DateFormatter().string(from: now) : nil))
                         }
                             .fontWeight(.semibold)
                             .disabled(supplement == nil || locked)
@@ -582,6 +593,23 @@ private struct SupplementTakeDialog: View {
     }
 }
 
+/// The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;
+/// nil while that day lasts, when the server files it by the time taken.
+/// TWIN: web SupplementReminderDialog.tsx, Android NotificationsScreen.kt `lateDoseDay`.
+func lateDoseDay(_ item: SupplementOut?, dueOn: String?, now: Date) -> String? {
+    guard let zone = item?.schedule?.tz, !zone.isEmpty, let dueOn, dueOn < todayIn(zone, now: now) else { return nil }
+    return dueOn
+}
+
+/// The instant a typed "HH:MM" names in the ACCOUNT's zone, as Android stores it: today, or `lateDay`
+/// when today's is over an hour away (a time minutes ahead is just now).
+func takenAt(_ time: String, lateDay: String?, now: Date) -> String {
+    let today = isoDate(now, in: displayZone())
+    let at = isoAtLocal(today, time)
+    guard let lateDay, let instant = ISO8601DateFormatter().date(from: at), instant > now.addingTimeInterval(3600) else { return at }
+    return isoAtLocal(lateDay, time)
+}
+
 /// The regimen's dose + unit as a prefill string, e.g. "5 mg" (blank when unset).
 private func regimenDose(_ s: SupplementOut) -> String {
     guard let d = s.dose else {
@@ -600,31 +628,6 @@ private func nowClock() -> String {
     cal.timeZone = displayZone()
     let c = cal.dateComponents([.hour, .minute], from: Date())
     return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-}
-
-/// The instant a typed "HH:MM" names TODAY, in the ACCOUNT's zone.
-///
-/// This read `TimeZone(identifier: "UTC")`, so a dose typed as 14:30 BST was stored as
-/// 14:30Z and read back as 15:30 — the app changed the time the patient had just entered, on
-/// a medication record. Android carried the identical bug in its own `isoAt`; both now go
-/// through the account zone, so the two platforms store the SAME instant for one typed time.
-private func isoAt(_ time: String) -> String {
-    let parts = time.split(separator: ":")
-    let h = Int(parts.first.map(String.init) ?? "") ?? 0
-    let m = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
-    let d = LocalDate.now() // local calendar date, like Kotlin LocalDate.now()
-    var comps = DateComponents()
-    comps.year = d.year
-    comps.month = d.month
-    comps.day = d.day
-    comps.hour = h
-    comps.minute = m
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = displayZone()
-    let date = cal.date(from: comps) ?? Date()
-    let fmt = ISO8601DateFormatter()
-    fmt.formatOptions = [.withInternetDateTime]
-    return fmt.string(from: date)
 }
 
 private extension String {
