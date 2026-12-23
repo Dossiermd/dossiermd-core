@@ -35,6 +35,7 @@ from app.models.measurement import (
     MeasurementDailyRollup,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.test_rollup_coverage import _marked_complete
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -309,7 +310,7 @@ async def test_coverage_reports_incomplete_until_the_cache_is_built(rclient):
             )
         )
         await s.commit()
-    assert (await _coverage())["complete"] is False
+    assert not await _marked_complete(unit_id)
 
     async with _db.SessionLocal() as s:
         await backfill_rollups(s, uuid.UUID(unit_id), Principal.worker("test"))
@@ -361,7 +362,7 @@ async def test_restore_style_writes_mark_the_cache_stale(rclient):
     async with _db.SessionLocal() as s:
         await mark_rollups_stale(s, fam)
         await s.commit()
-    assert await _complete() is False
+    assert not await _marked_complete(unit_id)
 
 
 @pytest.mark.asyncio

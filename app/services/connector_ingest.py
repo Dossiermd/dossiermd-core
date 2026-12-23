@@ -848,7 +848,11 @@ async def _persist_blind_tno_samples(
         session.add_all(new_measurements)
         await session.flush()
 
-    await mark_rollups_stale(session, integration.family_id)
+    await mark_rollups_stale(
+        session,
+        integration.family_id,
+        since=min(_utc(m.measured_at).date() for m in new_measurements),
+    )
     await record_audit(
         session,
         actor_type=principal.actor_type,
