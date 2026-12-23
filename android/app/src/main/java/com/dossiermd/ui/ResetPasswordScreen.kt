@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -284,7 +284,10 @@ private fun finishReset(vm: MainViewModel, link: ResetLink, current: OpaqueReset
  * device: a reset by link is only staged, so a session here is left exactly as it was.
  */
 @Composable
-internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: () -> Unit) {
+internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: () -> Unit) = SignInCover { ResetPasswordContent(vm, link, onClose) }
+
+@Composable
+private fun ResetPasswordContent(vm: MainViewModel, link: ResetLink, onClose: () -> Unit) {
     val view = LocalView.current
     // Another app drawn over this window must not steer a tap on a password or phrase field.
     DisposableEffect(view) {
@@ -308,7 +311,6 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp)
@@ -321,21 +323,21 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
         when {
             outcome != null -> {
                 val held = outcome.heldUntil
-                Text(if (held == null) RECOVERY_DONE_TITLE else RESET_HELD_TITLE, style = MaterialTheme.typography.headlineSmall)
+                Text(if (held == null) RECOVERY_DONE_TITLE else RESET_HELD_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(if (held == null) RECOVERY_DONE_BODY else resetHeldBody(fmtDateTime(held)))
                 if (held != null) MutedText(RESET_HELD_CANCEL)
             }
             // The session may still be opening: decide nothing about servers before it is known.
             otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> CenteredLoader()
             otherServer != null -> {
-                Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
+                Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(resetOtherServer(otherServer.label, signedIn = !signedOut))
                 if (signedOut) Button(onClick = { vm.switchEnvironment(otherServer) }, modifier = Modifier.fillMaxWidth()) {
                     Text(resetUseRegion(otherServer.label))
                 }
             }
             current == null -> {
-                Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
+                Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(RESET_SUBTITLE)
                 DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email)
                 DossierTextField(link.password, label = "New password", onChange = { link.password = it; link.passwordError = null },
@@ -347,13 +349,15 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
                 Button(
                     enabled = !link.busy && link.email.isNotBlank() && link.password.isNotEmpty() && retries.canRetry("start", retryNow),
                     onClick = { beginReset(vm, link) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shape = com.dossiermd.ui.theme.ControlShape,
+                    colors = authButtonColors(),
                 ) { Text(if (link.busy) "Checking…" else retries.label("start", "Continue", retryNow)) }
                 // A new link is asked for on the sign-in screen.
                 if (link.error != null && signedOut) TextButton(enabled = !link.busy, onClick = onClose) { Text(RESET_NEW_LINK) }
             }
             else -> {
-                Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
+                Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 ResetPhraseFields(current.families, link.phrases, enabled = !link.busy)
                 MutedText(RESET_HELD_NOTE)
                 WriteError(retries.message("finish", retryNow) ?: link.error)
@@ -361,7 +365,9 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
                 Button(
                     enabled = !link.busy && !soleWithoutPhrase && retries.canRetry("finish", retryNow),
                     onClick = { finishReset(vm, link, current) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shape = com.dossiermd.ui.theme.ControlShape,
+                    colors = authButtonColors(),
                 ) { Text(if (link.busy) "Working…" else retries.label("finish", "Reset my password", retryNow)) }
                 if (current.families.any { it.recovery_wrapped != null && (it.sole_key_holder || it.recovery_escrow == true) }) {
                     TextButton(enabled = !link.busy, onClick = { link.noPhrase = !link.noPhrase }) { Text(RESET_NO_PHRASE_TITLE) }

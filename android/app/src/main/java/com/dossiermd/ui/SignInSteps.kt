@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -72,13 +73,15 @@ internal fun AuthStep(
     onBack: () -> Unit,
     intro: String? = null,
     backEnabled: Boolean = true,
+    /** What the phone's own Back does. A step that waits for a code from another app passes [leaveApp]:
+     *  going to fetch the code must not discard the step. */
+    systemBack: () -> Unit = onBack,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackHandler { if (backEnabled) onBack() }
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+    BackHandler { if (backEnabled) systemBack() }
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
         Column(
             Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
@@ -103,7 +106,22 @@ internal fun AuthNote(text: String, modifier: Modifier = Modifier) =
 /** The one filled button of a signed-out screen. */
 @Composable
 internal fun AuthButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = ControlShape) { Text(label) }
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = ControlShape, colors = authButtonColors()) {
+        Text(label, style = MaterialTheme.typography.titleMedium)
+    }
+
+@Composable
+internal fun authButtonColors() = if (!LocalOnCover.current) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
+    containerColor = Cover.cream, contentColor = Cover.ink,
+    disabledContainerColor = Cover.cream.copy(alpha = 0.16f), disabledContentColor = Cover.cream.copy(alpha = 0.6f),
+)
+
+/** Send the app to the background, keeping the screen as it is. */
+@Composable
+internal fun leaveApp(): () -> Unit {
+    val activity = LocalContext.current.findFragmentActivity()
+    return { activity?.moveTaskToBack(true) }
+}
 
 /** The less common ways in, each opening its own screen. */
 @Composable
@@ -142,11 +160,20 @@ private fun ChoiceRow(title: String, note: String, onClick: () -> Unit) = Row(
  *  password: the code only lifts a wait. */
 @Composable
 internal fun EmailCodeStep(vm: MainViewModel, state: SigninCodeState, email: String, onEmail: (String) -> Unit, onBack: () -> Unit) {
+    // Correcting the address starts a new sign-in attempt, but keeps the code already typed.
+    val changeEmail = { next: String ->
+        val typed = state.code
+        val open = state.entryOpen
+        state.bind(next, "primary")
+        state.code = typed
+        state.entryOpen = open
+        onEmail(next)
+    }
     val submit = rememberSigninCodeSubmit(vm.repo, state, email, stage = "primary", enabled = !vm.loggingIn)
     AuthStep(GET_SIGNIN_CODE, onBack, "A code lets you sign in without waiting after too many tries. You still need your password.") {
         // Read where it is drawn: a clock read outside this block can lag a new wait by a tick.
         val now = authRetryNow()
-        AuthField("Email", email, onEmail, KeyboardType.Email, contentType = ContentType.Username, enabled = !state.busy)
+        AuthField("Email", email, changeEmail, KeyboardType.Email, contentType = ContentType.Username, enabled = !state.busy)
         if (state.entryOpen) {
             AuthField("Sign-in code", state.code, { state.code = it }, KeyboardType.Text, enabled = !state.busy)
         }

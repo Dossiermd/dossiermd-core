@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -43,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +60,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -404,7 +408,10 @@ internal fun LoginScreen(
     onOpenRecovery: ((String) -> Unit)? = null,
     passkeys: com.dossiermd.data.StepUpPasskeys =
         androidx.compose.ui.platform.LocalContext.current.let { context -> remember(context) { com.dossiermd.data.StepUpPasskeys.platform(context) } },
-) {
+) = SignInCover { SignedOutFlow(vm, onOpenRecovery, passkeys) }
+
+@Composable
+private fun SignedOutFlow(vm: MainViewModel, onOpenRecovery: ((String) -> Unit)?, passkeys: com.dossiermd.data.StepUpPasskeys) {
     val owner = vm.signinCode
     val resetOwner = rememberSigninCodeState(vm.repo, "reset")
     androidx.compose.runtime.DisposableEffect(owner) { onDispose { owner.clear() } }
@@ -434,7 +441,7 @@ internal fun LoginScreen(
         return
     }
     // An accepted code only lifts the wait: the form asks for the password next.
-    LaunchedEffect(owner.ready) { if (owner.ready && step == SignInStep.EMAIL_CODE) step = SignInStep.FORM }
+    LaunchedEffect(owner.ready, step) { if (owner.ready && step == SignInStep.EMAIL_CODE) step = SignInStep.FORM }
     val toForm = { step = SignInStep.FORM }
     when (step) {
         SignInStep.FORM -> SignInForm(
@@ -480,21 +487,27 @@ private fun SignInForm(
     }
     // imePadding + scroll so the user can scroll from email to password with the keyboard up (the
     // content area shrinks above the keyboard instead of being hidden).
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 // The height left between the system bars, so the server line sits at the bottom of
                 // what the person can see.
-                .heightIn(min = maxHeight).padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 8.dp),
+                .heightIn(min = maxHeight).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Decorative: the "DossierMD" text below names it, so TalkBack hears the name once.
-            BrandMark(height = 44.dp, boxed = true)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("DossierMD", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp), color = MaterialTheme.colorScheme.onBackground)
-                AuthNote("Your family's medical record, kept on your own terms.")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Decorative: the "DossierMD" beside it names it, so TalkBack hears the name once.
+                BrandMark(height = 40.dp, boxed = true)
+                Text("DossierMD", style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp))
             }
+            Text(
+                buildAnnotatedString {
+                    append("Your health.\n")
+                    withStyle(SpanStyle(color = Cover.sand)) { append("In one record.") }
+                },
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 52.sp, letterSpacing = (-1).sp),
+                modifier = Modifier.padding(top = 20.dp, bottom = 12.dp).semantics { heading() },
+            )
             // Testers can never mistake the environment. Renders nothing on production.
             com.dossiermd.data.environmentBadge(vm.apiEnv)?.let { EnvironmentBadge(it) }
             LoginField(
@@ -503,7 +516,7 @@ private fun SignInForm(
                 imeAction = ImeAction.Next,
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
             )
-            Column {
+            Box {
                 LoginField(
                     "Password", password, { missing = false; onPassword(it) }, KeyboardType.Password, password = !showPassword,
                     contentType = ContentType.Password,
@@ -520,7 +533,9 @@ private fun SignInForm(
                         }
                     },
                 )
-                TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp)) {
+                TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp),
+                    // Centred on the label's line, its touch area reaching into the gap above.
+                    modifier = Modifier.align(Alignment.TopEnd).offset(y = (-15).dp)) {
                     Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || waiting) "Reset password" else "Forgot password?")
                 }
             }
@@ -539,17 +554,18 @@ private fun SignInForm(
                 Button(
                     onClick = signIn,
                     enabled = !vm.loggingIn && !owner.busy && !waiting,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     shape = RoundedCornerShape(12.dp),
+                    colors = authButtonColors(),
                 ) {
                     if (vm.loggingIn) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = LocalContentColor.current,
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Text(retries.label("password", "Sign in", retryNow))
+                        Text(retries.label("password", "Sign in", retryNow), style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 // A sign-in in flight disables every other way off this form; on a network that is not
@@ -561,11 +577,11 @@ private fun SignInForm(
                     if (waiting) TextButton(onClick = { onOpen(SignInStep.EMAIL_CODE) }, modifier = Modifier.fillMaxWidth()) { Text(GET_SIGNIN_CODE) }
                     OutlinedButton(
                         onClick = vm::openSignup,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
-                    ) { Text("Create account") }
+                    ) { Text("Create account", style = MaterialTheme.typography.titleMedium) }
                     TextButton(onClick = { onOpen(SignInStep.OTHER_WAYS) }, modifier = Modifier.fillMaxWidth()) { Text(OTHER_WAYS_TO_SIGN_IN) }
                 }
             }
@@ -573,7 +589,6 @@ private fun SignInForm(
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             ServerLine(vm, onClick = { onOpen(SignInStep.SERVER) })
         }
-    }
     }
 }
 
@@ -590,6 +605,7 @@ private fun SecondFactorStep(vm: MainViewModel, passkeys: com.dossiermd.data.Ste
     AuthStep(
         "Confirm it's you",
         onBack = vm::cancelTwofa,
+        systemBack = leaveApp(),
         intro = if (byPasskey) "Confirm it's you with your passkey to finish signing in."
         else "Enter the 6-digit code from your authenticator app (or a recovery code).",
     ) {

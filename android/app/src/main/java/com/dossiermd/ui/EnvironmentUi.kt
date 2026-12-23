@@ -80,6 +80,8 @@ internal fun ServerLine(vm: MainViewModel, onClick: () -> Unit) {
         )
         Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
+    // ADR-0066: this warning stands where the password is typed.
+    if (vm.ownServerHost != null) AuthNote(ServerAddressCopy.trust_warning)
 }
 
 /**

@@ -182,15 +182,17 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     }
 
     val step = vm.signupPending
+    val leaveApp = leaveApp()
     AuthStep(
         title = if (step != null) "Check your email" else if (signInPage) "How you'll sign in" else "Create your space",
-        onBack = if (step != null) ::back else if (signInPage) ({ signInPage = false }) else onClose,
+        onBack = if (step != null) ::back else if (signInPage) ({ signInPage = false; error = null }) else onClose,
         intro = when {
             step != null -> codeSentCopy(step.email)
             signInPage -> null
             else -> "Your medical data is encrypted with a key unique to your family."
         },
         backEnabled = !busy && !vm.signupFinishing,
+        systemBack = if (step != null) leaveApp else if (signInPage) ({ signInPage = false; error = null }) else onClose,
     ) {
         if (step != null) {
             DossierTextField(code, label = "Code", onChange = { code = normalizeCode(it).take(CODE_LENGTH); error = null },
@@ -204,8 +206,9 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     // the request has its own network timeouts.
                     vm.finishSignup(step, code)
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("signup.confirm"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("signup.confirm"),
                 shape = RoundedCornerShape(12.dp),
+                colors = authButtonColors(),
             ) { Text(retries.label("confirm", "Continue", retryNow)) }
             TextButton(enabled = !busy && !resent, onClick = {
                 busy = true
@@ -245,7 +248,9 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 SearchablePickerField(label = "Country", value = country, options = COUNTRIES, keywords = COUNTRY_ALIASES,
                     onPick = { country = it }, placeholder = "Search countries…", enabled = !busy,
                     supportingText = "Where you live. Affects regional defaults and which features are available.")
-                AuthButton("Continue", enabled = name.isNotBlank() && space.isNotBlank() && country.isNotBlank(), modifier = Modifier.testTag("signup.next")) { signInPage = true }
+                // A refused sign-up after a rotation comes back to this page, with its reason.
+                error?.let { ErrorLine(it) }
+                AuthButton("Continue", enabled = name.isNotBlank() && space.isNotBlank() && country.isNotBlank(), modifier = Modifier.testTag("signup.next")) { error = null; signInPage = true }
                 TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
             }
             else -> {
@@ -305,8 +310,9 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("signup.submit"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("signup.submit"),
                     shape = RoundedCornerShape(12.dp),
+                    colors = authButtonColors(),
                 ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow)) }
             }
         }

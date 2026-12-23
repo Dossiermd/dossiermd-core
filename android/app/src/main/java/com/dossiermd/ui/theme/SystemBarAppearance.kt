@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.view.View
 import android.view.Window
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -27,16 +28,21 @@ internal fun systemBarWindow(view: View): Window? {
 }
 
 @Composable
-internal fun SystemBarAppearance(background: Color) {
+internal fun SystemBarAppearance(background: Color, restore: Color? = null) {
     val view = LocalView.current
     if (view.isInEditMode) return
+    SideEffect { applySystemBarIcons(view, background) }
+    // A screen with its own ground hands the bars back to the theme around it, which does not
+    // recompose when that screen leaves.
+    if (restore != null) DisposableEffect(view, restore) { onDispose { applySystemBarIcons(view, restore) } }
+}
+
+private fun applySystemBarIcons(view: View, background: Color) {
     val darkIcons = systemBarsUseDarkIcons(background)
-    SideEffect {
-        systemBarWindow(view)?.let { window ->
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = darkIcons
-                isAppearanceLightNavigationBars = darkIcons
-            }
+    systemBarWindow(view)?.let { window ->
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = darkIcons
+            isAppearanceLightNavigationBars = darkIcons
         }
     }
 }

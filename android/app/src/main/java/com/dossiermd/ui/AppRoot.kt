@@ -1014,8 +1014,9 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                 DisclaimerGate(vm)
             }
         }
-        if (reset != null) InsideSystemBars { ResetPasswordScreen(vm, reset, onClose = PendingReset::close) }
+        if (reset != null) ResetPasswordScreen(vm, reset, onClose = PendingReset::close)
         else if (vm.locked) InsideSystemBars { LockScreen(vm) }
+        else if (signedIn == null && vm.auth == AuthState.LoggedOut) LoginScreen(vm)
         else if (signedIn == null) InsideSystemBars { when (vm.auth) {
             // A cold start that couldn't reach the server AND has no offline snapshot to
             // open instead: say so and offer a retry. Nothing has been signed out.
@@ -1034,8 +1035,7 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
                 } ?: CenteredLoader()
-            AuthState.LoggedOut -> LoginScreen(vm)
-            is AuthState.LoggedIn -> Unit
+            else -> Unit
         } }
     }
 }

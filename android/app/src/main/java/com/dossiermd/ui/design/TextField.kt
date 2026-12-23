@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.LocalOnCover
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.Space
@@ -88,7 +89,7 @@ fun DossierTextField(
         enabled = enabled,
         readOnly = readOnly,
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) scheme.onSurface else disabledContent),
+        textStyle = (if (LocalOnCover.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium).copy(color = if (enabled) scheme.onSurface else disabledContent),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -107,7 +108,7 @@ fun DossierTextField(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            Modifier.weight(1f).heightIn(min = if (LocalOnCover.current) 56.dp else 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (value.isEmpty() && placeholder != null) {
