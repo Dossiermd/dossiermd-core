@@ -30,7 +30,7 @@ def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
     # Skipped only for a draft (through `changes`) or a change the app never runs
     # (scripts/ci_changes.py, pinned by tests/test_ci_changes.py).
     assert caller["needs"] == "changes"
-    assert caller["if"] == "needs.changes.outputs.app == 'true'"
+    assert caller["if"] == "needs.changes.outputs.app != 'false'"
     assert "!github.event.pull_request.draft" in gate["jobs"]["changes"]["if"]
     runner = "./.github/workflows/web-browser.yml"
     assert caller["uses"] == runner
