@@ -520,6 +520,8 @@ class FileShareSheet: UIActivityViewController {
     fileprivate(set) static weak var opening: FileShareSheet?
     fileprivate var boundary: AnyCancellable?
     fileprivate var file: URL?
+    /// The secret text on this sheet, if any (`SensitiveShareSheet`).
+    var secret: String?
     private var appeared = false
     private var ended = false
 

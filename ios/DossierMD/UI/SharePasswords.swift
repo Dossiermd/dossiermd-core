@@ -65,7 +65,7 @@ struct ShareSecretButton: View {
 
     var body: some View {
         Button("Share") {
-            SensitiveShareSheet.track(presentShareSheet([value], over: anchor.window?.windowScene, excluding: [.copyToPasteboard]))
+            SensitiveShareSheet.track(presentShareSheet([value], over: anchor.window?.windowScene, excluding: [.copyToPasteboard]), secret: value)
         }
         .background(ShareAnchor(view: anchor).accessibilityHidden(true))
     }
@@ -85,9 +85,19 @@ enum SensitiveShareSheet {
     private static let sheets = NSHashTable<FileShareSheet>.weakObjects()
     private static let boundary = TokenStore.onSessionBoundary { closeAll() }
 
-    static func track(_ sheet: FileShareSheet?) {
+    static func track(_ sheet: FileShareSheet?, secret: String) {
         _ = boundary
-        if let sheet { sheets.add(sheet) }
+        guard let sheet else { return }
+        sheet.secret = secret
+        sheets.add(sheet)
+    }
+
+    /// Close only the sheets that hold `secret`, alone or inside a longer text such as a command.
+    static func close(holding secret: String) {
+        for sheet in sheets.allObjects where sheet.secret?.contains(secret) == true {
+            sheet.end()
+            sheets.remove(sheet)
+        }
     }
 
     static func closeAll() {

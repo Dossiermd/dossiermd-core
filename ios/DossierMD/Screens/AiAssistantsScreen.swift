@@ -35,7 +35,7 @@ final class McpTokenState: ObservableObject {
         return true
     }
     func clear() {
-        if minted != nil { SensitiveShareSheet.closeAll() }  // the token's share sheet goes with it
+        if let minted { SensitiveShareSheet.close(holding: minted) }  // the token's share sheet goes with it
         generation += 1; owner = nil; minted = nil
     }
 }

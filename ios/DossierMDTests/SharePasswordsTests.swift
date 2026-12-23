@@ -143,20 +143,25 @@ final class SharePasswordsTests: XCTestCase {
         let presenters = [Presenter(), Presenter()]
         for (sheet, presenter) in zip(sheets, presenters) {
             sheet.presenter = presenter
-            SensitiveShareSheet.track(sheet)
+            SensitiveShareSheet.track(sheet, secret: "x")
         }
         XCTAssertEqual([false, false], presenters.map(\.dismissed))
         NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
         XCTAssertEqual([true, true], presenters.map(\.dismissed))
 
-        // Dropping a minted assistant token closes its sheet without waiting for a boundary.
+        // Dropping a minted assistant token closes its sheet without waiting for a boundary, and no other sheet.
         let token = McpTokenState()
         XCTAssertTrue(token.publish(owner: "owner", generation: token.begin(owner: "owner"), token: "dmc_x"))
-        presenters[0].dismissed = false
-        SensitiveShareSheet.track(sheets[0])
-        token.clear()
-        XCTAssertTrue(presenters[0].dismissed)
+        // A closed sheet keeps asking until its presenter is gone, so the first two are finished here.
         sheets.forEach { $0.presenter = nil }
+        let later = (0..<2).map { _ in Sheet(activityItems: ["x"], applicationActivities: nil) }
+        let laterPresenters = [Presenter(), Presenter()]
+        for (sheet, presenter) in zip(later, laterPresenters) { sheet.presenter = presenter }
+        SensitiveShareSheet.track(later[0], secret: "command --token dmc_x")
+        SensitiveShareSheet.track(later[1], secret: "https://app.example.test/share#token=y")
+        token.clear()
+        XCTAssertEqual([true, false], laterPresenters.map(\.dismissed))
+        later.forEach { $0.presenter = nil }
     }
 
     @MainActor
@@ -168,7 +173,7 @@ final class SharePasswordsTests: XCTestCase {
         window.rootViewController = root
         defer { window.rootViewController = previous }
         let sheet = try XCTUnwrap(presentShareSheet(["x"], over: scene, excluding: [.copyToPasteboard]))
-        SensitiveShareSheet.track(sheet)
+        SensitiveShareSheet.track(sheet, secret: "x")
         NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
         // UIKit ignores a dismissal while the sheet is on its way up, so give it time to arrive.
         try await Task.sleep(nanoseconds: 1_500_000_000)
