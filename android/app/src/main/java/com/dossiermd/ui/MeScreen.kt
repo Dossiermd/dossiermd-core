@@ -247,10 +247,12 @@ private fun MeScreenContent(
         // Outside the disclosure: "Less on Me" must not cancel a pin that is being sent.
         val favoriteWrite = rememberFormWrite(listOf(repo, fid, meId, "favorite"))
         if(expanded) {
-            val measurements by load(listOf(Triple(meId, "all-metrics", readRefresh), displayZone().id)) { repo.measurements(fid, meId) }
+            val measurements by load(listOf(Triple(meId, "all-metrics", readRefresh), displayZone().id)) { repo.personReadings(fid, meId) }
             SectionCard("Pinned & recent metrics") {
                 WriteError(favoriteWrite.error)
-                ListState(measurements, empty = "No readings yet.", onRetry = { readRefresh++ }) { readings -> MeasurementSparklines(readings,
+                ListState(measurements?.map { it.readings }, empty = "No readings yet.", onRetry = { readRefresh++ }) { readings -> MeasurementSparklines(readings,
+                    // Read-safe: no buckets from a failed read, which ListState shows.
+                    days = measurements?.getOrNull()?.days,
                     me = session.me, repo = repo, familyId = fid,
                     // Read-safe: without ranges a tile shows its value and no verdict.
                     onPick = { onOpenMeasurements(meId) }, overrides = ranges?.getOrNull().orEmpty(),

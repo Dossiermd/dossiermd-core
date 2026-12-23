@@ -366,6 +366,8 @@ final class WidgetRefreshTests: XCTestCase {
         tokens?.clear()
         WidgetSnapshotStore.clear()
         WidgetActionQueue.clear()
+        // A captured tap's send can outlive its test.
+        await RepoStubURLProtocol.cancelAll()
         RepoStubURLProtocol.reset()
         await MainActor.run {
             OfflineState.shared.markOnline()

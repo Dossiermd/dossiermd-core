@@ -23,17 +23,23 @@ IMPORT_ISSUE_CODES = (
     "unreadable_file",
 )
 MAX_IMPORT_ISSUES = 25
+UNREADABLE_WARNING = "left out {} reading(s) from a time when stored readings can't be read"
 _WARNING_TEMPLATES = (
     "only the first {} new readings will be imported ({} more are ready for a second import)",
     "{} reading(s) are already in this person's history",
     "refused {} implausible reading(s)",
     "only the first {} readings were imported",
     "skipped {} reading(s) already imported",
+    UNREADABLE_WARNING,
 )
 _WARNING_PATTERNS = tuple(
     re.compile(re.escape(template).replace(r"\{\}", r"([1-9][0-9]{0,4})"))
     for template in _WARNING_TEMPLATES
 )
+
+
+def unreadable_warning(count: int) -> str:
+    return UNREADABLE_WARNING.format(count)
 
 
 @dataclass(frozen=True)

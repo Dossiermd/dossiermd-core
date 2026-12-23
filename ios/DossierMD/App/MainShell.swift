@@ -302,6 +302,9 @@ struct MainShell: View {
                 } else {
                     OfflineBanner(onRetry: vm.retryOffline, writes: queuedWrites(writes))
                 }
+                FamilyKeyBanners(repo: vm.repo, session: session, onSecurity: visibleRoute == Dest.Security.route) {
+                    navigate(Dest.Security.route)
+                }
                 // Entries that cannot be opened or read: say so, never "nothing waiting". Not behind
                 // "Update required": the update may be what reads them.
                 if !clientUpgrade.viewingOffline, let queue = vm.repo.offlineQueue() {

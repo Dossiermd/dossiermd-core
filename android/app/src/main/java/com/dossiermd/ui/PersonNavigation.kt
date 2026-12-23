@@ -120,7 +120,7 @@ fun assessmentReminderRoute(memberId: String?, questionnaireKey: String?): Strin
 internal fun notificationDestinationFor(n: NotificationOut): String? = when {
     n.kind == "family_history" -> "history"
     n.kind == "link_request" || n.kind == "connection_request" || n.kind == "connection_accepted" -> "connections"
-    n.kind == "break_glass" -> "connections"
+    n.kind == "break_glass" || n.kind == "emergency_key_change" -> "connections"
     // A caregiver adherence-drop nudge opens the caregiver overview.
     n.kind == "adherence_drop" -> "caregiver"
     // A supply alert's OS-notification tap: only a route the return-destination

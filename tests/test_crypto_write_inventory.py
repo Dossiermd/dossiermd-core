@@ -157,6 +157,9 @@ SPECIAL_WRITERS = {
     # the request's grant (or seals one-way to the public vault key), and
     # rotate_tno_family_keys is not wired. Each writer has its own executed scenario instead,
     # which opens what it stored with the family's own keys.
+    "app.api.connections._preserve_other_unit_members": (
+        "tests/test_disconnect_keep.py::test_kept_people_have_a_name_and_a_sealing_family_never_stores_it_in_clear",
+    ),
     "app.api.opaque_auth.opaque_register_finish": (
         "tests/test_tno_opaque_auth.py::test_opaque_signup_login_and_vault_grant_roundtrip",
         "tests/test_tno_metadata_encryption.py::test_tno_v3_blinds_and_encrypts_all_clinical_discriminators_filenames_and_names",

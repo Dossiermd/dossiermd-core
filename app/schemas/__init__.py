@@ -2156,6 +2156,16 @@ class ConnectionOut(BaseModel):
     created_at: datetime.datetime
 
 
+class ConnectionRevokeOut(ConnectionOut):
+    """A connection just ended, with what keeping the other unit's people could not keep."""
+
+    relationships_not_kept: int = Field(
+        description="Family links that keeping the other unit's people had to leave out, between "
+        "people who are still in the tree: someone in the link stays through another connected "
+        "unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept."
+    )
+
+
 class MemberLinkPropose(BaseModel):
     member_id: uuid.UUID = Field(
         description="One of YOUR unit's members, to be linked to a person in the connected unit."
@@ -7093,9 +7103,12 @@ class CaregiverMemberRow(BaseModel):
     # Non-private lab RESULTS collected in the same lab window — the denominator for
     # abnormal_labs_recent (0 == no labs on record in the window, not "all normal").
     labs_recent: int = 0
-    # Real (non-self-log) calendar events for this person, scheduled or completed, any date —
-    # 0 == no appointments on record at all.
+    # This person's appointments, scheduled or completed, any date — 0 == none on record at all.
     appointments_tracked: int = 0
+    # The newest non-private lab result and attended appointment, whatever their age. Null says
+    # nothing to show, not that none exist: a private one is never hinted at.
+    last_lab_on: datetime.date | None = None
+    last_appointment_on: datetime.date | None = None
     supplements_tracked: int = 0  # active supplements/meds with a measurable schedule
     supplements_assessed: int = Field(default=0, ge=0)
     supplements_unassessed: int = Field(default=0, ge=0)

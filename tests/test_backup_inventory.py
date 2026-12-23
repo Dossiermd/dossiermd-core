@@ -31,9 +31,8 @@ def test_production_backup_limits_are_fixed():
         limits.max_member_bytes,
         limits.max_decoded_bytes,
         limits.max_json_depth,
-        limits.max_legacy_bytes,
         limits.max_frame_bytes,
-    ) == (100000, 67108864, 268435456, 10737418240, 64, 67108864, 1048576)
+    ) == (100000, 67108864, 268435456, 10737418240, 64, 1048576)
 
 
 @pytest.mark.parametrize("size", [67108863, 67108864])
@@ -309,16 +308,6 @@ def test_forged_deflate_without_eof_is_not_truncated_success():
         decode(zip_fixture([("manifest.json", b"x" * 100)], header_patch=patch))
 
 
-def test_dict_adapter_cannot_bypass_depth_before_serialization():
-    from app.backup.inventory import check_json_shape
-
-    value = 0
-    for _ in range(65):
-        value = {"x": value}
-    with pytest.raises(BackupValidationError, match="input_limit_exceeded"):
-        check_json_shape(value, BackupLimits())
-
-
 @pytest.mark.parametrize("raw", [b'{"name":"\\ud800"}', b'{"\\udfff":0}'])
 def test_json_refuses_unpaired_surrogates_before_database_encoding(raw):
     with pytest.raises(BackupValidationError):
@@ -329,20 +318,6 @@ def test_json_refuses_unpaired_surrogates_before_database_encoding(raw):
 def test_deflate_drains_buffered_output_at_chunk_boundary(size):
     source = zip_fixture([("manifest.json", b"x" * size)])
     assert decode(source)["manifest.json"] == b"x" * size
-
-
-@pytest.mark.parametrize("size", [31, 32, 33, 1000])
-def test_legacy_reader_stops_at_limit_plus_one(size):
-    from app.backup.inventory import iter_legacy_json
-
-    source = io.BytesIO(b" " * max(0, size - 2) + b"{}")
-    limits = replace(BackupLimits(), max_legacy_bytes=32)
-    if size <= 32:
-        assert read_bounded_json(iter_legacy_json(source, limits), max_bytes=32, max_depth=64) == {}
-    else:
-        with pytest.raises(BackupValidationError, match="input_limit_exceeded"):
-            read_bounded_json(iter_legacy_json(source, limits), max_bytes=32, max_depth=64)
-        assert source.tell() == 33
 
 
 def test_late_forged_member_reaches_actual_aggregate_before_declared_length_check():
@@ -361,14 +336,3 @@ def test_late_forged_member_reaches_actual_aggregate_before_declared_length_chec
                     accepted_blobs += 1
         assert accepted_blobs == 3
         assert budget.used > 12288
-
-
-def test_dict_adapter_rejects_non_json_iterators_without_consuming_them():
-    from app.backup.inventory import check_json_shape
-
-    def values():
-        raise AssertionError("non-JSON generator was consumed")
-        yield 1
-
-    with pytest.raises(BackupValidationError):
-        check_json_shape({"x": values()}, BackupLimits())

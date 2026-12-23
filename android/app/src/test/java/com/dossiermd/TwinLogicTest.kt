@@ -19,6 +19,7 @@ import com.dossiermd.ui.renderScreen
 import com.dossiermd.ui.openSettingsSection
 import com.dossiermd.data.CaregiverMemberRow
 import com.dossiermd.data.CycleLogOut
+import com.dossiermd.data.CyclePreferenceOut
 import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.HereditaryRiskItem
 import com.dossiermd.data.ReportOut
@@ -62,6 +63,7 @@ import com.dossiermd.ui.BUCKET_MAX_DAYS
 import com.dossiermd.ui.CATEGORY_LABELS
 import com.dossiermd.ui.ChartBand
 import com.dossiermd.ui.CycleOptions
+import com.dossiermd.ui.cycleOptionsFor
 import com.dossiermd.ui.DEFAULT_OFF_REPORT_SECTIONS
 import com.dossiermd.ui.OPTIONAL_REPORT_SECTIONS
 import com.dossiermd.ui.REPORT_SECTIONS
@@ -1634,6 +1636,27 @@ class TwinLogicTest {
         assertTrue(s.phase.name != "FERTILE")
     }
 
+    // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
+    @Test
+    fun cycle_options_suppress_the_fertile_window_for_ovulation_suppressing_contraception() {
+        val opts = cycleOptionsFor(emptyList(), CyclePreferenceOut("m", 30, 4, suppresses_ovulation = true))
+        assertEquals(CycleOptions(expectedCycleLength = 30, expectedPeriodLength = 4, suppressesOvulation = true), opts)
+        assertNull(analyzeCycles(cyclePeriod("2026-01-01"), "2026-01-12", opts).fertileWindow)
+    }
+
+    @Test
+    fun cycle_options_pause_after_the_most_recent_birth_until_a_period_follows_it() {
+        fun birth(on: String) = PregnancyOut(on, "m", started_on = "2020-01-01", active = false, ended_on = on)
+        val opts = cycleOptionsFor(listOf(birth("2023-02-01"), birth("2026-10-01")), null)
+        assertTrue(opts.postpartum)
+        assertEquals("2026-10-01", opts.postpartumSince)
+        val before = cyclePeriod("2026-01-01")
+        assertEquals("POSTPARTUM", analyzeCycles(before, "2026-11-20", opts).phase.name)
+        assertTrue(analyzeCycles(before + cyclePeriod("2026-11-01"), "2026-11-20", opts).phase.name != "POSTPARTUM")
+        val again = PregnancyOut("now", "m", started_on = "2026-11-01", active = true)
+        assertTrue(cycleOptionsFor(listOf(birth("2026-10-01"), again), null).run { pregnant && !postpartum })
+    }
+
     // --- pregnancy math (twin: web/src/lib/pregnancy.test.ts) ----------------------------
     // Obstetric convention: gestational age runs from the LMP, EDD = LMP + 280 days, and the
     // week table / kick / contraction analytics must read identically on both clients.
@@ -2834,7 +2857,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
       ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
       ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-      ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+      ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
       ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
       ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
       ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -2842,8 +2865,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
       ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
       ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
       ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
     ]
     """

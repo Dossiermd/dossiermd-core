@@ -7,6 +7,6 @@
   "tables": {
     "family_members": [{"id": "10000000-0000-0000-0000-000000000002", "family_id": "10000000-0000-0000-0000-000000000001", "display_name": "Synthetic person", "is_self": true}],
     "measurements": [{"id": "10000000-0000-0000-0000-000000000003", "family_id": "10000000-0000-0000-0000-000000000001", "member_id": "10000000-0000-0000-0000-000000000002", "metric_type": "weight", "unit": "kg", "source": "manual", "measured_at": "2026-10-18T00:15:00+05:45", "value_ciphertext": "runtime-test-measurement"}],
-    "integrations": [{"id": "10000000-0000-0000-0000-000000000004", "family_id": "10000000-0000-0000-0000-000000000001", "member_id": "10000000-0000-0000-0000-000000000002", "provider": "polar", "status": "active", "credentials_ciphertext": "runtime-test-credentials"}]
+    "integrations": [{"id": "10000000-0000-0000-0000-000000000004", "family_id": "10000000-0000-0000-0000-000000000001", "member_id": "10000000-0000-0000-0000-000000000002", "provider": "polar", "status": "active"}]
   }
 }

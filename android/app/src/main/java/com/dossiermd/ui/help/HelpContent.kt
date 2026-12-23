@@ -2375,6 +2375,53 @@ private val sharing = listOf(
             Block.Action("Open condition hubs", HelpRoutes.HUBS),
         ),
     ),
+    HelpArticle(
+        slug = "break-glass",
+        category = "sharing",
+        title = "Break-glass emergency access",
+        summary = "Let a connected family request an emergency copy of your profile — with a veto window you control.",
+        keywords = listOf("break glass", "emergency", "break-glass", "incapacitated", "next of kin", "veto", "emergency access"),
+        body = listOf(
+            Block.Para(
+                "Break-glass provides delayed emergency access through your connections. You pre-authorise a " +
+                    "connected family to request an emergency copy of a person's profile if you can't respond — and you " +
+                    "choose the family, the sections they can receive, and a veto window before anything is released.",
+            ),
+            Block.Steps(
+                listOf(
+                    "On an accepted connection, under Emergency access, press Grant.",
+                    "Pick whose profile, which sections, a veto window (how long you have to decline a request), and how " +
+                        "long the released link stays valid.",
+                    "Optionally turn on Include private items — otherwise records and documents you marked private stay " +
+                        "out of the emergency report.",
+                ),
+            ),
+            Block.Para(
+                "When the other family requests access, you're notified and can decline during the window. If you " +
+                    "don't, an emergency report link is created and shared with them, and the whole exchange — request, " +
+                    "veto, release — is recorded in your activity log. You can revoke a grant, or the released link, at " +
+                    "any time.",
+            ),
+            Block.Para(
+                "Only an owner or admin of the requesting family can ask for emergency access or receive the released " +
+                    "link. If that link gets lost, they can get a new one while your grant is active and you haven't " +
+                    "revoked or narrowed it — the old link stops working and the expiry doesn't change. Disconnecting the " +
+                    "two families ends emergency access in both directions: released links stop working.",
+            ),
+            Block.Para(
+                "Changing a grant after a link was released: taking out a section, or turning off Include private " +
+                    "items, also ends a released link that included them — you're asked first. Adding sections or " +
+                    "changing the veto window leaves the link as it is. The other family's request history keeps showing " +
+                    "what was actually released.",
+            ),
+            Block.Callout(
+                CalloutKind.NOTE,
+                "Access requires a grant you created in advance, and genetic data is never included in an emergency " +
+                    "report, even with \"include private\" on.",
+            ),
+            Block.Action("Open Connections", HelpRoutes.CONNECTIONS),
+        ),
+    ),
 )
 
 // --- Privacy & security ------------------------------------------------------

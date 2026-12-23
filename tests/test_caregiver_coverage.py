@@ -24,6 +24,7 @@ from app.models.record import MedicalRecord, RecordType
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import Supplement, SupplementIntake
 from app.models.treatment import TreatmentCycle
+from app.schemas import CaregiverMemberRow
 from app.security.principal import Principal
 from app.services import caregiver
 from app.services.caregiver import caregiver_overview, members_needing_attention
@@ -48,7 +49,7 @@ def test_caregiver_twin_vectors_are_identical():
   ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
   ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
   ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-  ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+  ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
   ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
   ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
   ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -56,8 +57,8 @@ def test_caregiver_twin_vectors_are_identical():
   ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
   ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
   ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
   ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
 ]
 """
@@ -75,6 +76,38 @@ def test_caregiver_twin_vectors_are_identical():
         literal = re.search(r'(`|""")(.*?)\1', block, re.DOTALL)
         assert literal is not None, relative
         assert json.loads(literal[2]) == expected, relative
+    for (
+        name,
+        tracked,
+        assessed,
+        unassessed,
+        behind,
+        labs,
+        visits,
+        abnormal,
+        critical,
+        late,
+        status,
+        _,
+    ) in expected:
+        if assessed is None:  # a payload without coverage counts; this server always sends them
+            continue
+        row = _status_row(
+            supplements_tracked=tracked,
+            supplements_assessed=assessed,
+            supplements_unassessed=unassessed,
+            supplements_behind=behind,
+            labs_recent=labs,
+            appointments_tracked=visits,
+            abnormal_labs_recent=abnormal,
+            critical_labs_recent=critical,
+            overdue_reminders=late,
+        )
+        assert caregiver.caregiver_status(row) == status, name
+
+
+def _status_row(**counts) -> CaregiverMemberRow:
+    return CaregiverMemberRow(member_id=uuid.uuid4(), member_name="Robin", **counts)
 
 
 @pytest.fixture(autouse=True)
@@ -650,3 +683,130 @@ async def test_caregiver_coverage_uses_schedule_local_day(
     )
     assert _regimen_counts(overview.members[0]) == (8, 1, 0, 7, 1.0)
     assert await members_needing_attention(db_session, family.id, at.date(), now=at) == 0
+
+
+@pytest.mark.asyncio
+async def test_overview_order_follows_the_status_shown(client):
+    """A person whose medication is behind ("Needs attention") sorts above one with results to
+    review, however many results are flagged; nothing on record sorts last."""
+    from app.db import SessionLocal
+
+    token, unit, me = await _ctx(client, "order@example.com")
+    r = await client.post(
+        f"/families/{unit}/lab-panels",
+        json={
+            "member_id": me,
+            "panel_type": "custom",
+            "panel_name": "Lipids",
+            "collected_on": _date(-1),
+            "results": [
+                {"analyte": a, "value": 9.0, "unit": "mmol/L", "ref_high": 3.0}
+                for a in ("ldl", "total_cholesterol")
+            ],
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    async with SessionLocal() as session:
+        family = await session.get(Family, uuid.UUID(unit))
+        nothing = FamilyMember(family_id=family.id, display_name="Nothing")
+        behind = FamilyMember(family_id=family.id, display_name="Behind")
+        session.add_all([nothing, behind])
+        await session.flush()
+        await _coverage_fixture(session, daily=1, monthly=0, family=family, member=behind)
+        expected = [str(behind.id), me, str(nothing.id)]
+        await session.commit()
+    rows = (await client.get(f"/families/{unit}/caregiver/overview", headers=_auth(token))).json()[
+        "members"
+    ]
+    assert [m["member_id"] for m in rows] == expected
+    assert rows[1]["abnormal_labs_recent"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "event_type, custom_reminder, counted",
+    [
+        ("appointment", False, 1),
+        ("test", False, 1),
+        ("screening", False, 1),
+        ("vaccination", False, 1),
+        ("treatment", False, 1),
+        ("review", False, 1),
+        ("class", False, 0),
+        ("medication", False, 0),
+        ("other", False, 1),
+        ("other", True, 0),
+        ("measurement", False, 0),
+    ],
+)
+async def test_only_appointments_are_overdue(db_session, event_type, custom_reminder, counted):
+    """The overview, its weekly email and the web Home signals share one definition; the web
+    half is pinned in web/src/lib/signals.test.ts."""
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
+    db_session.add_all(
+        CalendarEvent(
+            family_id=family.id,
+            member_id=member.id,
+            event_type=EventType(event_type),
+            is_reminder=custom_reminder,
+            scheduled_for=TODAY + datetime.timedelta(days=offset),
+            status=EventStatus.scheduled,
+            title_ciphertext=b"",
+        )
+        for offset in (-1, 1)
+    )
+    await db_session.flush()
+    row = (await _coverage_snapshot(db_session, family))["members"][0]
+    assert (row["overdue_reminders"], row["upcoming_events"]) == (counted, counted)
+    assert row["appointments_tracked"] == 2 * counted
+    assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == counted
+
+
+@pytest.mark.asyncio
+async def test_last_recorded_dates(client):
+    from app.db import SessionLocal
+
+    token, unit, me = await _ctx(client, "last-dates@example.com")
+    row = await _row(client, token, unit, me)
+    assert (row["last_lab_on"], row["last_appointment_on"]) == (None, None)
+
+    # Private ones are never hinted at.
+    await _lab_panel(client, token, unit, me, private=True)
+    private = await _event(client, token, unit, me, "appointment", -2)
+    await _resolve(client, token, unit, private, "completed")
+    async with SessionLocal() as session:
+        (await session.get(CalendarEvent, uuid.UUID(private))).exclude_from_processing = True
+        await session.commit()
+    row = await _row(client, token, unit, me)
+    assert (row["last_lab_on"], row["last_appointment_on"]) == (None, None)
+
+    # A result older than the 90-day window still has a date, though nothing recent is counted.
+    r = await client.post(
+        f"/families/{unit}/lab-panels",
+        json={
+            "member_id": me,
+            "panel_type": "custom",
+            "panel_name": "Lipids",
+            "collected_on": _date(-200),
+            "results": [{"analyte": "ldl", "value": 2.0, "unit": "mmol/L"}],
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    for offset, outcome in ((-40, "completed"), (-20, "missed"), (-10, "cancelled")):
+        event = await _event(client, token, unit, me, "appointment", offset)
+        await _resolve(client, token, unit, event, outcome)
+    await _event(client, token, unit, me, "appointment", -5)  # overdue, not attended
+    row = await _row(client, token, unit, me)
+    assert row["labs_recent"] == 0
+    assert (row["last_lab_on"], row["last_appointment_on"]) == (_date(-200), _date(-40))
+
+    # Moved up and attended today, before the day it was booked for.
+    early = await _event(client, token, unit, me, "appointment", 5)
+    await _resolve(client, token, unit, early, "completed")
+    async with SessionLocal() as session:
+        # The resolve route uses the real clock, not this file's.
+        (await session.get(CalendarEvent, uuid.UUID(early))).completed_on = TODAY
+        await session.commit()
+    assert (await _row(client, token, unit, me))["last_appointment_on"] == _date(0)

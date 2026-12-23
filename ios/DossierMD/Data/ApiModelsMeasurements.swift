@@ -81,6 +81,14 @@ struct MeasurementOut: Codable, Hashable, Identifiable {
     var canonical_version: Int? = nil
 }
 
+/// Which series a person has, from the last 90 days. `complete`: every reading of them; else each
+/// series' first and newest readings, its newest in each unit, and the body measurements left out
+/// of calculations. TWIN: Android ApiModels.kt.
+struct MeasurementIndexOut: Codable, Hashable {
+    @DefaultFalse var complete: Bool = false
+    @DefaultEmptyList var readings: [MeasurementOut] = []
+}
+
 /// One rollup bucket (wide-window chart shape). Every figure is EXACT for the bucket, nothing
 /// is sampled: `min`/`max` are the bucket's true extremes, so a bucketed chart can show the
 /// full range and never hide an excursion behind a mean.

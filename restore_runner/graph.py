@@ -70,17 +70,12 @@ def check_graph(manifest: dict[str, Any], names: set[str], descriptor: dict[str,
 def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]) -> None:
     fmt = manifest.get("format")
     v3 = fmt == "dossiermd.backup.v3"
-    # The inline (single JSON) shape: v1, or v3 written without the tables envelope, as
-    # app/backup/validation.py reads it.
-    v1 = fmt == "dossiermd.backup.v1" or (v3 and "tables" not in manifest)
     if (
-        fmt not in {"dossiermd.backup.v1", "dossiermd.backup.v2", "dossiermd.backup.v3"}
+        fmt not in {"dossiermd.backup.v2", "dossiermd.backup.v3"}
         or manifest.get("encrypted") is not True
     ):
         raise BackupValidationError()
-    allowed = {"format", "encrypted", "family", "key", "created_at", "counts"} | (
-        {"members", "records", "documents", "record_document_links"} if v1 else {"tables"}
-    )
+    allowed = {"format", "encrypted", "family", "key", "created_at", "counts", "tables"}
     if (
         manifest.keys() - allowed
         or set(manifest["family"]) != {"id", "name"}
@@ -142,19 +137,7 @@ def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]
             raise BackupValidationError()
     if "created_at" in manifest:
         datetime.datetime.fromisoformat(manifest["created_at"])
-    tables = (
-        {
-            name: manifest.get(key, [])
-            for name, key in [
-                ("family_members", "members"),
-                ("medical_records", "records"),
-                ("documents", "documents"),
-                ("record_document_links", "record_document_links"),
-            ]
-        }
-        if v1
-        else manifest["tables"]
-    )
+    tables = manifest["tables"]
     if not isinstance(tables, dict) or tables.keys() - descriptor.keys():
         raise BackupValidationError()
     ids = {"families": {family}}
@@ -168,42 +151,19 @@ def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]
             if not isinstance(row, dict):
                 raise BackupValidationError()
             permitted = set(schema["fields"])
-            if table == "documents" and not v1:
+            if table == "documents":
                 permitted.discard("content_ciphertext")
                 permitted.add("content_path")
-            permitted |= set(schema["discard"])
-            if table == "integrations":
-                permitted.add("credentials_ciphertext")
-                if "credentials_ciphertext" in row:
-                    value = row["credentials_ciphertext"]
-                    if (
-                        not isinstance(value, str)
-                        or len(value) > 1398104
-                        or len(base64.b64decode(value, validate=True)) > 1048576
-                    ):
-                        raise BackupValidationError()
             if row.keys() - permitted:
                 raise BackupValidationError()
             for field, rule in schema["fields"].items():
                 if field in row:
                     _value(row[field], rule)
-                elif (
-                    rule["required"]
-                    and not (
-                        v1
-                        and (
-                            field == "family_id"
-                            or table == "record_document_links"
-                            and field == "id"
-                        )
-                    )
-                    and not (table == "documents" and field == "content_ciphertext" and not v1)
+                elif rule["required"] and not (
+                    table == "documents" and field == "content_ciphertext"
                 ):
                     raise BackupValidationError()
-            if (
-                "family_id" in schema["fields"]
-                and row.get("family_id", family if v1 else None) != family
-            ):
+            if "family_id" in schema["fields"] and row.get("family_id") != family:
                 raise BackupValidationError()
             row_id = row.get("id")
             if row_id is not None:

@@ -41,14 +41,9 @@ KDF_PREPARATION_CASES = tuple(
     for operation in operations
     for change in changes
 )
-DEFERRED_KDF_PREPARATION_CASES = tuple(
-    (operation, change)
-    for operation in ("restore_v1", "restore_v2")
-    for change in ("unchanged", "destination_created", "erasure_accepted")
+KDF_PREPARATION_CASES += tuple(
+    ("restore", change) for change in ("unchanged", "destination_created", "erasure_accepted")
 )
-
-KDF_PREPARATION_CASES += DEFERRED_KDF_PREPARATION_CASES
-DEFERRED_KDF_PREPARATION_CASES = ()
 # The demo's pairs run the hosted demo seeder: in the matrix only when the extension is loaded.
 DEMO_KDF_OPERATIONS = frozenset({"demo_unit_create", "demo_password"})
 if not hosted():
@@ -165,8 +160,8 @@ async def run_parked_kdf(harness, *, operation: str, change: str) -> KdfPreparat
             async with lifecycle.lifecycle_client_context(
                 harness, monkeypatch, Path(directory)
             ) as client:
-                if operation in {"restore_v1", "restore_v2"}:
-                    await run_parked_restore_kdf(harness, monkeypatch, operation, change)
+                if operation == "restore":
+                    await run_parked_restore_kdf(harness, monkeypatch, change)
                 elif (operation, change) in lifecycle.CORE_CASES:
                     await lifecycle._run_core(harness, client, monkeypatch, operation, change)
                 elif (operation, change) in lifecycle.AUTH_CASES:

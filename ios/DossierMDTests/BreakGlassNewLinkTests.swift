@@ -1,0 +1,183 @@
+import SwiftUI
+import XCTest
+@testable import DossierMD
+
+/// Replacing a lost emergency link. TWIN: Android `BreakGlassNewLinkTest.kt`, web `BreakGlassPanel.test.tsx`.
+@MainActor
+final class BreakGlassNewLinkTests: XCTestCase {
+    override func setUp() async throws { SharingReceipts.shared.clear(); AuthStubURLProtocol.reset(); OfflineState.shared.markOnline() }
+    override func tearDown() async throws { SharingReceipts.shared.clear(); AuthStubURLProtocol.reset() }
+
+    // MARK: - What a row offers
+
+    private func req(_ status: String, url: String? = nil, emergency: String? = nil) throws -> BreakGlassRequestOut {
+        let extra = (url.map { #","url":"\#($0)""# } ?? "") + (emergency.map { #","emergency":\#($0)"# } ?? "")
+        return try JSONDecoder().decode(BreakGlassRequestOut.self, from: Data(#"""
+            {"id":"r","grant_id":"g","member_id":"m","status":"\#(status)","veto_deadline":"2026-12-06T00:00:00Z","created_at":"2026-12-05T00:00:00Z"\#(extra)}
+            """#.utf8))
+    }
+
+    func testARowOffersOnlyWhatIsTrueOfItsRequest() throws {
+        let formatter = ISO8601DateFormatter()
+        let before = try XCTUnwrap(formatter.date(from: "2026-12-05T23:59:59Z"))
+        let after = try XCTUnwrap(formatter.date(from: "2026-12-06T00:00:00Z"))
+        let shares = #""request_id":"r","owner_family_id":"fam","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB""#
+        let snapshot = #""snapshot":{"token":"t","as_of":"2026-12-05T00:00:00Z","expires_at":"2026-12-12T00:00:00Z"}"#
+        func row(_ r: BreakGlassRequestOut?, _ admin: Bool, _ now: Date, known: Bool = true) -> BreakGlassRow {
+            breakGlassRow(r, requestsKnown: known, canManage: admin, now: now)
+        }
+        for admin in [true, false] {
+            XCTAssertEqual(row(nil, admin, before, known: false), .unknown)
+            XCTAssertEqual(row(try req("released", url: "https://x.test/report#token=t"), admin, before), .open)
+            XCTAssertEqual(row(try req("released", emergency: "{\(shares),\(snapshot)}"), admin, before), .open)
+            XCTAssertEqual(row(try req("released", emergency: "{\(shares)}"), admin, before), .noCopy)
+            XCTAssertEqual(row(try req("released"), admin, before), .linkLost)
+            // A link that is not https is no link.
+            XCTAssertEqual(row(try req("released", url: "http://x.test/report"), admin, before), .linkLost)
+            XCTAssertEqual(row(try req("pending"), admin, before), .pending)
+        }
+        XCTAssertEqual(row(try req("pending"), true, after), .pending)
+        XCTAssertEqual(row(try req("pending"), false, after), .readyForAdmin)
+        XCTAssertEqual(row(nil, true, before), .request)
+        XCTAssertEqual(row(nil, false, before), .askAdmin)
+    }
+
+    func testOnlyALostAnswerIsUnconfirmed() {
+        func http(_ status: Int, _ body: String, retryAfter: Double? = nil) -> ApiError {
+            ApiError.http(status: status, body: body, contentType: "application/json", requestId: nil, retryAfterSeconds: retryAfter)
+        }
+        XCTAssertEqual(breakGlassNewLinkFailure(http(404, #"{"detail":"feature not available"}"#)), BREAK_GLASS_OFF_MESSAGE)
+        XCTAssertEqual(breakGlassNewLinkFailure(http(404, #"{"detail":"This report is unavailable."}"#)), "This report is unavailable.")
+        XCTAssertEqual(breakGlassNewLinkFailure(http(403, #"{"detail":"requires owner/admin role on your unit"}"#)), "requires owner/admin role on your unit")
+        XCTAssertEqual(breakGlassNewLinkFailure(http(429, #"{"detail":"rate limited"}"#, retryAfter: 120)), "Too many attempts. Try again in 2 minutes.")
+        XCTAssertEqual(breakGlassNewLinkFailure(LocalWriteRefusal(message: RECENT_AUTH_SHARING_CANCELLED)), RECENT_AUTH_SHARING_CANCELLED)
+        XCTAssertEqual(breakGlassNewLinkFailure(http(409, "{}")), BREAK_GLASS_NEW_LINK_FAILED)
+        XCTAssertEqual(breakGlassNewLinkFailure(URLError(.networkConnectionLost)), BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+        XCTAssertEqual(breakGlassNewLinkFailure(http(500, "{}")), BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+        // A request the server refused says why; "try again" is only for one that may not have arrived.
+        XCTAssertEqual(breakGlassRequestFailure(http(404, #"{"detail":"This report is unavailable."}"#)), "This report is unavailable.")
+        XCTAssertEqual(breakGlassRequestFailure(URLError(.networkConnectionLost)), BREAK_GLASS_REQUEST_FAILED)
+        XCTAssertEqual(breakGlassRequestFailure(http(500, "{}")), BREAK_GLASS_REQUEST_FAILED)
+    }
+
+    // MARK: - The panel
+
+    private static let requestsPath = "/connections/conn-1/break-glass"
+    private nonisolated static func json(_ body: String, status: Int = 200) -> AuthStubURLProtocol.Reply {
+        .init(status: status, contentType: "application/json", body: body)
+    }
+    private nonisolated static func request(_ id: String, _ member: String, _ name: String, url: String? = nil) -> String {
+        #"{"id":"\#(id)","grant_id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","status":"released","veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z""#
+            + (url.map { #","url":"\#($0)""# } ?? "") + "}"
+    }
+    private nonisolated static func grant(_ member: String, _ name: String) -> String {
+        #"{"id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","connection_id":"conn-1","sections":[],"delay_hours":24,"include_private":false,"link_expires_days":7,"active":true}"#
+    }
+
+    /// The panel over a server that answers `requests` and hands every "Get a new link" to `newLink`.
+    private func withPanel(
+        role: String = "owner", requests: String, grants: AuthStubURLProtocol.Reply? = nil,
+        newLink: @escaping (URLRequest) -> AuthStubURLProtocol.Reply = { _ in json("{}", status: 500) },
+        _ check: (DecimalFormHost<BreakGlassPanelHarness>) async throws -> Void
+    ) async throws {
+        let tokens = TokenStore()
+        tokens.clear()
+        try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        defer { tokens.clear() }
+        let granted = grants ?? Self.json("[\(Self.grant("mem-9", "Maya Ellison")),\(Self.grant("mem-8", "Sam Ellison"))]")
+        AuthStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if path.hasSuffix("/reissue") { return newLink(request) }
+            if path.hasSuffix(Self.requestsPath + "-grants") { return granted }
+            if path.hasSuffix(Self.requestsPath) { return Self.json(requests) }
+            if path.hasSuffix("2fa/status") { return Self.json(#"{"enabled":false}"#) }
+            if path.hasSuffix("auth/step-up") { return Self.json(#"{"step_up_token":"receipt","expires_at":"2099-01-01T00:00:00Z"}"#) }
+            return Self.json("[]")
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "https://example.test/")! })
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
+        let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
+        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session), inScene: true)
+        defer { host.close() }
+        try await check(host)
+    }
+    private func count(_ label: String, _ host: DecimalFormHost<BreakGlassPanelHarness>) -> Int {
+        host.accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }.count
+    }
+    private func says(_ text: String, _ host: DecimalFormHost<BreakGlassPanelHarness>) -> Bool {
+        host.accessibleObjects.contains { $0.accessibilityLabel?.contains(text) == true }
+    }
+
+    func testALostLinkIsReplacedAfterAStepUpAndTheOtherPersonsLinkStays() async throws {
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison")),\(Self.request("req-2", "mem-8", "Sam Ellison", url: "https://example.test/report#token=old"))]"
+        try await withPanel(requests: requests, newLink: { sent in
+            sent.value(forHTTPHeaderField: "X-Step-Up-Token") == nil
+                ? Self.json(#"{"detail":{"code":"recent_auth_required","purpose":"sharing"}}"#, status: 428)
+                : Self.json(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=fresh"))
+        }) { host in
+            try await host.waitFor { self.says("the one-time link was already issued.", host) }
+            XCTAssertEqual(count("Open report", host), 1, "only Sam's link is held")
+            try await host.activate(BREAK_GLASS_NEW_LINK)
+            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Current password" } }
+            try await host.paste("current password", into: host.field("Current password"))
+            try await host.activate("Confirm")
+            try await host.waitFor { self.count("Open report", host) == 2 }
+            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 0)
+            let sent = AuthStubURLProtocol.requests.filter { $0.url!.path.hasSuffix(Self.requestsPath + "/req-1/reissue") }
+            XCTAssertEqual(sent.map { $0.value(forHTTPHeaderField: "X-Step-Up-Token") }, [nil, "receipt"])
+            XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: Self.requestsPath), 1, "a new link is not a new releasing read")
+        }
+    }
+
+    func testARefusalIsSaidUnderTheRowAndBothWaysOnStay() async throws {
+        try await withPanel(requests: "[\(Self.request("req-1", "mem-9", "Maya Ellison"))]", newLink: { _ in
+            Self.json(#"{"detail":"This report is unavailable."}"#, status: 404)
+        }) { host in
+            try await host.waitFor { self.count(BREAK_GLASS_NEW_LINK, host) == 1 }
+            try await host.activate(BREAK_GLASS_NEW_LINK)
+            try await host.waitFor { self.says("This report is unavailable.", host) }
+            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 1)
+            // The expired report would otherwise block this person for good: a new request is offered.
+            try await host.activate(BREAK_GLASS_REQUEST_AGAIN)
+            try await host.waitFor { AuthStubURLProtocol.requests.contains { $0.httpMethod == "POST" && $0.url!.path.hasSuffix(Self.requestsPath) } }
+        }
+    }
+
+    func testSomeoneWhoCannotAskIsToldWhoCan() async throws {
+        try await withPanel(role: "viewer", requests: "[\(Self.request("req-1", "mem-9", "Maya Ellison"))]") { host in
+            try await host.waitFor { self.says("the one-time link was already issued.", host) && self.says(BREAK_GLASS_ASK_ADMIN, host) }
+            for label in [BREAK_GLASS_NEW_LINK, BREAK_GLASS_REQUEST_AGAIN, "Request"] {
+                XCTAssertEqual(count(label, host), 0, label)
+            }
+        }
+    }
+
+    func testAReleasedLinkShowsWhileTheGrantsCannotBeRead() async throws {
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
+        try await withPanel(requests: requests, grants: Self.json(#"{"detail":"down"}"#, status: 500)) { host in
+            try await host.waitFor {
+                self.count("Open report", host) == 1 && self.says("Maya Ellison", host)
+                    && self.says("Couldn't check emergency access just now.", host)
+            }
+        }
+    }
+}
+
+struct BreakGlassPanelHarness: View {
+    let repo: DossierMDRepository
+    let session: Session
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading) {
+                BreakGlassPanel(repo: repo, session: session, connection: ConnectionOut(
+                    id: "conn-1", status: "accepted", direction: "outgoing", other_family_id: "fam-2", other_family_name: "The Nolans"
+                ))
+            }
+        }
+        // A hosted view reads its scene as in the background, where the panel pauses its reads.
+        .environment(\.scenePhase, .active)
+    }
+}
