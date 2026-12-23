@@ -69,6 +69,16 @@ _LEDGER_HISTORY_INCOMPLETE = (
     "error: erasure ledger history is incomplete or inconsistent; never restore the ledger "
     "with an older database"
 )
+_RESTORE_OVER_LIMIT = {
+    "member_limit_reached": (
+        "error: the backup holds more people than the restored family may have; "
+        "set a higher limit with --member-seats"
+    ),
+    "storage_limit_reached": (
+        "error: the backup holds more files than the restored family may store; "
+        "set a higher limit with --storage-mb"
+    ),
+}
 _LEDGER_INDEX_UNAVAILABLE = "error: erasure ledger index is unavailable; check its storage"
 
 
@@ -132,6 +142,13 @@ def _invite_proof_batch(value: str) -> int:
     if not 1 <= batch <= 500:
         raise argparse.ArgumentTypeError("batch must be between 1 and 500")
     return batch
+
+
+def _limit(value: str) -> int:
+    limit = int(value)
+    if limit < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return limit
 
 
 async def _export(args: argparse.Namespace) -> None:
@@ -222,6 +239,7 @@ async def _purge_extension(args: argparse.Namespace) -> None:
 @_drain_security_emails
 async def _restore(args: argparse.Namespace) -> None:
     from cryptography.exceptions import InvalidTag
+    from fastapi import HTTPException
     from sqlalchemy.exc import SQLAlchemyError
 
     from app.backup.archive import _restore_validated
@@ -270,6 +288,8 @@ async def _restore(args: argparse.Namespace) -> None:
                                 prepared.blobs,
                                 args.recovery_code,
                                 _OPERATOR,
+                                member_seats=args.member_seats,
+                                storage_mb=args.storage_mb,
                             )
                             await session.commit()
                         except BaseException:
@@ -279,6 +299,14 @@ async def _restore(args: argparse.Namespace) -> None:
                 raise
             except ErasedFamilyError as exc:
                 print(f"error: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+            except HTTPException as exc:
+                # The one typed refusal a restore gives the operator something to do about.
+                code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+                print(
+                    _RESTORE_OVER_LIMIT.get(str(code), "error: backup restore failed."),
+                    file=sys.stderr,
+                )
                 raise SystemExit(1) from None
             except (BackupValidationError, InvalidTag, OSError, TimeoutError, SQLAlchemyError):
                 print("error: backup restore failed.", file=sys.stderr)
@@ -1824,6 +1852,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="recovery_code",
         help=_RECOVERY_CODE_HELP + " (asked for when omitted)",
+    )
+    p_restore.add_argument(
+        "--member-seats",
+        type=_limit,
+        help="people the restored family may have (default: DM_DEFAULT_MEMBER_SEATS)",
+    )
+    p_restore.add_argument(
+        "--storage-mb",
+        type=_limit,
+        help="megabytes of files the restored family may store (default: DM_DEFAULT_STORAGE_MB)",
     )
 
     sub.add_parser(
