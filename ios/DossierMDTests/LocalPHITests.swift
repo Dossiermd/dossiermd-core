@@ -47,6 +47,20 @@ final class LocalPHITests: XCTestCase {
         #endif
     }
 
+    func testADecryptedOriginalGoesWithItsLastHolderAndLeavesANewerCopy() throws {
+        func make() throws -> DecryptedFile {
+            try DecryptedFile(name: "same.bin", bytes: Data("fixture".utf8), generation: LocalPHI.documentsGeneration)
+        }
+        var first: DecryptedFile? = try make()
+        let url = try XCTUnwrap(first?.url)
+        let second = try make()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        first = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+        XCTAssertEqual(try Data(contentsOf: second.url), Data("fixture".utf8))
+    }
+
     func testAnUnreadableFolderDoesNotStopTheOtherSweeps() throws {
         LocalPHI.clearAll()
         try? FileManager.default.removeItem(at: LocalPHI.documents)
