@@ -105,6 +105,26 @@ class MeasurementSourceRenderTest {
         assertEquals(listOf("doc-1"), opened)
     }
 
+    @Test fun readings_of_one_document_ask_for_it_once() {
+        val row = original.replace("\"source_label\":\"Meter\"", "\"source\":\"lab_import\",\"document_id\":\"doc-1\"")
+        routeLinkedReading()
+        api.on("$base/measurements", "[$row,${row.replace("\"id\":\"", "\"id\":\"second-")}]")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MeasurementDataScreen(vm, testSession()) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("From Clinic letter").fetchSemanticsNodes().size == 2 }
+        assertEquals(1, api.requests.count { it.endsWith("/documents/doc-1") })
+    }
+
+    @Test fun no_link_to_a_document_that_was_deleted() {
+        routeLinkedReading()
+        api.on("$base/documents/doc-1", """{"detail":"document not found"}""", 404)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MeasurementDataScreen(vm, testSession()) }
+        compose.awaitText("128/82 mmHg")
+        compose.waitUntil(10_000) { api.requests.any { it.endsWith("/documents/doc-1") } &&
+            compose.onAllNodesWithText("From a document").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun no_document_link_when_documents_are_off() {
         routeLinkedReading()
         val vm = testViewModel(api.repository())

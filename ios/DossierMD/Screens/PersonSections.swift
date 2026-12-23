@@ -1593,6 +1593,7 @@ private struct MeasurementsBody: View {
         let resolved = effectiveRange(policyRange, activeMetric, unit)
         let eff = drawableBand(resolved)
         let personal = resolved?.label == "Personal target"
+        let recent = Array(originals.reversed().prefix(8))
         let ownDays = lineDays(originals, days)
         let buckets = self.buckets
         let points = buckets?.compactMap { cardBucketPoint($0, cumulative: cumulative) } ?? personCardSeries(shownLine?.readings ?? originals, activeMetric, me).points
@@ -1660,19 +1661,21 @@ private struct MeasurementsBody: View {
             measurementDates: true
         )
         }
-        ForEach(Array(originals.reversed().prefix(8))) { m in
-            RowItem(
-                title: m.display(),
-                // Date AND time in the account's zone and format — two same-day readings were
-                // indistinguishable here too. The Measurements screen's row line.
-                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                    + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
-                    + (editable ? " · tap to delete" : ""),
-                onClick: editable ? { onDeleteReading(m) } : nil
-            )
-            .below {
-                if let id = m.document_id {
-                    ReadingDocumentLink(repo: repo, session: session, documentId: id, onOpen: onOpenDocument)
+        ReadingDocumentRows(repo: repo, session: session, rows: recent) { documents in
+            ForEach(recent) { m in
+                RowItem(
+                    title: m.display(),
+                    // Date AND time in the account's zone and format — two same-day readings were
+                    // indistinguishable here too. The Measurements screen's row line.
+                    subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
+                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
+                        + (editable ? " · tap to delete" : ""),
+                    onClick: editable ? { onDeleteReading(m) } : nil
+                )
+                .below {
+                    if let id = m.document_id {
+                        ReadingDocumentLink(session: session, documents: documents, documentId: id, onOpen: onOpenDocument)
+                    }
                 }
             }
         }

@@ -138,6 +138,7 @@ fun MeasurementDataScreen(
             // Each row judged on its OWN canonical values against the delivered server
             // policy of a summary covering its series' visible span (web table Status column).
             val rowPolicy = rememberReadingPolicies(repo, fid, rows)
+            val documents = rememberReadingDocuments(repo, session, rows)
             if (rows.isEmpty()) {
                 MutedText("No readings.")
             } else {
@@ -164,7 +165,7 @@ fun MeasurementDataScreen(
                             (status?.let { " · $it" } ?: "") +
                             (m.notes?.let { " · $it" } ?: "") +
                             (if (measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else ""),
-                        below = m.document_id?.let { id -> { ReadingDocumentLink(repo, session, id, onOpenDocument) } },
+                        below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
                         trailing = if (!editable) null else {
                             {
                                 Row {

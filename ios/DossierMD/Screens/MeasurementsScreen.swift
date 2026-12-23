@@ -131,37 +131,71 @@ func recentReadingLine(_ m: MeasurementOut) -> String {
         .filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
-/// Where a reading saved from document review came from, under its row: "From <document>" opens the
-/// document. Without the name (still loading, or the read failed) it says "From a document".
-/// Twin: android `ReadingDocumentLink`, web components/ReadingDocument.tsx.
-struct ReadingDocumentLink: View {
+/// The documents that some rows were read from: the names that were read, and the ids of those
+/// deleted since the readings were loaded.
+struct ReadingDocuments {
+    var names: [String: String] = [:]
+    var gone: Set<String> = []
+}
+
+/// Rows of readings with the documents they were read from, each asked for once however many rows
+/// share it. Twin: android `rememberReadingDocuments`.
+struct ReadingDocumentRows<Content: View>: View {
     let repo: DossierMDRepository
     let session: Session
+    let rows: [MeasurementOut]
+    @ViewBuilder let content: (ReadingDocuments) -> Content
+
+    @State private var documents: LoadState<ReadingDocuments> = .loading
+
+    var body: some View {
+        let fid = session.activeFamilyId
+        let ids = Set(rows.compactMap(\.document_id)).sorted()
+        // The spacing of the SectionCard around it.
+        VStack(alignment: .leading, spacing: 8) { content(documents.value ?? ReadingDocuments()) }
+            .loadTask(id: ([fid] + ids).joined(separator: "|"), session: session, flags: ["documents"], into: $documents) {
+                var read = ReadingDocuments()
+                for id in ids {
+                    do {
+                        read.names[id] = try await repo.api.document(fid, id).displayName
+                    } catch let error as ApiError where error.status == 404 {
+                        read.gone.insert(id)
+                    } catch {
+                        // Only the name is missing; the link still opens the document.
+                        try Task.checkCancellation()
+                    }
+                }
+                return read
+            }
+    }
+}
+
+/// Where a reading saved from document review came from, under its source line: "From <document>"
+/// opens the document. Without the name (still loading, or the read failed) it says "From a
+/// document"; a document deleted since the readings were loaded has no link.
+/// Twin: android `ReadingDocumentLink`, web components/ReadingDocument.tsx.
+struct ReadingDocumentLink: View {
+    let session: Session
+    let documents: ReadingDocuments
     let documentId: String
     let onOpen: (String) -> Void
 
-    @State private var document: LoadState<DocumentOut> = .loading
-
     var body: some View {
-        if session.flag("documents") {
-            let fid = session.activeFamilyId
+        if session.flag("documents"), !documents.gone.contains(documentId) {
             Button {
                 onOpen(documentId)
             } label: {
-                Text(readingDocumentLabel(document.value))
+                Text(readingDocumentLabel(documents.names[documentId]))
                     .font(.subheadline)
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .loadTask(id: "\(fid)|\(documentId)", session: session, flags: ["documents"], into: $document) {
-                try await repo.api.document(fid, documentId)
-            }
         }
     }
 }
 
-func readingDocumentLabel(_ document: DocumentOut?) -> String {
-    document.map { "From \($0.displayName)" } ?? "From a document"
+func readingDocumentLabel(_ name: String?) -> String {
+    name.map { "From \($0)" } ?? "From a document"
 }
 
 /// The delete confirmation's body — the same date and time as the row it came from.
@@ -1374,15 +1408,18 @@ struct MeasurementsScreen: View {
                         .frame(maxWidth: .infinity)
                 }
                 if showRecent {
-                    ForEach(Array(recent.reversed().prefix(recentRowsShown)), id: \.id) { m in
-                        RowItem(
-                            title: m.display(),
-                            subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
-                            onClick: !editable ? nil : { deleteReading = m }
-                        )
-                        .below {
-                            if let id = m.document_id {
-                                ReadingDocumentLink(repo: vm.repo, session: session, documentId: id) { onNavigate("document/\($0)") }
+                    let shown = Array(recent.reversed().prefix(recentRowsShown))
+                    ReadingDocumentRows(repo: vm.repo, session: session, rows: shown) { documents in
+                        ForEach(shown, id: \.id) { m in
+                            RowItem(
+                                title: m.display(),
+                                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
+                                onClick: !editable ? nil : { deleteReading = m }
+                            )
+                            .below {
+                                if let id = m.document_id {
+                                    ReadingDocumentLink(session: session, documents: documents, documentId: id) { onNavigate("document/\($0)") }
+                                }
                             }
                         }
                     }

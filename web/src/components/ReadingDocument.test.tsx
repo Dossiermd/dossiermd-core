@@ -26,6 +26,14 @@ describe("ReadingDocument", () => {
     expect(screen.getByRole("link", { name: "From a document" }).getAttribute("href")).toBe("/documents/doc-1");
   });
 
+  it("goes when the document was deleted after the readings were loaded", async () => {
+    vi.spyOn(api, "featureFlags").mockResolvedValue({ documents: true });
+    vi.spyOn(api, "getDocument").mockRejectedValue(new ApiError(404, "document not found"));
+    renderFlagHarness(<ReadingDocument documentId="doc-1" />);
+    await waitFor(() => expect(api.getDocument).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("link")).toBeNull());
+  });
+
   it("shows and asks nothing when the documents domain is off", async () => {
     vi.spyOn(api, "featureFlags").mockResolvedValue({ documents: false });
     vi.spyOn(api, "getDocument");

@@ -93,24 +93,26 @@ struct MeasurementDataScreen: View {
                     if rows.isEmpty {
                         MutedText("No readings.")
                     } else {
-                        ForEach(rows, id: \.id) { m in
-                            if editable {
-                                RowItem(
-                                    title: m.storedDisplay(),
-                                    subtitle: rowSubtitle(m),
-                                    trailing: {
-                                        HStack {
-                                            Button("Edit") { editSubmit = CreateSubmit(); editing = m }
-                                                .font(.subheadline)
-                                            Button("Delete") { deleting = m }
-                                                .font(.subheadline)
+                        ReadingDocumentRows(repo: vm.repo, session: session, rows: rows) { documents in
+                            ForEach(rows, id: \.id) { m in
+                                if editable {
+                                    RowItem(
+                                        title: m.storedDisplay(),
+                                        subtitle: rowSubtitle(m),
+                                        trailing: {
+                                            HStack {
+                                                Button("Edit") { editSubmit = CreateSubmit(); editing = m }
+                                                    .font(.subheadline)
+                                                Button("Delete") { deleting = m }
+                                                    .font(.subheadline)
+                                            }
                                         }
-                                    }
-                                )
-                                .below { documentLink(m) }
-                            } else {
-                                RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
-                                    .below { documentLink(m) }
+                                    )
+                                    .below { documentLink(m, documents) }
+                                } else {
+                                    RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
+                                        .below { documentLink(m, documents) }
+                                }
                             }
                         }
                         // A full page back means the server likely has older rows — fetch the next page.
@@ -196,9 +198,9 @@ struct MeasurementDataScreen: View {
         }
     }
 
-    @ViewBuilder private func documentLink(_ m: MeasurementOut) -> some View {
+    @ViewBuilder private func documentLink(_ m: MeasurementOut, _ documents: ReadingDocuments) -> some View {
         if let id = m.document_id {
-            ReadingDocumentLink(repo: vm.repo, session: session, documentId: id, onOpen: onOpenDocument)
+            ReadingDocumentLink(session: session, documents: documents, documentId: id, onOpen: onOpenDocument)
         }
     }
 

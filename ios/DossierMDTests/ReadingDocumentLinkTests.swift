@@ -20,13 +20,18 @@ import XCTest
         OfflineState.shared.markOnline()
     }
 
-    private func link(documents: Bool = true, onOpen: @escaping (String) -> Void) throws -> DecimalFormHost<AnyView> {
+    private func link(documents: Bool = true, count: Int = 1, onOpen: @escaping (String) -> Void) throws -> DecimalFormHost<AnyView> {
         let me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Robert Ellison").utf8))
         let session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1",
                               featureFlags: ["documents": documents], role: "owner", flagResolution: .resolved)
+        let rows = try (0..<count).map {
+            try JSONDecoder().decode(MeasurementOut.self, from: Data(#"{"id":"r\#($0)","member_id":"m","metric_type":"weight","measured_at":"2026-10-16T08:15:00Z","value":80,"document_id":"doc-1"}"#.utf8))
+        }
         return DecimalFormHost(AnyView(VStack {
             Text("Reading")
-            ReadingDocumentLink(repo: fixture.repository, session: session, documentId: "doc-1", onOpen: onOpen)
+            ReadingDocumentRows(repo: fixture.repository, session: session, rows: rows) { documents in
+                ForEach(rows) { ReadingDocumentLink(session: session, documents: documents, documentId: $0.document_id!, onOpen: onOpen) }
+            }
         }.environment(\.currentFeatureSession, { session })))
     }
 
@@ -47,6 +52,24 @@ import XCTest
         defer { host.close() }
         try await host.activate("From a document")
         XCTAssertEqual(opened, ["doc-1"])
+    }
+
+    func testRowsOfOneDocumentAskForItOnce() async throws {
+        RecoveryURLProtocol.route("/documents/doc-1", .init(body: #"{"id":"doc-1","member_id":"member-1","filename":"scan-0031.pdf","display_name":"Clinic letter","content_type":"application/pdf","document_type":"letter"}"#))
+        let host = try link(count: 2) { _ in }
+        defer { host.close() }
+        try await host.waitFor { host.accessibleObjects.filter { $0.accessibilityLabel == "From Clinic letter" }.count == 2 }
+        XCTAssertEqual(RecoveryURLProtocol.count("/documents/doc-1"), 1)
+    }
+
+    func testNoLinkToADocumentThatWasDeleted() async throws {
+        RecoveryURLProtocol.route("/documents/doc-1", .init(status: 404, body: #"{"detail":"document not found"}"#))
+        let host = try link { _ in }
+        defer { host.close() }
+        try await host.waitFor {
+            RecoveryURLProtocol.count("/documents/doc-1") > 0
+                && !host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").hasPrefix("From") }
+        }
     }
 
     func testNoLinkWhenDocumentsAreOff() async throws {

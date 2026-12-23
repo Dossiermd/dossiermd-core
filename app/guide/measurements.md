@@ -593,8 +593,8 @@ Android-client paths — see `android/CLAUDE.md`.)
 **The document a reading came from**: the three document-review saves send `document_id`
 with `POST …/measurements`, and the reading keeps it (`Measurement.document_id`, Tier-0,
 `ON DELETE SET NULL`). The server refuses another person's document (404) and stores no link
-for one that is gone, so a reading queued offline still saves; a batch ignores the field, and profile mirroring never copies it. Rows show
-"From {document}" under the source: web `ReadingDocument` (its pure `ReadingDocumentLink`
+for one that is gone, so a reading queued offline still saves; a batch ignores the field, and
+profile mirroring never copies it. Rows show "From {document}" under the source: web `ReadingDocument` (its pure `ReadingDocumentLink`
 is also the viewer's), Android and iOS `ReadingDocumentLink`. A link to a **private**
 document never leaves through a personal access token (`app/api/v1/measurements.py
 _without_private_documents`); hubs and reports carry no document id at all. A linked
