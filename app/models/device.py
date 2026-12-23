@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, UniqueConstraint, false
+from sqlalchemy import BigInteger, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -60,8 +60,5 @@ class UserDevice(UUIDPrimaryKey, Timestamps, Base):
         DateTime(timezone=True), default=None
     )
     auth_epoch: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
-    legacy_refresh_allowed: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false()
-    )
 
     __table_args__ = (UniqueConstraint("user_id", "client_device_id", name="uq_user_device"),)

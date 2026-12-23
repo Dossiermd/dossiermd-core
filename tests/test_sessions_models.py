@@ -13,7 +13,6 @@ from app.models import AdminUser, Base, User, UserDevice
 from app.models.auth_session import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
     TotpUsedStep,
 )
@@ -22,7 +21,6 @@ AUTH_TABLES = {
     "auth_sessions",
     "refresh_credentials",
     "browser_auth_contexts",
-    "legacy_refresh_exchanges",
     "totp_used_steps",
 }
 NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
@@ -33,7 +31,6 @@ def test_auth_metadata_and_device_defaults():
     for model in (
         AuthSession,
         BrowserAuthContext,
-        LegacyRefreshExchange,
         RefreshCredential,
         TotpUsedStep,
     ):
@@ -42,8 +39,6 @@ def test_auth_metadata_and_device_defaults():
     assert isinstance(columns.auth_epoch.type, BigInteger)
     assert not columns.auth_epoch.nullable
     assert str(columns.auth_epoch.server_default.arg) == "0"
-    assert not columns.legacy_refresh_allowed.nullable
-    assert str(columns.legacy_refresh_allowed.server_default.arg) == "false"
     assert {c.name for c in TotpUsedStep.__table__.primary_key} == {
         "user_id",
         "factor_id",
@@ -57,7 +52,7 @@ def test_auth_metadata_and_device_defaults():
                 assert column.type.timezone
 
 
-def test_device_server_default_denies_legacy_exchange_without_orm_defaults():
+def test_device_epoch_has_a_server_default_without_orm_defaults():
     engine = create_engine("sqlite:///:memory:")
     try:
         with engine.begin() as connection:
@@ -72,7 +67,6 @@ def test_device_server_default_denies_legacy_exchange_without_orm_defaults():
                 ),
                 {"id": device_id.hex, "user": user_id.hex},
             )
-            assert connection.scalar(select(UserDevice.legacy_refresh_allowed)) is False
             assert connection.scalar(select(UserDevice.auth_epoch)) == 0
     finally:
         engine.dispose()
@@ -108,28 +102,11 @@ def auth_values(user_id, admin_id, device_id):
             deployment_epoch=uuid4(),
             transport="native",
             created_at=NOW,
-            last_refreshed_at=NOW,
             idle_expires_at=NOW + timedelta(days=30),
             absolute_expires_at=NOW + timedelta(days=90),
         ),
         "credential": dict(
             id=uuid4(), session_id=session_id, generation=0, secret_hash="b" * 64, issued_at=NOW
-        ),
-        "legacy": dict(
-            id=uuid4(),
-            secret_hash="c" * 64,
-            realm="user",
-            issuer="https://example.test",
-            source_expires_at=NOW + timedelta(days=1),
-            session_id=session_id,
-            exchanged_at=NOW,
-            device_id=device_id,
-            device_epoch=0,
-            token_version=0,
-            transport="native",
-            browser_context_id=context_id,
-            browser_epoch=0,
-            accepted_request_id_hashes=["d" * 64],
         ),
         "step": dict(user_id=user_id, factor_id="e" * 64, timestep=60_000_000, consumed_at=NOW),
         "admin_id": admin_id,
@@ -155,7 +132,6 @@ async def auth_rows(db_session):
         ("session", AuthSession),
         ("other_session", AuthSession),
         ("credential", RefreshCredential),
-        ("legacy", LegacyRefreshExchange),
         ("step", TotpUsedStep),
     ):
         await db_session.execute(insert(model).values(**values[key]))
@@ -193,12 +169,6 @@ INVALID_CASES = [
     "accepted_object",
     "accepted_null",
     "accepted_overflow",
-    "legacy_duplicate_digest",
-    "legacy_accepted_object",
-    "legacy_accepted_null",
-    "legacy_accepted_overflow",
-    "legacy_realm",
-    "legacy_transport",
     "totp_pk",
     "idle_after_absolute",
     "expiry_before_creation",
@@ -260,19 +230,6 @@ def invalid_row(case, rows):
         )
     elif case == "totp_pk":
         target, row = TotpUsedStep, rows["step"]
-    elif case.startswith("legacy_"):
-        target = LegacyRefreshExchange
-        row = {**rows["legacy"], "id": uuid4(), "secret_hash": "f" * 64}
-        row.update(
-            {
-                "legacy_duplicate_digest": dict(secret_hash=rows["legacy"]["secret_hash"]),
-                "legacy_accepted_object": dict(accepted_request_id_hashes={"hash": "d" * 64}),
-                "legacy_accepted_null": dict(accepted_request_id_hashes=None),
-                "legacy_accepted_overflow": dict(accepted_request_id_hashes=["d" * 64] * 33),
-                "legacy_realm": dict(realm="other"),
-                "legacy_transport": dict(transport="other"),
-            }[case]
-        )
     else:
         target = RefreshCredential
         row = {**rows["credential"], "id": uuid4(), "generation": 1, "secret_hash": "f" * 64}
@@ -301,7 +258,7 @@ async def test_auth_constraints_reject_invalid_authority(db_session, auth_rows, 
 
 
 @pytest.mark.parametrize("parent", ["user", "admin", "device", "context"])
-async def test_chain_cascades_preserve_legacy_tombstone(db_session, auth_rows, parent):
+async def test_chain_cascades(db_session, auth_rows, parent):
     await assert_chain_cascade(db_session, auth_rows, parent)
 
 
@@ -334,7 +291,6 @@ async def assert_chain_cascade(db_session, auth_rows, parent):
                 }
             )
         )
-        await db_session.execute(LegacyRefreshExchange.__table__.update().values(session_id=sid))
     elif parent == "context":
         await db_session.execute(
             AuthSession.__table__.update().values(
@@ -356,14 +312,6 @@ async def assert_chain_cascade(db_session, auth_rows, parent):
         )
         is None
     )
-    tombstone = (await db_session.execute(select(LegacyRefreshExchange.__table__))).one()
-    assert tombstone.secret_hash == "c" * 64
-    assert tombstone.accepted_request_id_hashes == ["d" * 64]
-    assert tombstone.session_id is None
-    if parent in ("device", "user"):
-        assert tombstone.device_id is None
-    if parent == "context":
-        assert tombstone.browser_context_id is None
     if parent == "user":
         assert await db_session.scalar(select(TotpUsedStep.user_id)) is None
 
@@ -371,10 +319,9 @@ async def assert_chain_cascade(db_session, auth_rows, parent):
 async def test_accepted_arrays_default_and_allow_32(db_session, auth_rows):
     row = (await db_session.execute(select(RefreshCredential.__table__))).one()
     assert row.accepted_request_id_hashes == []
-    for model in (RefreshCredential, LegacyRefreshExchange):
-        await db_session.execute(
-            model.__table__.update().values(
-                accepted_request_id_hashes=[f"{n:064x}" for n in range(32)]
-            )
+    await db_session.execute(
+        RefreshCredential.__table__.update().values(
+            accepted_request_id_hashes=[f"{n:064x}" for n in range(32)]
         )
+    )
     await db_session.commit()

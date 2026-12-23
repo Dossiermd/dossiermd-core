@@ -3,10 +3,7 @@
 import os
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
-from datetime import timedelta
-from types import SimpleNamespace
 
-import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
@@ -18,7 +15,6 @@ from app.models import (
     AdminUser,
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
     User,
     UserDevice,
@@ -44,7 +40,6 @@ class BrowserCase:
             (BrowserAuthContext, BrowserAuthContext.id == self.context_id),
             (AuthSession, AuthSession.id.in_(chains)),
             (RefreshCredential, RefreshCredential.session_id.in_(chains)),
-            (LegacyRefreshExchange, LegacyRefreshExchange.browser_context_id == self.context_id),
         )
         async with self.core.harness.observer() as session:
             return [
@@ -112,42 +107,6 @@ class BrowserCase:
         finally:
             contexts._now = old
 
-    async def legacy_pair(
-        self, *, issued_at=None, expires_at=None, device=True, omit=(), **overrides
-    ):
-        __tracebackhide__ = True
-        payload = dict(
-            sub=str(self.core.user_id),
-            type="refresh",
-            realm="user",
-            tv=0,
-            iat=int((issued_at or self.core.now - timedelta(days=1)).timestamp()),
-            exp=int((expires_at or self.core.now + timedelta(days=4)).timestamp()),
-        )
-        if device:
-            payload["did"] = str(self.core.device_id)
-        payload.update(overrides)
-        for claim in omit:  # older historical shapes lack these claims
-            payload.pop(claim, None)
-        return core._SecretString(
-            jwt.encode(payload, self.settings.jwt_secret.get_secret_value(), algorithm="HS256")
-        )
-
-    async def exchange(self, legacy, operation, epoch=None):
-        __tracebackhide__ = True
-        reply = await self.post(
-            "/legacy-exchange",
-            {"legacy_refresh_token": legacy, "request_id": operation},
-            epoch=self.epoch if epoch is None else epoch,
-        )
-        if reply.status_code == 200:
-            from uuid import UUID
-
-            self.core.initial = SimpleNamespace(session_id=UUID(reply.json()["session_id"]))
-            row = await self.core.read_session()
-            self.core.device_id = row.device_id
-        return reply
-
 
 async def _assure_operator_chain(harness, c):
     """An admin chain carries authority only with its UV assurance row, the operator's
@@ -213,7 +172,7 @@ async def _assure_operator_chain(harness, c):
 
 
 @asynccontextmanager
-async def browser_case(harness, *, realm="user", legacy=False):
+async def browser_case(harness, *, realm="user"):
     __tracebackhide__ = True
     from uuid import uuid4
 
@@ -229,7 +188,7 @@ async def browser_case(harness, *, realm="user", legacy=False):
 
     monkeypatch = pytest.MonkeyPatch()
     redis = None
-    async with session_case(harness, transport="browser", realm=realm, legacy=legacy) as c:
+    async with session_case(harness, transport="browser", realm=realm) as c:
         try:
             if realm == "admin" and c.initial is not None:
                 await _assure_operator_chain(harness, c)
@@ -253,9 +212,6 @@ async def browser_case(harness, *, realm="user", legacy=False):
                 auth_admin_audience=AUDIENCES["admin"],
                 browser_user_origins=["https://app.eu.example.org"],
                 browser_admin_origins=["https://admin.eu.example.org"],
-                legacy_issuance_cutoff=c.now if legacy else None,
-                legacy_refresh_until=c.now + timedelta(days=30) if legacy else None,
-                legacy_regional_keys_attested=legacy,
             )
             b.settings = settings
             b.network_key = f"s02-test:{uuid4().hex}:network"
@@ -265,10 +221,6 @@ async def browser_case(harness, *, realm="user", legacy=False):
             )
             monkeypatch.setattr(cost_admission, "ANONYMOUS_KEY", global_key)
             modules = [config, main, api, browser_transport, tokens, core, ratelimit]
-            # Imported after the tests' RED phase has proved the isolated validator absent.
-            from app.services import legacy_sessions
-
-            modules.append(legacy_sessions)
             for module in modules:
                 if hasattr(module, "get_settings"):
                     monkeypatch.setattr(module, "get_settings", lambda: settings)
@@ -332,11 +284,6 @@ async def browser_case(harness, *, realm="user", legacy=False):
                             )
                         )
                     ).all()
-                )
-                await session.execute(
-                    delete(LegacyRefreshExchange).where(
-                        LegacyRefreshExchange.browser_context_id == c.browser.context_id
-                    )
                 )
                 await session.execute(
                     delete(BrowserAuthContext).where(

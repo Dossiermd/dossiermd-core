@@ -18,7 +18,6 @@ CASES = [
     "admin-refresh",
     "user-logout",
     "admin-logout",
-    "user-legacy",
 ]
 
 
@@ -28,12 +27,8 @@ CASES = [
 @pytest.mark.parametrize("case", CASES)
 async def test_browser_admission(pg_race, monkeypatch, exhausted_browser_network, case):  # noqa: F811 -- imported pytest fixture
     realm, operation = case.split("-")
-    async with browser_case(pg_race, realm=realm, legacy=operation == "legacy") as c:
-        if operation == "legacy":
-            await c.reserve()
-            body = {"legacy_refresh_token": await c.legacy_pair(), "request_id": c.operation_id(1)}
-            suffix = "/legacy-exchange"
-        elif operation == "begin":
+    async with browser_case(pg_race, realm=realm) as c:
+        if operation == "begin":
             body, suffix = (
                 {
                     "action": "begin_signin",
@@ -97,7 +92,6 @@ def test_reviewed_browser_operations_have_exact_guard_and_budget_bindings():
         suffix = {
             "context": "/browser-context",
             "begin": "/browser-context",
-            "legacy": "/legacy-exchange",
         }.get(operation, "/" + operation)
         key = OperationKey("POST", prefix + suffix)
         policy = reviewed_policies()[key]

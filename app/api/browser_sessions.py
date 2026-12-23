@@ -18,7 +18,6 @@ from app.schemas.sessions import (
     BrowserContextOut,
     BrowserContextRead,
     BrowserContextRequest,
-    BrowserLegacyExchangeRequest,
     BrowserLogoutRequest,
     BrowserRefreshRequest,
     BrowserSessionOut,
@@ -281,35 +280,3 @@ async def admin_browser_logout(
     redis: Any = Depends(get_redis),
 ) -> None:
     await browser_logout(req, request, response, session, redis, "admin")
-
-
-@router.post(
-    "/auth/legacy-exchange",
-    response_model=BrowserSessionOut,
-    response_description="Migrated browser session; refresh authority is cookie-only.",
-    responses=SESSION_ERROR_RESPONSES,
-    dependencies=[Depends(patient_context_guard)],
-)
-async def patient_legacy_exchange(
-    req: BrowserLegacyExchangeRequest,
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> BrowserSessionOut:
-    from app.services.legacy_sessions import exchange_legacy
-
-    await browser_auth_admission(request, redis, realm="user")
-    now = contexts._now()
-    binding = await _binding(request, session, "user", now)
-    outcome = await exchange_legacy(
-        session,
-        presented=req.legacy_refresh_token,
-        request_id=req.request_id,
-        realm="user",
-        transport="browser",
-        browser=binding,
-        policy=core.session_policy(get_settings(), "user"),
-        now=now,
-    )
-    return await _session_response(request, response, session, "user", outcome, now)

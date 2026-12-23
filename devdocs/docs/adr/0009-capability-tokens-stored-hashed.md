@@ -84,7 +84,7 @@ others. It is one of the security invariants in the repository's root guidance.
 - [`app/services/share_link.py`](gh:app/services/share_link.py#L165): `hash_token` and the
   Argon2id share-link password
 - [`app/services/report_share.py`](gh:app/services/report_share.py): report links
-- [`app/api/units.py`](gh:app/api/units.py#L624-L630): invitations store only the hash
+- [`app/api/units.py`](gh:app/api/units.py#L632-L638): invitations store only the hash
 - [`app/services/api_key.py`](gh:app/services/api_key.py#L41-L49): personal access tokens
 - [`app/services/inbound_mail/addresses.py`](gh:app/services/inbound_mail/addresses.py): the
   Email-in address exception

@@ -172,11 +172,6 @@ RETENTION_RULES: dict[str, Rule] = {
         reason="Account authentication state; session pruning expires contexts after dependent "
         "sessions end; never family export data.",
     ),
-    "legacy_refresh_exchanges": Rule(
-        "existing",
-        reason="Account authentication state; session pruning retains spent-token tombstones "
-        "through source expiry; never family export data.",
-    ),
     "user_devices": Rule(
         "delete",
         30,

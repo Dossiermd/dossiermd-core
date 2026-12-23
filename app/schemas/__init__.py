@@ -41,7 +41,6 @@ from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
-from app.schemas.sessions import BrowserLegacyExchangeRequest as BrowserLegacyExchangeRequest
 from app.schemas.sessions import BrowserLogoutRequest as BrowserLogoutRequest
 from app.schemas.sessions import (
     BrowserRefreshRequest as BrowserRefreshRequest,

@@ -70,7 +70,7 @@ We added five defences that work together.
 - A new-device hold. For the first 60 minutes after signing in on a new device, that
   session can't change the email address, set up or remove an authenticator app or a passkey,
   reissue a recovery phrase, or mint an API token
-  ([`require_settled_device`](gh:app/services/device_hold.py#L33)). The refusal is a typed `403`
+  ([`require_settled_device`](gh:app/services/device_hold.py#L51)). The refusal is a typed `403`
   that says how long to wait; the session keeps working.
 - Step-up for sharing. Creating anything that sends records outward (for example share links,
   report links and schedules, invitations, connection codes, claim grants, emergency access) needs a
