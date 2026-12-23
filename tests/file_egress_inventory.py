@@ -1,7 +1,9 @@
 """Every operation that reaches file bytes or builds its own response, reviewed as data.
 
-An operation that is not listed may reach neither. This supplements executable denial tests: it
-proves inventory completeness, not authorization.
+An operation that is not listed may reach neither, and must declare the JSON it answers with (or
+that it answers nothing): a call the walker cannot follow would otherwise hide a response, and
+mypy holds the handler to what it declares. This supplements executable denial tests: it proves
+inventory completeness, not authorization.
 The walker owns mounts/router normalization; no module-wide response exemptions exist.
 """
 
@@ -12,8 +14,10 @@ import importlib
 import inspect
 import json
 import textwrap
+import typing
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from starlette.responses import Response
 from starlette.routing import Mount
@@ -38,7 +42,8 @@ def load_review(path):
     return rows
 
 
-REVIEWED = load_review(REVIEW_PATH)
+CORE_REVIEWED = load_review(REVIEW_PATH)
+REVIEWED = dict(CORE_REVIEWED)
 # The extension's operations are reviewed beside its own tests, present only in the full tree.
 if HOSTED_SNAPSHOTS and (HOSTED_SNAPSHOTS / "file-egress-review.json").exists():
     HOSTED_REVIEW_PATH = HOSTED_SNAPSHOTS / "file-egress-review.json"
@@ -169,9 +174,17 @@ def resolved_edges(root, cache):
     return sorted(found)
 
 
+def answers_declared_json(route):
+    """The route has a response model, or its handler returns None."""
+    model = getattr(route, "response_model", None)
+    if model is not None:
+        return model not in (Any, object)
+    return typing.get_type_hints(inspect.unwrap(route.endpoint)).get("return") is type(None)
+
+
 def describe_app(app):
     """``{route: edges}`` for the operations that have any."""
-    functions = {}
+    functions, undeclared = {}, set()
 
     def collect(application):
         for route in _effective(application.routes):
@@ -180,6 +193,8 @@ def describe_app(app):
                     collect(route.app)
             elif hasattr(route, "endpoint"):
                 functions[identity(route.endpoint)] = route.endpoint
+                if not answers_declared_json(route):
+                    undeclared.add(identity(route.endpoint))
 
     collect(app)
     cache = {}
@@ -188,7 +203,10 @@ def describe_app(app):
         fn = functions.get(operation.endpoint)
         if fn is None:
             raise AssertionError(f"unregistered_file_egress: unresolved mount {operation.key}")
-        if edges := resolved_edges(fn, cache):
+        edges = resolved_edges(fn, cache)
+        if not edges and operation.endpoint in undeclared:
+            edges = [f"{operation.endpoint} -> undeclared response"]
+        if edges:
             rows[f"{operation.key.method} {operation.key.path}"] = edges
     return rows
 
@@ -211,11 +229,8 @@ def assert_main_app_inventory(*, reviewed=None):
     Every caller compares its own deep copy, so a test's edit of the rows cannot leak."""
     found = deepcopy(_main_app_rows())
     if reviewed is None:
-        reviewed = REVIEWED
-        if not _hosted_loaded():
-            # The review covers the whole product; the core alone does not mount the
-            # extension's operations, so staleness is checked in the full edition only.
-            reviewed = {k: v for k, v in reviewed.items() if k in found}
+        # The core alone does not mount the extension's operations.
+        reviewed = REVIEWED if _hosted_loaded() else CORE_REVIEWED
     _assert_rows(found, reviewed)
 
 

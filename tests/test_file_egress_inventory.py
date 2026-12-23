@@ -1,6 +1,7 @@
 """Mutation tests for exact operations, resolved response helpers and byte readers."""
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
 from fastapi import FastAPI, Response
@@ -84,6 +85,45 @@ def test_new_byte_route_is_refused(handler):
     app.get("/unreviewed-file")(handler)
     with pytest.raises(AssertionError, match="unregistered_file_egress"):
         assert_file_egress_inventory(app, reviewed={})
+
+
+def hidden_response(store):
+    return store.answer()  # a method on an instance: the walker cannot follow it
+
+
+def hidden_response_typed_any(store) -> Any:
+    return store.answer()
+
+
+def declared_json() -> dict[str, bool]:
+    return {"ok": True}
+
+
+def declared_nothing() -> None:
+    return None
+
+
+@pytest.mark.parametrize("handler", [hidden_response, hidden_response_typed_any])
+def test_an_unlisted_route_must_declare_its_answer(handler):
+    from tests.file_egress_inventory import assert_file_egress_inventory
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.get("/declared")(declared_json)
+    app.get("/nothing")(declared_nothing)
+    assert_file_egress_inventory(app, reviewed={})
+    app.get("/hidden")(handler)
+    with pytest.raises(AssertionError, match="unregistered_file_egress: GET /hidden"):
+        assert_file_egress_inventory(app, reviewed={})
+
+
+def test_a_reviewed_route_that_lost_its_edges_is_refused(monkeypatch):
+    from tests import file_egress_inventory as inventory
+
+    route = "GET /api/v1/documents/{document_id}/content"
+    rows = {k: v for k, v in inventory._main_app_rows().items() if k != route}
+    monkeypatch.setattr(inventory, "_main_app_rows", lambda: rows)
+    with pytest.raises(AssertionError, match="stale_file_egress"):
+        inventory.assert_main_app_inventory()
 
 
 def test_newly_mounted_subapp_is_refused():
