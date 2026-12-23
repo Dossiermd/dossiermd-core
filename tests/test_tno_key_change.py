@@ -339,7 +339,7 @@ async def test_an_entry_that_cannot_be_opened_stops_the_change(client):
         row.value_ciphertext = row.value_ciphertext[:-1] + bytes([row.value_ciphertext[-1] ^ 1])
         await session.commit()
     _, args = new_keys(dev.reg)
-    with pytest.raises(RuntimeError, match="cannot be opened"):
+    with pytest.raises(rotation.KeyChangeRefused, match="cannot be opened"):
         await change_keys(dev.reg, args)
 
 
@@ -545,7 +545,7 @@ async def test_a_malformed_change_is_refused_before_anything_moves(client, broke
     uid = dev.reg["user_id"]
     _, args = new_keys(dev.reg, epoch=3 if broken == "epoch" else 2)
     if broken == "signature":
-        args["member_wraps"][uid] = (args["member_wraps"][uid][0], b"\x00" * 64)
+        args["member_wraps"][uid] = (*args["member_wraps"][uid][:2], b"\x00" * 64)
     elif broken == "vault":
         args["new_pub_vault_sig"] = args["new_pub_vault_private_sig"]
     elif broken == "recovery":
