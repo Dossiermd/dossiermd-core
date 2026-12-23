@@ -437,7 +437,7 @@ class JournalConflictTest {
 
     /** A password reset makes a new journal key; words sealed with the old one never open again. */
     @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         val day = today.toString()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day))
         fun unreadable() = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1").unreadable
@@ -508,6 +508,7 @@ class JournalConflictTest {
         until { vault.read("user-1", FAMILY_ID, dataset) != null }
         tap("Save today's entry")
         until { vault.read("user-1", FAMILY_ID, dataset) == null }
+        until { puts.isNotEmpty() } // the draft goes once the save is queued, before it is sent
         assertNull("the first save of a day says that none was saved", puts.single().expected_updated_at)
         // The next save names the version the first one made.
         until { runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty() }

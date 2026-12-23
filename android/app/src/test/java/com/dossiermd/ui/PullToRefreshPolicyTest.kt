@@ -158,6 +158,7 @@ class PullToRefreshPolicyTest {
         compose.shows("This check did not remove any readings or sources.")
         compose.onNodeWithText("0 sources for Robert Ellison", substring = true).assertDoesNotExist()
         compose.onAllNodesWithText("Try again", substring = false).assertCountEquals(1)
+        compose.settleFakeApi() // the roster may still be on its way
         assertGetCount("$base/health-sources", 1)
         assertGetCount("$base/members", 1)
         assertOnlyReads()

@@ -280,6 +280,7 @@ class PopulatedExtractionRoutesTest {
         compose.awaitText("Couldn't check saved lab panels. Try again.")
         compose.onAllNodesWithText("Extract lab results").assertCountEquals(0)
         noImport()
+        compose.settleFakeApi()
         val extractions = api.requests.count { it.contains("/extract") }
         api.on("$base/lab-panels", "[]")
         // "Try again" re-reads only the panel list, never the extraction.
