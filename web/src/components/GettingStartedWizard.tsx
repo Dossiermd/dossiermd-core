@@ -40,6 +40,7 @@ import { type RecapItem } from "@/lib/onboardingRecap";
 import { clearResume, takeResume } from "@/lib/onboardingResume";
 import { FOLLOW_UP_STEPS } from "@/components/onboarding/followUps";
 import { FollowUpHost } from "@/components/onboarding/FollowUpHost";
+import { MedicationStep } from "@/components/onboarding/MedicationStep";
 import { GoalGate } from "@/components/onboarding/GoalGate";
 import { Recap } from "@/components/onboarding/Recap";
 import {
@@ -53,7 +54,7 @@ import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditionIdentity";
 import { FormWriteError } from "@/components/FormWriteError";
-import { RecordForm } from "@/components/RecordForm";
+import { RECORD_TYPE_LABELS, RecordForm } from "@/components/RecordForm";
 import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordFormValue } from "@/lib/records";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
@@ -114,6 +115,8 @@ export function buildStarterSteps(input: {
   hasDocument: boolean;
   /** False on a 1-member-seat unit (solo declutter) — drops the "add a person" step. */
   canAddOthers?: boolean;
+  /** False while Medications is switched off: the record step then doesn't offer one. */
+  medications?: boolean;
 }): StarterStep[] {
   const self = input.selfHref ?? "/people";
   const steps = [
@@ -137,7 +140,7 @@ export function buildStarterSteps(input: {
     },
     {
       key: "record",
-      title: "Record a condition, medication or allergy",
+      title: input.medications === false ? "Record a condition or allergy" : "Record a condition, medication or allergy",
       description: "Keep your important health facts in one private place.",
       icon: <Stethoscope />,
       done: input.hasRecord,
@@ -168,6 +171,19 @@ export function buildStarterSteps(input: {
 
 export function stepsProgress(steps: StarterStep[]): { done: number; total: number } {
   return { done: steps.filter((s) => s.done).length, total: steps.length };
+}
+
+/** Whether anyone in the family has a medication, past ones included. A medication added in the
+ *  record step is a real one, not a record, so the step's done check needs both reads. `known` is
+ *  true without a read while Medications is switched off. */
+function useMedicationProbe(familyId: string | undefined, enabled: boolean) {
+  const on = useFeatureFlags()("medications");
+  const query = useFeatureQuery(["medications"], {
+    queryKey: ["supplements", familyId, "onboarding-probe"],
+    queryFn: ({ signal }) => api.listSupplements(familyId!, { kind: "medication", include_inactive: true }, signal),
+    enabled,
+  });
+  return { on, known: !on || query.isSuccess, any: (query.data?.length ?? 0) > 0 };
 }
 
 /**
@@ -209,10 +225,12 @@ export function useOnboardingState() {
     queryFn: ({ signal }) => api.listCollections(familyId!, undefined, signal),
     enabled: eligible,
   });
+  const medications = useMedicationProbe(familyId, eligible);
 
   const allLoaded =
     members.isSuccess &&
     records.isSuccess &&
+    medications.known &&
     measurements.isSuccess &&
     documents.isSuccess &&
     collections.isSuccess;
@@ -220,16 +238,18 @@ export function useOnboardingState() {
   const hasRealActivity =
     (members.data?.length ?? 0) > 1 ||
     (records.data?.length ?? 0) > 0 ||
+    medications.any ||
     (measurements.data?.length ?? 0) > 0 ||
     (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0;
   const starterSteps = buildStarterSteps({
     selfHref: self ? `/people/${self.id}` : null,
     selfHasProfileDetail: !!(self?.has_photo || self?.birth_year || self?.sex),
     hasOtherMember: (members.data?.length ?? 0) > 1,
-    hasRecord: (records.data?.length ?? 0) > 0,
+    hasRecord: (records.data?.length ?? 0) > 0 || medications.any,
     hasMeasurement: (measurements.data?.length ?? 0) > 0,
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
+    medications: medications.on,
   });
 
   return {
@@ -395,8 +415,8 @@ function PreferencesSection() {
   );
 }
 
-// A tiny curated record-type set for the onboarding quick-add (the full editor on the Medical
-// history page offers the rest: details, end date, notes, privacy).
+// A tiny curated type set for the onboarding quick-add (the full editor on the Medical history page
+// offers the rest: details, end date, notes, privacy). "medication" saves a real medication.
 const ONBOARD_RECORD_TYPES: RecordType[] = ["condition", "medication", "allergy", "procedure", "note"];
 
 /** One focused step card: the glyph, title, description, then a "Done" badge once complete, else
@@ -659,6 +679,15 @@ function RecordStepForm({ familyId, self, onDone, renderContent = (form) => form
   const addRecap = useContext(StarterRecapContext);
   // A listed condition/allergy is stored coded, exactly as the main Add-record dialog does.
   const buildBody = () => recordCreateBody(value, self.id);
+  // A medication is saved as a real one, by the same step the goals add (MedicationStep). Its form
+  // stays mounted here, above the dialog, so "Leave" cannot drop its frozen save (FollowUpHost).
+  const isMedication = value.type === "medication";
+  const offered = useFeatureFlags()("medications") || isMedication
+    ? ONBOARD_RECORD_TYPES : ONBOARD_RECORD_TYPES.filter((t) => t !== "medication");
+  const [medicationSlot, setMedicationSlot] = useState<HTMLElement | null>(null);
+  const [medicationLocked, setMedicationLocked] = useState(false);
+  // The medication form clears the unsaved-input flag when it goes; the typed name is still here.
+  useEffect(() => { setDirty(value.title.trim() !== ""); }, [value.type]);
   const write = useFormWrite<Parameters<typeof api.createRecord>[1], Awaited<ReturnType<typeof api.createRecord>>>({
     owner: { epoch, userId: user?.id ?? "", familyId, subjectId: self.id, endpoint: "records" },
     failureMessage: (e) => conditionExistsRecordId(e) ? CONDITION_EXISTS_MESSAGE : null,
@@ -695,26 +724,40 @@ function RecordStepForm({ familyId, self, onDone, renderContent = (form) => form
     return () => window.removeEventListener("beforeunload", warn);
   }, [write.snapshot]);
 
-  return renderContent(
-    <div className="w-full space-y-3 text-left" aria-describedby={write.error ? "onboard-records-write-error" : undefined}>
-      <RecordForm familyId={familyId} member={self} value={value} onChange={setValue} quick idPrefix="ob-r"
-        allowedTypes={ONBOARD_RECORD_TYPES} busy={write.editsLocked} />
-      <SaveRow onSave={() => {
-        if (write.editsLocked) return;
-        const body = buildBody();
-        write.correct(body);
-        void write.submit(body);
-      }} pending={write.busy} disabled={write.editsLocked || !recordFormSavable(value)} />
-      <FormWriteError id="onboard-records-write-error" write={write} onRetry={write.retry} />
-      {write.snapshot && !write.canRetry && !write.busy && <>
-        <Button type="button" variant="outline" onClick={() => setReviewed(true)}>I've checked saved history</Button>
-        {reviewed && <>
-          <p>Starting a new entry could create a duplicate if the earlier save completed.</p>
-          <Button type="button" onClick={() => { write.startNewAfterReview(); reset(); }}>Start a new entry</Button>
+  return <>
+    {isMedication && (
+      <FollowUpHost container={medicationSlot}>
+        <MedicationStep familyId={familyId} self={self} onDone={onDone} initialName={value.title}
+          onNameChange={(title) => setValue((v) => ({ ...v, title }))} onLockedChange={setMedicationLocked} />
+      </FollowUpHost>
+    )}
+    {renderContent(<div className="w-full space-y-3 text-left" aria-describedby={write.error ? "onboard-records-write-error" : undefined}>
+      <Field label="Type" htmlFor="ob-r-type">
+        <Select id="ob-r-type" value={value.type} disabled={write.editsLocked || medicationLocked}
+          onChange={(e) => setValue((v) => ({ ...v, type: e.target.value as RecordType, concept: null }))}>
+          {offered.map((t) => <option key={t} value={t}>{RECORD_TYPE_LABELS[t]}</option>)}
+        </Select>
+      </Field>
+      {isMedication ? <div ref={setMedicationSlot} className="w-full" /> : <>
+        <RecordForm familyId={familyId} member={self} value={value} onChange={setValue} quick idPrefix="ob-r"
+          allowedTypes={[value.type]} busy={write.editsLocked} />
+        <SaveRow onSave={() => {
+          if (write.editsLocked) return;
+          const body = buildBody();
+          write.correct(body);
+          void write.submit(body);
+        }} pending={write.busy} disabled={write.editsLocked || !recordFormSavable(value)} />
+        <FormWriteError id="onboard-records-write-error" write={write} onRetry={write.retry} />
+        {write.snapshot && !write.canRetry && !write.busy && <>
+          <Button type="button" variant="outline" onClick={() => setReviewed(true)}>I've checked saved history</Button>
+          {reviewed && <>
+            <p>Starting a new entry could create a duplicate if the earlier save completed.</p>
+            <Button type="button" onClick={() => { write.startNewAfterReview(); reset(); }}>Start a new entry</Button>
+          </>}
         </>}
       </>}
-    </div>
-  );
+    </div>)}
+  </>;
 }
 
 export function MeasurementForm({ familyId, self, onDone, renderContent = (form) => form }: RetainedFormProps) {
@@ -1009,6 +1052,7 @@ export function GettingStartedWizard({
     queryFn: ({ signal }) => api.listCollections(familyId!, undefined, signal),
     enabled: open && !!familyId,
   });
+  const medications = useMedicationProbe(familyId, open && !!familyId);
 
   const self = members.data?.find((m) => m.is_self);
   const caps = useUnitCapabilities();
@@ -1017,10 +1061,11 @@ export function GettingStartedWizard({
     selfHref: self ? `/people/${self.id}` : null,
     selfHasProfileDetail: !!(self?.has_photo || self?.birth_year || self?.sex),
     hasOtherMember: (members.data?.length ?? 0) > 1,
-    hasRecord: (records.data?.length ?? 0) > 0,
+    hasRecord: (records.data?.length ?? 0) > 0 || medications.any,
     hasMeasurement: (measurements.data?.length ?? 0) > 0,
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
+    medications: medications.on,
   });
   const { done, total } = stepsProgress(steps);
 
@@ -1028,8 +1073,13 @@ export function GettingStartedWizard({
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
   const flag = useFeatureFlags();
+  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs") };
+  // Fixed once the goal question is left: a page switched off later must not take away a step the
+  // person is typing in, or one that holds an unconfirmed save.
+  const [stepPages, setStepPages] = useState<typeof livePages | null>(null);
   const goalCtx: GoalContext = {
     canManage, soloMembers: solo, soloUsers: caps.soloUsers, emailInEnabled: flag("email_in"),
+    ...(stepPages ?? livePages),
   };
   const offered = availableGoals(goalCtx);
   const [goals, setGoals] = useState<GoalId[]>(() => normalizeGoals(user?.goals));
@@ -1067,6 +1117,7 @@ export function GettingStartedWizard({
       setScreen(0);
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
+      setStepPages(null);
       dirtyRef.current = false;
       resolved.current = false;
     }
@@ -1119,6 +1170,7 @@ export function GettingStartedWizard({
   const advance = () => setScreen((s) => s + 1);
   // Leaving the goal question keeps the answer (best-effort: a failed save never blocks setup).
   const leaveGate = () => {
+    setStepPages(livePages);
     const stored = normalizeGoals(user?.goals);
     if (activeGoals.join() !== stored.join()) {
       void (async () => {
@@ -1145,12 +1197,12 @@ export function GettingStartedWizard({
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
     setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-    setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+    setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
       setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-      setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+      setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);

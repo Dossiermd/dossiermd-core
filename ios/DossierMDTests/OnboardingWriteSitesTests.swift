@@ -318,4 +318,30 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertFalse(try Self.step("InviteStep").contains("member_id"), "the invite step invites a login, not a managed person")
     }
 
+    /// The record step's Medication type saves a REAL medication through the medication step's own form,
+    /// and a medication completes the step. TWIN: web GettingStartedWizard.test.tsx "record step,
+    /// Medication" / Android OnboardingShellTest.
+    func testTheRecordStepSavesAMedicationThroughTheMedicationStep() throws {
+        let source = try Self.source()
+        let form = try XCTUnwrap(Self.form("OnboardRecordForm", in: source))
+        XCTAssertTrue(form.contains("MedicationStep(scope: medicationScope, name: $draft.title)"), "the Medication type lost its real form")
+        XCTAssertTrue(form.contains("medicationsOn || $0.0 != \"medication\""), "Medication is offered while the feature is off")
+        XCTAssertTrue(form.contains("draft.submit.clear(); medicationWrite.submit.clear(); draft.selection.clear()"),
+                      "a refused attempt or a picked term outlives its type")
+        XCTAssertTrue(source.contains("let recordDone = !records.isEmpty || !medications.isEmpty"), "a medication no longer completes the record step")
+        XCTAssertTrue(source.contains("recordDraft.submit.snapshot != nil || recordMedicationWrite.submit.snapshot != nil { return \"record\" }"),
+                      "an unconfirmed medication no longer reopens on its own step")
+        let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
+        XCTAssertTrue(host.contains("medications: session.flag(\"medications\") ? medications.value : []"), "the wizard waits for a read that is switched off")
+        XCTAssertTrue(host.contains("repo.api.supplements(fid, includeInactive: true, kind: \"medication\")"), "the wizard no longer reads the medications")
+    }
+
+    /// A switched-off page leaves out its goal step, but never once the goal steps have started.
+    /// TWIN: web GettingStartedWizard.test.tsx / Android OnboardingShellTest.
+    func testTheGoalStepsFollowTheirPagesFlags() throws {
+        let source = try Self.source()
+        XCTAssertTrue(source.contains("medicationsEnabled: session.flag(\"medications\")"), "the medication step ignores its flag")
+        XCTAssertTrue(source.contains("labsEnabled: session.flag(\"labs\")"), "the lab step ignores its flag")
+        XCTAssertTrue(source.contains("if currentKey == GOAL_GATE_KEY { stepCtx = goalCtx }"), "a page switched off later takes its step away")
+    }
 }

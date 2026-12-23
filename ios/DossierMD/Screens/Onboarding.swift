@@ -35,6 +35,8 @@ struct GettingStartedCard: View {
     let records: [RecordOut]?
     let measurements: [MeasurementOut]?
     let documents: [DocumentOut]?
+    /// The space's medications: nil while the read is open, empty while Medications is switched off.
+    var medications: [SupplementOut]? = []
     /// Open an in-app route (the recap's Open buttons); the wizard closes first.
     var onOpen: (String) -> Void = { _ in }
 
@@ -51,6 +53,8 @@ struct GettingStartedCard: View {
     // step), so an unconfirmed save is guarded and survives the sheet being left and reopened.
     // TWIN: Android `followUpWrites`.
     @StateObject private var medicationWrite = FollowUpWrite()
+    /// The record step's own attempt for its Medication type (a real medication, not a record).
+    @StateObject private var recordMedicationWrite = FollowUpWrite()
     @StateObject private var labWrite = FollowUpWrite()
     @StateObject private var relativesWrite = FollowUpWrite()
     @StateObject private var inviteWrite = FollowUpWrite()
@@ -66,7 +70,7 @@ struct GettingStartedCard: View {
     @State private var savingGoals = false
     @State private var goalsError: String?
     @State private var begun = false
-    private var followUpWrites: [FollowUpWrite] { [medicationWrite, labWrite, relativesWrite, inviteWrite] }
+    private var followUpWrites: [FollowUpWrite] { [recordMedicationWrite, medicationWrite, labWrite, relativesWrite, inviteWrite] }
     private func followUpWrite(_ key: String) -> FollowUpWrite? {
         switch key {
         case FollowUpKey.medication: return medicationWrite
@@ -83,7 +87,7 @@ struct GettingStartedCard: View {
     /// The step holding an unresolved attempt, if any. TWIN: Android `heldStep`.
     private var heldStep: String? {
         if memberDraft.submit.snapshot != nil { return "member" }
-        if recordDraft.submit.snapshot != nil { return "record" }
+        if recordDraft.submit.snapshot != nil || recordMedicationWrite.submit.snapshot != nil { return "record" }
         return [FollowUpKey.medication, FollowUpKey.lab, FollowUpKey.relatives, FollowUpKey.invite]
             .first { followUpWrite($0)?.submit.snapshot != nil }
     }
@@ -94,12 +98,20 @@ struct GettingStartedCard: View {
     /// A session boundary or family switch: no attempt may carry over to another family or login.
     private func resetFollowUpWrites() { followUpWrites.forEach { $0.submit.clear() } }
 
+    /// Both of the record step's forms start over.
+    private func resetRecordStep() { recordDraft.reset(); recordMedicationWrite.submit.clear() }
+
+    // Fixed once the goal question is left: a page switched off later must not take away a step the
+    // person is typing in, or one that holds an unconfirmed save. TWIN: Android `stepCtx`.
+    @State private var stepCtx: GoalContext?
     private var goalCtx: GoalContext {
-        GoalContext(
+        stepCtx ?? GoalContext(
             canManage: session.canManage,
             soloMembers: soloMembers(session.usage),
             soloUsers: soloUsers(session.usage),
-            emailInEnabled: session.flag("email_in")
+            emailInEnabled: session.flag("email_in"),
+            medicationsEnabled: session.flag("medications"),
+            labsEnabled: session.flag("labs")
         )
     }
     private var effectiveGoals: [String] {
@@ -162,13 +174,14 @@ struct GettingStartedCard: View {
         if session.me.disclaimer_acknowledged_at == nil { return nil }
 
         // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-        guard let members, let records, let measurements, let documents else { return nil }
+        guard let members, let records, let measurements, let documents, let medications else { return nil }
 
         let selfMember = members.first { $0.is_self }
         let profileDone = selfMember != nil
             && (selfMember!.has_photo || selfMember!.birth_year != nil || selfMember!.sex != nil)
         let membersDone = members.count > 1
-        let recordDone = !records.isEmpty
+        // The record step saves a medication as a real one, so a medication completes it too.
+        let recordDone = !records.isEmpty || !medications.isEmpty
         let measurementDone = !measurements.isEmpty
         let documentDone = !documents.isEmpty
 
@@ -203,7 +216,7 @@ struct GettingStartedCard: View {
         baseSteps.append(contentsOf: [
             StartStep(
                 key: "record",
-                title: "Record a condition, medication or allergy",
+                title: session.flag("medications") ? "Record a condition, medication or allergy" : "Record a condition or allergy",
                 blurb: "Jot down something you'd want a doctor to know.",
                 done: recordDone, cta: "Add a record"
             ),
@@ -256,6 +269,7 @@ struct GettingStartedCard: View {
 
     /// After a step's inline save (or an explicit skip), move on — or finish the whole flow.
     private func advance() {
+        if currentKey == GOAL_GATE_KEY { stepCtx = goalCtx }
         if let steps = wizard?.steps, step < steps.count - 1 {
             step += 1
         } else {
@@ -296,6 +310,7 @@ struct GettingStartedCard: View {
                 if force {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
                     leaving = false; pendingDiscard = nil
+                    if followUpWrites.allSatisfy({ $0.submit.snapshot == nil }) { stepCtx = nil }
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
@@ -328,11 +343,11 @@ struct GettingStartedCard: View {
                         }
                 }
             }
-            .onChange(of: session.activeFamilyId) { _, _ in memberDraft.reset(); recordDraft.reset(); resetFollowUpWrites(); closed = true }
+            .onChange(of: session.activeFamilyId) { _, _ in memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true }
             .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: vm.repo.tokens).receive(on: DispatchQueue.main)) { _ in
-                memberDraft.reset(); recordDraft.reset(); resetFollowUpWrites(); closed = true
+                memberDraft.reset(); resetRecordStep(); resetFollowUpWrites(); closed = true
             }
-            .onDisappear { memberDraft.reset(); recordDraft.reset() }
+            .onDisappear { memberDraft.reset(); resetRecordStep() }
     }
 
     @ViewBuilder private func wizardSheet(_ data: WizardData) -> some View {
@@ -369,7 +384,15 @@ struct GettingStartedCard: View {
                             }
                         case "record":
                             if let selfMember = data.selfMember {
-                                OnboardRecordForm(repo: repo, fid: fid, memberId: selfMember.id, taxonomy: session.usage?.preferred_taxonomy ?? "none", onRecap: { recapItems.append($0) }, onSaved: { recordDraft.reset(); advance() }, draft: recordDraft)
+                                OnboardRecordForm(repo: repo, fid: fid, memberId: selfMember.id, taxonomy: session.usage?.preferred_taxonomy ?? "none",
+                                    medicationsOn: session.flag("medications"),
+                                    medicationScope: FollowUpScope(
+                                        familyId: fid, selfId: selfMember.id, onDone: { resetRecordStep(); advance() },
+                                        // The record draft reports its own unsaved input.
+                                        markDirty: { _ in }, addRecap: { recapItems.append($0) },
+                                        vm: vm, session: session, write: recordMedicationWrite),
+                                    onRecap: { recapItems.append($0) }, onSaved: { resetRecordStep(); advance() },
+                                    draft: recordDraft, medicationWrite: recordMedicationWrite)
                             }
                         case "measurement":
                             if let selfMember = data.selfMember {
@@ -436,7 +459,8 @@ struct GettingStartedCard: View {
     }
 }
 
-// A tiny curated record-type set for onboarding (full editor offers the rest + dates/coding).
+// A tiny curated type set for onboarding (full editor offers the rest + dates/coding). "medication"
+// saves a real medication.
 private let ONBOARD_RECORD_TYPES: [(String, String)] = [
     ("condition", "Condition"),
     ("medication", "Medication"),
@@ -599,7 +623,6 @@ private final class OnboardRecordDraft: ObservableObject {
     // The canonical record date model (UI/Records.swift): starts at "I don't know", never today.
     @Published var dates = RecordFormState()
     @Published var conditionSearch = CatalogueSearch<ConditionConceptOut>()
-    @Published var medicationSearch = CatalogueSearch<SupplementCatalogItemOut>()
     /// The record the server stored for the frozen attempt, for the recap.
     var saved: RecapItem?
     /// Typed input not yet saved. The type chip alone is a default, not input.
@@ -618,7 +641,6 @@ private final class OnboardRecordDraft: ObservableObject {
         type = ONBOARD_RECORD_TYPES.first!.0; title = ""
         selection = ConditionCatalogSelection(); dates = RecordFormState()
         conditionSearch = CatalogueSearch<ConditionConceptOut>()
-        medicationSearch = CatalogueSearch<SupplementCatalogItemOut>()
     }
 }
 
@@ -654,9 +676,12 @@ private struct OnboardRecordForm: View {
     let fid: String
     let memberId: String
     let taxonomy: String
+    let medicationsOn: Bool
+    let medicationScope: FollowUpScope
     let onRecap: (RecapItem) -> Void
     let onSaved: () -> Void
     @ObservedObject var draft: OnboardRecordDraft
+    @ObservedObject var medicationWrite: FollowUpWrite
 
     private var canCode: Bool { draft.type == "condition" || draft.type == "allergy" }
     private var isMed: Bool { draft.type == "medication" }
@@ -672,13 +697,33 @@ private struct OnboardRecordForm: View {
         return codes.isEmpty ? "Free text" : codes
     }
 
-    var body: some View {
+    private var typeChips: some View {
+        ChipRow(options: ONBOARD_RECORD_TYPES.filter { medicationsOn || $0.0 != "medication" || isMed }, selected: draft.type) { picked in
+            guard picked != draft.type else { return }
+            // A refused attempt ends with its form, and a picked term never rides onto another type.
+            draft.submit.clear(); medicationWrite.submit.clear(); draft.selection.clear()
+            draft.type = picked
+        }
+    }
+
+    // Medications have one home: that type saves a real medication, through the medication step's own
+    // form, over the name already typed. TWIN: Android OnboardRecordForm.
+    @ViewBuilder var body: some View {
+        if isMed {
+            typeChips.disabled(medicationWrite.submit.editsLocked)
+            MedicationStep(scope: medicationScope, name: $draft.title)
+        } else {
+            recordFields
+        }
+    }
+
+    @ViewBuilder private var recordFields: some View {
         FormActionMessage(error: draft.submit.error, onRetry: draft.submit.canRetry ? { if let snapshot = draft.submit.snapshot { dispatch(snapshot) } } : nil,
             retryEnabled: !draft.submit.saving, failureRevision: draft.submit.failureRevision,
             onStartNewAfterReview: draft.submit.phase == .PARKED ? { draft.submit.startNewAfterReview() } : nil)
         Group {
-            ChipRow(options: ONBOARD_RECORD_TYPES, selected: draft.type) { draft.type = $0 }
-            Field(isMed ? "Medication" : "What is it? (e.g. Asthma)", text: Binding(
+            typeChips
+            Field("What is it? (e.g. Asthma)", text: Binding(
                 get: { draft.title },
                 set: { draft.title = $0; draft.selection.retain(title: $0, scope: selectionScope) }
             ))
@@ -689,9 +734,6 @@ private struct OnboardRecordForm: View {
         // The shared catalogue typeahead (250 ms pause, 2-character floor, failed kept apart from empty).
         .catalogueSearch($draft.conditionSearch, query: canCode ? draft.title : "", scope: "\(selectionScope)|\(category)") { [repo, fid, category] q in
             try await CatalogueAnswer(items: repo.api.conditionCatalog(fid, q: q, category: category).concepts)
-        }
-        .catalogueSearch($draft.medicationSearch, query: isMed ? draft.title : "", scope: fid) { [repo, fid] q in
-            try await repo.api.supplementCatalog(fid, q: q, kind: "medication")
         }
         if canCode {
             let matchedCode = draft.selection.codeFor(taxonomy)
@@ -716,21 +758,6 @@ private struct OnboardRecordForm: View {
             if draft.selection.concept != nil {
                 Button("Save as free text") { draft.selection.clear() }.disabled(draft.submit.editsLocked)
             }
-        }
-        if isMed {
-            CatalogueSearchNotice(search: $draft.medicationSearch)
-            if draft.title.trimmed.count >= CATALOGUE_MIN_QUERY {
-                ForEach(Array(draft.medicationSearch.items.prefix(8))) { item in
-                    Button { draft.title = item.name } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name)
-                            MutedText(item.default_dose.map { "\($0.formatted()) \(item.default_unit ?? "")".trimmed } ?? "Medication")
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .disabled(draft.submit.editsLocked)
-                }
-            }
-            CatalogueScopeNote(search: draft.medicationSearch, query: draft.title)
         }
         // The same canonical date fields as the Add-record dialog (UI/Records.swift RecordDateFields).
         RecordDateFields(state: draft.dates, dateLabel: recordVocabulary(draft.type).dateLabel, enabled: !draft.submit.editsLocked) { draft.dates = $0 }

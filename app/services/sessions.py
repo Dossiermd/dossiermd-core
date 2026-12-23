@@ -897,7 +897,7 @@ async def create_session_locked(
     return outcome.result
 
 
-# How long the device that changed a password may fetch the session a lost answer held.
+# How long the device that made a change may fetch the session a lost answer held.
 CHANGE_RECOVERY = timedelta(hours=24)
 
 
@@ -1697,8 +1697,8 @@ async def rotate(
 ) -> SessionOutcome:
     """Commit authority changes before responding; reuse notices follow without those locks.
 
-    ``change_id`` (patient only) names a password change whose answer the client never got:
-    a committed one answers with the session it issued, an uncommitted one is ruled out."""
+    ``change_id`` (patient only) names a session-replacing change whose answer the client never
+    got: a committed one answers with the session it issued, an uncommitted one is ruled out."""
     __tracebackhide__ = True
     if change_id is not None:
         change_id = _SecretString(change_id)

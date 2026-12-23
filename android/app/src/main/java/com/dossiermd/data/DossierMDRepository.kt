@@ -8,6 +8,7 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
@@ -904,69 +905,94 @@ class DossierMDRepository(
      */
     suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
-        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
+        if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             sendPasswordChange { id -> api.changePassword(body.copy(change_id = id)) }
         }
     }
 
-    /**
-     * The one send of a password change. Its ID is sealed on this device first
-     * ([TokenStore.beginPasswordChange]), so an unknown outcome is not the end: the next refresh
-     * asks the server, which answers with the session the change issued (a normal return here) or
-     * rules the change out ([PasswordNotChanged]). Still unreachable: the original failure, with the
-     * session, the vault and the unsent queue kept, and every later refresh asks again.
-     * TWIN: web `passwordChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendPasswordChange.
-     */
     private suspend fun sendPasswordChange(send: suspend (changeId: String) -> retrofit2.Response<TokenPair>) {
+        sendChange("change-password", com.dossiermd.ui.PASSWORD_NOT_CHANGED) { id ->
+            val r = send(id)
+            when {
+                r.code() == 204 -> throw PasswordChangedWithoutTokens()
+                !r.isSuccessful -> throw retrofit2.HttpException(r)
+            }
+            Unit to (r.body() ?: throw IOException("change-password answer carried no tokens"))
+        }
+    }
+
+    /**
+     * The one send of a change that replaces this device's session. Its ID is sealed on this device
+     * first ([TokenStore.beginChange]), so an unknown outcome is not the end: the next refresh asks
+     * the server, which answers with the session the change issued (null here: saved, but its answer
+     * is gone) or rules the change out ([ChangeNotSaved] with [notSaved]). Still unreachable: the
+     * original failure, with the session, the vault and the unsent queue kept, and every later
+     * refresh asks again. The caller holds [credentialChangeLock] and has settled an earlier change.
+     *
+     * An answer without a pair is accepted only for a legacy login with no opaque session (a prepare
+     * server cut nothing); an opaque login never accepts a metadata-free downgrade.
+     * TWIN: web `recoverableChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendChange.
+     */
+    private suspend fun <T : Any> sendChange(
+        label: String,
+        notSaved: String,
+        send: suspend (changeId: String) -> Pair<T, TokenPair?>,
+    ): T? {
         val before = tokens.refreshOwner() ?: throw IOException("no session")
         tokens.beginCredentialChange(before)
         var published = false
         val failure: Exception
         try {
-            val id = tokens.beginPasswordChange(before) ?: throw IOException("session changed")
+            val id = tokens.beginChange(before) ?: throw IOException("session changed")
             try {
-                val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
-                    ?: throw java.io.InterruptedIOException("change-password timed out")
-                when {
-                    r.code() == 204 -> throw PasswordChangedWithoutTokens()
-                    !r.isSuccessful -> throw retrofit2.HttpException(r)
+                val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
+                    ?: throw java.io.InterruptedIOException("$label timed out")
+                if (pair == null) {
+                    if (before.sessionId != null) throw IOException("$label answer carried no session")
+                    tokens.dropChange(before, id)
+                    return result
                 }
-                val pair = r.body()
-                if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
-                    throw IOException("change-password answer carried no tokens")
+                @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
+                if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
+                    throw IOException("$label answer carried no tokens")
                 }
                 published = tokens.publishCredentialPair(before, pair)
-                return
+                if (!published) throw IOException("$label ended with its login")
+                return result
             } catch (e: Exception) {
                 // DossierMD's own refusal, except a 401: the session a committed change replaced
                 // answers 401 too.
                 if (e is retrofit2.HttpException && e.code() in 400..499 && e.code() != 401 &&
                     OfflinePolicy.isApiRejection(e, setOf(e.code()))) {
-                    tokens.dropPasswordChange(before, id)
+                    tokens.dropChange(before, id)
                     throw e
                 }
-                failure = e
+                // Unsettled, a 401 must not read as a refusal of what the person typed.
+                failure = if (e is retrofit2.HttpException && e.code() == 401) IOException("$label outcome unknown", e) else e
             }
         } finally {
             tokens.endCredentialChange(before, published)
         }
-        if (!settlePasswordChange()) throw failure
+        if (!settlePendingChange()) throw failure
         val now = tokens.refreshOwner()
         if (now?.generation != before.generation || before.sessionId == null) throw failure
-        if (now.sessionId == before.sessionId) throw if (authRetry(failure, System.currentTimeMillis() / 1_000.0) != null) failure else PasswordNotChanged()
+        if (now.sessionId == before.sessionId) {
+            throw if (authRetry(failure, System.currentTimeMillis() / 1_000.0) != null) failure else ChangeNotSaved(notSaved)
+        }
+        return null
     }
 
-    /** Ask the server about a password change with no known outcome. False when it stays unknown. */
-    private suspend fun settlePasswordChange(): Boolean = withContext(Dispatchers.IO) {
+    /** Ask the server about a change with no known outcome. False when it stays unknown. */
+    private suspend fun settlePendingChange(): Boolean = withContext(Dispatchers.IO) {
         // The first round may only join a refresh that was already on the wire without the ID.
         repeat(2) {
-            if (tokens.pendingPasswordChange() == null) return@withContext true
+            if (tokens.pendingChange() == null) return@withContext true
             val owner = tokens.refreshOwner() ?: return@withContext false
             try { kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner) } }
             catch (_: IOException) { return@withContext false }
         }
-        tokens.pendingPasswordChange() == null
+        tokens.pendingChange() == null
     }
 
     /**
@@ -987,7 +1013,7 @@ class DossierMDRepository(
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
-        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
+        if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
             val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
@@ -1096,51 +1122,37 @@ class DossierMDRepository(
      * Initial enable, or the explicit "Get new recovery codes" reissue. In enforce the
      * server retires every session and answers the caller's replacement as `.session`; it publishes
      * here through the credential-change fence, the way [changePassword]'s pair does, BEFORE the
-     * codes and generation return to the one screen that asked. Never retried: a lost answer is
-     * outcome-unknown and recovery is a new explicit reissue. TWIN: web api.twofaEnable ↔ iOS
-     * DossierMDRepository.twofaEnable.
+     * codes and generation return to the one screen that asked. Never retried: null means two-factor
+     * is on but the codes are lost with the answer, and new ones need an explicit reissue.
+     * TWIN: web api.twofaEnable ↔ iOS DossierMDRepository.twofaEnable.
      */
-    suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse =
-        replaceSession("2fa-enable") { api.twofaEnable(body).let { it to it.session } }
+    suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse? =
+        replaceSession("2fa-enable") { id -> api.twofaEnable(body.copy(change_id = id)).let { it to it.session } }
 
     /** Turn two-factor off. Enforce answers 200 with the replacement session (published through the
      *  fence); a prepare server answers 204, accepted only while this login has no opaque session. */
-    suspend fun twofaDisable(body: TwoFACodeRequest): Unit = replaceSession("2fa-disable") {
-        val r = api.twofaDisable(body)
-        if (!r.isSuccessful) throw retrofit2.HttpException(r)
-        Unit to r.body()?.session
+    suspend fun twofaDisable(body: TwoFACodeRequest) {
+        replaceSession("2fa-disable") { id ->
+            val r = api.twofaDisable(body.copy(change_id = id))
+            if (!r.isSuccessful) throw retrofit2.HttpException(r)
+            Unit to r.body()?.session
+        }
     }
 
-    /**
-     * Run one session-replacing change under [credentialChangeLock] with the fence open, then publish
-     * its replacement pair. Not cancellable once sent (the pair is the only live credential), bounded
-     * by [OfflinePolicy.FORM_WRITE_DEADLINE_MS]. An answer without a pair is accepted only for a
-     * legacy login with no opaque session (a prepare server cut nothing); an opaque login never
-     * accepts a metadata-free downgrade: that answer is outcome-unknown.
-     */
-    private suspend fun <T> replaceSession(label: String, send: suspend () -> Pair<T, TokenPair?>): T =
+    /** Bind the account to a new Secret Key. A normal return means the server now needs the key,
+     *  also when its answer was lost. TWIN: web api.activateSecretKey ↔ iOS activateSecretKey. */
+    suspend fun activateSecretKey(body: StrictTnoIn) {
+        replaceSession("secret-key") { id -> api.setStrictTno(body.copy(change_id = id)).let { it to it.tokens } }
+    }
+
+    /** One session-replacing change that is not a password change, through [sendChange]. Not
+     *  cancellable once sent: the pair is the only live credential. */
+    private suspend fun <T : Any> replaceSession(label: String, send: suspend (changeId: String) -> Pair<T, TokenPair?>): T? =
         credentialChangeLock.withLock {
+            // An earlier change with no known outcome first: a second one would replace its ID.
+            if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                val before = tokens.refreshOwner()
-                before?.let(tokens::beginCredentialChange)
-                var published = false
-                try {
-                    val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send() }
-                        ?: throw java.io.InterruptedIOException("$label timed out")
-                    if (pair == null) {
-                        if (before?.sessionId != null) throw IOException("$label answer carried no session")
-                        return@withContext result
-                    }
-                    @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
-                    if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
-                        throw IOException("$label answer carried no tokens")
-                    }
-                    published = before != null && tokens.publishCredentialPair(before, pair)
-                    if (!published) throw IOException("$label replacement was not published")
-                    result
-                } finally {
-                    before?.let { tokens.endCredentialChange(it, published) }
-                }
+                sendChange(label, com.dossiermd.ui.CHANGE_NOT_SAVED, send)
             }
         }
 
@@ -1600,7 +1612,7 @@ class DossierMDRepository(
         tokens.notifySessionEnding()
         runCatching {
             kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                if (tokens.pendingPasswordChange() != null) settlePasswordChange()
+                if (tokens.pendingChange() != null) settlePendingChange()
                 api.logout()
             }
         }
@@ -1651,7 +1663,8 @@ class DossierMDRepository(
             if (store.activeScope() != identity) return@withContext null
             try {
                 val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
-                    ?: return@withContext null
+                    ?: if (store.hasSnapshot(accountId, familyId, VaultDatasets.MEASUREMENTS)) throw SavedCopyUnreadableException()
+                    else return@withContext null
                 val rows = Gson().fromJson<List<MeasurementOut?>>(cached.first,
                     object : com.google.gson.reflect.TypeToken<List<MeasurementOut?>>() {}.type)
                     ?: return@withContext null
@@ -1661,6 +1674,7 @@ class DossierMDRepository(
                 if (store.activeScope() != identity) return@withContext null
                 rows.filterNotNull() to cached.second
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+            } catch (unreadable: SavedCopyUnreadableException) { throw unreadable
             } catch (_: Exception) { null }
         }
 

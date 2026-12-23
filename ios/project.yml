@@ -190,9 +190,13 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/reminder_due_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/archive_unlock_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/connection_scope_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/dicom_jpeg_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/immunization_schedule_v1.json
         buildPhase: resources

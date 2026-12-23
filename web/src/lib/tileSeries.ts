@@ -6,9 +6,11 @@
  * headline, because a bucket can never be a headline: it has no reading identity or timestamp
  * and cannot pair a systolic with its own diastolic.
  *
- * Anything the buckets cannot answer exactly keeps the raw 90-day read, so no one sees a worse
- * tile: an unbuilt, rebuilding or truncated cache, mixed units, and a sparse window, where
- * raw costs little and every reading stays on the line. A headline read that a
+ * Anything those two cannot answer exactly takes the page's shared index first. A sparse window
+ * comes back whole there, so every reading stays on the line. A dense one supplies the headlines,
+ * a two-scale custom series' included, while the buckets draw. Only a dense window whose buckets
+ * cannot draw (an unbuilt, rebuilding or truncated cache, mixed units) keeps the raw 90-day read,
+ * so no one sees a worse tile. A headline read that a
  * busy server refuses (429, 503) is never replaced by the raw one: the line stays and the figure
  * is unavailable.
  */
@@ -37,6 +39,10 @@ export function tileLatestKey(familyId: string, memberId: string) {
   return ["measurements", familyId, memberId, "tile-latest", TILE_WINDOW_DAYS] as const;
 }
 
+export function tileRawKey(familyId: string, memberId: string) {
+  return ["measurements", familyId, memberId, "tile-raw"] as const;
+}
+
 export function tileFetchWindow(now: Date = new Date()): { start: string; end: string } {
   const start = new Date(now.getTime() - TILE_WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10);
   return bucketFetchWindow({ start }, now);
@@ -55,13 +61,21 @@ function holdsTwoScales(days: MeasurementDaily[]): boolean {
   return false;
 }
 
+/** Can the buckets draw every line? */
+export function tileBucketsDraw({ coverage, days }: {
+  coverage: RollupCoverage | null | undefined;
+  days: MeasurementDaily[];
+}): boolean {
+  return canRenderBuckets(coverage) && !coverage?.truncated && !days.some(d => d.mixed_units);
+}
+
+/** "index": the newest-reading read cannot head these tiles, or the window is too small to need it. */
 export function tileReadSource({ coverage, days }: {
   coverage: RollupCoverage | null | undefined;
   days: MeasurementDaily[];
-}): "buckets" | "raw" {
-  if (!canRenderBuckets(coverage) || coverage?.truncated) return "raw";
-  if (days.some(d => d.mixed_units) || holdsTwoScales(days)) return "raw";
-  return shouldPromoteToRaw(days) ? "raw" : "buckets";
+}): "buckets" | "index" {
+  if (!tileBucketsDraw({ coverage, days }) || holdsTwoScales(days)) return "index";
+  return shouldPromoteToRaw(days) ? "index" : "buckets";
 }
 
 /**

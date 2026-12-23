@@ -91,7 +91,11 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
             OfflinePolicy.isUnreachable(error)
         if (!couldNotReach) throw error
         if (!allowCache) throw error
-        val cached = repo.cachedMeasurements(query.account, query.family) ?: throw error
+        val cached = try {
+            repo.cachedMeasurements(query.account, query.family)
+        } catch (unreadable: com.dossiermd.data.offline.SavedCopyUnreadableException) {
+            throw savedCopyFailure(error, unreadable)
+        } ?: throw error
         // As OfflineFallbackApi does: without it the app never enters offline mode, and every later
         // read — this screen's included — waits out the whole attempt again.
         OfflineState.markOffline(cached.second)

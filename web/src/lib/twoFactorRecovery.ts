@@ -6,7 +6,7 @@
 // the query cache, the session or a channel. Finish acknowledges exactly the generation that was
 // shown, using the session published by the same change; nothing here retries a factor change.
 
-export type RecoveryPhase = "show" | "sending" | "retry" | "replaced" | "done";
+export type RecoveryPhase = "show" | "sending" | "retry" | "replaced" | "not_shown" | "done";
 
 export interface RecoveryStep {
   codes: string[];
@@ -18,6 +18,11 @@ export interface RecoveryStep {
 
 export function recoveryStepFrom(codes: string[], generation: string | null | undefined): RecoveryStep {
   return { codes: [...codes], generation: generation ?? null, saved: false, phase: "show" };
+}
+
+/** The codes were created, but the answer that carried them was lost: only new ones help. */
+export function recoveryStepNotShown(): RecoveryStep {
+  return { codes: [], generation: null, saved: false, phase: "not_shown" };
 }
 
 export function canFinish(step: RecoveryStep): boolean {

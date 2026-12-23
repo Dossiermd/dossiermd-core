@@ -85,12 +85,19 @@ def production_paths() -> list[Path]:
 
 
 def load_exceptions() -> list[dict]:
-    records = json.loads(EXCEPTIONS.read_text())
+    """The reviewed exceptions: ``{reason: {path: {symbol: [expression, ...]}}}``, where an
+    expression that a symbol holds twice is listed twice."""
+    files = [EXCEPTIONS]
     if EXTENSION_DIR:
-        records = records + json.loads(
-            (ROOT / EXTENSION_DIR / "decimal_input_exceptions.json").read_text()
-        )
-    return records
+        files.append(ROOT / EXTENSION_DIR / "decimal_input_exceptions.json")
+    return [
+        {"path": path, "symbol": symbol, "expression": expression, "count": count, "reason": reason}
+        for file in files
+        for reason, paths in json.loads(file.read_text()).items()
+        for path, symbols_of in paths.items()
+        for symbol, expressions in symbols_of.items()
+        for expression, count in Counter(expressions).items()
+    ]
 
 
 def tokens_for(source: str, path: Path) -> list[Token]:
@@ -448,7 +455,7 @@ def valid_exception(record: dict) -> bool:
 def _check(sources: dict[Path, str], *, full: bool = False) -> list[Violation]:
     try:
         records = load_exceptions()
-    except (ValueError, OSError):
+    except (ValueError, OSError, AttributeError, TypeError):
         return [Violation(relative(EXCEPTIONS), 1, "invalid-exceptions")]
     if not isinstance(records, list) or any(
         not isinstance(r, dict) or not valid_exception(r) for r in records
