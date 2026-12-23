@@ -394,18 +394,16 @@ export function AddWorkoutDialog({
   const dirty =
     exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
   const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
-  const underway = elapsed >= 60;
+  // A clock alone never replaces an earlier draft's logged exercises, and one opened by accident
+  // replaces nothing: that draft stays for the resume banner.
+  const earlier = open && liveMode && !ownsDraftRef.current && exercises.length === 0 ? loadWorkoutDraft() : null;
+  const earlierLogged = !!earlier && earlier.exercises.length > 0;
+  const keepsEarlier = earlierLogged || (!!earlier && elapsed < 60);
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
   useEffect(() => {
-    if (!open || !liveMode || !dirty) return;
-    // A clock alone never replaces an earlier draft's logged exercises, and one opened by accident
-    // replaces nothing: that draft stays for the resume banner.
-    if (!ownsDraftRef.current && exercises.length === 0) {
-      const earlier = loadWorkoutDraft();
-      if (earlier && (earlier.exercises.length > 0 || !underway)) return;
-    }
+    if (!open || !liveMode || !dirty || keepsEarlier) return;
     ownsDraftRef.current = true;
     saveWorkoutDraft({
       familyId,
@@ -421,10 +419,15 @@ export function AddWorkoutDialog({
       routineId: fromRoutine?.id ?? draft?.routineId ?? null,
       savedAt: Date.now(),
     });
-  }, [open, liveMode, dirty, underway, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
+  }, [open, liveMode, dirty, keepsEarlier, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
 
   function handleOpenChange(o: boolean) {
     if (o) {
+      // The page's start button stays in reach of a minimized workout: it goes back to it.
+      if (open) {
+        setMinimized(false);
+        return;
+      }
       reset();
       if (!isControlled) setOpenU(true);
       onOpenChangeProp?.(true);
@@ -1256,6 +1259,11 @@ export function AddWorkoutDialog({
                     </>
                   )}
                 </div>
+                {earlierLogged && dirty && (
+                  <p className="mt-2 text-right text-sm text-muted-foreground">
+                    An earlier unfinished workout is still saved, so this one is lost if you leave the page before finishing it.
+                  </p>
+                )}
                 {saveRequirement && (
                   <p id={requirementId} className="mt-2 text-right text-sm text-muted-foreground">{saveRequirement}</p>
                 )}

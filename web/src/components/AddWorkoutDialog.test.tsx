@@ -328,9 +328,11 @@ it("a live workout with nothing logged leaves another workout's draft alone", ()
 
 it("a live workout a minute in replaces an earlier draft's clock, never its exercises", () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: Date.now() });
+  let warned = false;
   const aMinuteOfYoga = () => {
     editor({ live: true, initialActivity: "yoga" });
     act(() => vi.advanceTimersByTime(61_000));
+    warned = !!screen.queryByText(/^An earlier unfinished workout is still saved/);
     cleanup();
     return loadWorkoutDraft()!;
   };
@@ -338,8 +340,10 @@ it("a live workout a minute in replaces an earlier draft's clock, never its exer
   const lifted = loadWorkoutDraft()!;
   cleanup();
   expect(aMinuteOfYoga()).toEqual(lifted);
+  expect(warned).toBe(true);
   saveWorkoutDraft({ ...lifted, exercises: [] });
   expect(aMinuteOfYoga()).toMatchObject({ activity: "yoga", exercises: [] });
+  expect(warned).toBe(false);
 });
 
 it("removing the last exercise keeps the live workout and asks before discarding it", () => {
@@ -354,4 +358,16 @@ it("removing the last exercise keeps the live workout and asks before discarding
   expect(screen.getByText("Discard this workout?")).toBeTruthy();
   fireEvent.click(button("Discard workout"));
   expect(loadWorkoutDraft()).toBeNull();
+});
+
+it("the start button goes back to a minimized workout instead of starting over", () => {
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
+    trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  const draft = loadWorkoutDraft()!;
+  fireEvent.click(button("Minimize workout"));
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  fireEvent.click(button("Start workout"));
+  expect(button("Finish workout")).toBeTruthy();
+  expect(loadWorkoutDraft()!.startedAtMs).toBe(draft.startedAtMs);
 });
