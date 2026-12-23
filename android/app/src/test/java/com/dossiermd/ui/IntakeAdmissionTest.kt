@@ -183,7 +183,7 @@ class IntakeAdmissionTest {
             if (typed.isNotEmpty()) compose.onNodeWithText("Maximum submissions").performTextInput(typed)
             compose.awaitText(INTAKE_MAX_USES_INVALID_MESSAGE)
             compose.onNodeWithText("Create link").assertIsNotEnabled()
-            compose.onNodeWithText("Create link").performClick()
+            compose.onNodeWithText("Create link").tapEvenIfDisabled()
             compose.waitForIdle()
             compose.onNodeWithText("relative@example.test").assertExists()
             assertTrue(posted(api).isEmpty())
