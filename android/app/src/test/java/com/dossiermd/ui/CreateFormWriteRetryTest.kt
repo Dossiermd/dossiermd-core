@@ -849,9 +849,9 @@ class CreateFormWriteRetryTest {
         source("PersonScreen", "PersonHealthSections", "createRecord", 2), "Add record")
 
     @Test fun onboardingMemberDraftSurvivesHideAndReopen() = recoverAfterReopen(
-        source("OnboardingScreens", "OnboardMemberForm", "createMember"), "Reopen setup")
+        source("OnboardingScreens", "OnboardMemberForm", "createMember"), "Reopen setup", "Finish later")
     @Test fun onboardingRecordDraftSurvivesHideAndReopen() = recoverAfterReopen(
-        source("OnboardingScreens", "OnboardRecordForm", "createRecord"), "Reopen setup")
+        source("OnboardingScreens", "OnboardRecordForm", "createRecord"), "Reopen setup", "Finish later")
 
     @Test fun calendarEventDraftSurvivesHideAndReopen() = recoverAfterReopen(
         source("CalendarScreen", "EventAgendaContent", "createEvent", 2), "Add an event", "Close")
@@ -1508,7 +1508,7 @@ class CreateFormWriteRetryTest {
         tap(label)
     }
     private val onboardingSelf = MemberDto("mem-1", "Fictional person", is_self = true, user_id = "user-1", sex = "female", birth_year = 1985)
-    private fun onboardingSession() = session.copy(me = session.me.copy(disclaimer_acknowledged_at = moment))
+    private fun onboardingSession() = session.copy(me = session.me.copy(disclaimer_acknowledged_at = moment, unit_system = "metric"))
     // A finished step reads "Next" (onboardingSelf's profile is complete), an open one "Skip step".
     private fun skipOnboardingTo(step: String) = repeat(listOf("profile", "member", "record", "measurement", "document").indexOf(step)) {
         val advance = (hasText("Next", substring = false) or hasText("Skip step", substring = false)) and hasClickAction()

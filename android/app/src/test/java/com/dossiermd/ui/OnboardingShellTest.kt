@@ -110,13 +110,6 @@ class OnboardingShellLogicTest {
         assertEquals(listOf("member", "zzz"), groups.map { it.kind })
     }
 
-    @Test fun theSheetMayNotSlideAwayOverTypedInputAnUnconfirmedSaveOrASaveInFlight() {
-        assertFalse(sheetHideBlocked(dirty = false, unresolved = false, busy = false))
-        assertTrue(sheetHideBlocked(dirty = true, unresolved = false, busy = false))
-        assertTrue(sheetHideBlocked(dirty = false, unresolved = true, busy = false))
-        assertTrue(sheetHideBlocked(dirty = false, unresolved = false, busy = true))
-    }
-
     @Test fun replayStartsOnTheScreenHoldingAnUnresolvedAttemptElseTheFirst() {
         val keys = base + "goals" + "medication" + "recap"
         assertEquals(0, replayStartStep(keys, null))
@@ -442,7 +435,7 @@ class OnboardingWizardShellTest {
             .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Tonic"}""", statusCode = 201)
             .loseResponses("$base/supplements")
         val vm = testViewModel(api.repository())
-        val session = testSession(onboarding = mapOf("welcome" to "done"))
+        val session = testSession(onboarding = mapOf("welcome" to "done"), unitSystem = "metric")
             .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
         val open = androidx.compose.runtime.mutableStateOf(true)
         compose.renderScreen {
@@ -513,5 +506,76 @@ class OnboardingWizardShellTest {
     @Test fun anEmptySpaceStillOpensTheWizard() {
         firstRun(emptyList())
         compose.awaitText("Welcome to DossierMD")
+    }
+
+    // --- The measurement units are required. TWIN: web GettingStartedWizard.test.tsx "required basics".
+
+    private fun unitsNotChosen(): MainViewModel {
+        val session = testSession(onboarding = emptyMap(), unitSystem = null)
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        compose.renderScreen {
+            val live = (vm.auth as AuthState.LoggedIn).session
+            GettingStartedCard(vm, live, false, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        compose.awaitText("Measurement units")
+        return vm
+    }
+
+    private fun pressBack() {
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog
+        compose.runOnUiThread { dialog.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    @Test fun theSetupCannotBeLeftBeforeTheUnitsAreChosen() {
+        unitsNotChosen()
+        compose.onNodeWithText("Get started").assertIsNotEnabled()
+        for (way in listOf("Skip step", "Finish later")) compose.onNodeWithText(way).assertDoesNotExist()
+        compose.onNodeWithText("Sign out").assertExists()
+        pressBack()
+        compose.onNodeWithText("Measurement units").assertExists()
+        assertTrue(patchBodies().toString(), patchBodies().none { it.contains("welcome") })
+    }
+
+    @Test fun choosingUnitsSavesThemAndOpensTheOptionalSteps() {
+        unitsNotChosen()
+        api.onMethod("me", "PATCH", com.google.gson.Gson().toJson(
+            testSession(onboarding = emptyMap(), unitSystem = "imperial").me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")))
+        compose.onNodeWithText("Imperial (lb, in, °F)").performClick()
+        compose.onNodeWithText("Get started").performClick()
+        compose.awaitText("Complete your profile")
+        val body = com.google.gson.JsonParser.parseString(patchBodies().single()).asJsonObject
+        assertEquals("imperial", body["unit_system"].asString)
+        assertEquals("f", body["temperature_unit"].asString)
+        compose.onNodeWithText("Finish later").performClick()
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        compose.waitUntilShowing(10_000) { patchBodies().any { it.contains("\"welcome\":\"skipped\"") } }
+    }
+
+    @Test fun theFirstReadingIsAskedForInTheChosenUnits() {
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = emptyMap(), unitSystem = "imperial")
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", temperature_unit = "f")) }
+        compose.renderScreen {
+            GettingStartedCard(vm, session, true, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Value (lb)")
+        compose.onNodeWithText("Temperature").performScrollTo().performClick()
+        compose.awaitText("Value (°F)")
+    }
+
+    @Test fun aFailedUnitsSaveStaysOnTheUnits() {
+        unitsNotChosen()
+        api.onMethod("me", "PATCH", "{}", statusCode = 503)
+        compose.onNodeWithText("Metric (kg, cm, °C)").performClick()
+        compose.onNodeWithText("Get started").performClick()
+        compose.awaitText("Couldn't save your units. Try again.")
+        compose.onNodeWithText("Get started").assertIsEnabled()
+        compose.onNodeWithText("Finish later").assertDoesNotExist()
+        compose.capture("onboarding-units-failed")
     }
 }

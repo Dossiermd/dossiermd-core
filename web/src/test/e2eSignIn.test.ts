@@ -82,10 +82,10 @@ function pageAfterConsent(onboarding: boolean, { serverKeyPrompt = false } = {})
       <button>I understand — continue</button></div>`;
     queryByRole(document.body, "button", { name: "I understand — continue" })!.onclick = () => {
       expect((queryByRole(document.body, "checkbox") as HTMLInputElement).checked).toBe(true);
-      // Radix's welcome modal removes the background chrome from role queries.
+      // The setup page stands in for the app, whose chrome is hidden meanwhile.
       document.body.innerHTML = onboarding
         ? `<div aria-hidden="true"><button>Quick add</button></div>
-           <div role="dialog" aria-label="Welcome to DossierMD"><button>Get started</button></div>`
+           <main><h1>Welcome to DossierMD</h1><button>Get started</button></main>`
         : `<button>Quick add</button>`;
     };
   }
@@ -98,7 +98,7 @@ function pageAfterConsent(onboarding: boolean, { serverKeyPrompt = false } = {})
 
 afterEach(() => { document.body.innerHTML = ""; });
 
-it("finishes sign-in at the welcome modal while Quick add is inaccessible", async () => {
+it("finishes sign-in at the setup page while Quick add is inaccessible", async () => {
   await exports.signIn(pageAfterConsent(true), user, { onboarding: true });
   expect(queryByRole(document.body, "button", { name: "Quick add" })).toBeNull();
   expect(queryByRole(document.body, "button", { name: "Get started" })).not.toBeNull();

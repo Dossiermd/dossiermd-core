@@ -890,6 +890,10 @@ function AppShellContent({ children }: { children?: ReactNode }) {
 
   return (
     <QuickActionsProvider>
+    {/* First-run setup is a page of its own, so it wraps the whole shell and stands in for it. Not
+        tied to one route: it opens the moment a fresh account accepts the disclaimer, wherever
+        they landed, and is not remounted on a navigation. */}
+    <OnboardingProvider>
     <div className="min-h-screen bg-background">
       <DisclaimerGate />
       <a href="#main" className="skip-link">
@@ -1077,29 +1081,25 @@ function AppShellContent({ children }: { children?: ReactNode }) {
         {/* Mounted once (controlled) so there's a single voice surface app-wide. */}
         <VoiceAssistantDialog open={voiceOpen} onOpenChange={setVoiceOpen} />
 
-        {/* First-run onboarding lives here (not on one page) so it auto-opens the moment a
-            fresh account accepts the disclaimer, whatever page they landed on. Outside the
-            pathname-keyed boundary below so it isn't remounted (and re-evaluated) on every nav. */}
-        <OnboardingProvider>
-          <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-7">
-            <RouteFocusFallback />
-            {inboxCounts.isError && !inboxCounts.data && (canEdit || isDemo) && flag("email_in") && (
-              <LoadError
-                variant="inline"
-                title="Couldn't load your Inbox."
-                onRetry={() => void inboxCounts.refetch()}
-                retrying={inboxCounts.isFetching}
-                className="mb-4"
-              />
-            )}
-            {/* Keyed by route so navigating away clears a crashed page. */}
-            <ErrorBoundary key={pathname}>
-              <FamilyKeyGate familyId={familyId}><Suspense fallback={<PageSkeleton />}>{children ?? <Outlet />}</Suspense></FamilyKeyGate>
-            </ErrorBoundary>
-          </main>
-        </OnboardingProvider>
+        <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-7">
+          <RouteFocusFallback />
+          {inboxCounts.isError && !inboxCounts.data && (canEdit || isDemo) && flag("email_in") && (
+            <LoadError
+              variant="inline"
+              title="Couldn't load your Inbox."
+              onRetry={() => void inboxCounts.refetch()}
+              retrying={inboxCounts.isFetching}
+              className="mb-4"
+            />
+          )}
+          {/* Keyed by route so navigating away clears a crashed page. */}
+          <ErrorBoundary key={pathname}>
+            <FamilyKeyGate familyId={familyId}><Suspense fallback={<PageSkeleton />}>{children ?? <Outlet />}</Suspense></FamilyKeyGate>
+          </ErrorBoundary>
+        </main>
       </div>
     </div>
+    </OnboardingProvider>
     </QuickActionsProvider>
   );
 }

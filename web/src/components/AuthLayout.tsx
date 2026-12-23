@@ -1,6 +1,20 @@
 import type { ReactNode } from "react";
 import { BrandMark } from "@dossiermd/shared/brand/BrandMark";
 
+/** Soft teal halo behind the hero (design backdrop); the setup page shares it. */
+export function AuthHalo() {
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 top-0 h-[300px]"
+      style={{
+        background:
+          "radial-gradient(120% 80% at 50% 0%, hsl(var(--accent)), transparent 70%)",
+      }}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function AuthLayout({
   title,
   subtitle,
@@ -20,15 +34,7 @@ export function AuthLayout({
 }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-auto bg-background p-6">
-      {/* Soft teal halo behind the hero (design backdrop). */}
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-[300px]"
-        style={{
-          background:
-            "radial-gradient(120% 80% at 50% 0%, hsl(var(--accent)), transparent 70%)",
-        }}
-        aria-hidden="true"
-      />
+      <AuthHalo />
       <div className="relative flex w-[min(400px,100%)] flex-col gap-3.5">
         <div className="mb-1.5 text-center">
           {icon ? (

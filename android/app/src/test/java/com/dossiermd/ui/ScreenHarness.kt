@@ -642,6 +642,8 @@ fun testSession(
     displayName: String = "Robert Ellison",
     selfMemberId: String? = "mem-1",
     onboarding: Map<String, String> = mapOf("welcome" to "done"),
+    // A setup under test is past its required first choice unless the test says otherwise.
+    unitSystem: String? = if ("welcome" in onboarding) null else "metric",
     usage: UsageOut? = null,
     format: AccountFormatPreferences = AccountFormatPreferences(),
     featureFlags: Map<String, Boolean> = TEST_FEATURE_FLAGS,
@@ -656,6 +658,7 @@ fun testSession(
         date_style = format.date_style,
         time_style = format.time_style,
         onboarding = onboarding,
+        unit_system = unitSystem,
         units = listOf(UnitDto(FAMILY_ID, "Ellison household", is_personal = true, role = role)),
     ),
     activeFamilyId = FAMILY_ID,
