@@ -19,6 +19,7 @@ from app.security.tokens import create_token
 from app.services import passkeys
 from app.services import ratelimit as limits
 from app.services.ratelimit import _admit_global as real_admit_global
+from scripts.limiter_policy import limiter_registry
 from tests.test_auth_admission_policy import OWNED_OPERATIONS
 from tests.test_devices import DEV_A, PASSWORD, _register
 
@@ -1252,7 +1253,7 @@ async def test_signup_resend_review_has_only_executed_admission(
     violations = validate_policies(
         inventory_app(create_app()),
         policies,
-        budgets=limits.limiter_registry(auth.get_settings()),
+        budgets=limiter_registry(auth.get_settings()),
         baseline=load_baseline(directory / "route-policy-baseline.json"),
         debt=load_debt(directory / "route-policy-legacy-debt.json"),
         admission_evidence={
@@ -1874,7 +1875,7 @@ async def test_demo_session_network_budget_refuses_the_31st_request(client, memo
     lookup, so the 31st request is refused even where no demo is available."""
     from app.config import get_settings
 
-    policy = limits.limiter_registry(get_settings())["auth.demo.network"]
+    policy = limiter_registry(get_settings())["auth.demo.network"]
     assert (policy.ceiling, policy.window_seconds) == (30, 300)
     opaque = limits.network_bucket(limits.ClientIdentity("127.0.0.1", "direct", True))
     bucket = f"auth:v1:network:demo:{opaque}"

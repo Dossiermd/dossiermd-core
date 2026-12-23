@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.services.ratelimit import limiter_registry
 from scripts.generate_route_policy import load_baseline, load_debt, load_review, reviewed_policies
+from scripts.limiter_policy import limiter_registry
 from scripts.route_policy import OperationKey, missing_budget_controls
 
 pytestmark = pytest.mark.security_foundation

@@ -21,13 +21,13 @@ from starlette.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.deps import require_scope as scope_factory
-from app.services.ratelimit import EnforcementRef, LimiterDefinition, limiter_registry
 from scripts.generate_route_policy import (
     InventoryError,
     callable_marker,
     inventory_app,
     reviewed_policies,
 )
+from scripts.limiter_policy import EnforcementRef, LimiterDefinition, limiter_registry
 from scripts.route_policy import (
     AuthorityPolicy,
     BaselineOperation,

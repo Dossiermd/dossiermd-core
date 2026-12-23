@@ -280,10 +280,6 @@ class Extension:
     capability_openers: Mapping[str, Callable[[Any, str], Awaitable[Any]]] = field(
         default_factory=dict
     )
-    # Qualified names of the extension's handlers under /capabilities that resolve their
-    # handle through ``app.api.capabilities._reference``: the limiter registry binds each to
-    # the anonymous global gate, like the core's own adapters.
-    capability_adapters: tuple[str, ...] = ()
     # Whole-database restore (``app/services/recovery/registry.py``): table name ->
     # ``registry.Policy`` for the extension's tables. A callable, because ``Policy`` and its
     # handler builders live in that module.
@@ -299,9 +295,6 @@ class Extension:
     # attribute -> values (the ``provider`` of ``webhook.forged`` for its own webhooks).
     secops_attr_values: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
     operator_agent: OperatorAgent | None = None
-    # Reviewed limiter definitions for the extension's routes: id ->
-    # ``ratelimit.LimiterDefinition``. Called with the settings the registry is built for.
-    limiters: Callable[[Settings], Mapping[str, Any]] | None = None
     # Fixed hosts the extension's own code reaches, added to the outbound allowlist
     # (``app/security/outbound_hosts.py``).
     outbound_hosts: frozenset[str] = frozenset()
@@ -660,20 +653,6 @@ def extension_recovery_policies(core: Mapping[str, Any]) -> dict[str, Any]:
             if e.recovery_policies is not None
         ],
     )
-
-
-def extension_limiters(core: Mapping[str, Any], settings: Settings) -> dict[str, Any]:
-    """Every extension's limiter definitions. An id the core already defines is refused."""
-    return _merged(
-        core,
-        "limiter",
-        [(n, e.limiters(settings)) for n, e in loaded_extensions() if e.limiters is not None],
-    )
-
-
-def extension_capability_adapters() -> tuple[str, ...]:
-    """Every loaded extension's /capabilities handle adapters, by qualified name."""
-    return tuple(a for _, e in loaded_extensions() for a in e.capability_adapters)
 
 
 def extension_module_prefixes() -> tuple[str, ...]:

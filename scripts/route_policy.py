@@ -15,7 +15,8 @@ from types import MappingProxyType
 from typing import Any, Literal, cast, get_args
 
 from app.extensions import extension_module_prefixes
-from app.services.ratelimit import EnforcementRef, KeySource, LimiterDefinition
+from app.services.ratelimit import KeySource
+from scripts.limiter_policy import EnforcementRef, LimiterDefinition
 
 Cost = Literal[
     "cheap", "bounded-db", "decrypt", "kdf", "parser", "zip", "vendor", "email", "stream"

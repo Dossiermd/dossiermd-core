@@ -12,8 +12,8 @@ from dataclasses import replace
 import pytest
 
 from app.config import get_settings
-from app.services.ratelimit import limiter_registry
 from scripts.generate_route_policy import reviewed_policies
+from scripts.limiter_policy import limiter_registry
 from scripts.route_policy import OperationKey
 from tests.test_route_policy import (
     baseline_for,

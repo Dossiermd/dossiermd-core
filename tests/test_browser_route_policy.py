@@ -85,8 +85,8 @@ async def test_browser_admission(pg_race, monkeypatch, exhausted_browser_network
 def test_reviewed_browser_operations_have_exact_guard_and_budget_bindings():
     from app.config import get_settings
     from app.main import create_app
-    from app.services.ratelimit import limiter_registry
     from scripts.generate_route_policy import inventory_app, reviewed_policies
+    from scripts.limiter_policy import limiter_registry
     from scripts.route_policy import OperationKey, enforcement_matches
 
     observations = {row.key: row for row in inventory_app(create_app())}

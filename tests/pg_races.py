@@ -655,10 +655,10 @@ def _real_startup_inventory():
 
 def _policy_inputs():
     from app.config import get_settings
-    from app.services.ratelimit import limiter_registry
     from parser_runner.main import create_app as broker_app
-    from parser_runner.policy import policy_inputs
     from scripts.generate_route_policy import load_inputs, started_inventory
+    from scripts.limiter_policy import limiter_registry
+    from scripts.parser_runner_policy import policy_inputs
     from tests.parser_runner_helpers import InventoryRefusalRuntime
 
     # The core seals merged with each extension's own (ADR-0063).

@@ -1029,7 +1029,7 @@ def test_the_attachment_route_is_reviewed_with_its_executed_budgets():
     from pathlib import Path
 
     from app.config import Settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     key = {"method": "GET", "path": "/families/{family_id}/inbox/{item_id}/parts/{part_id}"}
     review = json.loads(Path("tests/snapshots/route-policy-review.json").read_text())

@@ -17,6 +17,7 @@ from app.models.user import User
 from app.security.tokens import create_token
 from app.services import admission_observer
 from app.services import ratelimit as limits
+from scripts.limiter_policy import limiter_registry
 from scripts.route_policy import OperationKey
 from tests.route_policy_evidence import AdmissionEvidence
 from tests.test_devices import _auth, _register
@@ -31,7 +32,7 @@ _REAL_AUTH_EVAL = limits._auth_eval
 
 
 def test_acknowledgement_has_exact_registry_binding():
-    definition = limits.limiter_registry(get_settings())["auth.recovery_acknowledge.user"]
+    definition = limiter_registry(get_settings())["auth.recovery_acknowledge.user"]
     assert (definition.ceiling, definition.window_seconds) == (30, 60)
     assert any(
         binding.regression_node

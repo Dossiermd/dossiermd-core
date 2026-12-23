@@ -519,8 +519,8 @@ def local_admission_evidence(request, monkeypatch):
 def test_reviewed_api_runner_bindings_follow_actual_call_chains():
     from app.config import get_settings
     from app.main import create_app
-    from app.services.ratelimit import limiter_registry
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.limiter_policy import limiter_registry
     from scripts.route_policy import enforcement_matches
 
     root = Path(__file__).resolve().parents[1]
@@ -702,7 +702,7 @@ def test_snapshot_commit_paths_retain_parser_cost():
     import json
 
     from app.config import get_settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     review = json.loads((Path(__file__).parent / "snapshots/route-policy-review.json").read_text())
     for method, path in (

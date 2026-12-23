@@ -229,8 +229,8 @@ def test_preparation_mixed_debt_requires_its_own_observation(endpoint):
 
     from app.config import get_settings
     from app.main import create_app
-    from app.services.ratelimit import limiter_registry
     from scripts.generate_route_policy import inventory_app, load_baseline, load_debt, load_review
+    from scripts.limiter_policy import limiter_registry
     from scripts.route_policy import enforcement_matches, validate_policies
 
     root = Path(__file__).resolve().parents[1] / "tests/snapshots"

@@ -200,8 +200,8 @@ async def test_broker_evidence_is_namespaced_and_pass_only(monkeypatch):
 
 async def test_new_parser_service_has_no_legacy_cost_escape():
     from parser_runner.main import create_app
-    from parser_runner.policy import policy_inputs
     from scripts.generate_route_policy import started_inventory
+    from scripts.parser_runner_policy import policy_inputs
     from scripts.route_policy import validate_policies
     from tests.parser_runner_helpers import InventoryRefusalRuntime
 

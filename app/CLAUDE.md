@@ -40,11 +40,9 @@ capacity (`ocr_burst`, used by `documents.vision_read`), an `ErasureParticipant`
 effects, the two-family bridge sweep and its table names, the login sweep, and handlers for outbox
 side-effect kinds), retention rules merged into `RETENTION_RULES` (a rule may carry `clock_expr`),
 tables left out of the encrypted backup and the portable archive, openers for mailed-link
-capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404)
-and the handlers it mounts under /capabilities (`capability_adapters`, bound to the anonymous global
-gate in `ratelimit._capability_bindings`), and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: limiter definitions
-merged at the end of `ratelimit.limiter_registry` (`limiters`), the security-monitoring database
-decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
+capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404),
+and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: the
+security-monitoring database decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
 ask `extensions.decoys()`; none means no decoy row and no decoy match. Its `table` is the only place
 the decoy table is named: the DB sensors watch it and the regional backup's `pg_dump` leaves its
 rows out, and the core names no decoy table, model or migration) and agent triage
@@ -69,8 +67,10 @@ the tests load the review through `scripts/generate_route_policy.py`, and none o
 server. `route-policy.json` beside it is the generated inventory: how each route is registered
 (order, middleware, dependencies, direct calls, cost evidence). An extension keeps the review,
 sealed baseline, debt ledger and inventory of its own routes in `route_policy_review/` in its
-package, and its limiters come from `Extension.limiters`, so no file under `app/` names an
-extension package and the core's files describe only core routes. Run the check with
+package, so no file under `app/` names an extension package and the core's files describe only core
+routes. The reviewed limiters are in `scripts/limiter_policy.py`; an extension's own are in its
+`limiter_policy` module (`limiters(settings)`, and `CAPABILITY_ADAPTERS` for the handlers it mounts
+under /capabilities). Run the check with
 `DM_EXTENSIONS` empty and with the hosted extension: both must pass.
 
 **The public demo is in the hosted extension.** The core reaches it through four extension points:

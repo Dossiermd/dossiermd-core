@@ -25,7 +25,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from app.extensions import extension_module_prefixes, loaded_extensions
-from app.services.ratelimit import EnforcementRef
+from scripts.limiter_policy import EnforcementRef
 from scripts.route_policy import (
     AuthorityPolicy,
     BaselineOperation,
@@ -674,12 +674,12 @@ def main():
     options = parser.parse_args()
     from app.config import get_settings
     from app.main import create_app
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     try:
         if options.service == "parser-runner":
             from parser_runner.main import create_app as broker_app
-            from parser_runner.policy import policy_inputs
+            from scripts.parser_runner_policy import policy_inputs
             from tests.parser_runner_helpers import InventoryRefusalRuntime
 
             observed = asyncio.run(started_inventory(broker_app(runtime=InventoryRefusalRuntime())))

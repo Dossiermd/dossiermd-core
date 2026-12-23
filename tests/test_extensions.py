@@ -534,37 +534,36 @@ async def test_a_capability_purpose_with_no_opener_answers_like_an_unknown_token
 
 
 def test_security_monitoring_hooks_do_nothing_without_an_extension(configured) -> None:
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     configured("")
     assert extensions.decoys() is None
     assert extensions.operator_agents() == []
-    assert extensions.extension_limiters({}, Settings()) == {}
     registry = limiter_registry(Settings())
     assert not [id for id in registry if id.startswith("admin.secops.agent")]
-    assert extensions.extension_capability_adapters() == ()
 
 
 def test_capability_adapters_come_from_the_extension(configured) -> None:
     """An extension's /capabilities adapters are bound to the anonymous global gate."""
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     configured(SAMPLE)
     adapter = "tests.fixtures.sample_extension.capability_adapter"
-    assert extensions.extension_capability_adapters() == (adapter,)
     chains = [
         ref.call_chain for ref in limiter_registry(Settings())["anonymous.global"].enforcement
     ]
     assert any(chain and chain[0] == adapter for chain in chains)
 
 
-def test_limiters_come_from_the_extension(configured) -> None:
-    from app.services.ratelimit import limiter_registry
+def test_limiters_come_from_the_extension(configured, monkeypatch) -> None:
+    from scripts.limiter_policy import limiter_registry
+    from tests.fixtures.sample_extension import limiter_policy
 
     configured(SAMPLE)
     assert limiter_registry(Settings())["sample_extension.ping"].ceiling == 5
-    with pytest.raises(ExtensionError, match="redefines the limiter"):
-        extensions.extension_limiters({"sample_extension.ping": object()}, Settings())
+    monkeypatch.setattr(limiter_policy, "limiters", lambda settings: {"ai.minute": object()})
+    with pytest.raises(ExtensionError, match="redefines the limiter for 'ai.minute'"):
+        limiter_registry(Settings())
 
 
 def test_secops_rules_come_from_the_extension(configured) -> None:
