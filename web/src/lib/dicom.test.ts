@@ -61,6 +61,16 @@ describe("DICOM raster bounds (TWIN: Android ui/DicomDecoder.kt and iOS UI/Dicom
     expect(getContext).not.toHaveBeenCalled();
     expect(createImageData).not.toHaveBeenCalled();
   });
+
+  it("sets the brightness from the first image only", async () => {
+    const out = { data: new Uint8ClampedArray(8) };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({ createImageData: () => out, putImageData: vi.fn() } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob()));
+    const pixels = new Uint8Array([0, 10, 255, 255]); // two 1×2 images
+    expect(await renderDicomToPng(dicom(1, 2, pixels))).not.toBeNull();
+    expect([out.data[0], out.data[4]]).toEqual([0, 255]);
+  });
 });
 
 /** SOI, a baseline frame header (one component) and EOI: just enough to state a size. */

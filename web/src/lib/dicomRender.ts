@@ -13,7 +13,7 @@ interface Job {
 
 // Far longer than any capped image takes, so one stuck file can't hold up every later one. It
 // counts only once the worker has loaded: a slow connection is not a stuck file.
-const DRAW_TIMEOUT_MS = 10_000;
+const DRAW_TIMEOUT_MS = 30_000;
 
 // undefined = not started yet, null = this browser can't run it.
 let worker: Worker | null | undefined;

@@ -205,7 +205,7 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null
     if (sampleBytes === null || !hasPixelBytes(byteArray.length, el, count, sampleBytes)) return null;
 
     const off = el.dataOffset;
-    const raw = buffer.slice(off, off + el.length); // copy → aligned typed arrays
+    const raw = buffer.slice(off, off + count * sampleBytes); // copy the first frame → aligned typed arrays
 
     const canvas = typeof document === "undefined" ? new OffscreenCanvas(cols, rows) : document.createElement("canvas");
     canvas.width = cols;

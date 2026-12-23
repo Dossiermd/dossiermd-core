@@ -128,6 +128,7 @@ export function DicomSeriesViewer({
 
     const load = async (doc: DocumentMeta) => {
       const controller = new AbortController();
+      const gen = generation.current;
       const fresh = () => {
         try { gate.assertCurrent(); return !controller.signal.aborted; } catch { return false; }
       };
@@ -138,15 +139,22 @@ export function DicomSeriesViewer({
         const safety = await classifyBlob(doc.filename, doc.content_type, blob);
         if (!fresh()) return;
         let image: Blob | null = null;
-        let stuck = false;
         if (safety.previewKind === "dicom") {
-          // A file whose drawing gets stuck is one we can't show, not a failed download, so
-          // scrolling never draws it again.
-          image = await renderDicom(blob, controller.signal).catch(() => { stuck = true; return null; });
+          try {
+            image = await renderDicom(blob, controller.signal);
+          } catch {
+            // A file whose drawing gets stuck is one we can't show, not a failed download. Kept
+            // even when scrolled past, so it is never drawn again.
+            if (generation.current === gen) {
+              cache.current.set(doc.id, "");
+              reasons.current.set(doc.id, UNSUPPORTED_PREVIEW_COPY);
+            }
+            return;
+          }
         }
         if (!fresh()) return;
         const reason = image ? null
-          : safety.previewKind === "dicom" && !stuck ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
+          : safety.previewKind === "dicom" ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
         if (!fresh()) return;
         cache.current.set(doc.id, image ? URL.createObjectURL(image) : "");
         if (reason) reasons.current.set(doc.id, reason);

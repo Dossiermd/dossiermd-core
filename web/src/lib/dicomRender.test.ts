@@ -67,7 +67,7 @@ it("gives up on a stuck file and draws the next in a new worker", async () => {
     await vi.advanceTimersByTimeAsync(60_000); // still loading: no file is stuck yet
     expect(first.terminate).not.toHaveBeenCalled();
     first.onmessage({ data: "ready" });
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await stuck;
     const fresh = FakeWorker.made[1];
     expect(first.terminate).toHaveBeenCalled();
@@ -90,7 +90,7 @@ it("draws waiting files in the page when no new worker can start after a stuck o
     const second = renderDicom(new Blob(["b"]));
     FakeWorker.made[0].onmessage({ data: "ready" });
     vi.stubGlobal("Worker", class { constructor() { throw new Error("refused"); } });
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await stuck;
     expect(await (await second)!.text()).toBe("page");
   } finally {

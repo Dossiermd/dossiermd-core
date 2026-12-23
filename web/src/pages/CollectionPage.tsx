@@ -110,7 +110,7 @@ export function CollectionPage() {
           const blob = await api.downloadDocument(familyId, d.id);
           const safety = await classifyBlob(d.filename, d.content_type, blob);
           if (cancelled) return;
-          const image = safety.previewKind === "dicom" ? await renderDicom(blob)
+          const image = safety.previewKind === "dicom" ? await renderDicom(blob).catch(() => null) // stuck, not a failed download
             : safety.previewKind === "image" ? blob.slice(0, blob.size, safety.contentType) : null;
           if (cancelled) break;
           const url = image && URL.createObjectURL(image);
