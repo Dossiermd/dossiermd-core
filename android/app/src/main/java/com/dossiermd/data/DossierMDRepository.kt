@@ -1812,15 +1812,57 @@ class DossierMDRepository(
         }
     }
 
-    /** The newest day with unsaved words for this person, or null. */
-    internal suspend fun journalDraft(userId: String, familyId: String, memberId: String): Pair<String, com.dossiermd.ui.StoredJournalDraft>? =
+    /** Every day with unsaved words for this person, newest first, and the days whose words are there
+     *  but do not open. TWIN: iOS DossierMDRepository.journalDrafts. */
+    internal suspend fun journalDrafts(userId: String, familyId: String, memberId: String): com.dossiermd.ui.StoredJournalDrafts =
         withContext(journalDraftLane) {
-            val v = vault?.takeIf { it.activeScope() == (userId to familyId) } ?: return@withContext null
+            val v = vault?.takeIf { it.activeScope() == (userId to familyId) } ?: return@withContext com.dossiermd.ui.StoredJournalDrafts()
             val prefix = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, "")
-            val dataset = v.datasetsWithPrefix(userId, familyId, prefix).maxOfOrNull { it.first } ?: return@withContext null
-            runCatching { gson.fromJson(v.read(userId, familyId, dataset)?.first, com.dossiermd.ui.StoredJournalDraft::class.java) }
-                .getOrNull()?.let { dataset.removePrefix(prefix) to it }
+            val kept = mutableListOf<Pair<String, com.dossiermd.ui.StoredJournalDraft>>()
+            val unreadable = mutableListOf<com.dossiermd.ui.UnreadableJournalDraft>()
+            for (dataset in v.datasetFiles(userId, familyId, prefix).sortedDescending()) {
+                val day = dataset.removePrefix(prefix)
+                when (val found = v.open(userId, familyId, dataset)) {
+                    com.dossiermd.data.offline.SavedFile.Absent -> Unit
+                    is com.dossiermd.data.offline.SavedFile.CannotOpen -> unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, found.damaged)
+                    // Words that open but are not a draft this build knows are another build's: kept, never offered for deletion.
+                    is com.dossiermd.data.offline.SavedFile.Opened ->
+                        storedJournalDraft(found.json)
+                            ?.let { kept += day to it } ?: run { unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, damaged = false) }
+                }
+            }
+            com.dossiermd.ui.StoredJournalDrafts(kept, unreadable)
         }
+
+    private fun storedJournalDraft(json: String): com.dossiermd.ui.StoredJournalDraft? = runCatching {
+        // Gson fills in what is missing, so another shape would read as an empty draft and be removed.
+        val fields = com.google.gson.JsonParser.parseString(json).asJsonObject
+        check(listOf("text", "tags", "conditions").all(fields::has))
+        gson.fromJson(fields, com.dossiermd.ui.StoredJournalDraft::class.java)
+    }.getOrNull()
+
+    /** Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
+     *  nothing deleted, when they open or may open later. TWIN: iOS DossierMDRepository.discardJournalDraft. */
+    internal suspend fun discardJournalDraft(userId: String, familyId: String, memberId: String, day: String): Boolean {
+        val v = vault ?: return false
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        val dataset = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, day)
+        return withContext(journalDraftLane) {
+            var gone = false
+            publication.publish {
+                if (v.activeScope() != (userId to familyId)) return@publish
+                val damaged = when (val found = v.open(userId, familyId, dataset)) {
+                    com.dossiermd.data.offline.SavedFile.Absent -> { gone = true; return@publish }
+                    is com.dossiermd.data.offline.SavedFile.CannotOpen -> found.damaged
+                    is com.dossiermd.data.offline.SavedFile.Opened -> storedJournalDraft(found.json)?.neverOpens(userId, day) == true
+                }
+                if (!damaged) return@publish
+                runCatching { v.remove(userId, familyId, dataset) } // the file goes first; what counts is whether it is gone
+                gone = !v.hasSnapshot(userId, familyId, dataset)
+            }
+            gone
+        }
+    }
 
     private val journalDraftLane = Dispatchers.IO.limitedParallelism(1)
 

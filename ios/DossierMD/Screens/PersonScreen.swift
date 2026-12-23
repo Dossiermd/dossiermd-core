@@ -692,10 +692,7 @@ private struct GiveLoginAccessDialog: View {
         .sharingAuthHost(sharing, repo: repo, familyId: familyId)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: close)
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: close)
         .formPresentation(isPresented)
         // A navigation push hides this retained launcher without retiring its attempt.
         // A person switch hides the attempt (CreateSubmitStore); that person's own retained attempt,
@@ -1247,10 +1244,7 @@ struct AddMeasurementDialog: View {
                 }.padding(.horizontal, 16).background(Color.brandCard)
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive) { submit.clear(); onDismiss() }
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving) { submit.clear(); onDismiss() }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isSaving || (creates && submit.snapshot != nil))
         // Focus the value field on open so the keyboard is right there to type into.

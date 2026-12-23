@@ -12,6 +12,15 @@ import SwiftUI
 enum TargetField: String, CaseIterable {
     case calories, weight, workouts, steps, sleep
     var key: String { rawValue }
+    /// The page the target belongs to, when that page can be switched off.
+    var flag: String? {
+        switch self {
+        case .calories: return "nutrition"
+        case .workouts: return "exercise"
+        case .sleep: return "sleep"
+        case .weight, .steps: return nil
+        }
+    }
 }
 
 let CHILD_WEIGHT_NOTE = "Weight goals aren't offered for children, so this one was skipped."
@@ -171,16 +180,21 @@ struct TargetsStep: View {
     private func text(_ field: TargetField) -> Binding<String> {
         Binding(get: { raw[field] ?? "" }, set: { raw[field] = $0 })
     }
+    /// A page switched off meanwhile never takes away a field that was already used.
+    private func shows(_ field: TargetField) -> Bool {
+        guard let flag = field.flag else { return true }
+        return scope.session.flag(flag) || !(raw[field] ?? "").isEmpty
+    }
     private func locked(_ field: TargetField) -> Bool { pending || settled.contains(field) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             MutedText(TARGETS_INTRO)
-            wholeField(.calories, "Daily calories (kcal)")
+            if shows(.calories) { wholeField(.calories, "Daily calories (kcal)") }
             decimalField(.weight, "Body weight goal (\(weightUnit))")
-            wholeField(.workouts, "Workouts per week")
+            if shows(.workouts) { wholeField(.workouts, "Workouts per week") }
             wholeField(.steps, "Daily steps")
-            decimalField(.sleep, "Sleep target (hours a night)")
+            if shows(.sleep) { decimalField(.sleep, "Sleep target (hours a night)") }
             Button { save() } label: {
                 Text("Save").frame(maxWidth: .infinity)
             }

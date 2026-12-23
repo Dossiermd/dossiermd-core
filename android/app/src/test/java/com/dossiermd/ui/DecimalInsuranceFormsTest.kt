@@ -60,7 +60,7 @@ class DecimalInsuranceFormsTest {
     @Test fun expenseDarkLarge() {
         val repo = api.repository()
         compose.renderScreen(theme = ThemeMode.DARK, widthDp = 412, heightDp = 900, fontScale = 2f) {
-            InsuranceScreen(repo, testSession())
+            InsuranceScreen(repo, testSession(), today = { java.time.LocalDate.of(2026, 9, 7) })
         }
         compose.awaitText("▸  Expenses & spending"); tap("▸  Expenses & spending")
         tap("Add expense")

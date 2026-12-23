@@ -99,6 +99,7 @@ class ImmunizationsReadStateTest {
         Assert.assertEquals("mmr", sent["vaccine_code"].asString)
         Assert.assertEquals(1, sent["dose_number"].asInt)
         Assert.assertTrue("no date may be invented", sent["given_on"]?.isJsonNull ?: true)
+        compose.settleFakeApi() // the reread; a search of the old list is slow and finds nothing
         compose.waitUntil(20_000) {
             runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Given, date unknown")) }.isSuccess
         }

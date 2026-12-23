@@ -29,7 +29,7 @@ from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
 from app.models.schedule import Notification
 from app.models.user import User
 from app.schemas import REPORT_CADENCES
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import is_tno_v3_family
 from app.services.email import (
@@ -307,9 +307,10 @@ async def send_due_report_schedules(
             try:
                 await lock_source_egress_families(session, family_id=family_id, sources=())
             except HTTPException as exc:
-                # The shared freeze maps lock timeouts/access-set changes to 409.
+                # The shared freeze maps lock timeouts/access-set changes to 409, and answers
+                # 503 while the family's keys change.
                 # Leave this occurrence due, as for the DB lock errors below.
-                if exc.status_code != 409:
+                if exc.status_code != 409 and not isinstance(exc, FamilyKeyChangeRunning):
                     raise
                 await session.rollback()
                 log.warning("Report schedule lock failed; skipping %s", schedule_id)

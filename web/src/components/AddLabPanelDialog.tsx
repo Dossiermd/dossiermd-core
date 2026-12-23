@@ -1,6 +1,6 @@
 import { FeatureAvailabilityNotice, useFeatureReadGate } from "@/lib/featureFlags";
 import { useUnitRole } from "@/lib/roles";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -515,11 +515,11 @@ export function AddLabPanelDialog({
                       ? rowFlag(r.reportFlag, null, null, null, r.value, r.refText)
                       : rowFlag(r.reportFlag, value, refLow, refHigh);
                   const flagColor = isCritical(flag)
-                    ? "text-red-600 dark:text-red-400"
+                    ? "text-destructive"
                     : flag === "high" || flag === "low" || flag === "abnormal"
-                      ? "text-amber-600 dark:text-amber-400"
+                      ? "text-ochre"
                       : flag === "normal"
-                        ? "text-emerald-600 dark:text-emerald-400"
+                        ? "text-success"
                         : "text-muted-foreground";
                   return (
                     <div
@@ -685,10 +685,7 @@ export function AddLabPanelDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

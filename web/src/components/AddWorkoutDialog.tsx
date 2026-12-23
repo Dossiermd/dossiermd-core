@@ -38,6 +38,7 @@ import {
 } from "@/components/LiveWorkoutShell";
 import { WorkoutFinishSummary } from "@/components/WorkoutFinishSummary";
 import { Button } from "@/components/ui/button";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -1332,18 +1333,10 @@ export function AddWorkoutDialog({
         }}
       />
       {/* A live workout's draft (and its key) survives this leave; Resume replays the same key. */}
-      <ConfirmDialog
-        open={confirmLeave}
-        onOpenChange={setConfirmLeave}
-        title="This save hasn't been confirmed. Leave this form?"
-        confirmLabel="Leave"
-        cancelLabel="Keep editing"
-        onConfirm={() => {
-          setConfirmLeave(false);
+      <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => {
           clearWrites();
           closeDialog();
-        }}
-      />
+        }} />
     </WorkoutFieldHint.Provider>
   );
 }

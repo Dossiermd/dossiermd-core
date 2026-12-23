@@ -29,6 +29,6 @@ class ComposeRuleVersionTest {
     }
 
     private companion object {
-        const val V1_FILES = 148
+        const val V1_FILES = 147
     }
 }
