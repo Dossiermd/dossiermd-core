@@ -373,11 +373,14 @@ struct JournalScreen: View {
                 // Not there: already deleted elsewhere.
                 guard let now = rows.first(where: { $0.id == entry.id }) else { return }
                 let reason = friendlyWriteError(error, "Could not delete entry.")
-                await MainActor.run {
-                    guard memberId == person, toDelete == nil else { return }
+                let asked = await MainActor.run {
+                    guard memberId == person, toDelete == nil else { return false }
                     deleteChanged = reason
                     toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid)
+                    return true
                 }
+                // Another entry's question is open: say that this one was not deleted.
+                if !asked { throw error }
             }
         } onDone: { refresh += 1 }
     }
