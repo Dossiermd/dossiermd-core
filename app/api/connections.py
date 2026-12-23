@@ -720,4 +720,6 @@ async def revoke_connection(
     for fid in (conn.requester_family_id, conn.addressee_family_id):
         for resource in ("links", "members", "tree", "notifications", "shares", "break-glass"):
             await publish_change(redis, fid, resource)
+    if preserve:
+        await publish_change(redis, perspective, "relationships")
     return revoked

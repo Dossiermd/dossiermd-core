@@ -81,7 +81,7 @@ describe("DisconnectDialog", () => {
     const user = userEvent.setup();
     const keys: QueryKey[] = [
       ["connections", "f1"], ["shares-overview", "f1"], ["connected-tree", "f1"],
-      ["family-history", "f1"], ["members", "f1"], ["break-glass-grants", "f1"],
+      ["family-history", "f1"], ["members", "f1"], ["relationships", "f1"], ["break-glass-grants", "f1"],
     ];
     const { qc, onClose } = mount(keys, { ...connection, status });
     let reject!: (error: Error) => void;

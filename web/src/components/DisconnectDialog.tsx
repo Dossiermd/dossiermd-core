@@ -74,6 +74,7 @@ export function DisconnectDialog({
       "links",
       "tree",
       "members",
+      "relationships",
       "shares",
       "break-glass",
     ]);
