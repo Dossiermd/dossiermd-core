@@ -44,6 +44,7 @@ from app.services.measurement import (
     rollup_key,
 )
 from app.services.measurement_import import normalise_and_validate_sample
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.measurement_units import normalise_storage_unit
 from app.services.oauth_health import PROVIDER_LABELS
 from app.services.profile_sync import (
@@ -89,6 +90,18 @@ class MirrorCheckUnavailable(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__(self.code)
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(tz=datetime.UTC)
+
+
+def _day_still_running(sample: ImportedSample, now: datetime.datetime) -> bool:
+    """Whether a day's total can still grow. Oura's day runs until 04:00 local time, which comes
+    last at UTC-12: 16:00 UTC the next day, 30 hours after ``day_stamp``."""
+    return is_cumulative_metric(sample.metric_type, sample.custom_metric) and (
+        now < sample.measured_at + datetime.timedelta(hours=30)
+    )
 
 
 def _utc(value: datetime.datetime) -> datetime.datetime:
@@ -865,7 +878,8 @@ async def persist_pulled_samples(
     incoming: dict[tuple[MetricType, str | None, datetime.datetime], ImportedSample] = {}
     # The same no-future rule as ``MeasurementCreate._not_in_future``,
     # so a vendor clock ahead of real time never poses as the latest reading.
-    latest_allowed = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(minutes=5)
+    now = _now()
+    latest_allowed = now + datetime.timedelta(minutes=5)
     for sample in samples:
         checked = normalise_and_validate_sample(sample)
         if isinstance(checked, ImportRejection):
@@ -912,6 +926,14 @@ async def persist_pulled_samples(
     custody = await session.scalar(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
     )
+    if custody == CUSTODY_TNO_V3:
+        # A pull without keys never replaces a stored reading, so a day's steps or calories are
+        # stored once, when the day is over. A pull with keys waits too: the next one may have none.
+        final = [sample for sample in ordered if not _day_still_running(sample, now)]
+        counts.skipped += len(ordered) - len(final)
+        ordered = final
+        if not ordered:
+            return counts
     if custody == CUSTODY_TNO_V3 and not has_active_vault_bundle_or_grant(integration.family_id):
         return await _persist_blind_tno_samples(
             session,

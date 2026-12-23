@@ -154,6 +154,13 @@ def _is_busy_body(r: httpx.Response) -> bool:
     return isinstance(detail, dict) and detail.get("code") == "kms_busy"
 
 
+def busy_refusal(r: httpx.Response) -> KMSBusy | None:
+    """The key service's budget refusal with its wait, or None for any other answer."""
+    if r.status_code == 429 or (r.status_code == 503 and _is_busy_body(r)):
+        return KMSBusy(_retry_after_seconds(r.headers.get("Retry-After")))
+    return None
+
+
 class ServiceKMS(KMS):
     """The in-deployment key service (``kms/``) — the master key lives in ITS process, not ours.
 
@@ -235,8 +242,8 @@ class ServiceKMS(KMS):
         """One decoder for all four calls: a budget refusal becomes :class:`KMSBusy` BEFORE
         ``raise_for_status``; every other status keeps its operational meaning (an upstream
         401/403 is a deployment fault here, never a patient's session rejection)."""
-        if r.status_code == 429 or (r.status_code == 503 and _is_busy_body(r)):
-            raise KMSBusy(_retry_after_seconds(r.headers.get("Retry-After")))
+        if (busy := busy_refusal(r)) is not None:
+            raise busy
         r.raise_for_status()
         return base64.b64decode(r.json()[field])
 
