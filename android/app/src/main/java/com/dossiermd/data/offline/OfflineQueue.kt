@@ -63,6 +63,9 @@ data class UnreadableEntry(val kind: String?, val capturedAtEpochMs: Long?)
 /** The sign-out confirm's line for the same state: there "They are kept." would be false. TWIN: iOS. */
 const val QUEUE_CANNOT_OPEN_SIGN_OUT = "Entries waiting to be sent can't be opened on this device right now. Signing out deletes them."
 
+/** A new entry was refused in the state [QueueOpen.KeyDamaged], which the shell's notice shows. */
+class VaultKeyDamagedException(cause: Throwable) : IOException(VAULT_KEY_DAMAGED_MESSAGE, cause)
+
 /** `queue.bin` is present and cannot be read. The file stays byte-for-byte where it is and
  *  nothing is written over it: every queue operation throws this, and each access reads again. Not a
  *  transport failure ([OfflinePolicy.isTransportFailure] is false), so nothing reads it as offline.
@@ -375,8 +378,9 @@ class OfflineQueue(
             }
         } else {
             try { publish(entries + entry) } catch (error: VaultKeyCannotOpenException) {
+                if (!onlyKeyDamaged()) throw error
                 changes.value++ // The shell reads again and offers the way out ([QueueOpen.KeyDamaged]).
-                throw error
+                throw VaultKeyDamagedException(error)
             }
             observeAge(entry)
         }
