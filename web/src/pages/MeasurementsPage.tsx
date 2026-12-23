@@ -405,11 +405,11 @@ export function MeasurementsPage() {
 
   // Auto-fit: on arrival and on each metric/person change, open on the narrowest window
   // holding the series' newest reading, rather than on "No readings in this range" over a history
-  // that exists. Once per series, and only once the index and the all-time probe have both
-  // answered — a reading logged while the page is open must not snap the window back to 14D.
+  // that exists. Once per series, and only once the series is known and the all-time probe has
+  // answered: a reading logged while the page is open must not snap the window back to 14D.
   const fittedFor = useRef<string | null>(null);
   const fitScope = `${activeMember}|${activeKey}`;
-  const fitReady = !!measurements.data && recentQuery.isSuccess && !historyFailed;
+  const fitReady = seriesKnown && recentQuery.isSuccess && !historyFailed;
   useEffect(() => {
     if (rangePicked || !fitReady || fittedFor.current === fitScope) return;
     fittedFor.current = fitScope;

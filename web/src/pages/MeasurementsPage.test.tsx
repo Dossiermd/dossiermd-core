@@ -574,6 +574,16 @@ it("shows the selected series' own readings when the index is refused", async ()
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
+it("fits the window to the asked-for series without waiting for a refused index", async () => {
+  serve([reading(1, 32, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 })], { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=weight");
+  expect(await screen.findByText(/Other measurements could not be loaded/)).toBeTruthy();
+  await selected("90D");
+});
+
 it("does not chart another series in place of one a refused index could not name", async () => {
   const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 + i }));
   serve(rows, { failure: "index" });
