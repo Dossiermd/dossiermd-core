@@ -117,10 +117,11 @@ class SignInDeadlineTest {
         OfflineState.markOnline()
         api = FakeApi()
         vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        val repo = api.repository(vault)
+        // Another test class may have left its session in the process-wide store.
+        runSessionIo { repo.tokens.clear() }
         // No token is stored, so the cold start settles on the sign-in form before each test.
-        vm = testViewModel(api.repository(vault))
-        // The clock starts now: slow harness set-up must not count against the cold start's deadline.
-        lastClockTick = System.nanoTime()
+        vm = testViewModel(repo)
         compose.waitUntil(5_000) { pumpMainClock(); vm.auth == AuthState.LoggedOut }
     }
 

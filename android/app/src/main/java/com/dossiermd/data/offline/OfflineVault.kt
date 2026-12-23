@@ -579,17 +579,25 @@ class OfflineVault(
     @Volatile var unsentWorkLost = false
         private set
 
-    /** The datasets kept, and why the others could not be. What [read] opens on the way is dropped again. */
+    /** The datasets kept, and why the others could not be. */
     private fun keepUnsentWork(userId: String): Pair<List<String>, List<Throwable>> {
         val kept = mutableListOf<String>()
-        val errors = unsentWork?.invoke { read(userId, VaultDatasets.UNSENT_WORK, it)?.first }.orEmpty().mapNotNull { (dataset, work) ->
+        val errors = unsentWork?.invoke { keptWork(userId, it) }.orEmpty().mapNotNull { (dataset, work) ->
             runCatching { work.getOrThrow()?.let { write(userId, VaultDatasets.UNSENT_WORK, dataset, it); kept += dataset } }
                 .exceptionOrNull()
         }
         unsentWorkLost = errors.isNotEmpty()
-        dropOpened()
         return kept to errors
     }
+
+    /** Null when nothing is kept, or what is can never be read again. Work that only does not open
+     *  now throws, so that nothing is written over it. */
+    private fun keptWork(userId: String, dataset: String): String? =
+        when (val saved = open(userId, VaultDatasets.UNSENT_WORK, dataset)) {
+            is SavedFile.Opened -> saved.json
+            is SavedFile.CannotOpen -> if (saved.damaged) null else throw java.io.IOException("Kept work does not open")
+            SavedFile.Absent -> null
+        }
 
     /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
      *  was, and no copy stays here to come back once that work is saved. [leaveUnkept] goes on without

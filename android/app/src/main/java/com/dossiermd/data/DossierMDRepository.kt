@@ -2371,7 +2371,7 @@ class DossierMDRepository(
             }
         }
         // Whether or not anything was held: a copy that could not be given back is tried again at the next start.
-        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { restoreUnsentWork(v, userId, login) }
+        restoreUnsentWork(v, userId, login)
         return if (released) HeldVault.RESUMED else HeldVault.NONE
     }
 
@@ -2397,15 +2397,15 @@ class DossierMDRepository(
 
     /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]
      *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. A later
-     *  version of the same workout means it was back already. */
-    private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) {
+     *  version of the same workout means it was back already. Never cut short: it runs only once. */
+    private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
         val context = tokens.appContext
-        if (v.activeScope()?.first != userId || unsentWorkReturnedTo == login) return
+        if (v.activeScope()?.first != userId || unsentWorkReturnedTo == login) return@withContext
         unsentWorkReturnedTo = login
         val family = VaultDatasets.UNSENT_WORK
         suspend fun restore(dataset: String, current: suspend () -> String?,
                             same: (String, String) -> Boolean, save: suspend (String) -> Unit) {
-            val kept = v.read(userId, family, dataset)?.first ?: return
+            val kept = (v.open(userId, family, dataset) as? com.dossiermd.data.offline.SavedFile.Opened)?.json ?: return
             try {
                 val back = tokens.whileLogin(login) {
                     val now = current()

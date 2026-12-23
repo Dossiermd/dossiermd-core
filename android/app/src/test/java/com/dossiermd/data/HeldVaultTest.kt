@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Protocol
@@ -311,6 +312,37 @@ class HeldVaultTest {
 
         assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
         assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** The older workout does not open just now: that is not "nothing kept". */
+    @Test fun aKeptWorkoutThatDoesNotOpenJustNowIsNotReplaced() {
+        leaveWorkUnsaved()
+        val older = WorkoutDraftStore.toJson(draft.copy(title = "Pull day"))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, older)
+        var failures = 0
+        vault.dataKey.onUse = { if (failures++ == 0) throw java.io.IOException("fixture") }
+
+        runBlocking { repo.endExpiredSession() }
+
+        assertTrue(failures > 0)
+        assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** A start cut short while the work goes back: it still goes back, since it is tried only once. */
+    @Test fun aCancelledStartStillGivesTheWorkBack() {
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        repo.unsentWorkReturnedTo = null
+        runBlocking {
+            lateinit var start: Job
+            vault.dataKey.onUse = { if (repo.unsentWorkReturnedTo != null) start.cancel() }
+            start = launch(kotlinx.coroutines.Dispatchers.IO, kotlinx.coroutines.CoroutineStart.LAZY) { repo.loadSessionOffline() }
+            start.start(); start.join()
+            assertTrue(start.isCancelled)
+        }
+        vault.dataKey.onUse = null
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
     }
 
     /** The kept work is the person's: opening another family first does not hide it. */
