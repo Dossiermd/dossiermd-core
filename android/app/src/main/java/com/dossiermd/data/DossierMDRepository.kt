@@ -202,6 +202,10 @@ data class ScreenTimeStatus(
  *  treat both as "saved"; the repository already toasts the offline case. */
 enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
 
+/** DossierMD refused a write whose sender waited for it. The entry stays on this device for review and
+ *  the person has been told so: asking them to enter it again could record it twice. */
+class RefusedForReviewException(cause: Throwable) : Exception(cause)
+
 /** A finished sign-up and its one-time recovery phrase. [session] is null when the account was made
  *  but the session could not be read yet: the phrase is still shown, and the session is read again
  *  afterwards. [signInRequired] is set when the account was made but this device could not keep its
@@ -2627,7 +2631,7 @@ class DossierMDRepository(
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { sendOutcome.await() }
             if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
             if (synced.get()) return QuickLogOutcome.SYNCED
-            refusal?.let { throw it }
+            refusal?.let { throw RefusedForReviewException(it) }
         }
         return if (offline) QuickLogOutcome.SAVED_OFFLINE else QuickLogOutcome.CAPTURED
     }
@@ -2645,7 +2649,8 @@ class DossierMDRepository(
      *  [confirmOffline] stays true for headless/unadopted callers. The canonical reading editor
      *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
      *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry.
-     *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws its refusal. */
+     *  [awaitSync] waits, up to the write deadline, answers SYNCED once the server has it, and throws
+     *  [RefusedForReviewException] when the server refuses it. */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,

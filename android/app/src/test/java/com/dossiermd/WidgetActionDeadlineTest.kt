@@ -309,7 +309,7 @@ class WidgetActionDeadlineTest {
         assertTrue("the tile is rebuilt from the server", meCalls.get() > 0)
     }
 
-    /** A dose the server refuses is not ticked off, with the offline queue wired in. */
+    /** With the offline queue wired in, a dose the server refuses is not ticked off and is kept for review. */
     @Test
     fun aDoseRefusedThroughTheOfflineQueueIsNotCounted() {
         api = FakeApi().onMethod(
@@ -320,15 +320,23 @@ class WidgetActionDeadlineTest {
         )
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
         vault.setActiveScope("user-1", FAMILY_ID)
-        val repo = signedIn(api.service(), vault)
+        signedIn(api.service())
+        val repo = DossierMDRepository(
+            api.service(), TokenStore(appContext), HealthConnectManager(appContext), vault = vault, appContext = appContext,
+        )
         val due = oneDoseDue("sup-gone").toJson()
         runBlocking { repo.tokens.setWidgetSnapshot(due) }
         val ctx = contextWithApp(repo)
 
-        repeat(2) { assertNotNull(tap(10_000) { LogDoseAction().onAction(ctx, glanceId, dose("sup-gone")) }) }
+        assertNotNull(tap(10_000) { LogDoseAction().onAction(ctx, glanceId, dose("sup-gone")) })
 
         assertEquals("the dose is still due", due, runBlocking { repo.tokens.widgetSnapshot() })
-        assertEquals("a tap that logged nothing must be retryable", 2, posts("families/$FAMILY_ID/supplements/sup-gone/log"))
+        // The entry is kept, so "try again" would invite a second record of the same dose.
+        assertEquals(
+            "Entry couldn't sync (404). It is saved on this device and needs review.",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        assertEquals(1, runBlocking { repo.offlineQueue()!!.snapshot() }.size)
     }
 
     /**
