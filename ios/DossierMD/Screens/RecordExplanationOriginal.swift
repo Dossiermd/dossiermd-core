@@ -40,7 +40,7 @@ struct RecordExplanationOriginal: View {
                             if source.kind == .document { Text("The original file is not saved in the offline vault.") }
                         } else if source.kind == .document {
                             if let document {
-                                DocumentPreviewCard(repo:repo,familyId:family,doc:document,allowDicom:session.flag("imaging_viewer"))
+                                DocumentPreviewCard(repo:repo,familyId:family,doc:document,allowDicom:session.flag("imaging_viewer"),concealed:pending || checking)
                                 DocumentRow(repo:repo,familyId:family,doc:document,editable:false,imagingViewerEnabled:session.flag("imaging_viewer"))
                             } else { Text("Original file unavailable. Read the extracted text below or retry."); Button("Retry original file") { guard mounted, ticket == lifetime, session.featureFlagsLive, session.permitsCurrentRead(explanationReadFlags(source), currentSession: currentSession) else { return }; localRetry += 1 } }
                             Text("Extracted text").font(.headline)

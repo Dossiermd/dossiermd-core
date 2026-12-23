@@ -69478,14 +69478,19 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 1000000000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           },
           {
@@ -69618,7 +69623,7 @@
                 }
               }
             },
-            "description": "Bounded audit evidence for the authorized family."
+            "description": "One page of the authorized family's activity, newest first. X-Next-Cursor is present only when there is an older page; send it back as cursor= with the same filters."
           },
           "401": {
             "content": {
@@ -69652,11 +69657,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuditValidationErrorOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuditValidationErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryReadErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 List Audit Families  Family Id  Audit Get"
                 }
               }
             },
-            "description": "Invalid audit query parameters."
+            "description": "Invalid audit query parameters, or a cursor that is malformed or belongs to another list (invalid_history_cursor)."
           }
         },
         "summary": "List Audit",

@@ -140,7 +140,11 @@ final class DocumentSurfacesTests: XCTestCase {
         XCTAssertFalse(exporter.contains("defaultFilename: doc.filename"))
         let preview = try screen("DocumentsScreen.swift")
         XCTAssertFalse(preview.contains("PDFView"))
-        XCTAssertTrue(preview.contains("ctx.drawPDFPage(pdfPage)"))
+        let pages = try String(contentsOf: root.appendingPathComponent("DossierMD/UI/ImagePreview.swift"), encoding: .utf8)
+        XCTAssertFalse(pages.contains("PDFView"))
+        XCTAssertTrue(pages.contains("ctx.drawPDFPage(pdfPage)"))
+        let original = try screen("RecordExplanationOriginal.swift")
+        XCTAssertTrue(original.contains("concealed:pending || checking"), "a full-screen page would stay up during an access check")
         XCTAssertTrue(preview.contains("Task.isCancelled"))
     }
 

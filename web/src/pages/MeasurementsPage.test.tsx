@@ -30,7 +30,7 @@ import { UnitContext } from "@/providers/UnitProvider";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
 import type { Measurement, MeasurementAnnotation, Member, Unit } from "@/lib/types";
 import { metricDefinition, metricValueOrNull } from "@/lib/units";
-import { formatDate, localDaysAgo, setUserTimeZone } from "@/lib/utils";
+import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, setUserTimeZone, today, zonedHhmm } from "@/lib/utils";
 import { MeasurementsPage, weightGoalGate } from "./MeasurementsPage";
 import type { ResolvedRange } from "@/lib/measurementSummary";
 import { resolvedBand, summaryResponseFor } from "@/test/measurementSummaryFixtures";
@@ -972,6 +972,27 @@ describe("MeasurementsPage chart-note time input", () => {
     // A date field and a time field instead.
     expect(screen.getByLabelText("Note date").getAttribute("type")).toBe("date");
     expect(screen.getByLabelText("Note time").getAttribute("type")).toBe("time");
+  });
+
+  it("reads the note's date and time on the account's clock", async () => {
+    const weight = reading(1, 1, { custom_metric: null, metric_type: "weight", value: 80, unit: "kg" });
+    serve([weight]);
+    const create = vi.spyOn(api, "createAnnotation").mockResolvedValue({} as Awaited<ReturnType<typeof api.createAnnotation>>);
+    renderSeries([weight], { metric: "weight" });
+    setUserFormatPreferences({ country: "NZ", timezone: "Pacific/Auckland" }, { locale: "en-US", timezone: "UTC" });
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+      expect(screen.getByLabelText("Note date")).toHaveProperty("value", today());
+      expect(screen.getByLabelText("Note time")).toHaveProperty("value", zonedHhmm(new Date().toISOString()));
+      fireEvent.change(screen.getByLabelText("Note date"), { target: { value: "2026-07-02" } });
+      fireEvent.change(screen.getByLabelText("Note time"), { target: { value: "01:30" } });
+      fireEvent.change(screen.getByLabelText("Note text"), { target: { value: "Started a walk" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][1].at).toBe("2026-07-01T13:30:00.000Z");
+    } finally {
+      clearUserFormatPreferences();
+    }
   });
 });
 

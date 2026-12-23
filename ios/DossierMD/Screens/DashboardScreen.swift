@@ -186,7 +186,7 @@ struct DashboardScreen: View {
             try await repo.api.notifications(fid)
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $activity) {
-            try await repo.api.auditLog(fid, limit: 8, view: "recent_changes")
+            try await repo.api.auditLog(fid, limit: 8, view: "recent_changes").items
         }
         // Existence probes for the checklist — a single row is all its `isEmpty` needs, and
         // only while the card is still live (documents has no limit param, so gating is the

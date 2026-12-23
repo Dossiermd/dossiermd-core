@@ -39935,7 +39935,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
                 /** @description Filter by actor: 'people' (co-members) or 'system'. */
@@ -39958,7 +39958,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bounded audit evidence for the authorized family. */
+            /** @description One page of the authorized family's activity, newest first. X-Next-Cursor is present only when there is an older page; send it back as cursor= with the same filters. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39985,13 +39985,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuditErrorOut"];
                 };
             };
-            /** @description Invalid audit query parameters. */
+            /** @description Invalid audit query parameters, or a cursor that is malformed or belongs to another list (invalid_history_cursor). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuditValidationErrorOut"];
+                    "application/json": components["schemas"]["AuditValidationErrorOut"] | components["schemas"]["HistoryReadErrorOut"];
                 };
             };
         };

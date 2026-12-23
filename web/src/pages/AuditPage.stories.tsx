@@ -1,13 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
 import { withApp, pageParameters } from "../../.storybook/withApp";
+import { historyPageOf } from "@/lib/historyPage";
 import { AuditPage } from "./AuditPage";
 
 // AuditPage reads the active unit via useUnit() (supplied by withApp) — no route param and no
 // active-person context, so no ActiveMemberProvider is needed. Its single ["audit", familyId, …]
 // query is ENABLED (familyId resolves to "fam_demo"), so it would fire a network call on mount;
-// we seed that exact initial key with [] so it renders the empty state instead of fetching. The
-// only unconditional data access (log.data) is guarded with ?? [], so [] is a safe smoke render.
+// we seed that exact initial key with an empty page so it renders the empty state instead of fetching. The
+// only unconditional data access (log.data) is guarded with ?? [], so an empty page is a safe smoke render.
 const meta = {
   title: "Pages/Audit",
   component: AuditPage,
@@ -15,8 +16,8 @@ const meta = {
   decorators: [
     withApp((qc) => {
       qc.setQueryData(
-        ["audit", "fam_demo", { actor: "all", q: "", range: { preset: "all" }, limit: 100 }],
-        [],
+        ["audit", "fam_demo", "log", {}],
+        { pages: [historyPageOf([])], pageParams: [null] },
       );
     }),
   ],

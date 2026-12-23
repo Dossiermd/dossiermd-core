@@ -222,11 +222,15 @@ class FakeApi {
     private val responseCodes = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val responseContentTypes = java.util.concurrent.ConcurrentHashMap<String, String>()
     val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
-    private val queryRoutes = java.util.concurrent.CopyOnWriteArrayList<Triple<String, Map<String, String>, String>>()
+    private class QueryRoute(val path: String, val query: Map<String, String>, val body: String, val nextCursor: String?)
+    private val queryRoutes = java.util.concurrent.CopyOnWriteArrayList<QueryRoute>()
 
-    /** Match selected query fields, leaving unrelated paging/ordering fields unconstrained. */
-    fun onQuery(path: String, query: Map<String, String>, body: String) = apply {
-        queryRoutes.add(Triple(path, query.toMap(), body))
+    /**
+     * Match selected query fields, leaving unrelated paging/ordering fields unconstrained; the last
+     * match wins. [nextCursor] makes the answer a history page with an older page behind it.
+     */
+    fun onQuery(path: String, query: Map<String, String>, body: String, nextCursor: String? = null) = apply {
+        queryRoutes.add(QueryRoute(path, query.toMap(), body, nextCursor))
     }
     private val server = MockWebServer()
     private val methodHandlers = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, (RecordedRequest) -> MockResponse>()
@@ -282,9 +286,10 @@ class FakeApi {
                     }
                 }
                 methodHandlers[methodKey]?.let { markHeld(request); return it(request) }
-                val matchedBody = methodRoutes[methodKey] ?: queryRoutes.lastOrNull { (candidate, query, _) ->
-                    candidate == path && query.all { (key, value) -> request.requestUrl?.queryParameter(key) == value }
-                }?.third ?: routes[path]
+                val queryRoute = queryRoutes.lastOrNull { route ->
+                    route.path == path && route.query.all { (key, value) -> request.requestUrl?.queryParameter(key) == value }
+                }
+                val matchedBody = methodRoutes[methodKey] ?: queryRoute?.body ?: routes[path]
                 val binary = binaryRoutes[path]
                 if (matchedBody == null && binary == null) {
                     unmatchedRequests.add("${request.method.orEmpty()} $path")
@@ -301,6 +306,7 @@ class FakeApi {
                     .setResponseCode(status)
                     .setBodyDelay(bodyDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
                     .setHeader("Content-Type", if (binary == null) responseContentTypes[path] ?: "application/json" else "application/octet-stream")
+                queryRoute?.nextCursor?.let { response.setHeader(com.dossiermd.data.NEXT_CURSOR_HEADER, it) }
                 return if (binary == null) response.setBody(body) else response.setBody(okio.Buffer().write(binary))
             }
         }

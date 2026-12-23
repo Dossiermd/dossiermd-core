@@ -209,7 +209,7 @@ struct LiveSettingsShell: View {
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
             func scroll(_ view: UIView) {
-                if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
+                if let s = view as? UIScrollView, s.contentSize.height + s.adjustedContentInset.top + s.adjustedContentInset.bottom > s.bounds.height {
                     let end = max(0, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
                     // Down half a page at a time, and back to the top once the end is reached: a page
                     // still settling may have grown since, and a long list (the sidebar at large
@@ -230,7 +230,7 @@ struct LiveSettingsShell: View {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             .map { "\($0 === window ? "test" : "other")\($0.isKeyWindow ? " key" : ""): \(chain($0.rootViewController))" }
         let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
-        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120)). Windows: \(windows)", file: file, line: line)
+        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120)). Windows: \(windows). Requests: \(requests.suffix(40).compactMap { $0.url?.path })", file: file, line: line)
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
