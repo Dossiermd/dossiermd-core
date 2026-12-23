@@ -287,9 +287,9 @@ export async function signIn(
   await disclaimer.getByRole("checkbox", { name: /does not provide medical advice/ }).check();
   await disclaimer.getByRole("button", { name: "I understand — continue" }).click();
   await expect(disclaimer).toBeHidden();
-  // The modal hides background chrome from accessible role queries.
+  // First-run setup is a page that stands in for the app, so its chrome is hidden meanwhile.
   await expect(onboarding
-    ? page.getByRole("dialog", { name: "Welcome to DossierMD", exact: true })
+    ? page.getByRole("heading", { name: "Welcome to DossierMD", exact: true })
     : page.getByRole("button", { name: "Quick add" })).toBeVisible();
 }
 

@@ -6,7 +6,6 @@ import {
   ChevronRight,
   FileText,
   HeartPulse,
-  Sparkles,
   Stethoscope,
   UserPlus,
   UserRound,
@@ -14,14 +13,11 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, useId } from "react";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
+import { BrandMark } from "@dossiermd/shared/brand/BrandMark";
+import { AuthHalo } from "@/components/AuthLayout";
+import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { OptionRadioGroup } from "@/components/ui/option-radio-group";
 import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/feedback";
@@ -321,46 +317,31 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
 
   return (
     <OnboardingLaunchCtx.Provider value={() => setOpen(true)}>
-      {children}
+      {/* Setup stands in for the app: the shell behind it stays mounted (a page's typed input is
+          kept) but is neither shown, focusable nor read out. */}
+      <div className={open && st.canEdit ? "hidden" : "contents"}>{children}</div>
       {st.canEdit && <GettingStartedWizard open={open} onOpenChange={setOpen} resume={resume} />}
     </OnboardingLaunchCtx.Provider>
   );
 }
 
 /**
- * Key preferences worth setting up front, surfaced in onboarding (the same settings
- * live in Settings later): the MEASUREMENT units a reading is logged in, and the
- * food-units system for the nutrition diary.
- *
- * The measurement row is the one that was missing. The wizard asked about *food* units and
- * never about weight/height/temperature, so a US user's very first weight reading defaulted
- * to kg and their first temperature to °C — the two units they are least likely to want, at
- * the exact moment the app is asking them to type a number.
- * `unit_system` is a synced per-user setting, so this follows them across devices.
+ * The basics on the first screen (the same settings live in Settings later). The MEASUREMENT units
+ * are the one REQUIRED answer of setup: they have no safe default, because a US person's first
+ * weight would be taken as kg. They are saved by the footer button; `unit_system` is a synced
+ * per-user setting, null until someone has chosen. The food units default to metric, so they stay
+ * optional and save at once.
  */
-function PreferencesSection() {
+type UnitSystem = "metric" | "imperial";
+const UNIT_OPTIONS: { value: UnitSystem; label: string }[] = [
+  { value: "metric", label: "Metric (kg, cm, °C)" },
+  { value: "imperial", label: "Imperial (lb, in, °F)" },
+];
+
+function PreferencesSection({ units, onUnits }: { units: UnitSystem | undefined; onUnits: (u: UnitSystem) => void }) {
   const nutrition = useFeatureFlags()("nutrition");
   const { activeUnit } = useUnit();
-  const { user, refreshUser } = useAuth();
   const qc = useQueryClient();
-  const [savingUnits, setSavingUnits] = useState(false);
-
-  const saveMeasurementUnits = async (unit_system: "metric" | "imperial") => {
-    setSavingUnits(true);
-    try {
-      // Temperature has its own °C/°F setting, so imperial implies °F here — otherwise
-      // picking "Imperial" would still offer °C on the first temperature reading.
-      await api.updateProfile({
-        unit_system,
-        temperature_unit: unit_system === "imperial" ? "f" : "c",
-      });
-      await refreshUser();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Could not save units");
-    } finally {
-      setSavingUnits(false);
-    }
-  };
   const usageKey = ["usage", activeUnit?.id];
   const usage = useQuery({
     queryKey: usageKey,
@@ -382,27 +363,15 @@ function PreferencesSection() {
     onSettled: () => qc.invalidateQueries({ queryKey: usageKey }),
   });
   return (
-    <div className="space-y-2">
-    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">Measurement units</p>
-        <p className="text-xs text-muted-foreground">
-          What weight, height and temperature are logged in. You can change this later in
-          Settings.
-        </p>
-      </div>
-      <Select
-        className="w-36 shrink-0"
-        aria-label="Measurement units"
-        value={user?.unit_system ?? "metric"}
-        disabled={savingUnits}
-        onChange={(e) => saveMeasurementUnits(e.target.value as "metric" | "imperial")}
-      >
-        <option value="metric">Metric (kg / cm)</option>
-        <option value="imperial">Imperial (lb / in)</option>
-      </Select>
+    <div className="space-y-3">
+    <div className="space-y-2 rounded-lg border bg-card p-4">
+      <p id="ob-units" className="text-sm font-medium">Measurement units</p>
+      <p className="text-xs text-muted-foreground">
+        What weight, height and temperature are logged in. You can change this later in Settings.
+      </p>
+      <OptionRadioGroup labelledBy="ob-units" options={UNIT_OPTIONS} value={units} onChange={onUnits} className="sm:grid-cols-2" />
     </div>
-    {nutrition && <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+    {nutrition && <div className="flex items-center justify-between gap-3 rounded-lg border bg-card p-4">
       <div className="min-w-0">
         <p className="text-sm font-medium">Food &amp; nutrition units</p>
         <p className="text-xs text-muted-foreground">
@@ -457,7 +426,7 @@ function StepBody({
         {step.done ? <Check /> : step.icon}
       </span>
       <div>
-        <p className="font-serif text-base font-medium">{step.title}</p>
+        <h2 className="font-serif text-base font-medium">{step.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{step.description}</p>
       </div>
       {step.done && !pending ? (
@@ -989,11 +958,12 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
 
 /**
  * A friendly, stepped getting-started wizard for a fresh account: a short welcome (with the
- * food-units preference) then a card per starter step. Each step's action opens the relevant
- * add/edit dialog **in place** (over the wizard's opaque backdrop) so the user inputs data
- * without ever leaving the flow; the per-step "Skip step" advances one step (never dismisses the
- * whole setup). The flow completes ("welcome" → "done") on Finish, or the ✕ dismisses it
- * ("welcome" → "skipped") — synced across devices via the onboarding progress on `/me`.
+ * required measurement units) then a card per starter step. It is a PAGE, not a dialog: it stands in for the
+ * app (OnboardingProvider hides the shell), with its own `<main>` and `<h1>`, and Escape does
+ * nothing. There is no way past the first screen, and no way out but "Sign out", until the
+ * measurement units are chosen; nothing is marked, so the person comes back to the same screen.
+ * After that every step is optional: "Skip step" advances one step, and "Finish later" leaves the
+ * setup ("welcome" → "skipped"); Finish completes it ("welcome" → "done") — synced across devices via the onboarding progress on `/me`.
  * Self-contained (fetches the same cheap probes the dashboard uses, sharing its cache) so it can
  * be reused from both the dashboard and Settings → Replay setup. Android twin: the stepped
  * welcome flow `GettingStartedCard` in `ui/Screens.kt`.
@@ -1037,7 +1007,14 @@ export function GettingStartedWizard({
   const docSubmit = useRef<(() => void) | null>(null);
   const docCtx = useMemo(() => ({ setState: setDocState, submit: docSubmit }), []);
   const { activeUnit } = useUnit();
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
+  const { askSignOut, signOutConfirm } = useSignOutConfirm();
+  // The one required answer: null until chosen. Picked here, saved by "Get started".
+  const savedUnits = user?.unit_system ?? undefined;
+  const [pickedUnits, setPickedUnits] = useState<UnitSystem | undefined>(undefined);
+  const units = pickedUnits ?? savedUnits;
+  const [savingUnits, setSavingUnits] = useState(false);
+  const [unitsError, setUnitsError] = useState<string | null>(null);
   const mark = useMarkOnboarding();
   const familyId = activeUnit?.id;
 
@@ -1140,6 +1117,8 @@ export function GettingStartedWizard({
   useEffect(() => {
     if (open && !pending) {
       setScreen(0);
+      setPickedUnits(undefined);
+      setUnitsError(null);
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
       setStepPages(null);
@@ -1194,6 +1173,32 @@ export function GettingStartedWizard({
   // After a step's inline save (or an explicit skip), move to the next screen. The wizard itself
   // ends only on the recap's Finish.
   const advance = () => setScreen((s) => s + 1);
+  const pickUnits = (next: UnitSystem) => {
+    setPickedUnits(next);
+    setUnitsError(null);
+    setDirty(next !== savedUnits);
+  };
+  // Nothing but a saved choice leaves the first screen.
+  const leaveWelcome = async () => {
+    if (!units) return;
+    if (units !== savedUnits) {
+      setSavingUnits(true);
+      setUnitsError(null);
+      try {
+        // Temperature has its own °C/°F setting, so imperial implies °F here — otherwise picking
+        // "Imperial" would still offer °C on the first temperature reading.
+        await api.updateProfile({ unit_system: units, temperature_unit: units === "imperial" ? "f" : "c" });
+        await refreshUser();
+      } catch (e) {
+        setUnitsError(e instanceof ApiError ? e.message : "Couldn't save your units. Try again.");
+        return;
+      } finally {
+        setSavingUnits(false);
+      }
+    }
+    setDirty(false);
+    setScreen(1);
+  };
   // Leaving the goal question keeps the answer (best-effort: a failed save never blocks setup).
   const leaveGate = () => {
     setStepPages(livePages);
@@ -1222,44 +1227,57 @@ export function GettingStartedWizard({
   useEffect(() => {
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
-    setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
+    setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0); setPickedUnits(undefined);
     setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
-      setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
+      setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0); setPickedUnits(undefined);
       setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
   }, []);
 
-  // TWIN: Android GettingStartedCard / iOS Onboarding. Keep the create owners above
-  // modal presentation: closing Radix content must not discard a frozen save or draft.
-  const renderDialog = (form?: ReactNode) => (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) close();
-      }}
-    >
-      <DialogContent
-        className="max-w-xl"
-        // Opaque backdrop: fully hide the app behind the wizard so a brand-new user isn't
-        // visually confused by the empty app underneath a dimmed overlay.
-        overlayClassName="bg-background backdrop-blur-none"
-        // The opaque backdrop gives no "click outside to close" affordance, so don't dismiss on
-        // an outside click — the explicit Skip / Finish / ✕ controls are the way out.
-        onPointerDownOutside={(e) => e.preventDefault()}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-5 text-primary" aria-hidden />
+  // A page moves focus itself: to its heading when it opens and on every new screen, and back to
+  // whatever opened it (or the app's content) when it closes.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (open) {
+      if (!shown.current) opener.current = document.activeElement as HTMLElement | null;
+      shown.current = true;
+      headingRef.current?.focus();
+    } else if (shown.current) {
+      shown.current = false;
+      const back = opener.current;
+      if (back && back !== document.body && back.isConnected) back.focus();
+    }
+  }, [open, screen]);
+
+  // TWIN: Android GettingStartedCard / iOS Onboarding. Keep the create owners above the page
+  // itself: leaving it must not discard a frozen save or draft.
+  const renderPage = (form?: ReactNode) => open && (
+    <div className="relative min-h-screen bg-background">
+      <AuthHalo />
+      <header className="relative mx-auto flex max-w-xl items-center justify-between px-6 pt-6">
+        <BrandMark boxed size={40} />
+        {!savedUnits ? (
+          <Button variant="ghost" onClick={() => askSignOut(logout)}>Sign out</Button>
+        ) : !onRecap && (
+          <Button variant="ghost" onClick={() => close()}>Finish later</Button>
+        )}
+      </header>
+      <main aria-labelledby="ob-title" className="relative mx-auto flex max-w-xl flex-col gap-5 px-6 pb-12 pt-8">
+        <div>
+          <h1 id="ob-title" ref={headingRef} tabIndex={-1}
+            className="font-serif text-[30px] font-semibold leading-tight tracking-tight focus-visible:ring-0 focus-visible:ring-offset-0">
             {screen === 0 ? "Welcome to DossierMD" : onRecap ? "You're all set" : "Get set up"}
-          </DialogTitle>
-          <DialogDescription>
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             {screen === 0
-              ? "Let's set up your private health space. A few quick steps — skip anything you like, and come back anytime."
+              ? "Let's set up your private health space. Choose your units first. You can skip any step after that, and come back anytime."
               : onGate
                 ? "One quick question, so we can suggest a few more steps. You can skip it."
                 : followKey
@@ -1267,8 +1285,8 @@ export function GettingStartedWizard({
                   : onRecap
                     ? "Here's what you saved just now."
                     : `Step ${screen} of ${total} · ${done} done so far`}
-          </DialogDescription>
-        </DialogHeader>
+          </p>
+        </div>
 
         {(current || followKey) && (
           <div className="flex items-center gap-1.5" aria-hidden>
@@ -1285,13 +1303,14 @@ export function GettingStartedWizard({
         )}
 
         {screen === 0 ? (
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              {total === done
-                ? "You're all set — everything's in place. Take a look around, or set your units below."
-                : "We'll walk through a few essentials. Each one is optional; do them now or later."}
-            </p>
-            <PreferencesSection />
+          <div className="space-y-3">
+            <PreferencesSection units={units} onUnits={pickUnits} />
+            {unitsError && <p role="alert" className="text-sm text-destructive">{unitsError}</p>}
+            {!units && (
+              <p id="ob-units-needed" className="text-sm text-muted-foreground">
+                Choose your measurement units to continue.
+              </p>
+            )}
           </div>
         ) : onGate ? (
           <GoalGate available={offered} selected={activeGoals} onChange={setGoals} />
@@ -1325,9 +1344,10 @@ export function GettingStartedWizard({
           )}
           <div className="flex items-center gap-2">
             {/* Advance one step. "Skip step" (not done) skips just this step — never the whole
-                setup; "Next" (done) continues. The ✕ is the only exit-the-wizard control. */}
+                setup; "Next" (done) continues. "Finish later" in the header is the only way out. */}
             {screen === 0 ? (
-              <Button disabled={pending} onClick={() => setScreen(1)}>
+              <Button disabled={pending || savingUnits || !units} aria-describedby={units ? undefined : "ob-units-needed"}
+                onClick={() => void leaveWelcome()}>
                 Get started <ChevronRight />
               </Button>
             ) : current?.key === "document" && docState.chosen ? (
@@ -1353,8 +1373,9 @@ export function GettingStartedWizard({
             )}
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </main>
+      {signOutConfirm}
+    </div>
   );
   return (
     <StarterWriteContext.Provider value={setPending}>
@@ -1362,7 +1383,7 @@ export function GettingStartedWizard({
     <StarterRecapContext.Provider value={addSaved}>
     <StarterSavedContext.Provider value={getSaved}>
     <StarterDocumentContext.Provider value={docCtx}>
-    {/* A follow-up step stays mounted here, above the dialog, and shows inside it (FollowUpHost),
+    {/* A follow-up step stays mounted here, above the page, and shows inside it (FollowUpHost),
         so "Leave form" cannot drop its frozen save body or idempotency key. */}
     {followKey && self && (
       <FollowUpHost key={`${ownerScope}:${generation}:${followKey}`} container={followSlot}>
@@ -1371,14 +1392,14 @@ export function GettingStartedWizard({
     )}
     {current?.key === "member" && self ? (
       <MemberForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
-        onDone={advance} renderContent={renderDialog} />
+        onDone={advance} renderContent={renderPage} />
     ) : current?.key === "record" && self ? (
       <RecordStepForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
-        onDone={advance} renderContent={renderDialog} />
+        onDone={advance} renderContent={renderPage} />
     ) : current?.key === "measurement" && self ? (
       <MeasurementForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
-        onDone={advance} renderContent={renderDialog} />
-    ) : renderDialog()}
+        onDone={advance} renderContent={renderPage} />
+    ) : renderPage()}
     <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { setOpen(false); onOpenChange(false); }} />
     <ConfirmDialog open={discardAction !== null} onOpenChange={(o) => { if (!o) setDiscardAction(null); }}
       title="Discard what you've typed?"

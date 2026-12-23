@@ -191,15 +191,24 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains("OnboardRecap(items: recapItems)"), "the wizard never shows the recap")
     }
 
-    /// Skip, Next over typed input and the sheet dismiss all go through ONE guard; the unconfirmed-save
+    /// The setup is a page, not a sheet that can be swiped away, and nothing closes it before the
+    /// measurement units are saved.
+    func testTheRequiredUnitsCannotBeDismissed() throws {
+        let source = try Self.source()
+        XCTAssertTrue(source.contains(".fullScreenCover("), "the setup can be swiped away")
+        XCTAssertFalse(source.contains(".sheet("), "the setup can be swiped away")
+        XCTAssertTrue(source.contains("guard !busy, !closed, !unitsNeeded else { return }"), "the units can be dismissed")
+    }
+
+    /// Skip, Next over typed input and Finish later all go through ONE guard; the unconfirmed-save
     /// prompt wins; typed input in every form is visible to it.
     func testTheDiscardGuardCoversEveryWayOutOfAForm() throws {
         let source = try Self.source()
         XCTAssertTrue(source.contains("needsDiscardConfirm(dirty: isDirty(key), unresolved: unresolved)"), "the discard decision lost the unconfirmed-save priority")
         XCTAssertTrue(source.contains("guarded(s.key) { step = stepIndex + 1 }"), "Skip step / Next bypasses the discard guard")
-        XCTAssertTrue(source.contains("guarded(key) { dismissFrom(key) }"), "the sheet dismiss bypasses the discard guard")
+        XCTAssertTrue(source.contains("guarded(key) { dismissFrom(key) }"), "Finish later bypasses the discard guard")
         XCTAssertTrue(source.contains(".alert(DISCARD_TITLE, isPresented: discardOpen)"), "the discard prompt is gone")
-        XCTAssertTrue(source.contains("interactiveDismissDisabled(unresolved || busy || isDirty(currentKey))"), "a swipe can drop typed input unasked")
+        XCTAssertTrue(source.contains("Button(\"Finish later\", action: requestDismiss)"), "the wizard has no guarded way out")
         for draft in ["OnboardMemberDraft", "OnboardRecordDraft", "OnboardDocumentDraft"] {
             let start = try XCTUnwrap(source.range(of: "private final class \(draft): ObservableObject {"), draft)
             let body = String(source[start.upperBound...]).components(separatedBy: "\nprivate ").first ?? ""

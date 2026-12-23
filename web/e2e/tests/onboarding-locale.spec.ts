@@ -101,19 +101,23 @@ async function saveMeasurement(dialog: Locator, method: "POST" | "PATCH", value:
 }
 
 test("wizard preserves comma text and sends one numeric reading", async ({}, info) => {
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Get started", exact: true }).click();
+  const wizard = page.getByRole("main");
+  // Units are required: until one is chosen there is no way on, and none out.
+  await expect(wizard.getByRole("button", { name: "Get started", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Finish later" })).toHaveCount(0);
+  await wizard.getByRole("radio", { name: /^Metric/ }).click();
+  await wizard.getByRole("button", { name: "Get started", exact: true }).click();
   // The solo seat omits the member step; navigate actual steps rather than assume an index.
-  for (let step = 0; step < 5 && !(await dialog.getByLabel("Metric", { exact: true }).count()); step++) {
-    await dialog.getByRole("button", { name: /^(Skip step|Next)$/ }).click();
+  for (let step = 0; step < 5 && !(await wizard.getByLabel("Metric", { exact: true }).count()); step++) {
+    await wizard.getByRole("button", { name: /^(Skip step|Next)$/ }).click();
   }
-  await dialog.getByLabel("Metric", { exact: true }).selectOption("blood_glucose");
-  const input = dialog.getByRole("textbox", { name: "Value (mmol/L)", exact: true });
-  await invalidNeverWrites(page, dialog, input, isMeasurementWrite, "Save");
+  await wizard.getByLabel("Metric", { exact: true }).selectOption("blood_glucose");
+  const input = wizard.getByRole("textbox", { name: "Value (mmol/L)", exact: true });
+  await invalidNeverWrites(page, wizard, input, isMeasurementWrite, "Save");
   await typeDecimal(input, info, "wizard-keys");
-  await saveMeasurement(dialog, "POST", 6.2);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await saveMeasurement(wizard, "POST", 6.2);
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await expect(page.getByRole("button", { name: "Quick add" })).toBeVisible();
 });
 
 test("measurement add/edit retains synthetic composition, blocks malformed text and reopens unchanged", async ({}, info) => {

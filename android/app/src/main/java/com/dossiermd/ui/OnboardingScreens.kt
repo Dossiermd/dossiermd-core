@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.dossiermd.ui.onboarding.FollowUpScope
 import com.dossiermd.ui.onboarding.followUpDef
@@ -48,6 +53,7 @@ import com.dossiermd.data.FamilyMemberCreate
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.Session
 import com.dossiermd.data.TokenStore
@@ -66,14 +72,15 @@ private data class StartStep(
 
 /**
  * Warm, one-time stepped welcome wizard for a brand-new account — mirrors the web
- * GettingStartedWizard. Auto-opens once while the account is essentially empty; its dismissal
+ * GettingStartedWizard: a full page of its own, not a sheet over Home. It opens on the measurement
+ * units ([WelcomeUnits]), which are required: until they are saved the only way out is signing out.
+ * Auto-opens once while the account is essentially empty; its dismissal
  * is the SYNCED `onboarding.welcome` field (finishing → "done", skipping → "skipped"), so it
  * never re-opens on any device once dismissed. [forceOpen] (Settings → "Replay setup") re-opens
  * it regardless of that state. Read-only viewers are excluded. Each step's CTA routes to the
  * relevant page (the per-page setup takes over there); the wizard needn't complete a step
  * in-place.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun GettingStartedCard(
     vm: MainViewModel,
@@ -93,7 +100,7 @@ internal fun GettingStartedCard(
     val memberWrite = rememberCreateFormWrite(repo, fid, "onboard-member")
     val recordWrite = rememberCreateFormWrite(repo, fid, "onboard-record")
     // The follow-up steps that save inline each hold their keyed write here, in the wizard (not in
-    // the step), so an unconfirmed save is guarded and survives the sheet being left and reopened.
+    // the step), so an unconfirmed save is guarded and survives the page being left and reopened.
     val currentUsage by rememberUpdatedState(session.usage)
     val followUpWrites = mapOf(
         FollowUpKey.MEDICATION to rememberCreateFormWrite(repo, fid, "onboard-medication"),
@@ -116,7 +123,7 @@ internal fun GettingStartedCard(
     val recapItems = remember { mutableStateListOf<RecapItem>() }
     var formDirty by remember { mutableStateOf(false) }
     var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
-    // Once the sheet has been shown, saving data must not retire it from under the user (the
+    // Once the page has been shown, saving data must not retire it from under the user (the
     // "already in use" gate below is for deciding whether to OPEN, not whether to stay open).
     var begun by remember { mutableStateOf(false) }
     // A retained save can be confirmed after the wizard was left and reopened: it must move the
@@ -235,15 +242,17 @@ internal fun GettingStartedCard(
         }
     }
 
-    // Local guard so the sheet drops immediately on finish/skip; the synced write + session
+    // Local guard so the page drops immediately on finish/skip; the synced write + session
     // reload then keeps it closed on every device. Reset when a replay is requested.
     var closed by remember { mutableStateOf(false) }
+    // Saved in this run: the page moves on without waiting for the session to be read again.
+    var unitsSaved by remember(session.me.id) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(forceOpen) { if (forceOpen) closed = false }
 
     // A one-time, step-by-step wizard. Finishing records `onboarding.welcome = "done"`,
     // dismissing records "skipped" — both synced across devices.
-    // Reopened over an unresolved attempt (the sheet was left with "Leave form"): the step state
-    // went with the closed sheet, so start on that attempt's own step — its locked form and Retry.
+    // Reopened over an unresolved attempt (the page was left with "Leave form"): the step state
+    // went with the closed page, so start on that attempt's own step — its locked form and Retry.
     val heldStep = when {
         memberWrite.snapshot != null -> "member"
         recordWrite.snapshot != null -> "record"
@@ -269,7 +278,7 @@ internal fun GettingStartedCard(
         WelcomeWizard.forceOpen = false
         vm.markOnboarding("welcome", value)
     }
-    // A bare dismiss (scrim/back) records "skipped" only if welcome is still unset, so replaying
+    // Leaving early (Finish later/back) records "skipped" only if welcome is still unset, so replaying
     // from Settings then dismissing never downgrades a prior "done" (parity with the web wizard).
     fun dismiss() {
         closed = true
@@ -298,7 +307,7 @@ internal fun GettingStartedCard(
     )
     if (closed) return
     // Defensive: the step list can shrink between recompositions (usage arriving with a
-    // session reload while the sheet is open) — never index past the end.
+    // session reload while the page is open) — never index past the end.
     val stepIndex = step.coerceAtMost(steps.lastIndex)
     val s = steps[stepIndex]
     // Unsaved typed input on the CURRENT form. The member, record and document forms keep their
@@ -309,7 +318,7 @@ internal fun GettingStartedCard(
         "document" -> documentDraft.isDirty
         else -> formDirty
     }
-    // ONE guard for every way out of a form: Skip/Next, and the sheet's dismiss. The unconfirmed-save
+    // ONE guard for every way out of a form: Skip/Next, and Finish later. The unconfirmed-save
     // prompt (`leaving`) wins over the discard prompt.
     fun guarded(leave: () -> Unit) {
         if (needsDiscardConfirm(dirty, unresolved)) pendingDiscard = leave else leave()
@@ -335,36 +344,27 @@ internal fun GettingStartedCard(
             savingGoals = false
         }
     }
-    // A swipe/back/scrim hides a Material3 sheet BEFORE onDismissRequest, so a refused guard
-    // ("Keep editing") would leave it gone. Refuse the hide here and ask through the guard instead.
-    val hideBlocked by androidx.compose.runtime.rememberUpdatedState(sheetHideBlocked(dirty, unresolved, busy))
-    val dismissGuard by androidx.compose.runtime.rememberUpdatedState(requestDismiss)
-    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(
-        confirmValueChange = { target ->
-            if (target == androidx.compose.material3.SheetValue.Hidden && hideBlocked) { dismissGuard(); false } else true
+    val unitsNeeded = session.me.unit_system == null && !unitsSaved
+    WelcomePage(
+        // The basics are not optional: Back does nothing until the units are saved.
+        onBack = { if (!unitsNeeded) requestDismiss() },
+        action = {
+            when {
+                unitsNeeded -> WelcomeSignOut(vm)
+                s.key != RECAP_KEY -> TextButton(enabled = !busy, onClick = requestDismiss) { Text("Finish later") }
+            }
         },
-    )
-    com.dossiermd.ui.design.ModalBottomSheet(
-        onDismissRequest = requestDismiss,
-        sheetState = sheetState,
-        // Opaque scrim (theme background, not the default dimmed black) so the empty app
-        // behind is fully hidden — a brand-new user isn't visually confused. Mirrors the
-        // web wizard's opaque overlay.
-        scrimColor = MaterialTheme.colorScheme.background,
     ) {
         androidx.compose.runtime.SideEffect { begun = true }
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "Welcome to DossierMD",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
+        if (unitsNeeded) {
+            WelcomeUnits(vm) { unitsSaved = true }
+            return@WelcomePage
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WelcomeTitle()
             MutedText("A few quick steps to set up your private health space. Step ${stepIndex + 1} of ${steps.size}.")
             LinearProgressIndicator(progress = { (stepIndex + 1).toFloat() / steps.size }, modifier = Modifier.fillMaxWidth())
-            Text(s.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(s.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             MutedText(s.blurb)
             // The step's quick-add form is rendered INLINE right here (no dialog, no navigation).
             // key(s.key) resets the field state as the user moves between steps.
@@ -400,14 +400,13 @@ internal fun GettingStartedCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // "Skip step" skips only THIS step (never the whole setup); once a step is done
-                // it reads "Next". The scrim/swipe dismiss is the only exit-the-wizard control.
+                // it reads "Next". "Finish later" and Back leave the wizard.
                 // Skipping over typed input asks first (`guarded`).
                 when (s.key) {
                     RECAP_KEY -> TextButton(onClick = { close("done") }) { Text("Finish") }
                     GOAL_GATE_KEY -> TextButton(enabled = !savingGoals, onClick = ::saveGoalsAndAdvance) { Text("Next") }
                     else -> TextButton(enabled = !unresolved, onClick = { guarded { step = stepIndex + 1 } }) { Text(if (s.done) "Next" else "Skip step") }
                 }
-                if (unresolved) TextButton(enabled = !busy, onClick = requestDismiss) { Text("Cancel") }
             }
         }
     }
@@ -422,6 +421,76 @@ internal fun DiscardConfirmation(open: Boolean, onKeep: () -> Unit, onDiscard: (
         confirmButton = { TextButton(onClick = onDiscard) { Text(DISCARD_CONFIRM) } },
         dismissButton = { TextButton(onClick = onKeep) { Text(DISCARD_KEEP) } },
     )
+}
+
+/** The setup's page: a full screen of its own, on the app's plain background. */
+@Composable
+private fun WelcomePage(onBack: () -> Unit, action: @Composable () -> Unit, content: @Composable () -> Unit) {
+    com.dossiermd.ui.design.Dialog(onDismissRequest = onBack, properties = fullScreenDialog()) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().imePadding()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrandMark(height = 40.dp, boxed = true)
+                    action()
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) { content() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeTitle() {
+    Text("Welcome to DossierMD", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
+}
+
+/** Until the units are saved the page cannot be closed, so it offers the account's way out. */
+@Composable
+private fun WelcomeSignOut(vm: MainViewModel) {
+    val queue = remember(vm) { runCatching { vm.repo.offlineQueue() }.getOrNull() }
+    val queued = rememberQueuedWriteCount(queue)
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) SignOutConfirmDialog(vm, queued, onDismiss = { confirm = false }, onConfirm = { vm.logout() })
+    TextButton(onClick = { if (queued.needsSignOutConfirm) confirm = true else vm.logout() }) { Text("Sign out") }
+}
+
+/** The setup's one required choice. TWIN: web GettingStartedWizard's first screen / iOS `WelcomeUnits`. */
+@Composable
+private fun WelcomeUnits(vm: MainViewModel, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var picked by rememberSaveable { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WelcomeTitle()
+        MutedText("Let's set up your private health space. Choose your units first. You can skip any step after that, and come back anytime.")
+        Text("Measurement units", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        MutedText("What weight, height and temperature are logged in. You can change this later in Settings.")
+        ChipRow(listOf("metric" to "Metric (kg, cm, °C)", "imperial" to "Imperial (lb, in, °F)"), picked, enabled = !saving) { picked = it; failed = false }
+        if (failed) {
+            Text("Couldn't save your units. Try again.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        }
+        if (picked.isEmpty()) MutedText("Choose your measurement units to continue.")
+        OnboardSaveButton(picked.isNotEmpty() && !saving, if (saving) "Saving…" else "Get started") {
+            saving = true; failed = false
+            scope.launch {
+                val patch = ProfileUpdate(unit_system = picked, temperature_unit = if (picked == "imperial") "f" else "c")
+                runCatching { vm.saveSettingsProfile(patch, picked) { it.unit_system.orEmpty() } }
+                    .onSuccess { onSaved() }
+                    .onFailure { failed = true }
+                saving = false
+            }
+        }
+    }
 }
 
 /** The closing recap: what this run saved, grouped by kind, each with an Open button; or one plain
@@ -517,9 +586,9 @@ private fun OnboardProfileForm(repo: DossierMDRepository, fid: String, member: M
     }
 }
 
-/** [onSaved] is the SHOWN form's "advance the wizard": a Retry after the sheet was left and reopened
+/** [onSaved] is the SHOWN form's "advance the wizard": a Retry after the page was left and reopened
  *  completes under the reopened step state, not the closure of the form that sent the first attempt
- *  (that step state went with the closed sheet). Refreshed by every composition of the form. */
+ *  (that step state went with the closed page). Refreshed by every composition of the form. */
 internal class OnboardMemberDraft(val memberWrite: FormWriteState) {
     var onSaved: () -> Unit = {}
     var onRecap: (RecapItem) -> Unit = {}

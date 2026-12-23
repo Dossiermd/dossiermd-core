@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect } from "react";
 import type { RecapItem } from "@/lib/onboardingRecap";
 
 /** A form tells the wizard whether it holds typed-but-unsaved input. The wizard's one `guard`
- *  asks "Discard what you've typed?" before Skip step, Back, the close button or the dialog's
- *  dismiss throws it away. A form clears it on a successful save and when it unmounts. */
+ *  asks "Discard what you've typed?" before Skip step, Back or "Finish later" throws it
+ *  away. A form clears it on a successful save and when it unmounts. */
 export const StarterDirtyContext = createContext<(dirty: boolean) => void>(() => {});
 
 /** A form reports what it saved; the wizard's closing recap lists it with an "Open" link. */

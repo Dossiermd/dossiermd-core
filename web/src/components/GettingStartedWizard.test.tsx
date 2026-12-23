@@ -53,12 +53,13 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 // The measurement step reads the account country (glucose unit) and the shared plausibility
 // bounds — the same sources the main Log dialog uses.
-const authState = vi.hoisted(() => ({ user: { country: "GB" } as Record<string, unknown> }));
+const authState = vi.hoisted(() => ({ user: { country: "GB" } as Record<string, unknown>, logout: vi.fn() }));
 vi.mock("@/providers/AuthProvider", async original => ({
   ...await original<typeof import("@/providers/AuthProvider")>(),
   useAuth: () => ({
     user: { id: "u1", unit_system: "metric", ...authState.user },
     refreshUser: vi.fn(),
+    logout: authState.logout,
   }),
 }));
 const unitState = vi.hoisted(() => ({ role: undefined as string | undefined }));
@@ -80,6 +81,8 @@ beforeEach(() => {
   capsState.soloMembers = false;
   capsState.soloUsers = false;
   delete authState.user.goals;
+  delete authState.user.unit_system;
+  authState.logout.mockReset();
   unitState.role = undefined;
   sessionStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
@@ -122,10 +125,10 @@ async function openAtStep(n: number, onOpenChange?: (open: boolean) => void, fla
   renderWizard(onOpenChange, flags);
   fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
   for (let i = 1; i < n; i++) fireEvent.click(screen.getByRole("button", { name: /skip step/i }));
-  await waitFor(() => expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^save$/i })).not.toBeNull());
+  await waitFor(() => expect(within(screen.getByRole("main")).queryByRole("button", { name: /^save$/i })).not.toBeNull());
 }
-const save = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^save( anyway)?$/i }));
-const back = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /back/i }));
+const save = () => fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: /^save( anyway)?$/i }));
+const back = () => fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: /back/i }));
 
 /** Save failed once, then saved: both attempts carry one well-formed key. */
 function expectSameKey(fn: Mock) {
@@ -152,7 +155,7 @@ async function saveTwice(fn: Mock) {
   // The failed attempt has settled once Save is enabled again.
   await waitFor(() =>
     expect(
-      (within(screen.getByRole("dialog")).getByRole("button", { name: /^save( anyway)?$/i }) as HTMLButtonElement)
+      (within(screen.getByRole("main")).getByRole("button", { name: /^save( anyway)?$/i }) as HTMLButtonElement)
         .disabled,
     ).toBe(false),
   );
@@ -170,7 +173,7 @@ const fillReading = async (value: string) =>
   fireEvent.change(await screen.findByLabelText(/^Value/), { target: { value } });
 
 describe("GettingStartedWizard quick-add keys", () => {
-  it.each([2, 3])("retains step %s through a pending save, hide and reopen with the real Dialog", async (step) => {
+  it.each([2, 3])("retains step %s through a pending save, hide and reopen with the real page", async (step) => {
     const write = step === 2 ? api.createMember : api.createRecord;
     let reject!: (reason: Error) => void;
     write.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; })).mockResolvedValue({ id: "saved" });
@@ -189,9 +192,9 @@ describe("GettingStartedWizard quick-add keys", () => {
     if (step === 2) await fillMember("Robin"); else await fillRecord("Synthetic condition");
     save();
     await calledTimes(write, 1);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("main")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
     replay.focus();
@@ -390,7 +393,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start new entry" }));
     expect(api.createMeasurement).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     save();
     await calledTimes(api.createMeasurement, 2);
     expectDifferentKeys(api.createMeasurement);
@@ -409,7 +412,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start new entry" }));
     await waitFor(() => expect(
-      (within(screen.getByRole("dialog")).getByRole("button", { name: /^save( anyway)?$/i }) as HTMLButtonElement).disabled,
+      (within(screen.getByRole("main")).getByRole("button", { name: /^save( anyway)?$/i }) as HTMLButtonElement).disabled,
     ).toBe(false));
     save();
     await calledTimes(api.uploadDocument, 2);
@@ -559,9 +562,9 @@ describe("GettingStartedWizard record step, Medication", () => {
     await screen.findByRole("button", { name: "Retry" });
     // Another type now would drop the only copy of the unconfirmed save.
     expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("main")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await calledTimes(api.addSupplement, 2);
@@ -599,7 +602,7 @@ describe("GettingStartedWizard record step, Medication", () => {
         else {
           await waitFor(() => expect(mockedApi.listSupplements).toHaveBeenCalled());
           await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-          expect(screen.queryByRole("dialog")).toBeNull();
+          expect(screen.queryByRole("main")).toBeNull();
         }
       } finally { delete authState.user.disclaimer_acknowledged_at; }
     });
@@ -626,7 +629,7 @@ it("waits on a first run while it isn't known whether Documents is on", async ()
     renderProvider();
     await waitFor(() => expect(mockedApi.listRecords).toHaveBeenCalled());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("main")).toBeNull();
   } finally { delete authState.user.disclaimer_acknowledged_at; }
 });
 
@@ -661,7 +664,7 @@ describe("GettingStartedWizard document step footer", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     expect((screen.getByLabelText("File") as HTMLInputElement).files?.[0]?.name).toBe("letter.pdf");
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("main")).toBeTruthy();
     // A refusal stored nothing: the footer is still the upload button, enabled for another try,
     // and the plain Skip step never comes back while a file is chosen.
     expect(screen.queryByRole("button", { name: "Skip step" })).toBeNull();
@@ -963,8 +966,8 @@ describe("setup decimal boundary", () => {
 // ── Goal gate, follow-ups, recap and the discard guard ─────────────────────────────────────────
 
 const GATE_QUESTION = "What do you want to use DossierMD for?";
-const dialog = () => within(screen.getByRole("dialog"));
-const skipStep = () => fireEvent.click(dialog().getByRole("button", { name: "Skip step" }));
+const page = () => within(screen.getByRole("main"));
+const skipStep = () => fireEvent.click(page().getByRole("button", { name: "Skip step" }));
 
 async function openWizard(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
   const queryClient = new QueryClient({
@@ -983,12 +986,12 @@ async function openAtGate(onOpenChange: (open: boolean) => void = () => {}, flag
   for (let i = 0; i < 5; i++) skipStep();
   await screen.findByText(GATE_QUESTION);
 }
-const cont = () => fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
+const cont = () => fireEvent.click(page().getByRole("button", { name: "Continue" }));
 
 describe("GettingStartedWizard goal gate", () => {
   it("follows the five starter steps and offers every goal", async () => {
     await openAtGate();
-    expect(dialog().getAllByRole("checkbox")).toHaveLength(4);
+    expect(page().getAllByRole("checkbox")).toHaveLength(4);
   });
 
   it("hides the family goal on a one-person unit", async () => {
@@ -996,8 +999,8 @@ describe("GettingStartedWizard goal gate", () => {
     await openWizard();
     for (let i = 0; i < 4; i++) skipStep(); // the member step is not offered
     await screen.findByText(GATE_QUESTION);
-    expect(dialog().queryByLabelText(/Track my family/)).toBeNull();
-    expect(dialog().getAllByRole("checkbox")).toHaveLength(3);
+    expect(page().queryByLabelText(/Track my family/)).toBeNull();
+    expect(page().getAllByRole("checkbox")).toHaveLength(3);
   });
 
   it("ticking nothing goes straight to a recap that says nothing was saved", async () => {
@@ -1009,13 +1012,13 @@ describe("GettingStartedWizard goal gate", () => {
     ).toBeTruthy();
     expect(vi.mocked(mockedApi.updateProfile)).not.toHaveBeenCalled();
     expect(screen.queryByText(/Step 1 of 0/)).toBeNull();
-    fireEvent.click(dialog().getByRole("button", { name: "Finish" }));
+    fireEvent.click(page().getByRole("button", { name: "Finish" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
   it("saves the ticked goals, then runs their steps in registry order", async () => {
     await openAtGate(undefined, { documents: true, medications: true, labs: true });
-    fireEvent.click(dialog().getByLabelText(/Manage a condition/));
+    fireEvent.click(page().getByLabelText(/Manage a condition/));
     cont();
     await waitFor(() => expect(vi.mocked(mockedApi.updateProfile)).toHaveBeenCalledWith({ goals: ["condition"] }));
     expect(await screen.findByText("Add a medication")).toBeTruthy();
@@ -1032,7 +1035,7 @@ describe("GettingStartedWizard goal gate", () => {
     ["Lab results", { documents: true, medications: true, labs: false }, "Add a medication", "Add a lab result"],
   ])("leaves out the step of a page that is switched off: %s", async (_, flags, shown, hidden) => {
     await openAtGate(undefined, flags);
-    fireEvent.click(dialog().getByLabelText(/Manage a condition/));
+    fireEvent.click(page().getByLabelText(/Manage a condition/));
     cont();
     expect(await screen.findByText(shown)).toBeTruthy();
     expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
@@ -1094,7 +1097,7 @@ describe("GettingStartedWizard goal gate", () => {
 
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {
     await openAtGate();
-    fireEvent.click(dialog().getByLabelText(/Track everyday health/));
+    fireEvent.click(page().getByLabelText(/Track everyday health/));
     cont();
     expect(await screen.findByText("Set your targets")).toBeTruthy();
     expect(screen.queryByText("Connect a device")).toBeNull();
@@ -1104,7 +1107,7 @@ describe("GettingStartedWizard goal gate", () => {
   it("a failed goals save does not block the wizard", async () => {
     vi.mocked(mockedApi.updateProfile).mockRejectedValueOnce(new Error("offline"));
     await openAtGate();
-    fireEvent.click(dialog().getByLabelText(/Track my family/));
+    fireEvent.click(page().getByLabelText(/Track my family/));
     cont();
     expect(await screen.findByText("Add your close relatives")).toBeTruthy();
   });
@@ -1112,8 +1115,8 @@ describe("GettingStartedWizard goal gate", () => {
   it("Replay pre-ticks the stored goals and ignores unknown ones", async () => {
     authState.user.goals = ["documents", "bogus"];
     await openAtGate();
-    expect((dialog().getByLabelText(/Store documents/) as HTMLInputElement).checked).toBe(true);
-    expect((dialog().getByLabelText(/Manage a condition/) as HTMLInputElement).checked).toBe(false);
+    expect((page().getByLabelText(/Store documents/) as HTMLInputElement).checked).toBe(true);
+    expect((page().getByLabelText(/Manage a condition/) as HTMLInputElement).checked).toBe(false);
   });
 });
 
@@ -1154,15 +1157,15 @@ describe("GettingStartedWizard birth year", () => {
     await openWizard();
     const year = screen.getByLabelText("Birth year");
     fireEvent.change(year, { target: { value: "2030" } });
-    expect(dialog().getByRole("alert").textContent).toBe("Birth year can't be in the future.");
-    expect((dialog().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(page().getByRole("alert").textContent).toBe("Birth year can't be in the future.");
+    expect((page().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Nothing is wrong yet while a year is still being typed.
     fireEvent.focus(year);
     fireEvent.change(year, { target: { value: "19" } });
-    expect(dialog().queryByRole("alert")).toBeNull();
+    expect(page().queryByRole("alert")).toBeNull();
     fireEvent.blur(year);
-    expect(dialog().getByRole("alert").textContent).toBe("Enter a year from 1850 on, like 1990.");
+    expect(page().getByRole("alert").textContent).toBe("Enter a year from 1850 on, like 1990.");
   });
 });
 
@@ -1182,15 +1185,15 @@ describe("GettingStartedWizard discard guard", () => {
     expect(await screen.findByLabelText("Their name")).toBeTruthy();
   });
 
-  it("asks on Back and on the close button, and Discard closes the wizard", async () => {
+  it("asks on Back and on Finish later, and Discard closes the wizard", async () => {
     const onOpenChange = vi.fn();
     await openWizard(onOpenChange);
     typeBirthYear("1990");
-    fireEvent.click(dialog().getByRole("button", { name: /back/i }));
+    fireEvent.click(page().getByRole("button", { name: /back/i }));
     expect(await screen.findByText("Discard what you've typed?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByText("Discard what you've typed?")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
     expect(await screen.findByText("Discard what you've typed?")).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -1226,9 +1229,65 @@ describe("GettingStartedWizard discard guard", () => {
     await fillMember("Robin");
     save();
     await calledTimes(api.createMember, 1);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
     expect(await screen.findByText("This save hasn't been confirmed. Leave this form?")).toBeTruthy();
     expect(screen.queryByText("Discard what you've typed?")).toBeNull();
+  });
+});
+
+describe("GettingStartedWizard required basics", () => {
+  beforeEach(() => {
+    unitState.role = "owner";
+    authState.user.unit_system = null;
+    authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  });
+  afterEach(() => { delete authState.user.disclaimer_acknowledged_at; });
+  const start = () => screen.getByRole("button", { name: "Get started" });
+
+  it("stands in for the app as a page, not a dialog, and can't be left before units are chosen", async () => {
+    renderProvider();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Welcome to DossierMD" });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("page").parentElement?.className).toBe("hidden");
+    expect(start()).toHaveProperty("disabled", true);
+    expect(page().getByText("Choose your measurement units to continue.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /finish later|close|skip/i })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "Welcome to DossierMD" })).toBeTruthy();
+    // Nothing is marked, so the person comes back to this page.
+    expect(vi.mocked(mockedApi.updateProfile)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(authState.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["Metric", "metric", "c"], ["Imperial", "imperial", "f"]])("saves %s before moving on", async (label, unit_system, temperature_unit) => {
+    renderProvider();
+    fireEvent.click(await screen.findByRole("radio", { name: new RegExp(label) }));
+    fireEvent.click(start());
+    expect(await screen.findByText("Complete your profile")).toBeTruthy();
+    expect(vi.mocked(mockedApi.updateProfile).mock.calls).toEqual([[{ unit_system, temperature_unit }]]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Get set up" }));
+  });
+
+  it("stays on the page, with the choice kept, when saving fails", async () => {
+    vi.mocked(mockedApi.updateProfile).mockRejectedValueOnce(new Error("offline"));
+    renderProvider();
+    fireEvent.click(await screen.findByRole("radio", { name: /Imperial/ }));
+    fireEvent.click(start());
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save your units. Try again.");
+    expect(screen.getByRole("radio", { name: /Imperial/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(start());
+    expect(await screen.findByText("Complete your profile")).toBeTruthy();
+  });
+
+  it("brings the app back on Finish later once units are chosen", async () => {
+    authState.user.unit_system = "metric";
+    renderProvider();
+    fireEvent.click(await screen.findByRole("button", { name: "Finish later" }));
+    await waitFor(() => expect(screen.queryByRole("main")).toBeNull());
+    expect(screen.getByText("page").parentElement?.className).toBe("contents");
+    expect(vi.mocked(mockedApi.updateProfile)).toHaveBeenCalledWith({ onboarding: { welcome: "skipped" } });
   });
 });
 
@@ -1287,21 +1346,21 @@ describe("GettingStartedWizard resume", () => {
     saveResume({ userId: "u1", step: "device", saved: [ASTHMA] }, Date.now() - RESUME_MAX_AGE_MS - 1000);
     renderProvider();
     await waitFor(() => expect(vi.mocked(mockedApi.listMembers)).toHaveBeenCalled());
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("main")).toBeNull();
   });
 
   it("ignores another user's marker", async () => {
     saveResume({ userId: "someone-else", step: "device", saved: [ASTHMA] });
     renderProvider();
     await waitFor(() => expect(vi.mocked(mockedApi.listMembers)).toHaveBeenCalled());
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("main")).toBeNull();
   });
 
   it("waits while the connect is still being finished on the callback page", async () => {
     saveResume({ userId: "u1", step: "device", saved: [ASTHMA] });
     renderProvider("/integrations/callback");
     await waitFor(() => expect(vi.mocked(mockedApi.listMembers)).toHaveBeenCalled());
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("main")).toBeNull();
     expect(sessionStorage.getItem(RESUME_KEY)).not.toBeNull();
   });
 });
@@ -1337,9 +1396,9 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.change(await screen.findByLabelText("Medication"), { target: { value: "Metformin" } });
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("main")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...FLAGS, medications: stillOn }); });
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));

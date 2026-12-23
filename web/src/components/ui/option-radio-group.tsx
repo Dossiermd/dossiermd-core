@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
  *  - selection shows a check glyph as well as colour (WCAG 1.4.1 + high-contrast mode);
  *  - the option's numeric scoring weight is NOT rendered — see the band table instead.
  */
-export function OptionRadioGroup({
+export function OptionRadioGroup<T extends string | number>({
   label,
   labelledBy,
   options,
@@ -32,9 +32,9 @@ export function OptionRadioGroup({
   /** Accessible name for the group. Omit when `labelledBy` points at a visible legend. */
   label?: string;
   labelledBy?: string;
-  options: { label: string; value: number }[];
-  value: number | undefined;
-  onChange: (next: number) => void;
+  options: { label: string; value: T }[];
+  value: T | undefined;
+  onChange: (next: T) => void;
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
