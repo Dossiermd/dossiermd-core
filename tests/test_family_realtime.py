@@ -8,7 +8,6 @@ change is committed, or a client could refetch the pre-commit state and stay sta
 from __future__ import annotations
 
 import datetime
-import json
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,38 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.account_acceptance import valid_acceptance
 from tests.event_helpers import resolve_body
 from tests.record_share_helpers import incoming_shares, share_with
-from tests.window_counter import CountsInWindow
+from tests.recording_bus import RecordingBus
 
 
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-class _Bus(CountsInWindow):
-    """Fake Redis: records every realtime publish (and, via _track_commits, every commit)."""
-
-    def __init__(self):
-        self.events, self.log = [], []
-
-    async def publish(self, channel, payload):
-        d = json.loads(payload)
-        self.events.append((d["family_id"], d["resource"]))
-        self.log.append(("publish", d["family_id"], d["resource"]))
-
-    async def incr(self, *_a, **_k):
-        return 1
-
-    async def expire(self, *_a, **_k):
-        return True
-
-    def __getattr__(self, _name):
-        async def _noop(*_a, **_k):
-            return None
-
-        return _noop
-
-
-def _track_commits(monkeypatch, bus: _Bus) -> None:
+def _track_commits(monkeypatch, bus: RecordingBus) -> None:
     original = AsyncSession.commit
 
     async def _commit(self):
@@ -152,7 +127,7 @@ async def test_record_share_revoke_publishes_shares_to_both_families(client, mon
     shared = await share_with(rec.json()["id"], b_unit)
     assert shared.status_code == 201, shared.text
 
-    bus = _Bus()
+    bus = RecordingBus()
     _track_commits(monkeypatch, bus)
     app.dependency_overrides[get_redis] = lambda: bus
     try:
@@ -183,7 +158,7 @@ def _capture_reminder_changes(monkeypatch):
     from app.deps import get_redis
     from app.main import app
 
-    bus = _Bus()
+    bus = RecordingBus()
     _track_commits(monkeypatch, bus)
     monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: bus)
     return bus
@@ -835,7 +810,7 @@ async def test_worker_propagation_publishes_shares_and_nudge_after_commit(client
         app.dependency_overrides[get_dispatcher] = previous
     assert await incoming_shares(b_unit) == []
 
-    bus = _Bus()
+    bus = RecordingBus()
     monkeypatch.setattr(worker, "SessionLocal", appdb.SessionLocal)
     _track_commits(monkeypatch, bus)
     created = await worker.propagate_record_job(
@@ -860,7 +835,7 @@ async def test_link_confirm_and_remove_publish_links_and_tree_to_both_families(c
     conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
     brother = await _member(client, a_token, a_unit, "Brother")
 
-    bus = _Bus()
+    bus = RecordingBus()
     app.dependency_overrides[get_redis] = lambda: bus
     try:
         link = await client.post(

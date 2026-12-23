@@ -992,6 +992,7 @@ def fresh_console_mail_budgets(monkeypatch, request):
 
 # Explicitly selected by data-path suites, including strict PG/Redis selection.
 # Runtime acceptance never requests this in-process transport.
+from tests.recovery_service import hsm, patient_hsm  # noqa: E402, F401
 from tests.restore_helpers import host_restore_runner  # noqa: E402, F401
 from tests.restore_prerequisites import restore_runtime  # noqa: E402, F401
 

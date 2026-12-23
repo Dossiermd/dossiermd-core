@@ -53,7 +53,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
 from tests.test_breakglass import _connect
 
 # Report mints and template reviews bind the validated session.
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode", "patient_hsm")]
 
 FIXTURE = json.loads(open("tests/fixtures/recent_auth_v1.json").read())
 REQUIRED = {

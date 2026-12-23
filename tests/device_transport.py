@@ -235,6 +235,9 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         device = self._device(request)
         if device is not None and request.url.path.endswith("/journal-entries"):
             return await self._journal(request, answer, device)
+        if device is not None and "break-glass" in request.url.path:
+            answer = await self._grant_saved(request, answer, device)
+            return await self._released(request, answer, device)
         return answer
 
     def _handle_link(self, request: httpx.Request) -> str:
@@ -385,7 +388,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         from app.security.vault_grant import seal_vault_grant
 
         bundle = device.bundle(family_id)
-        if request.url.path.endswith("/prepare"):  # a copy for someone else: never private items
+        if request.url.path.endswith("/prepare") and not request.extensions.get("private_records"):
+            # A copy for someone else carries private items only where its owner chose that.
             bundle.dk_private = bundle.priv_vault_private_seed = None
         return seal_vault_grant(
             epoch=EPOCH_STORE.current_epoch(),

@@ -18,10 +18,11 @@ from typing import Any
 import httpx
 
 from app.security import outward_seal as seal
+from tests.device_emergency import EmergencyDevice
 
 _SHARE = re.compile(
     r"(?P<report>/families/[^/]+/members/[^/]+/report-links)"
-    r"|/families/[^/]+/(?P<files>documents|document-collections)/[^/]+/share-links"
+    r"|/families/[^/]+/(?P<files>documents|collections)/[^/]+/share-links"
 )
 _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -35,7 +36,7 @@ class SealedCopy:
     password: str | None
 
 
-class SharingDevice:
+class SharingDevice(EmergencyDevice):
     """Mixed into ``DeviceTransport``, which supplies ``_send_sealed`` and ``_call``."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
