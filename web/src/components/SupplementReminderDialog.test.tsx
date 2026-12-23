@@ -90,6 +90,8 @@ it("files a dose answered after midnight on the day its reminder was for", async
   // 23:58 with the date left alone is yesterday's 23:58, never one still to come.
   expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:58"))
     .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:13:00.000Z" });
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "00:10"))
+    .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:25:00.000Z" });
   expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
   expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
 });

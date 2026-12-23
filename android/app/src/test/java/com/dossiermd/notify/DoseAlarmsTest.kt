@@ -114,13 +114,14 @@ class DoseSlotsTest {
         assertEquals(null, lateDoseDay(null, "2026-12-22", late))
     }
 
-    @Test fun `a typed time still to come is yesterday's for a late dose`() {
+    @Test fun `a typed time over an hour ahead is yesterday's for a late dose`() {
         val at = Instant.parse("2026-12-22T12:00:00Z")
         fun day(back: Long) = at.atZone(displayZone()).toLocalDate().minusDays(back).toString()
         fun clock(seconds: Long) = at.plusSeconds(seconds).atZone(displayZone()).toLocalTime().toString()
         assertEquals(isoAtLocal(day(0), clock(-60)), takenAt(clock(-60), day(1), at))
-        assertEquals(isoAtLocal(day(1), clock(60)), takenAt(clock(60), day(1), at))
-        assertEquals(isoAtLocal(day(0), clock(60)), takenAt(clock(60), null, at))
+        assertEquals(isoAtLocal(day(0), clock(300)), takenAt(clock(300), day(1), at))
+        assertEquals(isoAtLocal(day(1), clock(7_200)), takenAt(clock(7_200), day(1), at))
+        assertEquals(isoAtLocal(day(0), clock(7_200)), takenAt(clock(7_200), null, at))
     }
 
     @Test fun `saved slots read back, and damage reads as none`() {

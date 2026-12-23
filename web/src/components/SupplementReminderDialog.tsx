@@ -115,10 +115,10 @@ export function SupplementReminderDialog({
     // was taken is then known only if typed. TWIN: Android and iOS NotificationsScreen `lateDoseDay`.
     const tz = supplement?.schedule?.tz;
     const lateDay = tz && dueOn && dueOn < todayIn(tz, now) ? dueOn : undefined;
-    // A time still to come today, with the date left alone, is the late day's.
+    // A time over an hour ahead today, with the date left alone, is the late day's.
     const takenAt = () => {
       const typed = zonedIso(takenDate, takenTime);
-      return lateDay && takenDate === today() && new Date(typed) > now ? zonedIso(lateDay, takenTime) : typed;
+      return lateDay && takenDate === today() && Date.parse(typed) > now.getTime() + 3_600_000 ? zonedIso(lateDay, takenTime) : typed;
     };
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
           ? { ...(lateDay && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt() }

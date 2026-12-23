@@ -411,10 +411,11 @@ internal fun lateDoseDay(item: SupplementOut?, dueOn: String?, now: java.time.In
     return dueOn?.takeIf { it < todayIn(zone, now) }
 }
 
-/** The instant a typed "HH:MM" names: today, or [lateDay] when today's is still to come. */
+/** The instant a typed "HH:MM" names: today, or [lateDay] when today's is over an hour
+ *  away (a time minutes ahead is just now). */
 internal fun takenAt(time: String, lateDay: String?, now: java.time.Instant): String {
     val at = isoAtLocal(feedDay(now.toString()), time)
-    return if (lateDay != null && java.time.Instant.parse(at) > now) isoAtLocal(lateDay, time) else at
+    return if (lateDay != null && java.time.Instant.parse(at) > now.plusSeconds(3600)) isoAtLocal(lateDay, time) else at
 }
 
 /**

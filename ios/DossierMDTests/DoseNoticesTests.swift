@@ -196,7 +196,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertNil(lateDoseDay(nil, dueOn: "2026-12-22", now: late))
     }
 
-    func testATypedTimeStillToComeIsYesterdaysForALateDose() {
+    func testATypedTimeOverAnHourAheadIsYesterdaysForALateDose() {
         let now = Self.at("2026-12-22T12:00:00Z")
         let zone = displayZone()
         let today = isoDate(now, in: zone), yesterday = isoDate(now.addingTimeInterval(-86_400), in: zone)
@@ -206,8 +206,9 @@ final class DoseNoticesTests: XCTestCase {
             return f.string(from: now.addingTimeInterval(offset))
         }
         XCTAssertEqual(takenAt(clock(-60), lateDay: yesterday, now: now), isoAtLocal(today, clock(-60)))
-        XCTAssertEqual(takenAt(clock(60), lateDay: yesterday, now: now), isoAtLocal(yesterday, clock(60)))
-        XCTAssertEqual(takenAt(clock(60), lateDay: nil, now: now), isoAtLocal(today, clock(60)))
+        XCTAssertEqual(takenAt(clock(300), lateDay: yesterday, now: now), isoAtLocal(today, clock(300)))
+        XCTAssertEqual(takenAt(clock(7200), lateDay: yesterday, now: now), isoAtLocal(yesterday, clock(7200)))
+        XCTAssertEqual(takenAt(clock(7200), lateDay: nil, now: now), isoAtLocal(today, clock(7200)))
     }
 
     @MainActor

@@ -602,11 +602,11 @@ func lateDoseDay(_ item: SupplementOut?, dueOn: String?, now: Date) -> String? {
 }
 
 /// The instant a typed "HH:MM" names in the ACCOUNT's zone, as Android stores it: today, or `lateDay`
-/// when today's is still to come.
+/// when today's is over an hour away (a time minutes ahead is just now).
 func takenAt(_ time: String, lateDay: String?, now: Date) -> String {
     let today = isoDate(now, in: displayZone())
     let at = isoAtLocal(today, time)
-    guard let lateDay, let instant = ISO8601DateFormatter().date(from: at), instant > now else { return at }
+    guard let lateDay, let instant = ISO8601DateFormatter().date(from: at), instant > now.addingTimeInterval(3600) else { return at }
     return isoAtLocal(lateDay, time)
 }
 
