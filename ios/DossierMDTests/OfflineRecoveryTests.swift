@@ -620,7 +620,7 @@ final class RecoveryURLProtocol: URLProtocol {
     private static let lock = NSLock()
     /// Per path suffix, the replies still to give; the last one repeats.
     private static var scripts: [String: [Reply]] = [:]
-    private static var patched: [String: Reply] = [:]
+    private static var patched: [String: [String: Reply]] = [:]
     private static var seen: [String] = []
     private static var captured: [URLRequest] = []
     private static var sessions: [String: URLSession] = [:]
@@ -673,10 +673,11 @@ final class RecoveryURLProtocol: URLProtocol {
     }
 
     /// Answer the next PATCH of `suffix`, and every request to it after that, with `reply`. Reads
-    /// before the PATCH, however many, still get what `route` gives.
-    static func routeOncePatched(_ suffix: String, _ reply: Reply) {
+    /// before the PATCH, however many, still get what `route` gives. `patching` names the path
+    /// whose PATCH counts, when it is another one.
+    static func routeOncePatched(_ suffix: String, patching path: String? = nil, _ reply: Reply) {
         lock.lock(); defer { lock.unlock() }
-        patched[suffix] = reply
+        patched[path ?? suffix, default: [:]][suffix] = reply
     }
 
     /// Script `/me` alone (the other session reads answer 200 at once).
@@ -741,7 +742,7 @@ final class RecoveryURLProtocol: URLProtocol {
         Self.seen.append(path)
         Self.captured.append(request)
         if request.httpMethod == "PATCH", let suffix = Self.patched.keys.first(where: { path.hasSuffix($0) }) {
-            Self.scripts[suffix] = Self.patched.removeValue(forKey: suffix).map { [$0] }
+            for (target, reply) in Self.patched.removeValue(forKey: suffix) ?? [:] { Self.scripts[target] = [reply] }
         }
         var reply = Reply()
         if let suffix = Self.scripts.keys.filter({ path.hasSuffix($0) }).max(by: { $0.count < $1.count }),

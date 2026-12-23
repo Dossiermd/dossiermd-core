@@ -850,7 +850,7 @@ final class QuickLogCaptureTests: XCTestCase {
             // but the shipped native editor is an online form (no native queue wrapper).
             // The mcp_* kinds are the patient MCP connector's retried writes, not a phone queue.
             XCTAssertEqual(Self.queueKinds(in: python),
-                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose"]),
+                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose", "mcp_event"]),
                            "QUEUE_KINDS changed in app/services/idempotency.py: add the repository wrapper")
         }
 
