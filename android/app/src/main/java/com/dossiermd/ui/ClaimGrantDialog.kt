@@ -66,8 +66,8 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         // Read-safe: the dialog shows its own error when logins fail to load.
         val candidates = roster?.getOrNull().orEmpty().filter { claimGrantEligible(it, session.me.id, memberId) }
         var login by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        var code by remember { mutableStateOf("") }
+        var password by rememberUntilLock { "" }
+        var code by rememberUntilLock { "" }
         var result by remember { mutableStateOf<ClaimGrantOut?>(null) }
         var recipient by remember { mutableStateOf("") }
         var cancel by remember { mutableStateOf(false) }
