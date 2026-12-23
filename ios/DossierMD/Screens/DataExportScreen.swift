@@ -174,7 +174,9 @@ private struct DataPortabilityCard: View {
                     "leaving the app's encryption — and I'll store it securely.",
                 checked: exportAck
             ) { exportAck = $0 }
-            Field("Protect with a passphrase (optional)", text: $exportPassphrase)
+            // The passphrase must stay exactly as typed: the ASCII keyboard also has no smart quotes or dashes.
+            Field("Protect with a passphrase (optional)", text: $exportPassphrase, keyboard: .asciiCapable)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text(
                 passTooShort
                     ? "At least 8 characters."
@@ -194,7 +196,8 @@ private struct DataPortabilityCard: View {
             // Import writes into the unit — download stays available to viewers. Off by default
             // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
             if editable && archiveImportEnabled {
-                Field("Archive passphrase (only if protected)", text: $importPassphrase)
+                Field("Archive passphrase (only if protected)", text: $importPassphrase, keyboard: .asciiCapable)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button {
                     importPickerOpen = true
                 } label: {

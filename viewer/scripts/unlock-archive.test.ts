@@ -35,6 +35,14 @@ describe("archives the server wrapped", () => {
     // A no-break space is part of the passphrase: only spaces and tabs are dropped.
     expect(passphraseCandidates("\u00a0a")).toEqual(["\u00a0a", "\u00c2\u00a0a"]);
   });
+
+  it.each([
+    ["it's my dog", "it\u2019s my dog"],
+    ["'one' (\"two\")", "\u2018one\u2019 (\u201ctwo\u201d)"],
+    ["dog--cat", "dog\u2014cat"],
+  ])("also tries %s as an iPhone may have rewritten it", (typed, rewritten) => {
+    expect(passphraseCandidates(typed)).toEqual([typed, Buffer.from(rewritten, "utf8").toString("latin1")]);
+  });
 });
 
 // Everything below runs on a pinned key: the passphrase step is covered above and is slow by design.

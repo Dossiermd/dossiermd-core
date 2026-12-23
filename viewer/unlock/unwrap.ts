@@ -28,12 +28,19 @@ export type Progress = (step: "deriving" | "opening", done: number) => void;
 /**
  * The keys a typed passphrase can stand for. The apps send it as an HTTP header, which drops
  * outer spaces and tabs, and the server reads header bytes as Latin-1: a client that sent UTF-8
- * had its accented letters read as two characters each.
+ * had its accented letters read as two characters each. An iPhone can also have changed straight
+ * quotes and double hyphens to curly quotes and dashes as they were typed.
  */
 export function passphraseCandidates(typed: string): string[] {
   const sent = typed.replace(/^[ \t]+|[ \t]+$/g, "");
-  const misread = Array.from(new TextEncoder().encode(sent), (byte) => String.fromCharCode(byte)).join("");
-  return [...new Set([sent, typed, misread])];
+  const misread = (text: string) => Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join("");
+  const smart = sent
+    .replace(/--/g, "\u2014")
+    .replace(/(^|[\s([{])'/g, "$1\u2018")
+    .replace(/(^|[\s([{])"/g, "$1\u201c")
+    .replace(/'/g, "\u2019")
+    .replace(/"/g, "\u201d");
+  return [...new Set([sent, typed, misread(sent), misread(smart)])];
 }
 
 export async function deriveKey(passphrase: string, salt: Uint8Array, onProgress?: (done: number) => void): Promise<CryptoKey> {
