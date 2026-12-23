@@ -106,7 +106,7 @@ struct UrgentReadings: View {
         }
         // Nothing to say still needs a view to run the check; it takes back the 12 pt gap that view adds.
         .padding(.bottom, prompts.isEmpty && !failed ? -12 : 0)
-        .task(id: "\(retry)|\(readings.version)|\(offline.recoveryVersion)|\(today())") { check() }
+        .task(id: "\(retry)|\(readings.version)|\(offline.recoveryVersion)|\(offline.offline)|\(today())") { check() }
     }
 
     /// One check at a time, and one more after it: a sync that keeps saving readings can't stop a
