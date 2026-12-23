@@ -109,7 +109,8 @@ struct RefusedCaptureReceipt: View {
             if let reviewLabel, let onReview { Button(reviewLabel, action: onReview) }
             HStack {
                 // TWIN: Android RefusedEntryActions. Measurement Retry lives in the shell.
-                if write.kind != "measurement" {
+                // A journal save refused for a changed day would be refused again: the journal asks which to keep.
+                if write.kind != "measurement" && !isJournalConflict(write) {
                     Button("Retry sync") { change { queue in
                         guard let current = await queue.snapshot().first(where: { $0.idempotencyKey == write.idempotencyKey }), current.retryBlockedReason == nil else { return }
                         try await queue.setFailure(write.idempotencyKey, nil)
@@ -292,7 +293,7 @@ struct RefusedIntakeReceipts: View {
 // TWIN: Android recaptureReviewed. Unchanged retry keeps its key; a corrected payload gets a
 // new capture before the refused copy is removed. An enqueue failure never loses the draft.
 func recaptureReviewed<B: Encodable>(_ repo: DossierMDRepository, _ previous: OfflineQueue.PendingWrite?,
-    _ body: B, sourceDocumentId: String? = nil, _ write: () async throws -> QuickLogOutcome) async throws -> CaptureReceipt {
+    _ body: B, sourceDocumentId: String? = nil, _ write: (_ idempotencyKey: String) async throws -> QuickLogOutcome) async throws -> CaptureReceipt {
     let queue = repo.offlineQueue()
     let old = previous.flatMap { try? JSONSerialization.jsonObject(with: Data($0.bodyJson.utf8)) as? NSDictionary }
     let new = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? NSDictionary
@@ -306,7 +307,7 @@ func recaptureReviewed<B: Encodable>(_ repo: DossierMDRepository, _ previous: Of
     do {
         receipt = try await CaptureIdentity.$sourceDocumentId.withValue(sourceDocumentId ?? previous?.sourceDocumentId) {
             try await CaptureIdentity.$idempotencyKey.withValue(key) {
-                CaptureReceipt(key: key, outcome: try await write())
+                CaptureReceipt(key: key, outcome: try await write(key))
             }
         }
     } catch {

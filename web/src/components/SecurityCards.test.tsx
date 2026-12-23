@@ -21,7 +21,7 @@ import { establishSession as saveTokens, storedSession, browserReply } from "@/l
 // request() runs against a stubbed fetch.
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
 // The real OPAQUE client, wrapped so a test can stand in for the server's half of the exchange
 // (a valid KE2 needs the server's keys); unmocked calls run the real code.
 vi.mock("@/lib/tnoCrypto", async (importOriginal) => {

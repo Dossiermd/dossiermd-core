@@ -37,6 +37,9 @@ final class OfflineRecoveryTests: XCTestCase {
         await MainActor.run {
             vm?.onAppBackgrounded()
             fixture?.tearDown()
+        }
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.now = { Date() }
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
@@ -410,6 +413,7 @@ final class OfflineRecoveryTests: XCTestCase {
         fixture.armPinLock(VMFixture.pin, refresh: VMFixture.sealedRefresh)
         OfflineState.shared.markOffline(1234)
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
+        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: 30) { !self.vm.unlocking }
@@ -594,6 +598,9 @@ final class RecoveryURLProtocol: URLProtocol {
     private static var scripts: [String: [Reply]] = [:]
     private static var seen: [String] = []
     private static var captured: [URLRequest] = []
+    private static var sessions: [String: URLSession] = [:]
+    private static var retired: Set<String> = []
+    private static let sessionHeader = "X-Test-Session"
     private static var inFlight = 0
     private static var peak = 0
     private var completion: DispatchWorkItem?
@@ -605,10 +612,28 @@ final class RecoveryURLProtocol: URLProtocol {
     static let loginRefresh = "login.refresh.token"
     static let mintedRefresh = "new.refresh.token"
 
-    static func session() -> URLSession {
+    static func session(_ protocols: [AnyClass] = [RecoveryURLProtocol.self]) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RecoveryURLProtocol.self]
-        return URLSession(configuration: configuration)
+        configuration.protocolClasses = protocols
+        let id = UUID().uuidString
+        configuration.httpAdditionalHeaders = [sessionHeader: id]
+        let session = URLSession(configuration: configuration)
+        lock.lock(); defer { lock.unlock() }
+        sessions[id] = session
+        return session
+    }
+
+    /// Cancel what a finished test left loading, and refuse what its view model still sends, so
+    /// neither is counted in the next test.
+    static func cancelAll() async {
+        for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
+    }
+
+    private static func takeSessions() -> [URLSession] {
+        lock.lock(); defer { lock.unlock() }
+        defer { sessions = [:] }
+        retired.formUnion(sessions.keys)
+        return Array(sessions.values)
     }
 
     static func reset() {
@@ -676,6 +701,11 @@ final class RecoveryURLProtocol: URLProtocol {
         let path = request.url!.path
         let isMe = path.hasSuffix("/me")
         Self.lock.lock()
+        if let id = request.value(forHTTPHeaderField: Self.sessionHeader), Self.retired.contains(id) {
+            Self.lock.unlock()
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
         Self.seen.append(path)
         Self.captured.append(request)
         var reply = Reply()

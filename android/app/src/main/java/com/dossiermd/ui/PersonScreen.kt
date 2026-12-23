@@ -135,7 +135,7 @@ fun PersonScreen(
     contextBackLabel: String? = null,
     onSelectPerson: (String) -> Unit = {},
     onSpeakEntry: (String) -> Unit = {},
-    onOpenMetric: (String, String) -> Unit = { member, _ -> onOpenMeasurements(member) },
+    onOpenMetric: ((String, String) -> Unit)? = null,
     onOpenTimeline: ((String) -> Unit)? = null,
     /** Opens the route-hosted reading page. Non-null: there is ONE reading editor and it is a
      *  page, so this screen no longer carries a second, modal copy of it. */
@@ -431,7 +431,7 @@ fun PersonScreen(
                     // (ConsumeQuickAdd("medication") in SupplementsScreen).
                     onAddMedication = { PendingAdd.target = "medication"; onOpenMedications(memberId) },
                     onLogReading = { onLogReading(memberId) },
-                    onOpenMetric = { metric -> onOpenMetric(memberId, metric) },
+                    onOpenMetric = { metric -> onOpenMetric?.invoke(memberId, metric) ?: onOpenMeasurements(memberId) },
                     onOpenLabs = { onOpenLabs(memberId) },
                     labsEnabled = session.flag("labs"),
                     onOpenGrowth = if (onOpenGrowth != null && session.flag("growth")) { { onOpenGrowth(memberId) } } else null,
@@ -929,7 +929,7 @@ private fun PersonHealthSections(
     labsEnabled: Boolean,
     // The person's Growth screen, when reachable (a known child's BMI note links there).
     onOpenGrowth: (() -> Unit)? = null,
-    onOpenMetric: (String) -> Unit = { onOpenMeasurements() },
+    onOpenMetric: (String) -> Unit,
     onOpenHub: (String) -> Unit = {},
     onOpenHubs: (String) -> Unit = {},
     onOpenAllergies: (String) -> Unit = {},
