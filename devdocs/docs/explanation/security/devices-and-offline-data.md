@@ -257,7 +257,13 @@ signing out still warns that it deletes them. When the file or some entries are 
 phone offers to discard them after a confirmation, and every entry it can still read stays queued
 ([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
 offers nothing while the phone is locked, while its key store does not answer, or when a newer
-version of the app wrote the file.
+version of the app wrote the file. On Android the vault's own key can also be damaged for good while
+nothing is waiting. New entries cannot be saved then, so the phone says so and offers to discard the
+unreadable copy.
+
+Unsaved journal words follow the same rule. When a day's words are on the phone but cannot be opened,
+the journal says so and never writes over them. It offers to discard them, after a confirmation, only
+when they can never be opened again.
 
 ## Only DossierMD can end a session
 

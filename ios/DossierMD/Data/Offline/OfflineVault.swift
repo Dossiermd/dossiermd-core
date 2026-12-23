@@ -15,6 +15,14 @@ struct HubAccessState: Codable {
     var authorized: Set<String>
 }
 
+/// What `OfflineVault.open` found. TWIN: Android `SavedFile`.
+enum SavedFile: Equatable {
+    case absent
+    case opened(String)
+    /// `damaged`: no later read can succeed, so the person may be offered to discard it.
+    case cannotOpen(damaged: Bool)
+}
+
 /// Dataset names the vault snapshots — one encrypted file each.
 /// Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
 /// name is part of each blob's AAD, so renaming one orphans (safely) its old file.
@@ -231,6 +239,27 @@ final class OfflineVault: @unchecked Sendable {
                   FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(name).bin").path) else { return nil }
             return (name, (stamp as? NSNumber)?.int64Value ?? 0)
         }.sorted { $0.syncedAt != $1.syncedAt ? $0.syncedAt < $1.syncedAt : $0.name < $1.name }
+    }
+
+    /// The dataset files on disk whose name starts with `prefix`. Read from the directory, not the
+    /// manifest: a file whose stamp was lost is still there. TWIN: Android OfflineVault.datasetFiles.
+    func datasetFiles(withPrefix prefix: String, _ userId: String, _ familyId: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: familyDir(userId, familyId).path)) ?? [])
+            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }
+    }
+
+    /// What opening one dataset found, for data that exists only on this device: a file that cannot be
+    /// opened is never "nothing there" (`read` says nil for both). Damaged only when it fails its check
+    /// under the vault key; a locked phone, or a Keychain that did not answer, is not damage.
+    /// TWIN: Android OfflineVault.open.
+    func open(_ userId: String, _ familyId: String, _ dataset: String) -> SavedFile {
+        guard hasSnapshot(userId, familyId, dataset) else { return .absent }
+        let file = familyDir(userId, familyId).appendingPathComponent("\(dataset).bin")
+        guard let blob = try? Data(contentsOf: file), let key = key() else { return .cannotOpen(damaged: false) }
+        guard let plain = VaultCodec.open(key, blob, VaultCodec.aad(userId, familyId, dataset)) else {
+            return .cannotOpen(damaged: !VaultCodec.isNewer(blob))
+        }
+        return .opened(String(decoding: plain, as: UTF8.self))
     }
 
     // One counter per (user, family), moved whenever that family's saved summaries are

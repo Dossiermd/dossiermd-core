@@ -9,8 +9,8 @@ import XCTest
 // are private to Screens/Onboarding.swift, so `OnboardingWriteSitesTests` pins them as source
 // tripwires instead.
 final class OnboardingShellTests: XCTestCase {
-    private let manager = GoalContext(canManage: true, soloMembers: false, soloUsers: false, emailInEnabled: true, medicationsEnabled: true, labsEnabled: true)
-    private let solo = GoalContext(canManage: true, soloMembers: true, soloUsers: true, emailInEnabled: true, medicationsEnabled: true, labsEnabled: true)
+    private let manager = GoalContext(canManage: true, soloMembers: false, soloUsers: false, emailInEnabled: true, medicationsEnabled: true, labsEnabled: true, documentsEnabled: true)
+    private let solo = GoalContext(canManage: true, soloMembers: true, soloUsers: true, emailInEnabled: true, medicationsEnabled: true, labsEnabled: true, documentsEnabled: true)
     private let base = ["profile", "member", "record", "measurement", "document"]
 
     func testZeroGoalsGoStraightFromTheGateToTheRecap() {
@@ -26,7 +26,7 @@ final class OnboardingShellTests: XCTestCase {
     func testAGoalWhoseStepsAreAllFilteredOutAddsNoEmptyScreen() {
         // "documents" without the flag or manager role keeps only moreDocuments; nothing is left over,
         // so no dead "Step 1 of 0".
-        let member = GoalContext(canManage: false, soloMembers: false, soloUsers: false, emailInEnabled: false, medicationsEnabled: true, labsEnabled: true)
+        let member = GoalContext(canManage: false, soloMembers: false, soloUsers: false, emailInEnabled: false, medicationsEnabled: true, labsEnabled: true, documentsEnabled: true)
         XCTAssertEqual(base + ["goals", "moreDocuments", "recap"], wizardKeys(base, ["documents"], member))
         let keys = wizardKeys(base, ["condition", "family", "documents", "everyday"], member)
         XCTAssertTrue(keys.allSatisfy { !["device", "invite", "emailIn"].contains($0) })
@@ -78,7 +78,7 @@ final class OnboardingShellTests: XCTestCase {
         XCTAssertEqual("Add your close relatives", followUpDef(FollowUpKey.relatives).title)
         XCTAssertEqual("Invite someone to join", followUpDef(FollowUpKey.invite).title)
         XCTAssertEqual("Set up your email-in address", followUpDef(FollowUpKey.emailIn).title)
-        XCTAssertEqual("Pick daily goals for steps, sleep, calories and weight. All optional.",
+        XCTAssertEqual("Pick a few daily goals. All optional.",
                        followUpDef(FollowUpKey.targets).description)
     }
 
