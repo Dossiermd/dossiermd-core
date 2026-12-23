@@ -434,7 +434,11 @@ export function AddWorkoutDialog({
       // One at a time, or the new one would take the unfinished one's draft.
       const unfinished = liveMode ? loadWorkoutDraft() : null;
       if (unfinished && unfinished.familyId !== pageFamilyId) {
-        toast.info("You have an unfinished workout in another family. Switch to that family to finish or discard it.");
+        // Discarding is offered here too: this person may no longer be able to open that family.
+        toast.info("You have an unfinished workout in another family. Switch to that family to finish it.", {
+          action: { label: "Discard it", onClick: clearWorkoutDraft },
+          duration: 10_000,
+        });
         return;
       }
       if (liveMode && (open || unfinished || liveWorkoutRunning())) {
@@ -792,8 +796,8 @@ export function AddWorkoutDialog({
     ? "Correct the highlighted numbers before saving."
     : workoutSaveRequirement(
         activity,
-        // An edit carries a recorded span through, so that counts as the duration too.
-        liveMode ? elapsed : durationSeconds || (session ? sessionElapsedSeconds(session) : 0),
+        // An edit carries a recorded span through, which is the duration when none was stored.
+        liveMode ? elapsed : durationSeconds || (session && session.duration_min == null ? sessionElapsedSeconds(session) : 0),
         setCounts,
         !!routineEdit,
       );

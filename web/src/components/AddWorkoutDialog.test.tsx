@@ -32,7 +32,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
-import { loadWorkoutDraft } from "./LiveWorkoutShell";
+import { clearWorkoutDraft, loadWorkoutDraft } from "./LiveWorkoutShell";
 import { emptySet } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
@@ -295,6 +295,10 @@ it("edits a workout whose only duration is its recorded start and end", async ()
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(update.mock.calls[0][2]).toMatchObject(span);
+  cleanup();
+  // A stored zero is the duration: saving would drop it and let the span take over.
+  editor({ session: { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], duration_min: 0, ...span } as never });
+  expect(button("Save changes").disabled).toBe(true);
 });
 
 it("protects a live workout that only has its clock, and resumes it", () => {
@@ -317,8 +321,11 @@ it("protects a live workout that only has its clock, and resumes it", () => {
 });
 
 it.each([
-  ["f", "Finish or discard the workout in progress first."],
-  ["g", "You have an unfinished workout in another family. Switch to that family to finish or discard it."],
+  ["f", ["Finish or discard the workout in progress first."]],
+  ["g", [
+    "You have an unfinished workout in another family. Switch to that family to finish it.",
+    { action: { label: "Discard it", onClick: clearWorkoutDraft }, duration: 10_000 },
+  ]],
 ])("does not start a live workout in family %s while an unfinished one is waiting", (family, notice) => {
   const info = vi.spyOn(toast, "info");
   workout(true);
@@ -328,7 +335,7 @@ it.each([
   mount(<AddWorkoutDialog familyId={family} memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
     trigger={<button type="button">Start workout</button>} />);
   fireEvent.click(button("Start workout"));
-  expect(info).toHaveBeenCalledWith(notice);
+  expect(info).toHaveBeenCalledWith(...notice);
   expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
   expect(loadWorkoutDraft()).toEqual(crashed);
 });
