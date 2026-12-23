@@ -82,6 +82,7 @@ class ApiKeysCreateTest {
 
     @Test fun managementRemainsReachableFromSettingsWhenPolicyIsOff() {
         api.on("families/$FAMILY_ID/usage", "{}")
+            .on("auth/account-policy", """{"signup_enabled":false}""")
         val repo = api.repository()
         val session = testSession().copy(featureFlags = mapOf("public_api" to false))
         val model = compose.loggedInTestViewModel(repo, session).also { vm = it }

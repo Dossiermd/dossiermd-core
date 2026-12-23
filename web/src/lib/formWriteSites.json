@@ -24827,10 +24827,10 @@
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:MedChangeCard:1"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:EditSupplementDialog:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenEditor:EditSupplementDialog:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-      "scope": "RegimenContent",
+      "scope": "RegimenEditor",
       "adapter": "EditSupplementDialog",
       "ordinal": 1,
       "operation": "HOST EditSupplementDialog",
@@ -24838,8 +24838,8 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:logSupplementIntake:1"
       ],
-      "reason": "Saving host RegimenContent / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:EditSupplementDialog:1"
+      "reason": "Saving host RegimenEditor / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenEditor:EditSupplementDialog:1"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:logSupplementIntake:1",
@@ -31819,7 +31819,7 @@
       "mode": "local-only",
       "reason": "Local EditSupplementDialog field editor delegates to its explicitly listed saving hosts.",
       "editors": [
-        "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1"
+        "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1"
       ],
       "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:DialogSheet:1"
     },
@@ -31839,10 +31839,10 @@
       "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:AddSupplementDialog:1"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1",
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
-      "scope": "content",
+      "scope": "RegimenEditor",
       "adapter": "EditSupplementDialog",
       "ordinal": 1,
       "operation": "HOST EditSupplementDialog",
@@ -31850,8 +31850,8 @@
       "editors": [
         "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2"
       ],
-      "reason": "Saving host content / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1"
+      "reason": "Saving host RegimenEditor / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2",

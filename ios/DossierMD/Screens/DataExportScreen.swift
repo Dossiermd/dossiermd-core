@@ -488,7 +488,7 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:root,tokens:tokens)}
+            try LocalPHI.withGeneration(generation){presentFileShareSheet(url:out,over:root,tokens:tokens)}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
@@ -557,10 +557,10 @@ final class FileShareSheet: UIActivityViewController {
     }
 }
 
-/// Present the system share sheet for a file URL (the Intent.createChooser substitution).
-/// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
+/// Present the system share sheet for a file (the Intent.createChooser substitution). The file is
+/// deleted when the sheet closes, never opens, or its session locks or ends.
 @MainActor
-func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
+func presentFileShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
     let controller = FileShareSheet(activityItems: [url], applicationActivities: nil)
     controller.file = url
     controller.completionWithItemsHandler = { _, _, _, _ in
@@ -573,17 +573,35 @@ func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore
             try? FileManager.default.removeItem(at: url)
             controller?.end()
         }
-    if let popover = controller.popoverPresentationController {
-        popover.sourceView = root.view
-        popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
-        popover.permittedArrowDirections = []
-    }
     FileShareSheet.opening = controller
-    root.present(controller, animated: true)
+    present(shareSheet: controller, over: root)
     Task { [weak controller] in
         try? await Task.sleep(nanoseconds: 10_000_000_000)
         controller?.dropIfRefused()
     }
+}
+
+/// Present the system share sheet for text over whatever is open now. The caller closes it when its text goes.
+@MainActor
+func presentShareSheet(_ items: [Any], over scene: UIWindowScene?,
+                       excluding: [UIActivity.ActivityType]) -> UIViewController? {
+    guard var top = scene?.keyWindow?.rootViewController else { return nil }
+    while let presented = top.presentedViewController { top = presented }
+    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    controller.excludedActivityTypes = excluding
+    present(shareSheet: controller, over: top)
+    return controller
+}
+
+/// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
+@MainActor
+private func present(shareSheet controller: UIActivityViewController, over presenter: UIViewController) {
+    if let popover = controller.popoverPresentationController {
+        popover.sourceView = presenter.view
+        popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+        popover.permittedArrowDirections = []
+    }
+    presenter.present(controller, animated: true)
 }
 
 /// What an archive import left out as impossible, or nil when nothing was: dates (a future

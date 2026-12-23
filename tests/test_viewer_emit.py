@@ -570,7 +570,7 @@ def test_daily_buckets_are_exact():
     rows = [
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T23:30:00+00:00",
@@ -578,7 +578,7 @@ def test_daily_buckets_are_exact():
         },
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T06:00:00+00:00",
@@ -586,7 +586,7 @@ def test_daily_buckets_are_exact():
         },
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T12:00:00+00:00",
@@ -595,7 +595,7 @@ def test_daily_buckets_are_exact():
         # 00:30 in +02:00 is still 22:30 UTC the day BEFORE — the bucket is a UTC day.
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-02T00:30:00+02:00",
@@ -604,7 +604,7 @@ def test_daily_buckets_are_exact():
         # Same series, different unit: never folded into one bucket.
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mg/dL",
             "measured_at": "2026-03-01T09:00:00+00:00",

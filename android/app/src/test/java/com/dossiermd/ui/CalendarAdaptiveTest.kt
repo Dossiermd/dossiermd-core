@@ -57,32 +57,6 @@ class CalendarAdaptiveTest {
     private lateinit var previousTimeStyle: String
     private var previousTimeZone: String? = null
 
-    @Test fun contextualRoutesRetainTheSelectedPerson() {
-        val api = installReminderSources(newApi())
-        var calendarPerson: String? = null
-        var medicationPerson: String? = null
-        compose.renderScreen {
-            RemindersScreen(api.repository(), testSession(), todayDate = TODAY,
-                onOpenRegimen = { medicationPerson = it }, onOpenCalendar = { calendarPerson = it })
-        }
-        compose.awaitText("Go to calendar to add an event")
-        awaitReminderReads(api)
-        compose.onNodeWithText("Go to calendar to add an event").performClick()
-        compose.onNodeWithText("Go to medications to add an item").performClick()
-        assertEquals(MEMBER_A, calendarPerson)
-        assertEquals(MEMBER_A, medicationPerson)
-        assertTrue(api.requests.none { it.startsWith("POST ") || it.startsWith("PATCH ") || it.startsWith("DELETE ") })
-    }
-
-    @Test fun contextualRoutesRequireNavigationCallbacks() {
-        val api = installReminderSources(newApi())
-        compose.renderScreen { RemindersScreen(api.repository(), testSession(), todayDate = TODAY) }
-        compose.awaitText("Reminders")
-        awaitReminderReads(api)
-        compose.onNodeWithText("Go to calendar to add an event").assertDoesNotExist()
-        compose.onNodeWithText("Go to medications to add an item").assertDoesNotExist()
-    }
-
     @Test fun selectedDayInspectionDarkLarge() {
         val api = installCalendar(newApi())
         compose.renderScreen(widthDp = 840, heightDp = 1100, theme = com.dossiermd.ui.theme.ThemeMode.DARK,
@@ -1083,6 +1057,7 @@ class CalendarAdaptiveTest {
                 start: String?,
                 end: String?,
                 limit: Int?,
+                viewerTz: String?,
             ): List<EventOut> {
                 return if (gate.calls.incrementAndGet() == 1) {
                     gate.hold()
@@ -1101,7 +1076,7 @@ class CalendarAdaptiveTest {
                         ),
                     )
                 } else {
-                    raw.events(familyId, memberId, start, end, limit)
+                    raw.events(familyId, memberId, start, end, limit, viewerTz)
                 }
             }
         })

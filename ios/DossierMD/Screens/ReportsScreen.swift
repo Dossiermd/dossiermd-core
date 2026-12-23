@@ -1247,7 +1247,7 @@ private func renderReportPDF(_ report: ReportOut) -> URL? {
 private func printReport(_ report: ReportOut, tokens: TokenStore) -> Bool {
     guard let root = sharePresenter(over: activeScene()),
           let url = renderReportPDF(report) else { return false }
-    presentShareSheet(url: url, over: root, tokens: tokens)
+    presentFileShareSheet(url: url, over: root, tokens: tokens)
     return true
 }
 
