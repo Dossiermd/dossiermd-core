@@ -150,6 +150,17 @@ struct ZoomableImage: View {
     }
 }
 
+/// The gestures in words, under the picture.
+struct ZoomHint: View {
+    var body: some View {
+        Text(ZOOM_GESTURE_HINT)
+            .font(.footnote)
+            .foregroundStyle(.white.opacity(0.7))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+    }
+}
+
 /// The gestures of `ZoomableImage` as buttons, for one hand, a switch or VoiceOver.
 struct ZoomControls: View {
     @ObservedObject var state: ZoomState

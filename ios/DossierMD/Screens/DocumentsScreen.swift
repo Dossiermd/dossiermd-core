@@ -990,11 +990,7 @@ struct DocumentFullScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text(ZOOM_GESTURE_HINT)
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
+                ZoomHint()
                 HStack(spacing: 4) {
                     if count > 1 {
                         ViewerIconButton(icon: "chevron.left", label: "Previous page") { page -= 1 }

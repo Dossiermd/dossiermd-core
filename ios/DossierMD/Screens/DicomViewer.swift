@@ -145,6 +145,7 @@ struct DicomSeriesViewer: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
                     }
+                    ZoomHint()
                     HStack(spacing: 4) {
                         Button {
                             if index > 0 { index -= 1 }
