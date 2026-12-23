@@ -75,6 +75,12 @@ final class ReadFailureTests: XCTestCase {
             }
             XCTAssertTrue(vault.hasSnapshot("u", "f", VaultDatasets.NOTIFICATIONS))
             await MainActor.run { OfflineState.shared.markOnline() }
+            // DossierMD's own answer is the cause; anything else was not reached.
+            RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}", headers: [:]) }
+            let answered = await failure()
+            XCTAssertEqual(answered?.kind, .server, damage)
+            await MainActor.run { OfflineState.shared.markOnline() }
+            RepoStubURLProtocol.respond { _ in .init(status: 502, contentType: "text/html", body: "proxy", headers: [:]) }
             let attempted = await failure()
             XCTAssertEqual(attempted, unreadable, damage)
             await MainActor.run { OfflineState.shared.markOffline(nil) }

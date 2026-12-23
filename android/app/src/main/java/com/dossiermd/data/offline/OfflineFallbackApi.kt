@@ -167,7 +167,12 @@ class OfflineFallbackApi(
             e
         }
         if (!allowCached) throw failure
-        val saved = cached(familyId, dataset, type, filter) ?: throw failure
+        val saved = try {
+            cached(familyId, dataset, type, filter)
+        } catch (unreadable: SavedCopyUnreadableException) {
+            // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
+            throw if (readFailure(failure).kind == ReadFailureKind.SERVER) failure else unreadable
+        } ?: throw failure
         OfflineState.markOffline(saved.second)
         onCached?.invoke(saved.second, saved.third)
         currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), saved.second)

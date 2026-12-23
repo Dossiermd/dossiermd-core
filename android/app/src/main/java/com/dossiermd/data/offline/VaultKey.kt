@@ -89,3 +89,7 @@ internal fun <K : Any> openOrCreateDeviceKey(aliasPresent: () -> Boolean, read: 
     val key = try { read() } catch (error: Exception) { throw DeviceKeyUnavailableException(error) }
     return key ?: if (present) throw DeviceKeyUnavailableException() else create()
 }
+
+/** Whether a Keystore key exists. An alias reported absent is checked with [read], which throws for a
+ *  Keystore that did not answer (see [openOrCreateDeviceKey]); the error reaches the caller. */
+internal fun deviceKeyPresent(aliasPresent: () -> Boolean, read: () -> Any?): Boolean = aliasPresent() || read() != null

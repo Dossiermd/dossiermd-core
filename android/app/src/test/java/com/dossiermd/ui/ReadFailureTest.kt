@@ -192,7 +192,11 @@ class ReadFailureTest {
                 file.writeBytes(file.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() })
             }
             OfflineState.markOnline()
+            // DossierMD's own answer is the cause, and keeps its request ID; anything else was not reached.
             server.enqueue(reply(500))
+            assertEquals(damage, ReadFailure(ReadFailureKind.SERVER, id), readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
+            OfflineState.markOnline()
+            server.enqueue(MockResponse().setResponseCode(502).setHeader("Content-Type", "text/html").setBody("proxy"))
             assertEquals(damage, unreadable, readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
             OfflineState.markOffline(null)
             assertEquals(damage, unreadable, readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
