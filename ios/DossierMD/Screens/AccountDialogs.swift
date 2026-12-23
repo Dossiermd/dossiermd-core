@@ -163,7 +163,7 @@ struct ChangePasswordDialog: View {
 /// nothing about the change; calling it "check your password" sent people back to a password, or a
 /// recovery phrase, the server had already retired. Only DossierMD's own 4xx refuses up front.
 func outcomeUnknown(_ error: Error) -> Bool {
-    if error is PasswordNotChanged || authRetry(error) != nil { return false }
+    if error is ChangeNotSaved || authRetry(error) != nil { return false }
     guard let api = error as? ApiError, (400..<500).contains(api.status) else { return true }
     return OfflinePolicy.isUnreachable(api)
 }
@@ -177,7 +177,7 @@ let PASSWORD_CHANGED_SIGN_IN_AGAIN = "Your password was changed. Sign in again w
 /// What a failed password change says. "Check your current one" only when
 /// DossierMD refused the change; a lost answer may have changed the password.
 func changePasswordFailureMessage(_ error: Error) -> String {
-    if error is PasswordNotChanged { return passwordNotChangedMessage }
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if let refusal = error as? OpaqueAccount.Refusal { return refusal.message }
     if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
     if let factor = reauthFactorMessage(error) { return factor }

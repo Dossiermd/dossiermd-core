@@ -222,7 +222,7 @@ async def test_api_route_algorithm_admission_evidence(
         assert response.status_code == 201, response.text
         assert response.json()["title"] == "Morning Run"
     if local_admission_evidence is not None:
-        from app.route_policy import OperationKey
+        from scripts.route_policy import OperationKey
 
         assert (
             "api",
@@ -372,7 +372,7 @@ async def test_api_extraction_admission_evidence(
         response = await _file(client, ctx, msg)
         assert response.status_code == 200, response.text
         if local_admission_evidence is not None:
-            from app.route_policy import OperationKey
+            from scripts.route_policy import OperationKey
 
             assert (
                 "api",
@@ -410,7 +410,7 @@ async def test_api_extraction_admission_evidence(
         )
     assert response.status_code in (200, 201), response.text
     if local_admission_evidence is not None:
-        from app.route_policy import OperationKey
+        from scripts.route_policy import OperationKey
 
         path = (
             "/api/v1/documents"
@@ -519,9 +519,9 @@ def local_admission_evidence(request, monkeypatch):
 def test_reviewed_api_runner_bindings_follow_actual_call_chains():
     from app.config import get_settings
     from app.main import create_app
-    from app.route_policy import enforcement_matches
-    from app.services.ratelimit import limiter_registry
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.limiter_policy import limiter_registry
+    from scripts.route_policy import enforcement_matches
 
     root = Path(__file__).resolve().parents[1]
     policies, _ = load_review(root / "tests/snapshots/route-policy-review.json")
@@ -567,8 +567,8 @@ async def test_postcommit_parser_admission(
     from app.db import get_session
     from app.main import app
     from app.models.document import Document, ParseStatus
-    from app.route_policy import OperationKey
     from app.tasks import InlineDispatcher
+    from scripts.route_policy import OperationKey
     from tests.test_documents import _auth, _ctx, _upload_bytes
     from tests.test_photos import PNG
 
@@ -702,7 +702,7 @@ def test_snapshot_commit_paths_retain_parser_cost():
     import json
 
     from app.config import get_settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     review = json.loads((Path(__file__).parent / "snapshots/route-policy-review.json").read_text())
     for method, path in (
@@ -1248,7 +1248,7 @@ async def test_api_health_algorithm_admission_evidence(
             and response.headers["Retry-After"] == "1"
         )
     if local_admission_evidence is not None:
-        from app.route_policy import OperationKey
+        from scripts.route_policy import OperationKey
 
         key = OperationKey(
             "POST",
@@ -1338,7 +1338,7 @@ async def test_candidate_voice_refusal_has_no_parent_fallback(
 async def test_candidate_voice_api_admission_evidence(
     client, entry, local_admission_evidence, request
 ):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.test_documents import _auth, _ctx, _upload_bytes
 
     token, family, member = await _ctx(client, "candidate-voice-admission@example.com")
