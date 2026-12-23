@@ -68,8 +68,8 @@ app on port 7402 in development), and authenticate operators in a separate realm
 
 Site administration is never a patient feature. The patient web, Android and iOS apps
 contain no operator screens, and the cross-platform parity rule does not apply to the
-console. Its parity rule is narrower: the console stays in step with the admin API, and its
-`admin/src/lib/api.gen.ts` is regenerated with the web client's.
+console. Its parity rule is narrower: the console stays in step with the admin API, whose
+types it reads from the web client's generated file.
 
 ## Consequences
 
