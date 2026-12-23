@@ -291,7 +291,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     // wire gate (`resolvingKey`) and line (`resolveError`): one write from the sheet at a time, and
     // its failure said under the sheet the same way.
     @State private var actionWrites: [String: CreateSubmit] = [:]
-    @State private var detailDrafts: [String: EventDetailDraft] = [:]
+    @State private var detailDrafts = EventDetailDrafts()
     @State private var capturedEvents: [String: EventOut] = [:]
     /// Under the detail sheet (EventDetailDialog has no busy or error slot): the resolve on the wire,
     /// else its failure. "Saving…" is also why a tap does nothing until that resolve settles.
@@ -381,7 +381,6 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     }
 
     private func openDetail(_ event: EventOut) {
-        if detailDrafts[event.id] == nil { detailDrafts[event.id] = EventDetailDraft() }
         detail = actionWrites[event.id]?.snapshot != nil ? capturedEvents[event.id] ?? event : event
     }
 
@@ -421,7 +420,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             actionWrites[target]?.end(outcome: result.outcome, error: result.error)
             if result.outcome != nil && result.error == nil {
                 actionWrites[target] = nil
-                detailDrafts[target] = nil
+                detailDrafts.remove(target)
                 capturedEvents[target] = nil
                 if detail?.id == target { detail = nil }
                 bump()
@@ -520,7 +519,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 e: e,
                 today: today,
                 readOnly: !editable,
-                draft: detailDrafts[e.id] ?? EventDetailDraft(),
+                draft: detailDrafts.draft(for: e.id),
                 write: actionWrites[e.id],
                 error: resolveLine?.text,
                 busy: resolvingKey != nil,
