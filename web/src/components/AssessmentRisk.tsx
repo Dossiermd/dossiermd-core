@@ -98,11 +98,9 @@ export function AssessmentFlagCallout({
   const showCrisis = needsCrisisResources(flags, bandSeverity);
   if (flags.length === 0 && !showCrisis) return null;
   return (
-    // Polite, not assertive: this appears while the user is still answering, so an alert
-    // role would interrupt on every re-render — but silence would mean a screen-reader user
-    // never learns it appeared at all.
+    // Not a live region itself: one that mounts with its content is not reliably announced. A
+    // form where this appears mid-answer wraps it in one (`TakeAssessmentDialog`).
     <div
-      aria-live="polite"
       className={cn(
         "space-y-3 rounded-md border border-destructive/40 bg-destructive/5 p-3",
         className,
