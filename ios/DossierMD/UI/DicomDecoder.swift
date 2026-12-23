@@ -14,9 +14,10 @@ import ImageIO
 //   - **Uncompressed grayscale** (MONOCHROME1/2, 8- or 16-bit): apply rescale +
 //     window/level (auto min/max when absent) to map to 0..255, inverting for MONOCHROME1.
 //     Uncompressed RGB (3 samples, 8-bit) is rendered directly.
-//   - **Encapsulated baseline/extended JPEG** (1.2.840.10008.1.2.4.50/.51): pull the first
-//     JPEG fragment and decode it with `UIImage(data:)` (browser-native path; Android used
-//     BitmapFactory).
+//   - **Encapsulated baseline/extended JPEG** (1.2.840.10008.1.2.4.50/.51): join the
+//     image's fragments and decode them with `UIImage(data:)` (browser-native path; Android used
+//     BitmapFactory). A JPEG it would draw wrongly (12-bit, MONOCHROME1, RGB that doesn't say so)
+//     is refused.
 //
 // Everything else (JPEG 2000/JPEG-LS/RLE, big-endian, unsupported sample layouts) returns nil
 // so the caller falls back to download — exactly like `renderDicomToPng`. Filenames are
@@ -28,8 +29,8 @@ import ImageIO
 // return 0/""/nil on OOB instead. All the structural bounds guards from the Kotlin are ported
 // verbatim; the defensive readers are the belt-and-braces net Kotlin got from runCatching.
 // TWIN: web `lib/dicom.ts` ↔ Android `ui/DicomDecoder.kt`; keep the 8192-pixel dimension
-// cap, 4,000,000-pixel frame cap, pixel-byte checks and the encapsulated-JPEG frame-header
-// size match (`jpegFrameSize`) identical.
+// cap, 4,000,000-pixel frame cap, pixel-byte checks, the encapsulated-JPEG frame-header
+// size match (`jpegFrameSize`) and the refused JPEGs identical.
 enum DicomDecoder {
     private static let maxDicomDimension = 8192
     private static let maxDicomPixels = 4_000_000
@@ -233,44 +234,55 @@ enum DicomDecoder {
         return UIImage(data: jpeg)
     }
 
-    /// The requested frame's JPEG fragment, only when the JPEG's own frame header declares exactly
+    /// The requested frame's JPEG, only when the JPEG's own frame header declares exactly
     /// the DICOM's (already capped) Rows × Columns. The embedded JPEG states its own size, so
     /// without this a small header could carry a decompression bomb past the pixel cap.
     private static func encapsulatedJpegFrame(_ bytes: [UInt8], _ h: Header, _ frame: Int) -> Data? {
-        // Encapsulated pixel data: a Basic Offset Table item, then one item per fragment. For
-        // single-frame images each frame is one fragment; we pull the requested fragment (frame
-        // index, skipping the offset table).
-        var pos = h.pixelDataOffset
-        let end = bytes.count
-        // First item is the Basic Offset Table (tag FFFE,E000) — skip its data.
-        if !readItemTag(bytes, pos) || pos + 8 > end { return nil }
-        let botLen = readUInt32(bytes, pos + 4)
-        if botLen < 0 || botLen > end - pos - 8 { return nil }
-        pos += 8 + botLen
-        var fragmentIndex = 0
-        while pos + 8 <= end {
-            if !readItemTag(bytes, pos) { break }
+        guard let fragments = jpegFragments(bytes, h.pixelDataOffset) else { return nil }
+        // One image owns every fragment. Several images are only told apart at one fragment each.
+        let jpeg: [UInt8]
+        if h.numberOfFrames == 1 {
+            jpeg = fragments.flatMap { bytes[$0] }
+        } else if fragments.count == h.numberOfFrames {
+            jpeg = Array(bytes[fragments[frame]])
+        } else {
+            return nil
+        }
+        guard let header = jpegFrameSize(jpeg), header.rows == h.rows, header.cols == h.cols else { return nil }
+        // The platform decoder draws only 8-bit JPEG, would show MONOCHROME1 as a negative, and
+        // guesses the colours when the JPEG doesn't state them, wrongly for RGB.
+        if header.bits != 8 || h.photometric == "MONOCHROME1" || (h.photometric == "RGB" && !header.statesColours) { return nil }
+        return Data(jpeg)
+    }
+
+    /// Where each fragment lies: a Basic Offset Table item, one item per fragment, then the
+    /// delimiter. Nil when the list is damaged or cut off, which would show part of an image.
+    private static func jpegFragments(_ bytes: [UInt8], _ offset: Int) -> [Range<Int>]? {
+        var items: [Range<Int>] = []
+        var pos = offset
+        while pos + 8 <= bytes.count {
+            if readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD { return Array(items.dropFirst()) }
             let len = readUInt32(bytes, pos + 4)
-            let dataStart = pos + 8
-            if len < 0 || len > end - dataStart { break }
-            if fragmentIndex == frame {
-                let jpeg = Array(bytes[dataStart ..< dataStart + len])
-                guard let size = jpegFrameSize(jpeg), size.rows == h.rows, size.cols == h.cols else { return nil }
-                return Data(jpeg)
-            }
-            fragmentIndex += 1
-            pos = dataStart + len
+            let start = pos + 8
+            guard readItemTag(bytes, pos), len >= 0, len <= bytes.count - start else { return nil }
+            items.append(start ..< start + len)
+            pos = start + len
         }
         return nil
     }
 
-    /// (rows, columns) from a JPEG's first frame header (SOFn), walking marker segments by their
-    /// lengths from SOI the way libjpeg does; nil when no frame header precedes the scan, or the
-    /// stream is malformed or cut short. Bounds-checked throughout (an OOB index traps in Swift).
+    /// Rows, columns and bits per sample from a JPEG's first frame header (SOFn), walking marker
+    /// segments by their lengths from SOI the way libjpeg does; nil when no frame header precedes
+    /// the scan, or the stream is malformed or cut short. Also whether the header says how colours
+    /// are stored: YCbCr (a JFIF segment, or an Adobe one with a transform) or RGB (an Adobe one
+    /// without, or components named R, G and B), and never both, which decoders draw wrongly.
+    /// Bounds-checked throughout (an OOB index traps in Swift).
     /// TWIN: web `jpegFrameSize` (`lib/dicom.ts`) ↔ Android `DicomDecoder.jpegFrameSize`.
-    static func jpegFrameSize(_ jpeg: [UInt8]) -> (rows: Int, cols: Int)? {
+    static func jpegFrameSize(_ jpeg: [UInt8]) -> (rows: Int, cols: Int, bits: Int, statesColours: Bool)? {
         guard jpeg.count >= 4, jpeg[0] == 0xFF, jpeg[1] == 0xD8 else { return nil }
         var pos = 2
+        var ycc = false
+        var rgb = false
         while pos < jpeg.count {
             guard jpeg[pos] == 0xFF else { return nil }
             while pos < jpeg.count && jpeg[pos] == 0xFF { pos += 1 } // fill bytes
@@ -284,7 +296,13 @@ enum DicomDecoder {
             guard length >= 2, pos + length <= jpeg.count else { return nil }
             if (0xC0...0xCF).contains(marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
                 guard length >= 8 else { return nil }
-                return (Int(jpeg[pos + 3]) << 8 | Int(jpeg[pos + 4]), Int(jpeg[pos + 5]) << 8 | Int(jpeg[pos + 6]))
+                if length >= 17 && [jpeg[pos + 8], jpeg[pos + 11], jpeg[pos + 14]] == Array("RGB".utf8) { rgb = true }
+                return (Int(jpeg[pos + 3]) << 8 | Int(jpeg[pos + 4]), Int(jpeg[pos + 5]) << 8 | Int(jpeg[pos + 6]),
+                        Int(jpeg[pos + 2]), ycc != rgb)
+            }
+            if marker == 0xE0 && length >= 16 && Array(jpeg[pos + 2 ..< pos + 7]) == Array("JFIF\0".utf8) { ycc = true }
+            if marker == 0xEE && length >= 14 && Array(jpeg[pos + 2 ..< pos + 7]) == Array("Adobe".utf8) {
+                if jpeg[pos + 13] != 0 { ycc = true } else { rgb = true }
             }
             pos += length
         }

@@ -88,13 +88,13 @@ class DicomDecoderTest {
     private fun rgb(image: Bitmap, x: Int, y: Int) = image.getPixel(x, y).let { listOf(Color.red(it), Color.green(it), Color.blue(it)) }
 
     @Test fun readsTheJpegFrameHeaderByWalkingSegments() {
-        assertEquals(2 to 3, DicomDecoder.jpegFrameSize(sofJpeg(rows = 2, columns = 3)))
+        assertEquals(DicomDecoder.JpegFrame(rows = 2, cols = 3, bits = 8, statesColours = false), DicomDecoder.jpegFrameSize(sofJpeg(rows = 2, columns = 3)))
         assertNull(DicomDecoder.jpegFrameSize(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())))
         assertNull(DicomDecoder.jpegFrameSize(sofJpeg(rows = 2, columns = 2).copyOf(8)))
         // A fake frame header inside an APP0 payload is skipped by its segment length.
         val app0 = byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0, 10, 0xFF.toByte(), 0xC0.toByte(), 0, 8, 8, 0x7F, 0x7F, 0x7F)
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + app0 + sofJpeg(rows = 2, columns = 2).copyOfRange(2, 17)
-        assertEquals(2 to 2, DicomDecoder.jpegFrameSize(jpeg))
+        assertEquals(DicomDecoder.JpegFrame(rows = 2, cols = 2, bits = 8, statesColours = false), DicomDecoder.jpegFrameSize(jpeg))
     }
 
     /** SOI, a baseline frame header (one component) and EOI: just enough to state a size. */
