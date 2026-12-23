@@ -393,6 +393,34 @@ it.each(["Keep editing", "Leave"])("sibling confirmation preserves the editor's 
   expect(launcherFocus).toHaveBeenCalledTimes(1);
 });
 
+it.each(["sibling", "nested"])("a %s confirmation whose opener was locked returns to the editor, never the page", async (kind) => {
+  const heading = createRef<HTMLHeadingElement>();
+  function Fixture() {
+    const [locked, setLocked] = useState(false);
+    const [open, setOpen] = useState(true);
+    return <DialogFocusScope fallbackFocusRef={heading}>
+      <h1 ref={heading} tabIndex={-1}>Page</h1>
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Record a measurement</DialogTitle>
+          <button disabled={locked} onClick={() => setLocked(true)}>Save</button>
+          {kind === "nested" && locked && <ConfirmDialog open={open} onOpenChange={setOpen} title="Leave this form?"
+            cancelLabel="Keep editing" onConfirm={() => {}} />}
+        </DialogContent>
+      </Dialog>
+      {kind === "sibling" && locked && <ConfirmDialog open={open} onOpenChange={setOpen} title="Leave this form?"
+        cancelLabel="Keep editing" onConfirm={() => {}} />}
+    </DialogFocusScope>;
+  }
+  render(<Fixture />);
+  const editor = await screen.findByRole("dialog", { name: "Record a measurement" });
+  const save = screen.getByRole("button", { name: "Save" });
+  save.focus(); fireEvent.click(save);
+  fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leave this form?" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(editor));
+});
+
 it("StrictMode simultaneous sibling mounting preserves an acyclic return flow", async () => {
   const launcher = createRef<HTMLButtonElement>();
   const returned = vi.fn();

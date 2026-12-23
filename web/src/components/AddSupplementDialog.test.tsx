@@ -1202,6 +1202,36 @@ describe("dose and course choices", () => {
     expect(createBody()).toMatchObject({ dose: 400, dose_unit: "mcg" });
   });
 
+  it.each(["Search", "Custom"])("%s: asks before closing over an unconfirmed save, and keeps it for the next open", async (tab) => {
+    state.searchSupplementCatalog.mockResolvedValue({ items: [magnesium], scope: "full" as const });
+    state.addSupplement.mockRejectedValueOnce(new Error("lost response")).mockResolvedValue({});
+    const onOpenChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={onOpenChange} />
+    </QueryClientProvider>);
+    if (tab === "Search") fireEvent.click(await screen.findByRole("button", { name: /Magnesium/ }));
+    else {
+      await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
+      type(screen.getByLabelText("Name"), "Metformin");
+      noDose();
+    }
+    await waitFor(() => expect(add().disabled).toBe(false));
+    fireEvent.click(add());
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(button("Close"));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull());
+    fireEvent.click(button("Close"));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    if (tab === "Custom") await userEvent.setup().click(await screen.findByRole("tab", { name: "Custom" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(2));
+    expect(state.addSupplement.mock.calls[1]).toEqual(state.addSupplement.mock.calls[0]);
+  });
+
   it("asks for the missing half of a catalogue dose", async () => {
     state.searchSupplementCatalog.mockResolvedValue({ items: [{ ...magnesium, default_dose: null }], scope: "full" as const });
     openAdd("medication");

@@ -17,6 +17,13 @@ struct TreeScreen: View {
     // Keep the editor's roster mounted through read refreshes, including failed recovery reads.
     // TWIN: Android TreeScreen.kt addMembers; only discard/success ends this form instance.
     @State private var addMembers: [MemberDto]?
+    @Environment(\.focusHandoff) private var focusHost
+    @Environment(\.focusRoute) private var focusRoute
+    @StateObject private var addAnchor = FocusAnchor()
+    @StateObject private var addSheet = FocusPresentation()
+    // The person was saved: the form instance ends once its sheet has gone, because removing the
+    // sheet's host first would drop the onDismiss that returns focus.
+    @State private var addFinished = false
     // The person and their relationship are ONE POST /members (FamilyMemberCreate.relationship),
     // so there is no pending edge for the page to finish. TWIN: Android TreeScreen.kt, web AddMemberDialog.
     @State private var tree: LoadState<TreeResponse> = .loading
@@ -42,9 +49,10 @@ struct TreeScreen: View {
             Text("Family tree")
                 .font(.system(.title2, design: .serif))
                 .fontWeight(.bold)
+                .routeFocusFallback()
             if canEdit(session) {
                 Button {
-                    openAdd()
+                    openAdd(from: addAnchor)
                 } label: {
                     Text("Add person").frame(maxWidth: .infinity)
                 }
@@ -53,6 +61,7 @@ struct TreeScreen: View {
                 // made earlier would open only the "must finish loading" sheet. A failed read
                 // leaves it enabled, and that sheet then offers Try again.
                 .disabled(members.isLoading)
+                .focusReturnTarget(addAnchor, enabled: !members.isLoading)
             }
             // First-run setup takes over the page for a fresh, editable account that has only
             // the signed-in person — parity with the web page, which hides the tree during
@@ -65,7 +74,7 @@ struct TreeScreen: View {
                     title: "Add a family member",
                     description: "Track a partner, child, parent — anyone whose health you follow. Your tree and directory fill in like the preview behind this.",
                     primaryLabel: "Add a family member",
-                    onPrimary: openAdd,
+                    onPrimary: { openAdd(from: nil) },
                     onSkip: { vm.markOnboarding("people", "skipped") },
                     icon: "person.2"
                 )
@@ -153,6 +162,7 @@ struct TreeScreen: View {
             if !show && mode == .Connected { mode = .Graph }
         }
         .background {
+            Group {
             if let roster = addMembers {
             AddMemberDialog(
                 members: roster,
@@ -166,8 +176,8 @@ struct TreeScreen: View {
                     _ = try await repo.api.createMember(fid, idempotencyKey: memberKey, bodyJson: try formWriteBody(member))
                     guard repo.tokens.refreshOwner()?.generation == CaptureIdentity.ownerGeneration,
                           CaptureIdentity.familyId == fid else { throw CancellationError() }
+                    addFinished = true
                     addOpen = false
-                    addMembers = nil
                     refresh += 1
                     MembersRefresh.shared.bump() // refresh the top-bar switcher + other member lists
                     if session.onboarding["people"] == nil { vm.markOnboarding("people", "done") }
@@ -176,31 +186,43 @@ struct TreeScreen: View {
                 isPresented: $addOpen, tokens: repo.tokens)
             .id("\(session.me.id)|\(fid)|add-person")
             .onAppear { if addMembers == nil { addMembers = roster } }
-            } else if addOpen {
+            } else {
                 VStack(spacing: 16) {
                     Text("People must finish loading before you can add a person.")
                     Button("Try again") { retryRead { refresh += 1 } }
-                    Button("Cancel") { addOpen = false; addMembers = nil }
+                    Button("Cancel") { addOpen = false }
                 }.padding(24)
                 .formPresentation($addOpen)
             }
+            }
+            // Both forms present themselves (formPresentation); their sheet's onDismiss is this.
+            .focusPresented(addSheet)
+            .environment(\.formSheetOnDismiss, {
+                if addFinished { addFinished = false; addMembers = nil }
+                focusHost?.dismissed(addSheet)
+            })
         }
         .background {
             // Only once the people read has answered: the form needs the roster.
             if !members.isLoading {
-                Color.clear.consumeQuickAdd("person") { if canEdit(session) { openAdd() } }
+                Color.clear.consumeQuickAdd("person") { if canEdit(session) { openAdd(from: nil) } }
             }
         }
-        .onChange(of: fid) { _, _ in addOpen = false; addMembers = nil }
+        .onChange(of: fid) { _, _ in
+            addOpen = false; addMembers = nil; addFinished = false
+            focusHost?.dismissed(addSheet) // its host just went, so no onDismiss follows
+        }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            addOpen = false; addMembers = nil
+            addOpen = false; addMembers = nil; addFinished = false
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $tree) { try await repo.api.tree(fid) }
         .loadTask(id: "\(fid)|\(refresh)|members", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(refresh)|connected", into: $connected) { try await repo.api.connectedTree(fid) }
     }
 
-    private func openAdd() {
+    /// A routed quick-add "Person" claims the shell's Add launch here (no anchor of its own).
+    private func openAdd(from launcher: FocusAnchor?) {
+        focusHost?.open(addSheet, from: launcher?.target, route: focusRoute)
         if addMembers == nil { addMembers = members.value }
         addOpen = true
     }
