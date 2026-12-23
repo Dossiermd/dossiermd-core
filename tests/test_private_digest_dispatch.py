@@ -189,3 +189,32 @@ async def test_weekly_dispatch_with_blocked_file_notice(client, mail, monkeypatc
                 ),
                 member_ids=frozenset({case.member_id}),
             )
+
+
+@pytest.mark.parametrize("own", [False, True])
+async def test_only_the_sharing_familys_own_erasure_hides_its_history_notice(client, own):
+    from app import db
+    from app.models.erasure import ErasureRequest
+    from app.services.digest import digest_counts
+    from tests.private_egress_helpers import prepare_egress_case
+
+    case = await prepare_digest_dispatch_case(
+        client, kind="weekly", mixed=False, source_kind="connected_record"
+    )
+    # Another family, which holds a record of its own.
+    other = await prepare_egress_case(client, operation="connected_mint", state="public")
+    now = datetime.datetime.now(datetime.UTC)
+    erased = case.source_family_id if own else other.family_id
+    async with db.SessionLocal() as session:
+        session.add(
+            ErasureRequest(
+                scope="family",
+                target_family_id=erased,
+                requested_via="operator",
+                accepted_at=now,
+                next_attempt_at=now,
+            )
+        )
+        await session.commit()
+        counts = await digest_counts(session, case.family_id, case.today)
+    assert counts.unread == (0 if own else 1)
