@@ -210,7 +210,7 @@ data, and the queue belongs to the person.
 One refusal keeps them: `refresh_expired`, which means the session was otherwise valid and had
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
-([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L614),
+([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L623),
 [`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L2358)). If the same person signs in again, the data becomes active and
 the queue replays. A workout being typed in and, on Android, a recorded route that was not saved yet
 are kept and given back in the same way; on iPhone the draft keeps its own file, readable only
