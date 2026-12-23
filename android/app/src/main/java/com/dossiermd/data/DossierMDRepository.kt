@@ -747,6 +747,14 @@ class DossierMDRepository(
         val roster = rawApi.memberPublicKeys(familyId)
         val server = rawApi.vaultEpoch()
         val family = vk.family_keys.orEmpty().firstOrNull { it.family_id == familyId } ?: refuse()
+        if (vk.has_secret_key && secretKey.isNullOrBlank()) {
+            throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
+        }
+        // Another owner changed the keys: this phone has to open the current ones first.
+        if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
+            VaultUnlockPrompt.raise(familyId, family.key_epoch)
+            throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.ui.KeyChangeCopy.PROMPT_BANNER)
+        }
         // A family without a 72-hour copy does not gain one here.
         val pubRecovery = server.pub_recovery?.takeIf { it.isNotBlank() && family.recovery_escrow_active && !family.strict_tno }
         requireServerKeysVerified(server.epoch, pubRecovery)

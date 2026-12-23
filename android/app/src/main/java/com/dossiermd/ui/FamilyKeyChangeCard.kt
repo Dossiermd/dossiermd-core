@@ -224,7 +224,7 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
         }
     }
     if (open) {
-        FamilyKeyChangeDialog(repo, session, needsSecretKey = keys?.has_secret_key == true) {
+        FamilyKeyChangeDialog(repo, session) {
             open = false
             asked++
         }
@@ -235,11 +235,14 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
 }
 
 @Composable
-private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, needsSecretKey: Boolean, onClose: () -> Unit) {
+private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val familyId = session.activeFamilyId
     // Read-safe: an unknown status asks for a passkey only once the server does (`reauth.learn`).
     val twofa by load(familyId) { repo.api.twofaStatus() }
+    // Read-safe: the request itself refuses without a Secret Key the account needs.
+    val vaultKeys by load(familyId) { repo.api.vaultKeys() }
+    val needsSecretKey = vaultKeys?.getOrNull()?.has_secret_key == true
     val totpEnabled = twofa?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = twofa?.getOrNull()?.enabled)
     var password by remember { mutableStateOf("") }
@@ -304,5 +307,6 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, n
 
 internal fun keyChangeRequestFailure(error: Throwable): String = when (error) {
     is OpaqueAccount.WrongPasswordException -> "That password didn't match."
+    is OpaqueAccount.Refusal -> error.message ?: KeyChangeCopy.NOT_PREPARED
     else -> reauthRefusalMessage(error) ?: authRetryMessage(error) ?: friendlyWriteError(error, KeyChangeCopy.NOT_PREPARED)
 }

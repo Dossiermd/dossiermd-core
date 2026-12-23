@@ -515,6 +515,8 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         if (owner == null || (held != null && expected != null && held >= expected)) return
         tokens.withSessionGeneration(owner.generation) {
             VaultUnlockPrompt.raise(familyId, expected ?: ((held ?: 0) + 1))
+            // The new keys may have come in since the first look.
+            com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)?.let { VaultUnlockPrompt.held(familyId, it) }
         }
     }
 
