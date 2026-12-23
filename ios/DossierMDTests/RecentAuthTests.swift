@@ -151,6 +151,13 @@ extension RecentAuthTests {
             let after = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
             for name in after.subtracting(filesBefore) { try? FileManager.default.removeItem(at: LocalPHI.exports.appendingPathComponent(name)) }
         }
+        // The test host's scene can be inactive, and a download waits for an active one.
+        // The probe takes each share sheet without opening it, so the next one has nothing to wait for.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try XCTUnwrap(scene.keyWindow)
+        let previous = window.rootViewController
+        window.rootViewController = FileShareProbeController()
+        defer { window.rootViewController = previous }
         for usage in try portabilityUsageStates() {
             XCTAssertFalse(usage.archive_import_enabled)
             for action in actions {
@@ -174,7 +181,6 @@ extension RecentAuthTests {
                 state.setFamily("family")
                 var performed = 0
                 var released: Data?
-                // Its own name: an earlier action's file still waits on its share sheet.
                 let fileId = UUID().uuidString.lowercased()
                 let before = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
                 let cancelled = Task {
@@ -194,7 +200,7 @@ extension RecentAuthTests {
                         if case let .prepare(family, kind) = captured {
                             _ = try await api.requestExport(family, ExportRequest(kind: kind), stepUpToken: proof)
                         } else {
-                            try await downloadZip(fileId: fileId, format: .zip, tokens: tokens, ownerValid: valid) {
+                            try await downloadZip(fileId: fileId, format: .zip, tokens: tokens, ownerValid: valid, scene: { scene }) {
                                 let bytes: Data
                                 switch captured {
                                 case let .archive(family, passphrase, members): bytes = try await api.downloadArchive(family, passphrase: passphrase, stepUpToken: proof, memberIds: members)
@@ -220,9 +226,10 @@ extension RecentAuthTests {
                     XCTAssertEqual(after, before)
                 } else {
                     XCTAssertEqual(released, Data("file".utf8))
-                    // The file stays only while its share sheet is open. A test run whose app scene
-                    // isn't active has no sheet, so the app has already deleted it.
+                    // The file stays only while its share sheet is open.
                     XCTAssertTrue(after.subtracting(before).isSubset(of: ["\(fileId).zip"]))
+                    // The app deletes it once it sees that the sheet never opened, which can be during the next action.
+                    try? FileManager.default.removeItem(at: LocalPHI.exports.appendingPathComponent("\(fileId).zip"))
                 }
                 XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/billing"), 0)
                 state.dispose()

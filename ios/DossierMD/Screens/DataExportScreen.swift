@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -463,6 +464,11 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// temp file, and hand it to the system share/save sheet — the iOS twin of the Android
 /// `downloadZip` (FileProvider + ACTION_SEND). Maps the 429 export rate-limit to a plain
 /// sentence the callers surface verbatim.
+///
+/// A download that finishes while the app is inactive waits in memory for the app to be in front
+/// again and for any other sheet to close, then opens the share sheet. The wait ends, and the bytes
+/// go, when [ownerValid] does: an app lock, a sign-out, another family or leaving the page. No file
+/// exists until the sheet can open.
 @MainActor
 func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, scene: @MainActor () -> UIWindowScene? = activeScene, fetch: () async throws -> Data) async throws {
     let generation = LocalPHI.generation
@@ -478,44 +484,132 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     let dir = LocalPHI.exports
     let out = dir.appendingPathComponent(try safeFileName(fileId: fileId, safety: generatedFileSafety(format)))
     guard ownerValid() else{throw RecentAuthCancelled()}
+    var presenter = sharePresenter(over: scene())
+    while presenter == nil {
+        try await Task.sleep(nanoseconds: 50_000_000)
+        guard ownerValid() else{throw RecentAuthCancelled()}
+        presenter = sharePresenter(over: scene())
+    }
+    guard let root = presenter else { return }
+    // Nothing below suspends: the sheet opens over the scene just checked.
     do {
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){_ = presentShareSheet([out],over:scene()){try? FileManager.default.removeItem(at:out)}}
+            try LocalPHI.withGeneration(generation){presentFileShareSheet(url:out,over:root,tokens:tokens)}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
 
-/// The only scene a download is shared over: an inactive one may be about to lock.
+/// The only scene a file is shared over: an inactive one may be about to lock, and one that just
+/// came back from the background may not have decided its lock yet ([AppFront]).
 @MainActor
 func activeScene() -> UIWindowScene? {
-    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard AppFront.lockDecided else { return nil }
+    return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .first { $0.activationState == .foregroundActive }
 }
 
-/// Present the system share sheet (the Intent.createChooser substitution). `onDone` runs when the sheet closes, and
-/// at once when there is no screen to present over.
-/// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
+/// What a share sheet can open over now, or nil while it has to wait: nothing is in front, or
+/// something is open. A sheet opened on another (the password prompt, "Use mobile data?") would go
+/// with it when that closes, unseen and with its file left behind.
 @MainActor
-@discardableResult
+func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
+    guard FileShareSheet.opening == nil,
+          let root = scene?.keyWindow?.rootViewController, root.presentedViewController == nil else { return nil }
+    return root
+}
+
+/// The system share sheet for one of the app's own files. It is opened through UIKit, so the lock
+/// screen would appear underneath it: it closes itself when its session locks or ends.
+final class FileShareSheet: UIActivityViewController {
+    /// The sheet on its way up: iOS sets `presentedViewController` for it only some time after
+    /// `present`. A sheet that never comes up is let go by `dropIfRefused` or with its last reference.
+    fileprivate(set) static weak var opening: FileShareSheet?
+    fileprivate var boundary: AnyCancellable?
+    fileprivate var file: URL?
+    private var appeared = false
+    private var ended = false
+
+    /// UIKit ignores a dismissal while this sheet, or one it opened (Mail, Save to Files), is still on
+    /// its way, so this asks again until the sheet is gone.
+    fileprivate func end() {
+        ended = true
+        presentingViewController?.dismiss(animated: false)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if let self, self.presentingViewController != nil { self.end() }
+        }
+    }
+
+    // A lock can come before UIKit has set `presentingViewController`.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
+        if Self.opening === self { Self.opening = nil }
+        if ended { end() }
+    }
+
+    // A sheet UIKit refused (another opened in the same moment) never reports that it is done, so its
+    // file goes with it, or here when UIKit still holds on to the sheet.
+    fileprivate func dropIfRefused() {
+        guard !appeared, presentingViewController == nil, let file else { return }
+        try? FileManager.default.removeItem(at: file)
+        self.file = nil
+        if Self.opening === self { Self.opening = nil }
+        ended = true
+    }
+
+    deinit {
+        if !appeared, let file { try? FileManager.default.removeItem(at: file) }
+    }
+}
+
+/// Present the system share sheet for a file (the Intent.createChooser substitution). The file is
+/// deleted when the sheet closes, never opens, or its session locks or ends.
+@MainActor
+func presentFileShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
+    let controller = FileShareSheet(activityItems: [url], applicationActivities: nil)
+    controller.file = url
+    controller.completionWithItemsHandler = { _, _, _, _ in
+        try? FileManager.default.removeItem(at: url)
+    }
+    controller.boundary = NotificationCenter.default
+        .publisher(for: TokenStore.sessionBoundaryChanged, object: tokens)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak controller] _ in
+            try? FileManager.default.removeItem(at: url)
+            controller?.end()
+        }
+    FileShareSheet.opening = controller
+    present(shareSheet: controller, over: root)
+    Task { [weak controller] in
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+        controller?.dropIfRefused()
+    }
+}
+
+/// Present the system share sheet for text over whatever is open now. The caller closes it when its text goes.
+@MainActor
 func presentShareSheet(_ items: [Any], over scene: UIWindowScene?,
-                       excluding: [UIActivity.ActivityType] = [], onDone: @escaping () -> Void = {}) -> UIViewController? {
-    guard
-        let root = scene?.keyWindow?.rootViewController
-    else { onDone(); return nil }
+                       excluding: [UIActivity.ActivityType]) -> UIViewController? {
+    guard var top = scene?.keyWindow?.rootViewController else { return nil }
+    while let presented = top.presentedViewController { top = presented }
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
     controller.excludedActivityTypes = excluding
-    controller.completionWithItemsHandler = { _, _, _, _ in onDone() }
+    present(shareSheet: controller, over: top)
+    return controller
+}
+
+/// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
+@MainActor
+private func present(shareSheet controller: UIActivityViewController, over presenter: UIViewController) {
     if let popover = controller.popoverPresentationController {
-        popover.sourceView = root.view
-        popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
+        popover.sourceView = presenter.view
+        popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
         popover.permittedArrowDirections = []
     }
-    var top = root
-    while let presented = top.presentedViewController { top = presented }
-    top.present(controller, animated: true)
-    return controller
+    presenter.present(controller, animated: true)
 }
 
 /// What an archive import left out as impossible, or nil when nothing was: dates (a future
