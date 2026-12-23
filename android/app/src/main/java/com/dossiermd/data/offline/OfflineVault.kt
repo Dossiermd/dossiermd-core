@@ -8,7 +8,7 @@ import javax.crypto.SecretKey
 import org.json.JSONObject
 
 /** "Sign in again" could not keep a workout or route; the session is still open, with it in place. */
-class UnsentWorkNotKeptException(cause: Throwable) : java.io.IOException("Unsent work could not be kept", cause)
+class UnsentWorkNotKeptException(cause: Throwable? = null) : java.io.IOException("Unsent work could not be kept", cause)
 
 /** Dataset names the vault snapshots — one encrypted file each.
  *  Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
@@ -579,7 +579,7 @@ class OfflineVault(
     @Volatile var unsentWorkLost = false
         private set
 
-    /** The datasets kept, and why the others could not be. */
+    /** The datasets kept, and why the others could not be. What [read] opens on the way is dropped again. */
     private fun keepUnsentWork(userId: String): Pair<List<String>, List<Throwable>> {
         val kept = mutableListOf<String>()
         val errors = unsentWork?.invoke { read(userId, VaultDatasets.UNSENT_WORK, it)?.first }.orEmpty().mapNotNull { (dataset, work) ->
@@ -587,6 +587,7 @@ class OfflineVault(
                 .exceptionOrNull()
         }
         unsentWorkLost = errors.isNotEmpty()
+        dropOpened()
         return kept to errors
     }
 
@@ -677,6 +678,9 @@ class OfflineVault(
             catch (_: java.nio.file.NoSuchFileException) { emptyList() }
             if (children.any { java.nio.file.Files.readAttributes(it, java.nio.file.attribute.BasicFileAttributes::class.java).isDirectory })
                 throw java.io.IOException("Vault unavailable")
+            // No person to keep it for: said first, like work that cannot be kept.
+            if (!leaveUnkept && unsentWork?.invoke { null }.orEmpty().values.any { it.isFailure || it.getOrNull() != null })
+                throw UnsentWorkNotKeptException()
             return true
         }
         if (held != null && held != active) return false

@@ -1413,6 +1413,7 @@ class DossierMDRepository(
      * already means "not solo", so nothing is hidden by its absence (ui/Capabilities.kt).
      */
     suspend fun loadSessionOffline(): Session? = withContext(Dispatchers.IO) {
+        val login = tokens.loginGeneration()
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null) {
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
@@ -1435,7 +1436,7 @@ class DossierMDRepository(
             readOfflineFlags(v, uid, fid, "feature_flags")?.let(::legacyOfflineFeatureFlags)
         }
         if (me.id != uid || v.scopeStamp() != stamp || flagsRequest != flagGeneration.get()) return@withContext null
-        restoreUnsentWork(v, uid, tokens.loginGeneration())
+        restoreUnsentWork(v, uid, login)
         val accepted = withContext(Dispatchers.Main.immediate) {
             tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
         }
@@ -2140,12 +2141,13 @@ class DossierMDRepository(
         suspend fun work(same: (String, String) -> Boolean, dataset: String, current: suspend () -> String?) = dataset to runCatching {
             current()?.also { now -> check(kept(dataset)?.let { same(now, it) } != false) { "other work is kept already" } }
         }
+        // A route still being recorded, up to now. When that fails the last checkpoint is still kept,
+        // and the entry says that the newest part was not.
+        val newest = runCatching<String?> { PendingTrackStore.checkpoint(context); null }
         return mapOf(
+            "pending_track_newest" to newest,
             work(WorkoutDraftStore::sameWorkout, VaultDatasets.WORKOUT_DRAFT) { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
-            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) {
-                PendingTrackStore.checkpoint(context) // a route still being recorded, up to now
-                PendingTrackStore.load(context)?.let(PendingTrackStore::toJson)
-            },
+            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
         )
     }
 

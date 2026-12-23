@@ -257,6 +257,35 @@ class HeldVaultTest {
         assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
     }
 
+    /** Signed in before anything was saved offline: nobody to keep the work for yet. */
+    @Test fun workWithNoPersonToKeepItForStopsSigningInAgain() {
+        leaveWorkUnsaved()
+        vault.wipeAll()
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.exceptionOrNull() is UnsentWorkNotKeptException)
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp(), leaveUnkept = true))
+    }
+
+    /** The newest seconds could not be written: the checkpoint before them is kept, and not all is promised. */
+    @Test fun aFailedLastCheckpointKeepsTheOneBeforeIt() {
+        leaveWorkUnsaved()
+        val good = PendingTrackStore.key
+        var asked = 0
+        PendingTrackStore.key = { if (asked++ == 0) throw java.io.IOException("fixture") else good() }
+        com.dossiermd.notify.RouteRecorder.begin("mem-1")
+        com.dossiermd.notify.RouteRecorder.points.addAll(route.points)
+        try {
+            vault.hold()
+        } finally {
+            com.dossiermd.notify.RouteRecorder.discard()
+        }
+
+        assertTrue(vault.unsentWorkLost)
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
+    }
+
     /** Still recording when the session expires: the points since the last checkpoint are kept too. */
     @Test fun aRouteStillBeingRecordedIsKeptUpToNow() {
         PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }

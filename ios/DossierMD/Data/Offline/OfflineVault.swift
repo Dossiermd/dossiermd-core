@@ -435,6 +435,8 @@ final class OfflineVault: @unchecked Sendable {
     /// lock of the repository's or the token store's. TWIN: Android OfflineVault.unsentWork.
     /// False when there was a draft and it could not be kept.
     var keepUnsentWork: ((URL) -> Bool)?
+    /// Whether there is any, for a hold with no person to keep it for.
+    var hasUnsentWork: (() -> Bool)?
     /// Puts it back when the session stays open after all.
     var returnUnsentWork: ((URL) -> Void)?
     /// Something unsaved could not be kept by the last hold: the sign-in form must not say it was.
@@ -533,6 +535,8 @@ final class OfflineVault: @unchecked Sendable {
             if try children.contains(where: { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }) {
                 throw CredentialStorageError()
             }
+            // No person to keep it for: said first, like work that cannot be kept.
+            if !leaveUnkept, hasUnsentWork?() ?? false { throw UnsentWorkNotKeptError() }
             return true
         }
         if let held, held != active { return false }

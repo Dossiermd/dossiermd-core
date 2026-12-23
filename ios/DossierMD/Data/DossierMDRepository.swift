@@ -363,6 +363,7 @@ final class DossierMDRepository: @unchecked Sendable {
         vault?.onSummariesRetired = { [weak self] _, familyId in
             Task.detached { _ = self?.retireWidgetPolicyStatus(familyId) }
         }
+        vault?.hasUnsentWork = { WorkoutDraftStore.isStored }
         vault?.keepUnsentWork = WorkoutDraftStore.keep(at:)
         vault?.returnUnsentWork = WorkoutDraftStore.restore(from:)
         (api as? OfflineFallbackApi)?.setHubPublication { [weak self] in
@@ -1014,6 +1015,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Deliberately no `usage` fetch: seat capabilities only declutter the UI, and a nil usage
     /// already means "not solo", so nothing is hidden by its absence (UI/Capabilities.swift).
     func loadSessionOffline() async -> Session? {
+        let login = tokens.loginGeneration()
         if !(tokens.biometricEnabled() || tokens.pinLockEnabled()) {
             VaultCustody.restoreHardwareBackgroundWrap()
         }
@@ -1036,7 +1038,7 @@ final class DossierMDRepository: @unchecked Sendable {
             flags = legacy.map(legacyOfflineFeatureFlags)
         }
         guard me.id == scope.user, v.scopeStamp() == stamp, flagRequestCurrent(flagsRequest) else { return nil }
-        restoreUnsentWork(v, scope.user, tokens.loginGeneration())
+        restoreUnsentWork(v, scope.user, login)
         let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
         guard accepted, tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { return nil }
         // The banner: "not connected — showing saved data from <t>".

@@ -82,6 +82,8 @@ enum WorkoutDraftStore {
         }
     }
 
+    static var isStored: Bool { FileManager.default.fileExists(atPath: file.path) }
+
     static func load() -> WorkoutDraftData? {
         lock.lock(); defer { lock.unlock() }
         let data = (try? Data(contentsOf: file)) ?? UserDefaults.standard.string(forKey: key)?.data(using: .utf8)

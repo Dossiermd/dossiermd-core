@@ -193,6 +193,19 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(WorkoutDraftStore.load(), draft)
     }
 
+    /// TWIN: Android workWithNoPersonToKeepItForStopsSigningInAgain.
+    func testAWorkoutWithNoPersonToKeepItForStopsSigningInAgain() throws {
+        let draft = try leaveADraft()
+        fixture.vault.wipeAll()
+
+        XCTAssertThrowsError(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp())) {
+            XCTAssertTrue($0 is UnsentWorkNotKeptError)
+        }
+
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+        XCTAssertTrue(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp(), leaveUnkept: true))
+    }
+
     /// TWIN: Android anotherWorkoutAlreadyKeptIsNotReplaced.
     func testAnotherWorkoutAlreadyKeptIsNotReplaced() throws {
         _ = try leaveADraft()
