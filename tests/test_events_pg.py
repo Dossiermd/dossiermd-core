@@ -29,7 +29,7 @@ from app import db
 from app.api import events as events_api
 from app.models import AuthSession, Membership, SseTicket
 from app.models.family import Role
-from app.realtime import get_subscriber, publish_change
+from app.realtime import close_subscriber, get_subscriber, publish_change
 from app.services import sse_tickets
 from tests.pg_races import is_account_row_lock
 from tests.test_auth_session_end import _register
@@ -205,6 +205,7 @@ def event_case(pg_client, pg_race, monkeypatch):
                 uuid.UUID(me["units"][0]["id"]),
             )
         finally:
+            await close_subscriber()
             await redis.aclose()
 
     return make

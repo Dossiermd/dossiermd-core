@@ -128,11 +128,11 @@ class RealtimeSubscriber:
     """Demultiplexes ``mm:events:*`` pub/sub messages to per-stream queues.
 
     ``register`` returns a queue that receives the payloads published to any of the
-    given channels; ``unregister`` stops delivery. The single pump task starts
-    lazily on first register and stops when the last stream unregisters. If Redis
-    fails under it, the pump re-arms itself after a backoff for as long as a stream
-    is registered (a new register restarts it at once), and then puts None in the queue
-    of every stream that may have lost a hint: that stream must end."""
+    given channels; ``unregister`` stops delivery. The single pump task starts with the
+    first stream and then runs until shutdown. If Redis fails under it, the pump re-arms
+    itself after a backoff for as long as a stream is registered (a new stream restarts it
+    at once), and then puts None in the queue of every stream that may have lost a hint:
+    that stream must end."""
 
     def __init__(self, redis) -> None:
         self.redis = redis
@@ -179,8 +179,8 @@ class RealtimeSubscriber:
             subs.discard(queue)
             if not subs:
                 self._queues.pop(ch, None)
-        if not self._queues:
-            self.stop()
+        # The pump keeps running without streams: ending every stream after a gap would otherwise
+        # drop the new subscription just as their clients come back for it.
 
     def _end_missed(self) -> None:
         """End every stream that was open without a subscription (its queued hints go too)."""

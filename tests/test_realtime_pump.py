@@ -270,16 +270,16 @@ async def test_reconnects_back_off_while_redis_is_down_and_start_over_once_it_an
 
 
 @pytest.mark.asyncio
-async def test_the_last_stream_leaving_cancels_a_pending_reconnect(monkeypatch):
-    _tune(monkeypatch, _RETRY_FIRST=0.05)
-    redis = FakeRedis([FakePubSub([RedisConnectionError("gone")])])
+async def test_reconnecting_stops_once_nobody_is_listening(monkeypatch):
+    _tune(monkeypatch, _RETRY_FIRST=0.02)
+    gone = RedisConnectionError("gone")
+    redis = FakeRedis([FakePubSub([gone]), FakePubSub([gone])])
     sub = RealtimeSubscriber(redis)
     queue = sub.register([CHANNEL])
     await _until(lambda: sub._task is not None and sub._task.done())  # noqa: SLF001
-    sub.unregister([CHANNEL], queue)  # the reconnect is now waiting on its backoff
+    sub.unregister([CHANNEL], queue)  # one reconnect is still waiting on its backoff
     await asyncio.sleep(0.15)
-    assert len(redis.opened) == 1  # nobody is listening: no pump, no Redis connection
-    assert sub._task is None  # noqa: SLF001
+    assert len(redis.opened) == 2  # it failed too, and nothing more was tried
     await sub.aclose()
 
 
@@ -331,17 +331,24 @@ async def test_a_stream_opened_before_redis_confirms_is_ended_once_it_does(monke
 
 
 @pytest.mark.asyncio
-async def test_the_first_stream_after_every_other_has_left_waits_for_the_new_subscription():
-    # Ending every stream after a gap stops the pump, so the first client back starts it again.
-    sub = RealtimeSubscriber(FakeRedis([]))
+async def test_streams_ended_after_a_gap_do_not_take_the_new_subscription_with_them(monkeypatch):
+    # A client that is opening while the old streams end must not be sent away again.
+    _tune(monkeypatch, _RETRY_FIRST=5)
+    first = FakePubSub()
+    redis = FakeRedis([first])
+    sub = RealtimeSubscriber(redis)
     await sub.ready()
-    sub.unregister([CHANNEL], sub.register([CHANNEL]))
-    assert sub._task is None  # noqa: SLF001
-    await sub.ready()
+    old = sub.register([CHANNEL])
+    first.script.append(RedisConnectionError("gone"))
+    await _until(lambda: first.closed)
+    await sub.ready()  # a new client arrives; its stream is not registered yet
+    assert old.get_nowait() is None
+    sub.unregister([CHANNEL], old)  # the last registered stream leaves
     queue = sub.register([CHANNEL])
     try:
-        await asyncio.sleep(0.05)
-        assert queue.empty()  # opened with a confirmed subscription: nothing was lost
+        redis.opened[1].script.append(_msg(CHANNEL, "after"))
+        assert await asyncio.wait_for(queue.get(), timeout=2) == "after"
+        assert len(redis.opened) == 2
     finally:
         await sub.aclose()
 
