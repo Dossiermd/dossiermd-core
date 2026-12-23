@@ -220,9 +220,12 @@ async def test_a_short_course_counts_only_the_reminders_before_its_end(client, d
 
 @pytest.mark.asyncio
 async def test_an_item_without_a_stored_schedule_still_counts(client):
-    token, unit, _, archive = await _exported(client, "legacy@example.com")
+    token, unit, _, archive = await _exported(
+        client, "legacy@example.com", schedule=SCHEDULE | {"weekdays": [2]}
+    )
     async with _appdb.SessionLocal() as s:
         await s.execute(update(Supplement).values(schedule=None))
+        await s.execute(update(CalendarEvent).values(recurrence_weekdays=None))
         await s.commit()
     counts = await _imported_counts(client, token, unit, archive)
     assert counts["duplicate_reminders_off"] == 1

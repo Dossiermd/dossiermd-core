@@ -3575,7 +3575,8 @@ def _nudge(
         place = (day.toordinal() % interval,)
     elif unit is RecurrenceUnit.week:
         monday = day.toordinal() - day.weekday()
-        place = (monday // 7 % interval, -1 if weekdays else day.weekday())
+        place = (monday // 7 % interval,)
+        weekdays = weekdays or str(day.weekday())  # unset means the event's own weekday
     else:
         months = interval * (12 if unit is RecurrenceUnit.year else 1)
         place = ((day.year * 12 + day.month) % months, day.day)
