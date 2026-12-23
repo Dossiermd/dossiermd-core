@@ -393,6 +393,6 @@ A port of the Android Inbox wiring; names follow `ios/PORTING.md`. Architecture:
 
 ### File safety
 
-File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` share button; pending uploader bytes cannot leave the app.
+File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. PDF pages, photos and scans open full screen on the one `ZoomableImage` (`UI/ZoomableImage.swift`, twin of Android's); never add a second zoom. Unknown/active originals get an explicit `.bin` share button; pending uploader bytes cannot leave the app.
 
 Every system share sheet opens through `ShareButton`/`ShareSecretButton` (`UI/SharePasswords.swift`) or `presentFileShareSheet`, so `OpenShareSheets` can close it when the app locks. Never use SwiftUI's `ShareLink`: nothing can close it, and it stays above the lock screen.
