@@ -76,13 +76,14 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1">
       <MemoryRouter>
         <JournalPage />
       </MemoryRouter>
     </ResolvedFlagFixture></QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 const saveButton = () => screen.getByRole("button", { name: /save entry|update entry/i });
@@ -679,6 +680,20 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
     expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1" });
     expect(sentBody(0).replace_unreadable).toBeUndefined();
+  });
+
+  it("the replace question goes away when the damaged day opens after all", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "damaged" })]);
+    const { queryClient } = renderPage();
+    await screen.findAllByText(JOURNAL_UNREADABLE_COPY.damaged);
+    type("Written again");
+    fireEvent.click(saveButton());
+    await screen.findByText(JOURNAL_UNREADABLE_COPY.replaceBody);
+    state.listJournalEntries.mockResolvedValue([saved("Readable after all", "r1")]);
+    await act(() => queryClient.invalidateQueries({ queryKey: ["journal"] }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Replace entry" })).toBeNull());
+    expect(await button(JOURNAL_CONFLICT_COPY.keepMine)).toBeTruthy();
+    expect(state.putJournalEntry).not.toHaveBeenCalled();
   });
 
   it("Keep mine over a day that turned out damaged still asks", async () => {

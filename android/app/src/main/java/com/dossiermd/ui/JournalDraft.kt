@@ -397,8 +397,8 @@ internal fun RefusedJournalCapture(
             )
         }
         error?.let { com.dossiermd.ui.design.WriteError(it) }
-        // Asked about the version on screen; a newer one takes the question away.
-        if (replacing != null && replacing == saved?.updated_at) {
+        // Asked about the version on screen; a newer one, or its words opening, takes the question away.
+        if (replacing != null && saved?.isDamaged == true && replacing == saved.updated_at) {
             ReplaceDamagedDialog(onConfirm = { replacing = null; keepMine() }, onDismiss = { replacing = null })
         }
     }
