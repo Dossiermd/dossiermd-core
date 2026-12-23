@@ -62,7 +62,7 @@ async def test_connection_request_accept_flow(
 
     from app.deps import get_redis
     from app.main import app
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.route_policy_evidence import AdmissionEvidence
 
     # Strict mode retains its global observer and uses explicit disposable Redis.

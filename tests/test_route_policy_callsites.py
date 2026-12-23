@@ -148,8 +148,6 @@ def test_runtime_policy_has_no_membership_union_resolver():
     forbidden = {"resolve_flags", "is_flag_enabled", "plan_disabled_features"}
     violations = []
     for path, _ in python_sources(APP.parent):
-        if path.name == "route_policy.py":
-            continue  # generated historical review prose is not executable authority
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in forbidden:
                 violations.append(f"{path}:{node.lineno}: legacy resolver")

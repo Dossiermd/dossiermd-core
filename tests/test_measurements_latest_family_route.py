@@ -288,7 +288,7 @@ def test_the_route_is_reviewed_with_its_own_closed_family_budget():
     from pathlib import Path
 
     from app.config import Settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     key = {"method": "GET", "path": "/families/{family_id}/measurements/latest"}
     review = json.loads(Path("tests/snapshots/route-policy-review.json").read_text())

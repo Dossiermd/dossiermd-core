@@ -141,7 +141,7 @@ beforeEach(async () => {
     { id: "22222222-2222-4222-8222-222222222222", member_id: AMINA.id, record_type: "condition", title: "Unrelated condition" },
   ] as never);
   for (const [method, value] of [
-    ["listDocuments", []], ["listCollections", []], ["listMeasurements", []], ["listMetricRanges", []],
+    ["listDocuments", []], ["listCollections", []], ["listMeasurements", []], ["getMeasurementIndex", { complete: true, readings: [] }], ["listMetricRanges", []],
     ["listSupplements", []], ["hereditaryRisk", []], ["listMemberships", []],
     ["familyHistory", { entries: [] }], ["unitUsage", {}],
     ["getMeasurementsDaily", { coverage: { complete: true, rebuilding: false, truncated: false, version: 1 }, days: [] }],

@@ -88,8 +88,8 @@ CHANGE_ID_SENT = (
     "A refresh carrying it recovers the new session if this answer is lost."
 )
 CHANGE_ID_RECOVERS = (
-    "ID of a password change whose answer this client never got, once the client has given "
-    "that request up. Returns the session that change issued; if the change has not "
+    "ID of a session-replacing change whose answer this client never got, once the client has "
+    "given that request up. Returns the session that change issued; if the change has not "
     "committed, it never will."
 )
 

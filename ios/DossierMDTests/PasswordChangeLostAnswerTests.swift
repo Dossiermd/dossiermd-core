@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import DossierMD
 
-/// A password change commits before it answers. When the answer is lost, the next refresh asks the
+/// A password, two-factor or Secret Key change commits before it answers. When the answer is lost, the next refresh asks the
 /// server what became of the change: the phone gets the session the change issued, or learns that
 /// nothing changed. Neither may cost the session, the offline vault or the entries not yet sent.
 /// TWIN: Android data/PasswordChangeLostAnswerTest.kt.
@@ -32,7 +32,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         func answer(_ request: URLRequest) -> Reply {
             let path = request.url?.path ?? ""
             let id = PasswordChangeLostAnswerTests.changeId(request)
-            if path.hasSuffix("/auth/change-password") {
+            if ["/auth/change-password", "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno"].contains(where: { path.hasSuffix($0) }) {
                 return locked { () -> (String?) -> Reply in changes.append(id); return change }(id)
             }
             if path.hasSuffix("/auth/refresh") {
@@ -136,7 +136,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
             XCTAssertNil(error)
             XCTAssertNotNil(server.changeIds.last ?? nil)
             XCTAssertEqual(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
-            XCTAssertNil(tokens.pendingPasswordChange())
+            XCTAssertNil(tokens.pendingChange())
             XCTAssertFalse(tokens.hasPendingRefresh())
             try await assertNothingLost()
         }
@@ -146,11 +146,11 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         server.onRefresh { _ in Self.answer(8) }
         let failure = await change()
         let error = try XCTUnwrap(failure)
-        XCTAssertTrue(error is PasswordNotChanged, "\(error)")
+        XCTAssertTrue(error is ChangeNotSaved, "\(error)")
         XCTAssertFalse(outcomeUnknown(error))
         XCTAssertEqual("Your password wasn't changed. Check your connection and try again.", changePasswordFailureMessage(error))
         XCTAssertEqual(NativeRefreshFixtures.SID, tokens.refreshOwner()?.sessionId)
-        XCTAssertNil(tokens.pendingPasswordChange())
+        XCTAssertNil(tokens.pendingChange())
         try await assertNothingLost()
     }
 
@@ -158,19 +158,19 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         let failure = await change()
         XCTAssertTrue(outcomeUnknown(try XCTUnwrap(failure)))
         let id = try XCTUnwrap(server.changeIds.last ?? nil)
-        XCTAssertEqual(id, tokens.pendingPasswordChange())
+        XCTAssertEqual(id, tokens.pendingChange())
         try await assertNothingLost()
 
         let reopened = TokenStore()
         guard case .present = reopened.loadCredentials() else { return XCTFail("session lost") }
-        XCTAssertEqual(id, reopened.pendingPasswordChange())
+        XCTAssertEqual(id, reopened.pendingChange())
         let owner = try XCTUnwrap(reopened.refreshOwner())
         let prepared = try await reopened.prepareRefresh(owner)
         XCTAssertEqual(id, prepared?.request.change_id)
         let saved = try await reopened.saveRefreshed(
             owner, NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID), changeId: id)
         XCTAssertTrue(saved)
-        XCTAssertNil(reopened.pendingPasswordChange())
+        XCTAssertNil(reopened.pendingChange())
     }
 
     func testAPinLockedPhoneRecoversAfterTheNextUnlock() async throws {
@@ -179,7 +179,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         XCTAssertNotNil(failure)
         try await NativeRefreshFixtures.unlockPinSession(tokens)
         let id = try XCTUnwrap(server.changeIds.last ?? nil)
-        XCTAssertEqual(id, tokens.pendingPasswordChange())
+        XCTAssertEqual(id, tokens.pendingChange())
         server.onRefresh { $0 == id ? Self.issued : Self.revoked }
         let owner = try XCTUnwrap(tokens.refreshOwner())
         let refreshed = try await repo.rawApi.refreshOwned(owner)
@@ -210,14 +210,14 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
     func testARotationDuringTheChangeKeepsTheChangePending() async throws {
         let owner = try XCTUnwrap(tokens.refreshOwner())
         tokens.beginCredentialChange(owner)
-        let id = try await tokens.beginPasswordChange(owner)
+        let id = try await tokens.beginChange(owner)
         XCTAssertNotNil(id)
         let during = try await tokens.prepareRefresh(owner)
         XCTAssertNotNil(during)
         XCTAssertNil(during?.request.change_id)
         let saved = try await tokens.saveRefreshed(owner, NativeRefreshFixtures.pair(generation: 8))
         XCTAssertTrue(saved)
-        XCTAssertEqual(id, tokens.pendingPasswordChange())
+        XCTAssertEqual(id, tokens.pendingChange())
         tokens.endCredentialChange(owner, published: false)
         let after = try await tokens.prepareRefresh(XCTUnwrap(tokens.refreshOwner()))
         XCTAssertEqual(id, after?.request.change_id)
@@ -242,7 +242,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         }
         let failure = await change()
         XCTAssertEqual(403, (failure as? ApiError)?.status)
-        XCTAssertNil(tokens.pendingPasswordChange())
+        XCTAssertNil(tokens.pendingChange())
         XCTAssertEqual([], server.refreshIds)
         try await assertNothingLost()
     }
@@ -254,7 +254,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         let refused = await change()
         XCTAssertTrue(outcomeUnknown(try XCTUnwrap(refused)))
         XCTAssertEqual(1, server.changeIds.count)
-        XCTAssertEqual(server.changeIds.first, tokens.pendingPasswordChange())
+        XCTAssertEqual(server.changeIds.first, tokens.pendingChange())
         try await assertNothingLost()
         server.onRefresh { _ in Self.answer(8) }
         server.onChange { _ in Self.issued }
@@ -274,6 +274,97 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         try await repo.revokeSession()
         let issued = NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID)
         XCTAssertEqual(["Bearer \(issued.access_token)"], server.signOuts)
+    }
+
+    private var otherChanges: [(name: String, send: () async throws -> Any?, answer: (String) -> String)] {
+        let repo = self.repo!
+        return [
+            ("enable", { try await repo.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw")) },
+             { #"{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":\#($0)}"# }),
+            ("disable", { try await repo.twofaDisable(TwoFACodeRequest(code: "123456", current_password: "pw")); return true },
+             { #"{"session":\#($0)}"# }),
+            ("secret key", { try await repo.activateSecretKey(StrictTnoIn(family_id: "family-1", opaque_record: "record")); return true },
+             { #"{"family_id":"family-1","strict_tno":false,"recovery_escrow_active":true,"has_secret_key":true,"tokens":\#($0)}"# }),
+        ]
+    }
+
+    func testEveryOtherChangeRecoversOrSaysItWasNotSaved() async throws {
+        let server = self.server!
+        for (name, send, answer) in otherChanges {
+            server.forget()
+            try tokens.save(NativeRefreshFixtures.pair())
+            server.onChange { _ in Self.lost }
+            server.onRefresh { id in id != nil && id == server.changeIds.last ? Self.issued : Self.revoked }
+            let recovered = try await send()
+            if name == "enable" { XCTAssertNil(recovered, "the codes went with the answer") }
+            XCTAssertNotNil(server.changeIds.last ?? nil, name)
+            XCTAssertEqual(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId, name)
+            XCTAssertNil(tokens.pendingChange(), name)
+
+            try tokens.save(NativeRefreshFixtures.pair())
+            server.onRefresh { _ in Self.answer(8) }
+            var failure: Error?
+            do { _ = try await send() } catch { failure = error }
+            let error = try XCTUnwrap(failure, name)
+            XCTAssertTrue(error is ChangeNotSaved, "\(name) got \(error)")
+            XCTAssertFalse(outcomeUnknown(error))
+            XCTAssertEqual(CHANGE_NOT_SAVED, twofaEnableError(error))
+            XCTAssertEqual(CHANGE_NOT_SAVED, twofaDisableError(error))
+            XCTAssertEqual(CHANGE_NOT_SAVED, secretKeyFailureMessage(error, sent: true))
+            XCTAssertEqual(NativeRefreshFixtures.SID, tokens.refreshOwner()?.sessionId, name)
+
+            server.forget()
+            server.onChange { _ in Reply(status: 200, contentType: "application/json", body: answer(Self.issued.body)) }
+            _ = try await send()
+            XCTAssertEqual([], server.refreshIds, "\(name) asked after an answer")
+            XCTAssertEqual(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId, name)
+            XCTAssertNil(tokens.pendingChange(), name)
+            try await assertNothingLost()
+        }
+    }
+
+    /// Signed out while the change was on the wire. TWIN: Android FactorSessionTest.
+    func testALoginThatEndsDuringAChangeIsNeverToldItSucceeded() async throws {
+        let server = self.server!
+        let tokens = self.tokens!
+        for (name, send, answer) in otherChanges {
+            try tokens.save(NativeRefreshFixtures.pair())
+            server.onChange { _ in
+                tokens.clear()
+                return Reply(status: 200, contentType: "application/json", body: answer(Self.issued.body))
+            }
+            var failure: Error?
+            do { _ = try await send() } catch { failure = error }
+            XCTAssertTrue(failure is URLError, "\(name) got \(String(describing: failure))")
+            XCTAssertNil(tokens.refreshOwner(), "\(name) stored the ended login's replacement")
+        }
+    }
+
+    /// The session a committed change replaced answers 401: never "check your password".
+    func testAnUnsettled401IsUnconfirmedNotARefusal() async throws {
+        server.onChange { _ in Self.revoked }
+        do {
+            try await repo.activateSecretKey(StrictTnoIn(family_id: "family-1", opaque_record: "record"))
+            XCTFail("expected an unknown outcome")
+        } catch { XCTAssertEqual(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(error, sent: true)) }
+        XCTAssertNotNil(tokens.pendingChange())
+        try await assertNothingLost()
+    }
+
+    func testAnUnsettledPasswordChangeIsSettledBeforeAFactorChange() async throws {
+        let first = await change()
+        XCTAssertNotNil(first)
+        let id = tokens.pendingChange()
+        do {
+            _ = try await repo.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
+            XCTFail("sent before the password change was settled")
+        } catch {}
+        let lost = URLError(.networkConnectionLost)
+        XCTAssertEqual(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(lost, sent: true))
+        XCTAssertNotEqual(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(lost, sent: false))
+        XCTAssertEqual([id], server.changeIds, "nothing else was sent")
+        XCTAssertEqual(id, tokens.pendingChange())
+        try await assertNothingLost()
     }
 
     /// A record that cannot be written sends nothing: a lost answer could not be settled.

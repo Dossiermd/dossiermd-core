@@ -12,6 +12,7 @@ import { afterEach, expect, it } from "vitest";
 import { startRegistration } from "@simplewebauthn/browser";
 import { toast } from "sonner";
 import { api, ApiError, clearTokens, NetworkError } from "@/lib/api";
+import { RECOVERY_NOT_SHOWN } from "@/lib/authMessages";
 import { resetOfflineState } from "@/lib/offlineState";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import { PasskeysCard, TwoFactorCard } from "./SecurityCards";
@@ -124,6 +125,22 @@ it.each([true, false])("rereads a lost enable and keeps a truthful retry (server
   expect(screen.queryByText(UNCONFIRMED_WRITE_MESSAGE)).toBeNull();
 });
 
+it("offers new recovery codes when the enable was saved but its codes were lost", async () => {
+  const enable = vi.spyOn(api, "twofaEnable").mockResolvedValueOnce(null)
+    .mockResolvedValue({ recovery_codes: ["fresh-code"], recovery_generation: "00000000-0000-4000-8000-000000000001" });
+  mount();
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  await enableFromSetup();
+  expect(await screen.findByText(RECOVERY_NOT_SHOWN)).toBeTruthy();
+  expect(screen.queryByText("retained-secret")).toBeNull();
+  fireEvent.change(await screen.findByLabelText("Code for new recovery codes"), { target: { value: "654321" } });
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "correct-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Get new recovery codes" }));
+  expect(await screen.findByText("fresh-code")).toBeTruthy();
+  expect(screen.queryByText(RECOVERY_NOT_SHOWN)).toBeNull();
+  expect(enable).toHaveBeenCalledTimes(2);
+});
+
 it("does not claim enabled or disabled when the lost-enable status read fails", async () => {
   vi.spyOn(api, "twofaEnable").mockRejectedValue(new ApiError(503, "proxy"));
   mount();
@@ -188,7 +205,8 @@ it("releases a pending enable at its deadline and reads back server truth", asyn
   fireEvent.change(screen.getByLabelText("Code from app"), { target: { value: "123456" } });
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "password" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm & enable" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  // The change's own deadline, then the refresh that asks what became of it.
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000 + 30_000); });
   vi.useRealTimers();
   expect(await screen.findByRole("button", { name: "Get recovery codes" })).toHaveProperty("disabled", false);
   expect(screen.getByText(UNCONFIRMED_WRITE_MESSAGE)).toBeTruthy();
