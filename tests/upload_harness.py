@@ -445,8 +445,8 @@ async def _queued_upload_harness(requests, observers, monkeypatch, pg_race=None)
     from app.models.feature_flag import FeatureFlag
     from app.services import parser_client
     from parser_runner.main import create_app
-    from tests.conftest import _client_transport
     from parser_runner.scheduler import Scheduler
+    from tests.conftest import _client_transport
     from tests.parser_runner_helpers import LocalContractRuntime
 
     engine = requests.kw["bind"]
