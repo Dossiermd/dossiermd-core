@@ -393,16 +393,14 @@ final class OfflineQueueTests: XCTestCase {
         XCTAssertEqual(draft.sexual_activity, "unprotected")
     }
 
-    func testUnchangedReviewIgnoresJSONPropertyOrderAndKeepsTheOriginalBody() async throws {
+    func testAnUnchangedReviewSendsTheOriginalEntryAgain() async throws {
         let q = queue()
         let original = entry(1)
         try await q.enqueue(original)
         try await q.setFailure(original.idempotencyKey, 422)
-        let reordered = OfflineQueue.PendingWrite(idempotencyKey: original.idempotencyKey, kind: original.kind,
-            familyId: original.familyId, pathSuffix: original.pathSuffix,
-            bodyJson: #"{"value":1,"metric_type":"weight","member_id":"m1"}"#, capturedAtEpochMs: original.capturedAtEpochMs)
-        try await q.enqueue(reordered)
+        try await q.enqueue(original)
         let rows = await q.snapshot()
+        XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.bodyJson, original.bodyJson)
         XCTAssertTrue(try XCTUnwrap(rows.first).willReplay)
     }

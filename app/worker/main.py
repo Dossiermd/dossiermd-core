@@ -1628,7 +1628,8 @@ async def compact_measurements(ctx: dict[str, Any]) -> int:
     unconditionally, gated in-body on DM_MEASUREMENT_COMPACTION (the off_delta_sync
     pattern). Pre-filtered to families with candidate rows (never unwraps an idle
     family's DEK); a fresh session + per-family try/except so one family's failure
-    can't abort the night's sweep (deliberately NOT the nightly_reindex shape).
+    can't abort the night's sweep (deliberately NOT the nightly_reindex shape). A family whose
+    keys live on its devices is packed by its own chart reads (``pack_on_read``).
     Returns rows packed (shadow mode: rows that WOULD pack)."""
     mode = get_settings().measurement_compaction
     if mode not in ("shadow", "on"):

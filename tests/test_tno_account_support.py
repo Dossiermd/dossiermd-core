@@ -179,13 +179,14 @@ async def register(client: httpx.AsyncClient, *, email: str, password: str) -> d
 
 
 async def login(
-    client: httpx.AsyncClient, *, email: str, password: str
+    client: httpx.AsyncClient, *, email: str, password: str, proof: dict[str, str] | None = None
 ) -> tuple[httpx.Response, bytes | None]:
-    """A full sign-in. A wrong password still sends a (wrong) KE3, as a real client would
+    """A full sign-in; ``proof`` is a mailed code's grant with its nonce. A wrong password still sends a (wrong) KE3, as a real client would
     only if it ignored its own failed envelope check."""
     state = opaque_client_start_login(password, user_identity=email.lower())
     started = await client.post(
-        "/auth/opaque/login/start", json={"email": email, "ke1": b64u_encode(state.ke1)}
+        "/auth/opaque/login/start",
+        json={"email": email, "ke1": b64u_encode(state.ke1), **(proof or {})},
     )
     assert started.status_code == 200, started.text
     try:

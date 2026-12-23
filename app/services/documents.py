@@ -623,6 +623,7 @@ async def prepare_document_parse(
     *,
     redis: Any | None = None,
     reservation: ClientReservation | None = None,
+    wait: bool = True,
 ) -> ParsedDocumentResult:
     from app.services.extract_llm import llm_second_read_enabled, second_read
     from app.services.parser_algorithms import extract_candidates_isolated
@@ -637,7 +638,8 @@ async def prepare_document_parse(
         reservation=reservation,
     )
     if reservation is not None:
-        # The next algorithm needs the same family's slot. Close is idempotent;
+        # The next algorithm needs the same family's slot, which the family's next document
+        # may take first: a queued read then waits its turn. Close is idempotent;
         # the owning context still guarantees cleanup if preparation is cancelled.
         await reservation.close()
     text, coverage = parsed.text, parsed.coverage
@@ -657,11 +659,11 @@ async def prepare_document_parse(
     if len(text) > 200_000:
         coverage = dataclasses.replace(coverage, text_truncated=True, completeness="partial")
     family_id = snapshot.revision.file_revision.family_id
-    candidates = await extract_candidates_isolated(text, family_id=family_id)
+    candidates = await extract_candidates_isolated(text, family_id=family_id, wait=wait)
     payload = None
     if text and llm_second_read_enabled():
         try:
-            measurements, labs = await second_read(text, family_id=family_id)
+            measurements, labs = await second_read(text, family_id=family_id, wait=wait)
             if measurements or labs:
                 from app.services.parser_limits import CANDIDATE_MAX
                 from parser_runner.algorithms import candidate_json
@@ -849,7 +851,7 @@ async def parse_document(
                     document = await session.get(Document, document_id, populate_existing=True)
                     return document.parse_status if document is not None else ParseStatus.failed
                 result = await prepare_document_parse(
-                    snapshot, redis=redis, reservation=reservation
+                    snapshot, redis=redis, reservation=reservation, wait=not immediate
                 )
         except Exception as exc:
             from app.security.kms import KMSBusy

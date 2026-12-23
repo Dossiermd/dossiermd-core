@@ -577,7 +577,7 @@ struct OnboardSaveButton: View {
         Button(action: onClick) {
             Text(label).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(!enabled)
     }
 }

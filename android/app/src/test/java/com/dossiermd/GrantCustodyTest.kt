@@ -38,8 +38,8 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Grant, background-write and journal security regression suite for Android:
  * - Minimal per-request `X-Vault-Grant` (default sends ONLY `dk_standard`, `flags == 0x00`),
- *        single retry on `428 vault_private_key_required` (`flags == 0x01`) and
- *        `428 vault_pending_batches` (`flags == 0x02`) for the addressed family only.
+ *        one re-send per code on `428 vault_private_key_required` (`flags == 0x01`) and
+ *        `428 vault_pending_batches` (`flags == 0x02`), added up, for the addressed family only.
  * - Background health/CGM/measurement uploads marked `X-DossierMD-Background-Write: 1`
  *        NEVER attach `X-Vault-Grant` and SEND the marker (the server takes a keyless write only
  *        when it reads it). No route is keyless by its path: an unmarked batch carries keys.
@@ -421,6 +421,78 @@ class GrantCustodyTest {
             assertEquals(0x01, flagsOf(refreshed[2], fresh))
             assertEquals(200, get("after-refresh"))
             assertEquals(0x00, flagsOf(requests.single { it.path == "/families/$famA/after-refresh" }, fresh))
+        } finally {
+            runBlocking { tokens.clear() }
+            clients.api.dispatcher.cancelAll()
+            clients.refresh.dispatcher.cancelAll()
+            server.shutdown()
+        }
+    }
+
+    /** An archive needs the private key AND the ingest seed while readings stored without keys wait.
+     *  Each 428 adds one, also for the export order, which is one-shot for a lost answer. */
+    @Test
+    fun scopesOfOneRequestAddUpAndAnExportOrderIsSentAgainWithThem() {
+        val fam = "11111111-2222-4333-8444-555555555571"
+        val bearer = "access-scopes"
+        val nowSec = System.currentTimeMillis() / 1000L
+        val issuerSeed = ByteArray(32) { (it + 91).toByte() }
+        val issuerPub = TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
+        val epochKp = TnoCrypto.xwingKeygenDerand(ByteArray(32) { (it + 101).toByte() })
+        val ep = signEpoch(issuerSeed, epochKp.publicKey, "epwp800000000004", nowSec - 60L, nowSec + 3600L)
+        val pvpSeed = ByteArray(32) { 0x4d }
+
+        val requests = CopyOnWriteArrayList<RecordedRequest>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.add(request)
+                val code = when (requests.count { it.path == request.path }) {
+                    1 -> "vault_private_key_required"
+                    2 -> "vault_pending_batches"
+                    else -> if (request.path!!.endsWith("/always")) "vault_private_key_required" else null
+                }
+                if (code == null) return MockResponse().setBody("""{"ok":true}""")
+                return MockResponse().setResponseCode(428).setHeader("Content-Type", "application/json")
+                    .setBody(gson.toJson(mapOf("detail" to mapOf("code" to code, "family_id" to fam))))
+            }
+        }
+        server.start()
+        val baseUrl = server.url("/").toString()
+        val tokens = TokenStore(app, apiBase = { baseUrl })
+        val clients = Network.build(tokens, baseUrl)
+        try {
+            runBlocking { tokens.save(TokenPair(bearer, "refresh-scopes")) }
+            VaultCustody.confirmServerKeyPin(baseUrl, TnoCrypto.b64uEncode(issuerPub), null, app)
+            VaultCustody.storeBundles(
+                incoming = listOf(
+                    TnoCrypto.VaultKeyBundle(
+                        fam, 1, ByteArray(32) { 0x1a }, ByteArray(32) { 0x2b }, ByteArray(32) { 0x3c }, pvpSeed,
+                    ),
+                ),
+                epoch = ep,
+                context = app,
+            )
+            val order = """{"kind":"archive"}"""
+            for ((method, path, status) in listOf(
+                Triple("GET", "/families/$fam/archive", 200),
+                Triple("POST", "/families/$fam/exports", 200),
+                Triple("GET", "/families/$fam/always", 428),
+            )) {
+                val body = if (method == "POST") order.toRequestBody("application/json".toMediaType()) else null
+                val answer = clients.api.newCall(
+                    Request.Builder().url(baseUrl.trimEnd('/') + path).method(method, body).build(),
+                ).execute().use { it.code }
+                assertEquals(path, status, answer)
+                val sent = requests.filter { it.path == path }
+                val grants = sent.map {
+                    openVaultGrant(requireNotNull(it.getHeader("X-Vault-Grant")), epochKp, bearer, method, path)
+                }
+                // 0x07: the private ingest seed goes only with both.
+                assertEquals(path, listOf(0x00, 0x01, 0x07), grants.map { it.flags })
+                assertArrayEquals(pvpSeed, grants[2].privVaultPrivateSeed)
+                if (method == "POST") assertEquals(List(3) { order }, sent.map { it.body.readUtf8() })
+            }
         } finally {
             runBlocking { tokens.clear() }
             clients.api.dispatcher.cancelAll()

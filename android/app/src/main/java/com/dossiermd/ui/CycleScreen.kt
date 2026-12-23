@@ -58,6 +58,7 @@ import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.tabular
+import com.dossiermd.ui.theme.toneColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -66,7 +67,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.dossiermd.ui.theme.Brand
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -592,15 +592,23 @@ fun classifyDay(iso: String, logByDay: Map<String, CycleLogOut>, s: CycleStats):
 }
 
 // --- mark colours + labels (mirror web MARK_STYLE) ---------------------------
-private data class MarkStyle(val dot: Color, val label: String, val tileTone: Tone? = null, val tileAlpha: Float = 1f)
+private data class MarkStyle(
+    val dotTone: Tone,
+    val label: String,
+    val dotAlpha: Float = 1f,
+    val tileTone: Tone? = null,
+    val tileAlpha: Float = 1f,
+) {
+    val dot: Color @Composable get() = toneColor(dotTone).copy(alpha = dotAlpha)
+}
 
 private val MARK_STYLE = mapOf(
     // Editorial palette (mirror web MARK_STYLE): period = clay, fertile/ovulation = teal.
-    DayMark.PERIOD to MarkStyle(Brand.clay, "Period", Tone.CLAY),
-    DayMark.PREDICTED_PERIOD to MarkStyle(Brand.clay.copy(alpha = 0.5f), "Predicted period", Tone.CLAY, 0.5f),
-    DayMark.FERTILE to MarkStyle(Brand.primary.copy(alpha = 0.5f), "Fertile window", Tone.TEAL),
-    DayMark.OVULATION to MarkStyle(Brand.primary, "Ovulation", Tone.TEAL),
-    DayMark.LOGGED to MarkStyle(Brand.ink3, "Logged"),
+    DayMark.PERIOD to MarkStyle(Tone.CLAY, "Period", tileTone = Tone.CLAY),
+    DayMark.PREDICTED_PERIOD to MarkStyle(Tone.CLAY, "Predicted period", 0.5f, Tone.CLAY, 0.5f),
+    DayMark.FERTILE to MarkStyle(Tone.TEAL, "Fertile window", 0.5f, Tone.TEAL),
+    DayMark.OVULATION to MarkStyle(Tone.TEAL, "Ovulation", tileTone = Tone.TEAL),
+    DayMark.LOGGED to MarkStyle(Tone.MUTED, "Logged"),
 )
 
 // ===========================================================================
@@ -1162,7 +1170,7 @@ private fun CurrentStatusCard(stats: CycleStats, editable: Boolean) {
                 "Your period is $late days later than predicted. Cycles shift for many ordinary " +
                     "reasons — stress, illness, travel, a change in routine. Log a day when it " +
                     "arrives and the prediction re-centres itself.",
-                Brand.clay,
+                Tone.CLAY,
             )
         }
         var phaseDetails by remember { mutableStateOf(false) }
@@ -1185,16 +1193,16 @@ private fun CurrentStatusCard(stats: CycleStats, editable: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             listOf(
-                "Period" to Brand.clay,
-                "Follicular" to Brand.steel,
-                "Fertile" to Brand.primary,
-                "Luteal" to Brand.ochre,
-            ).forEach { (label, c) ->
+                "Period" to Tone.CLAY,
+                "Follicular" to Tone.STEEL,
+                "Fertile" to Tone.TEAL,
+                "Luteal" to Tone.OCHRE,
+            ).forEach { (label, tone) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(c))
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(toneColor(tone)))
                     Text(
                         label,
                         style = MaterialTheme.typography.labelSmall,
@@ -1204,7 +1212,7 @@ private fun CurrentStatusCard(stats: CycleStats, editable: Boolean) {
             }
         }
         }
-        stats.insight?.let { CycleCallout(it, Brand.ochre) }
+        stats.insight?.let { CycleCallout(it, Tone.OCHRE) }
     }
 }
 
@@ -1220,6 +1228,8 @@ private fun CyclePhaseRing(stats: CycleStats) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     val cardColor = MaterialTheme.colorScheme.surface
     val ink = MaterialTheme.colorScheme.onSurface
+    val (period, follicular, fertile, luteal) =
+        listOf(Tone.CLAY, Tone.STEEL, Tone.TEAL, Tone.OCHRE).map { toneColor(it) }
     // A Canvas is opaque to TalkBack, so the ring carries its own text alternative (the binding
     // chart-a11y convention). TWIN: web `role="img"` + aria-label, iOS `.accessibilityLabel`.
     val ringDesc = "Cycle ring, day $day of $cycleLen, ${(PHASE_LABEL[stats.phase] ?: "").lowercase()}"
@@ -1239,10 +1249,10 @@ private fun CyclePhaseRing(stats: CycleStats) {
                 )
             }
             drawArc(track, 0f, 360f, false, tl, arcSize, style = Stroke(stroke))
-            seg(0, periodLen, Brand.clay)
-            seg(periodLen, fertileStart - 1, Brand.steel)
-            seg(fertileStart - 1, ovDay, Brand.primary)
-            seg(ovDay, cycleLen, Brand.ochre)
+            seg(0, periodLen, period)
+            seg(periodLen, fertileStart - 1, follicular)
+            seg(fertileStart - 1, ovDay, fertile)
+            seg(ovDay, cycleLen, luteal)
             // Today's marker.
             val ang = Math.toRadians(-90.0 + day.toFloat() / cycleLen * 360.0)
             val radius = (size.minDimension - stroke) / 2f
@@ -1265,16 +1275,17 @@ private fun CyclePhaseRing(stats: CycleStats) {
 /** A tinted low-emphasis note — the irregular-cycle / perimenopause insight (ochre) and the
  *  late-period banner (clay). Mirrors the web callout paragraphs in CurrentStatus. */
 @Composable
-private fun CycleCallout(text: String, tone: Color) {
+private fun CycleCallout(text: String, tone: Tone) {
+    val ink = toneColor(tone)
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(tone.copy(alpha = 0.10f))
-            .border(1.dp, tone.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .background(ink.copy(alpha = 0.10f))
+            .border(1.dp, ink.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = tone)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = ink)
     }
 }
 
@@ -1933,7 +1944,7 @@ internal fun CycleCalendarCard(
             }
             if (queuedDays.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(com.dossiermd.ui.theme.toneColor(Tone.OCHRE)))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(toneColor(Tone.OCHRE)))
                     MutedText("Queued")
                 }
             }
@@ -2149,11 +2160,11 @@ private fun BbtChartCard(logs: List<CycleLogOut>) {
 }
 
 // Per-phase bar colours (mirror web PHASE_BAR_COLOR: clay/steel/teal/ochre).
-private val PHASE_BAR_COLOR = mapOf(
-    Phase.MENSTRUAL to Brand.clay,
-    Phase.FOLLICULAR to Brand.steel,
-    Phase.FERTILE to Brand.primary,
-    Phase.LUTEAL to Brand.ochre,
+private val PHASE_BAR_TONE = mapOf(
+    Phase.MENSTRUAL to Tone.CLAY,
+    Phase.FOLLICULAR to Tone.STEEL,
+    Phase.FERTILE to Tone.TEAL,
+    Phase.LUTEAL to Tone.OCHRE,
 )
 
 /**
@@ -2205,7 +2216,7 @@ private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
                                 Modifier
                                     .fillMaxHeight()
                                     .weight(c.toFloat())
-                                    .background(PHASE_BAR_COLOR.getValue(ph)),
+                                    .background(toneColor(PHASE_BAR_TONE.getValue(ph))),
                             )
                         }
                     }
@@ -2217,7 +2228,7 @@ private fun SymptomPatternsCard(logs: List<CycleLogOut>, stats: CycleStats) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             phases.forEach { ph ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(PHASE_BAR_COLOR.getValue(ph)))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(toneColor(PHASE_BAR_TONE.getValue(ph))))
                     MutedText(PHASE_LABEL[ph] ?: "")
                 }
             }

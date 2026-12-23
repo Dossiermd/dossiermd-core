@@ -290,12 +290,14 @@ final class SigninLinkApiTests: XCTestCase {
         guard case .totp(let challenge) = outcome else { XCTFail("owner proof must not replace enrolled factor"); return }
         XCTAssertEqual(challenge, "signed-owner-challenge")
         XCTAssertFalse(tokens.hasSession())
-        // The OPAQUE sign-in has no field for the owner proof (a contract gap tracked as an issue, as
-        // Android SigninCodeFlowTest records), and the password never crosses the wire.
+        // The owner proof goes with the first step only (as Android SigninCodeFlowTest checks), and the
+        // password never crosses the wire.
         let signIn = AuthStubURLProtocol.requests
         XCTAssertEqual(signIn.compactMap { $0.url?.path }, ["/auth/opaque/login/start", "/auth/opaque/login/finish"])
         let sent = try signIn.map { try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData($0)) as? [String: Any]) }
-        XCTAssertEqual(sent.map { Set($0.keys) }, [["email", "ke1"], ["ceremony_id", "ke3"]])
+        XCTAssertEqual(sent.map { Set($0.keys) }, [["email", "ke1", "preauth_nonce", "attempt_grant"], ["ceremony_id", "ke3"]])
+        XCTAssertEqual(sent[0]["preauth_nonce"] as? String, "receiving-device")
+        XCTAssertEqual(sent[0]["attempt_grant"] as? String, "once")
         XCTAssertFalse(sent.contains { $0.values.contains { ($0 as? String)?.contains(OpaqueLoginStub.password) == true } })
         _ = try await api.twofaVerify(TwoFAVerifyRequest(challenge: challenge, code: "123456"))
         let factor = try JSONDecoder().decode(TwoFAVerifyRequest.self, from: bodyData(XCTUnwrap(AuthStubURLProtocol.requests.last)))

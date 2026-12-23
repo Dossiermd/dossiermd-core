@@ -756,7 +756,7 @@ struct CycleScreen: View {
                                     .frame(maxWidth: .infinity)
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(vm.cycleImporting)
                     }
                 }
@@ -1769,7 +1769,7 @@ private struct DayEditorCard: View {
                             )
                         )
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || held != nil || (landed == nil && !offlineState.offline) || !privacyReady || !(replacesUnsent || cycleDaySubmitAllowed(dayShown != nil, offlineState.offline)))
                     if current != nil && !editingUnsent {
                         Button("Clear this day") { clearing = draft == nil ? revision : nil; confirmClear = true }
@@ -2148,7 +2148,7 @@ private struct CycleReminderCard: View {
             Text(write?.saving == true ? "Saving…" : "Remind me daily")
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(time.trimmingCharacters(in: .whitespaces).isEmpty || write?.saving == true || write?.editsLocked == true || offlineState.offline)
         .padding(.top, 8)
     }
@@ -2202,7 +2202,7 @@ private struct CycleSettingsCard: View {
                 Text(saving ? "Saving…" : "Save")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(saving || offlineState.offline)
             .padding(.top, 8)
             MutedText(

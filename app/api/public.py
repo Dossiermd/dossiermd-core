@@ -210,7 +210,7 @@ async def _resolved[L](reload: Callable[[], Awaitable[L | None]]) -> L:
     return link
 
 
-def _share_used(redis: Any, link: ProfileShareLink | DocumentShareLink) -> BackgroundTask:
+def share_used_notice(redis: Any, link: ProfileShareLink | DocumentShareLink) -> BackgroundTask:
     """The creator's bell, after the bytes have left: a public read never waits on it. Reads
     here carry no identity, so a creator opening their own link rings it like anyone else."""
     return BackgroundTask(record_share_used, redis, link.id, link.created_by_user_id)
@@ -250,7 +250,7 @@ async def report_content_action(
             if exc.status_code == status.HTTP_428_PRECONDITION_REQUIRED:
                 raise link_unavailable() from None
             raise
-        used = _share_used(redis, link)
+        used = share_used_notice(redis, link)
         await session.commit()
     # Decrypted PHI — never cache (matches the document endpoints).
     return JSONResponse(content=jsonable_encoder(report), headers=_NO_STORE, background=used)
@@ -512,7 +512,7 @@ async def document_content_action(
         # independent of the password-guess limiter (which no-ops on password-less links).
         await rate_limit(redis, f"docview:{link.id}", limit=60, window_seconds=60)
         link = await _gate_released(session, redis, link, password, reload)
-        used = _share_used(redis, link)
+        used = share_used_notice(redis, link)
         family_id = link.family_id
         try:
             if link.collection_id is not None:

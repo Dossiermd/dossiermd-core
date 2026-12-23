@@ -182,7 +182,7 @@ struct UploadDocumentDialog: View {
                             Text("Choose a photo")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(locked)
                         Button {
                             filePickerOpen = true
