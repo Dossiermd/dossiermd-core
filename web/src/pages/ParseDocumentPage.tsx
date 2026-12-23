@@ -756,7 +756,7 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
                 {rows.map((r, i) => (
                   <div key={i} className={cn("py-3.5", !r.include && "opacity-60")}>
                     {/* On a phone the decision goes on its own line: beside it the reading had about 100 px. */}
-                    <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
+                    <div className="flex flex-wrap items-start gap-3">
                       <IconTile tone="teal" size={38}>
                         <Sparkles className="size-[18px]" />
                       </IconTile>
