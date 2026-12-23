@@ -39,7 +39,7 @@ func resetOtherServer(_ region: String, signedIn: Bool) -> String {
 }
 func resetUseRegion(_ region: String) -> String { "Continue in \(region)" }
 func resetWrongServer(_ host: String) -> String {
-    "This reset link is for \(host). Choose that server below, then use the link again."
+    "This reset link is for \(host). Go back to sign in, choose that server, then paste the link again."
 }
 
 /// An opened reset link. `env` is the official server the link names; nil for a pasted link, which

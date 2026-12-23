@@ -97,7 +97,11 @@ struct EmailCodeStep: View {
                 }
             }
         }
-        .onChange(of: state.message) { _, message in if message == EMAIL_LINK_REQUESTED { entryOpen = true } }
+        .onChange(of: state.message) { _, message in
+            guard message == EMAIL_LINK_REQUESTED else { return }
+            entryOpen = true
+            AccessibilityNotification.Announcement(SIGNIN_CODE_SENT).post()
+        }
     }
 
     private var blank: Bool { email.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -189,8 +193,10 @@ struct ForgotPasswordStep: View {
                 priorCode = ""; sent = true
                 message = "If that email has an account, we've sent a reset link. Open it on this phone to choose a new password."
             } catch {
-                guard revision == started, repo.tokens.displayGeneration() == generation else { return }
+                guard repo.tokens.displayGeneration() == generation else { return }
+                // A wait counts even when the person has left this step meanwhile.
                 retry.record(action, error)
+                guard revision == started else { return }
                 message = authErrorMessage(error) ?? ((error as? URLError)?.code == .timedOut
                     ? "DossierMD didn't answer in time. Try again."
                     : "Couldn't request a reset link. Your details are unchanged. Try again.")

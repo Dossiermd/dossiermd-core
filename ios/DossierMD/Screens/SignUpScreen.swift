@@ -94,7 +94,7 @@ struct SignUpScreen: View {
     @State private var signInPage = false
 
     var body: some View {
-        Group {
+        ZStack {
             if let done {
                 phrase(done)
             } else if let step = pending {

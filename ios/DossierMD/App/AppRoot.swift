@@ -446,7 +446,9 @@ struct LoginScreen: View {
     @State private var recoveryNoticeId = UUID()
 
     var body: some View {
-        Group {
+        // A real container: a Group would hand the modifiers below to each step, and their clean-up
+        // would then run on every step change.
+        ZStack {
             if vm.twofaChallenge != nil || vm.passkeyChallenge != nil {
                 SecondFactorStep(onBack: { signinLink.clear(); vm.cancelTwofa() })
             } else {

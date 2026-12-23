@@ -216,7 +216,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   server shows `signup_closed_message`), the server-key check (`signUpKeysVerified`),
   `repo.startSignup`, the emailed code when the start says `verification_required`
   (`finishSignup` with `email_code`; `signUpFailure` reads refusals by `detail.code`), then the
-  recovery phrase shown once before `signedUp`. "Sign in with your recovery phrase" opens `/recover`
+  recovery phrase shown once before `signedUp`. The "Use your recovery phrase" step opens `/recover`
   on the chosen server (`ApiEnvironment.recoveryUrl`, twin of Android `loginRecoveryUrl`).
 - **Background writes carry no keys.** Inside `ApiService.$backgroundWrite.withValue(true)` (the
   BGTask syncs in `Notify/Reminders.swift`, HealthKit delivery in `Health/GlucoseObserver.swift`)
