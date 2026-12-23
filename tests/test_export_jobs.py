@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import undefer
 
 import app.db as db
+from app.config import get_settings
 from app.models.archive_import import ArchiveImportRecord
 from app.models.export_job import ExportJob
 from app.models.family import Family, FamilyMember
@@ -29,7 +30,7 @@ from app.models.user import User
 from app.security.kms import KMSBusy
 from app.security.worker_ticket import WorkerTicketError
 from app.services import export_jobs
-from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
+from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
 from app.services.blobstore import BlobNotFound, FsBlobStore, S3BlobStore
 from tests.account_acceptance import valid_acceptance
 from tests.archive_helpers import archive_manifest
@@ -997,6 +998,35 @@ async def test_a_bad_or_unsupported_archive_stores_its_own_code(client, source, 
 
 
 @pytest.mark.asyncio
+async def test_an_archive_over_the_size_limit_stores_its_own_code(client, monkeypatch):
+    token, family_id, _ = await _ctx(client, "import-too-large@example.com")
+    await _allow_archive_import(family_id)
+    source = _zip({"manifest.json": _MANIFEST, "documents/scan.pdf": "x" * 70_000})
+    monkeypatch.setattr(get_settings(), "max_archive_mb", 1 / 16)  # 64 KiB a file
+    job_id = await _queue_import(client, token, family_id, source)
+    async with db.SessionLocal() as session:
+        stored = await _stored_job(session, job_id)
+        assert (stored.status, stored.error) == ("failed", "archive_too_large")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["archive", "backup"])
+async def test_an_export_too_large_to_store_says_so(client, monkeypatch, kind):
+    token, family_id, _ = await _ctx(client, f"export-too-large-{kind}@example.com")
+    monkeypatch.setattr(export_jobs, "MAX_DB_ARTIFACT_BYTES", 16)
+    posted = await client.post(
+        f"/families/{family_id}/exports",
+        json={"kind": kind},
+        headers=await proof_headers(client, _auth(token), family_id),
+    )
+    assert posted.status_code == 202, posted.text
+    async with db.SessionLocal() as session:
+        stored = await _stored_job(session, uuid.UUID(posted.json()["id"]))
+        assert (stored.status, stored.error) == ("failed", "export_too_large")
+        assert stored.artifact_bytes is None
+
+
+@pytest.mark.asyncio
 async def test_an_import_over_the_person_limit_stores_the_quota_code(client):
     # The capacity refusal raised inside apply_portable_import keeps its quota code.
     t1, u1, s1 = await _ctx(client, "quota-src@example.com")
@@ -1131,6 +1161,8 @@ async def test_a_key_service_refusal_during_an_import_stores_kms_busy(client, mo
         (zipfile.BadZipFile("Bad CRC-32 for 'documents/Alex/scan.pdf'"), "archive_invalid"),
         (InvalidPeriodArchive(), "archive_invalid"),
         (UnsupportedArchive("unsupported archive format 'x'"), "archive_unsupported"),
+        (ArchiveTooLarge(), "archive_too_large"),
+        (export_jobs.ImportSourceGone(), "archive_source_gone"),
         (RuntimeError("Alex"), "export_failed"),
     ],
 )
@@ -1161,8 +1193,7 @@ def test_every_export_job_error_writer_is_reviewed():
             if match and not line.lstrip().startswith(("#", '"')):
                 writers.append((path.relative_to(_ROOT).as_posix(), match.group(1)))
     assert writers == [
-        # A DEK rotation fails a waiting import: SOURCE_GONE_ERROR = archive_invalid, an
-        # import code every client already maps (exportJobErrorMessage).
+        # A DEK rotation fails a waiting import: SOURCE_GONE_ERROR = archive_source_gone.
         ("app/security/rotation.py", '"failed", SOURCE_GONE_ERROR'),
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         # POLICY_DENIED / kms_busy, else _import_failure_code: quota / archive codes / export_failed
@@ -1183,9 +1214,8 @@ async def _job_silent_for(family_id: str, minutes: int, **values) -> uuid.UUID:
     async with db.SessionLocal() as session:
         job = ExportJob(
             family_id=uuid.UUID(family_id),
-            status="running",
             updated_at=now - datetime.timedelta(minutes=minutes),
-            **values,
+            **{"status": "running", **values},
         )
         session.add(job)
         await session.commit()
@@ -1228,6 +1258,32 @@ async def test_a_running_job_whose_process_stopped_is_ended_and_its_source_delet
         await store.get("source.zip.enc")
     assert published == [(family_id, "exports")]
     assert await worker.end_stale_exports_job({"redis": object()}) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_pending_job_the_queue_lost_is_ended_and_its_source_deleted(client):
+    _, family_id, _ = await _ctx(client, "lost-jobs@example.com")
+    now = datetime.datetime.now(datetime.UTC)
+    lost, queued = [
+        await _job_silent_for(
+            family_id,
+            60 * hours,
+            kind="import",
+            status="pending",
+            created_at=now - datetime.timedelta(hours=hours),
+            artifact_bytes=b"sealed",
+        )
+        for hours in (26, 24)
+    ]
+    async with db.SessionLocal() as session:
+        assert await export_jobs.end_stale_exports(session, now=now) == 1
+        job = await _stored_job(session, lost)
+        assert (job.status, job.error, job.artifact_bytes) == ("failed", "export_failed", None)
+        job = await _stored_job(session, queued)
+        assert (job.status, job.artifact_bytes) == ("pending", b"sealed")
+        # A late copy from a queue finds the job ended.
+        await export_jobs.run_export_job(session, lost)
+        assert (await _stored_job(session, lost)).status == "failed"
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
 import QRCode from "qrcode";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +48,7 @@ import {
 import { deviceIpLine, deviceRowReference, deviceSoftwareLine } from "@/lib/deviceIdentity";
 import { authRetryFromError } from "@/lib/authMessages";
 import { SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE } from "@/lib/aiAssistants";
+import { KEY_CHANGE_COPY, pendingKeyChange, subscribeKeyChange } from "@/lib/familyKeyChange";
 import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
 import { canVerify, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
 import { readState, type ReadState } from "@/lib/readState";
@@ -253,6 +254,8 @@ export function EmailCard() {
   const [step, setStep] = useState<{ purpose: "verify" | "change"; email: string } | null>(null);
   const badge = user ? emailBadge(user.email_status) : null;
   const pendingEmail = user?.pending_email;
+  // Changing the email signs this browser out, which deletes a new recovery phrase not saved yet.
+  const unsavedPhrase = useSyncExternalStore(subscribeKeyChange, pendingKeyChange);
 
   useEffect(() => {
     setStep((current) => {
@@ -358,6 +361,7 @@ export function EmailCard() {
         . Changing it signs you out of every device; sign back in with the new address. We'll email
         both your old and new addresses to confirm.
       </CardNote>
+      {unsavedPhrase && <p className="mb-4 text-sm text-destructive">{KEY_CHANGE_COPY.sign_out}</p>}
       {step ? (
         <div className="max-w-sm">
           <EmailCodeStep
@@ -1739,6 +1743,7 @@ function DevicesCardContent({ owner, session, logout }: { owner: string; session
   const [readGeneration, setReadGeneration] = useState(0);
   const queryClient = useQueryClient();
   const [confirmAll, setConfirmAll] = useState(false);
+  const unsavedPhrase = useSyncExternalStore(subscribeKeyChange, pendingKeyChange);
   const devicesKey = ["devices", owner, readGeneration];
   const devices = useQuery({ queryKey: devicesKey, queryFn: api.listDevices, retry: false, enabled: !rejected });
   const reject = (error: Error) => {
@@ -1863,7 +1868,8 @@ function DevicesCardContent({ owner, session, logout }: { owner: string; session
         title="Sign out everywhere?"
         description={"Every device — including this one — is signed out immediately. You'll need to sign in again." +
           (hasLiveApiKey ? " This doesn't revoke your API keys — you can revoke them in Settings." : "") +
-          (assistantsAvailable ? ` ${SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE}` : "")}
+          (assistantsAvailable ? ` ${SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE}` : "") +
+          (unsavedPhrase ? ` ${KEY_CHANGE_COPY.sign_out}` : "")}
         confirmLabel="Sign out everywhere"
         destructive
         loading={revokeAll.isPending}
