@@ -12,7 +12,7 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.models.clinical_data_repair import ClinicalDataRepairState
@@ -292,17 +292,26 @@ async def test_an_unreadable_packed_day_keeps_its_times_and_blocks_nothing_else(
     assert await _complete(unit) is False
 
 
-@pytest.mark.parametrize("keyless_first", [False, True])
-async def test_an_unreadable_named_series_on_a_sealed_family(client, monkeypatch, keyless_first):
-    """Stored with keys, the series is known from its blind index. Stored without, its name is
-    only in the ciphertext, so any custom series at that time is held back but not recorded."""
-    reg, integration_id = await _oura(client, monkeypatch, f"named-{keyless_first}@example.com")
+@pytest.mark.parametrize("stored", ["keyed", "keyless", "older id"])
+async def test_an_unreadable_named_series_on_a_sealed_family(client, monkeypatch, stored):
+    """The series is known from its blind index, or from the id a keyless pull derives for it.
+    With neither, any custom series at that time is held back but not recorded."""
+    keyless_first = stored != "keyed"
+    reg, integration_id = await _oura(client, monkeypatch, f"named-{stored[:5]}@example.com")
     await _pull(
         integration_id, [_named("recovery", 80.0, T1)], None if keyless_first else _bundle(reg)
     )
     [row] = await _tno_rows(reg["family_id"])
     assert (row.custom_metric == UNNAMED_SERIES) is keyless_first
     damaged = await _damage(row.id)
+    row_id = row.id
+    if stored == "older id":
+        row_id = uuid.uuid4()
+        async with db.SessionLocal() as session:
+            await session.execute(
+                update(Measurement).where(Measurement.id == row.id).values(id=row_id)
+            )
+            await session.commit()
 
     second = _named("strain", 40.0, T1)
     counts = await _pull(
@@ -310,13 +319,13 @@ async def test_an_unreadable_named_series_on_a_sealed_family(client, monkeypatch
         [_named("recovery", 85.0, T1), second, _hr(62.0, T1), _named("recovery", 81.0, T2)],
         _bundle(reg),
     )
-    held = 2 if keyless_first else 1
+    held = 2 if stored == "older id" else 1
     assert (counts.created, counts.updated, counts.conflicts) == (4 - held, 0, held)
-    assert await _stored(row.id) == damaged
+    assert await _stored(row_id) == damaged
     # The held-back series is still new to a keyless pull; the damaged reading is not.
     assert await _ledger(integration_id) == 5 - held
     keyless = await _pull(integration_id, [_named("recovery", 85.0, T1), second])
-    assert (keyless.created, keyless.unchanged) == ((1, 1) if keyless_first else (0, 2))
+    assert (keyless.created, keyless.unchanged) == ((1, 1) if held == 2 else (0, 2))
 
 
 async def test_a_readable_series_beside_an_unnamed_damaged_one_is_not_held_back(

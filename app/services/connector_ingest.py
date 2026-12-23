@@ -152,6 +152,7 @@ async def _strict_existing(
     source_app: str,
     samples: list[ImportedSample],
     cipher: FamilyCipher,
+    ledger_key: bytes | None = None,
 ) -> tuple[
     dict[PulledSampleKey, _StoredPulledSample],
     dict[PulledSampleKey, Measurement],
@@ -162,7 +163,8 @@ async def _strict_existing(
     a pull can neither match nor safely correct (another unit, two readings, or one that can't be
     read; for an unreadable packed day, every key within its times). Last, the conflicts that are
     only possible: what can't be read does not say whether it holds the sample's own reading (a
-    packed day, or a row whose custom name is only in its ciphertext)."""
+    packed day, or a row whose custom name is only in its ciphertext and whose id is not the one
+    ``ledger_key`` derives for a sample)."""
     validate_family_cipher(session, family_id, cipher)
     if not samples:
         return {}, {}, set(), set()
@@ -260,6 +262,17 @@ async def _strict_existing(
                 conflicts.add(key)
             values[key] = stored
 
+    own_ids = (
+        {}
+        if ledger_key is None
+        else {
+            _key(source_id, s): _ledger_row_id(
+                ledger_key, _ledger_sample_key(ledger_key, source_id, s)
+            )
+            for s in samples
+            if s.custom_metric is not None
+        }
+    )
     raw_by_key: dict[PulledSampleKey, Measurement] = {}
     for row in raw:
         try:
@@ -267,7 +280,9 @@ async def _strict_existing(
         except MeasurementDataUnreadable:
             held = _keys_in_series(row, keys_at.get(_utc(row.measured_at), ()), stored_names)
             if row.custom_metric == UNNAMED_SERIES:
-                possible |= held
+                own = {key for key in held if own_ids.get(key) == row.id}
+                conflicts |= own
+                possible |= set() if own else held
             else:
                 conflicts |= held
             continue
@@ -600,6 +615,7 @@ async def _persist_batch(
         source_app=label,
         samples=batch,
         cipher=cipher,
+        ledger_key=ledger_key,
     )
     created = updated = unchanged = 0
     desired: dict[PulledSampleKey, ImportedSample] = {}
