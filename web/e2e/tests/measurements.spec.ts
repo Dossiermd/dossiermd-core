@@ -33,9 +33,11 @@ test.afterAll(async () => {
   await page?.close();
 });
 
-/** Open the Log dialog on the Measurements page and choose a metric. For a weight the dialog looks
- *  up the series' previous reading itself — let that land before typing. */
+/** Open the Log dialog on a freshly loaded Measurements page and choose a metric. For a weight the
+ *  dialog looks up the series' previous reading itself — let that land before typing. The fresh load
+ *  makes it ask every time: an answer from seconds ago would be reused without a request. */
 async function openLog(metric: "weight" | "blood_pressure") {
+  await page.goto("/measurements");
   const previous = metric === "weight"
     ? page.waitForResponse((r) => {
         const url = new URL(r.url());
@@ -65,7 +67,6 @@ async function logWeight(value: string, confirm = false) {
 }
 
 test("A reversed blood pressure asks to confirm, then the tile reads above range", async () => {
-  await page.goto("/measurements");
   const dialog = await openLog("blood_pressure");
   await dialog.getByLabel("Systolic").fill("120");
   await dialog.getByLabel("Diastolic").fill("130"); // reversed
@@ -85,7 +86,6 @@ test("A reversed blood pressure asks to confirm, then the tile reads above range
 });
 
 test("An out-of-trend weight offers the alternate unit and does not save on the first click", async () => {
-  await page.goto("/measurements");
   // First a normal weight, so the series has a previous reading to jump from.
   await logWeight("82.5");
 
@@ -102,7 +102,6 @@ test("An out-of-trend weight offers the alternate unit and does not save on the 
 
 test("One extreme weight can be focused away without dropping it from the chart", async () => {
   // Builds on the previous journey's 82.5 kg.
-  await page.goto("/measurements");
   for (const v of ["82.0", "82.4", "82.6", "83.0"]) await logWeight(v);
   await logWeight("260", true); // a typo, confirmed through the big-jump prompt
 
