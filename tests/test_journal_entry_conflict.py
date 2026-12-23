@@ -111,6 +111,7 @@ async def test_a_stale_sealed_voice_note_is_refused_with_its_whole_batch(client,
                 "member_id": me,
                 "tz": "UTC",
                 "encrypted_text": note,
+                "occurred_at": f"{DAY}T00:00:00Z",
                 "journal_expected_updated_at": revision,
             }
             for note in notes
