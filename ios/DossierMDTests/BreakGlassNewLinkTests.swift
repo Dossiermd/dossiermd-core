@@ -63,14 +63,14 @@ final class BreakGlassNewLinkTests: XCTestCase {
     // MARK: - The panel
 
     private static let requestsPath = "/connections/conn-1/break-glass"
-    private static func json(_ body: String, status: Int = 200) -> AuthStubURLProtocol.Reply {
+    private nonisolated static func json(_ body: String, status: Int = 200) -> AuthStubURLProtocol.Reply {
         .init(status: status, contentType: "application/json", body: body)
     }
-    private static func request(_ id: String, _ member: String, _ name: String, url: String? = nil) -> String {
+    private nonisolated static func request(_ id: String, _ member: String, _ name: String, url: String? = nil) -> String {
         #"{"id":"\#(id)","grant_id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","status":"released","veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z""#
             + (url.map { #","url":"\#($0)""# } ?? "") + "}"
     }
-    private static func grant(_ member: String, _ name: String) -> String {
+    private nonisolated static func grant(_ member: String, _ name: String) -> String {
         #"{"id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","connection_id":"conn-1","sections":[],"delay_hours":24,"include_private":false,"link_expires_days":7,"active":true}"#
     }
 
