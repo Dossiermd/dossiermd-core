@@ -37,8 +37,10 @@ internal fun RegimenDisplayContent(repo: DossierMDRepository, session: Session, 
 @Composable
 internal fun RegimenDisplayOwner(repo: DossierMDRepository, session: Session, unlocked: Boolean,
     countsOnly: Boolean = false, content: @Composable () -> Unit) {
-    val generation by repo.tokens.sessionBoundary.collectAsState()
-    key(repo, session.me.id, session.activeFamilyId, session.selfMemberId, generation, unlocked, countsOnly) {
+    // By login, so an app lock keeps the page's place; the private read itself is dropped at the lock
+    // and made again after it (rememberRegimenEventDisplay).
+    val login by repo.tokens.formEpoch.collectAsState()
+    key(repo, session.me.id, session.activeFamilyId, session.selfMemberId, login, countsOnly) {
         var denied by remember { mutableStateOf(false) }
         var retry by remember { mutableStateOf(0) }
         if (denied) {

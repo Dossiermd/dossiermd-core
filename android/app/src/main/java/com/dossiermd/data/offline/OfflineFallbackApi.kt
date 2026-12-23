@@ -158,6 +158,8 @@ class OfflineFallbackApi(
             // transport failure to `OfflinePolicy.isTransportFailure` — so the user was shown
             // "read timed out after 12000 ms" instead of "you're offline".
             java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: AppLockedException) {
+            throw e
         } catch (e: IOException) {
             e
         } catch (e: HttpException) {
@@ -493,6 +495,8 @@ class OfflineFallbackApi(
                 return fresh
             }
             java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: AppLockedException) {
+            throw e
         } catch (e: IOException) {
             e
         } catch (e: HttpException) {
@@ -628,12 +632,13 @@ class OfflineFallbackApi(
         since: String?,
         limit: Int?,
         intimacyOnly: Boolean?,
+        until: String?,
     ): List<CycleLogOut> = fallback(
         familyId, VaultDatasets.CYCLE_LOGS, object : TypeToken<List<CycleLogOut>>() {},
         filter = { list ->
-            list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, since, null) }
+            list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, since, until) }
         },
-    ) { delegate.cycleLogs(familyId, memberId, since, limit, intimacyOnly) }
+    ) { delegate.cycleLogs(familyId, memberId, since, limit, intimacyOnly, until) }
 
     // History pages: online, the live page and its `X-Next-Cursor` pass through untouched;
     // served from the vault, the snapshot is ONE terminal page (no cursor). A continuation (a

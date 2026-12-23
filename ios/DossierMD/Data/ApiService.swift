@@ -2780,14 +2780,15 @@ class ApiService: @unchecked Sendable {
     // --- cycle (menstrual tracking) ---
 
     /// [since] (YYYY-MM-DD) and [limit] bound the window the server decrypts — years of daily
-    /// logs are otherwise all fetched to draw one month.
+    /// logs are otherwise all fetched to draw one month. [until] is the last day read; the same
+    /// day as [since] reads that one day, however old.
     func cycleLogs(
-        _ familyId: String, memberId: String? = nil, since: String? = nil, limit: Int? = nil,
+        _ familyId: String, memberId: String? = nil, since: String? = nil, until: String? = nil, limit: Int? = nil,
         intimacyOnly: Bool = false
     ) async throws -> [CycleLogOut] {
         try await request(
             "GET", "families/\(p(familyId))/cycle-logs",
-            query: [("member_id", memberId), ("since", since), ("limit", limit.map(String.init)),
+            query: [("member_id", memberId), ("since", since), ("until", until), ("limit", limit.map(String.init)),
                     ("intimacy_only", intimacyOnly ? "true" : nil)]
         )
     }

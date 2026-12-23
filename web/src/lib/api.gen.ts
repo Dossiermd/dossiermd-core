@@ -3865,6 +3865,7 @@ export interface paths {
          * Get Cycle
          * @description Newest-first and bounded — every row is decrypted server-side, so the read is windowed
          *     (default two years) rather than reaching back over a whole history on every page load.
+         *     `since` and `until` (both inclusive) set to one day read that day, however old it is.
          */
         get: operations["get_cycle_families__family_id__cycle_logs_get"];
         put?: never;
@@ -41013,6 +41014,7 @@ export interface operations {
             query?: {
                 member_id?: string | null;
                 since?: string | null;
+                until?: string | null;
                 limit?: number;
                 intimacy_only?: boolean;
             };

@@ -122,6 +122,7 @@ internal fun rememberDocumentDownload(
                             prepareDocumentDownload(context, repo, familyId, document, owner)
                         }
                     }.getOrThrow()
+                    HiddenShell.awaitShown() // the picker would open over the lock screen
                     if (!owner.active) throw CancellationException("Document owner changed")
                     owner.setPrepared(prepared)
                     launcher.launch(prepared)
