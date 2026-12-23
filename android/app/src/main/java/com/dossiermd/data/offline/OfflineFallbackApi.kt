@@ -731,19 +731,15 @@ class OfflineFallbackApi(
     ) { delegate.standTests(f, m) }
 }
 
-/** The live index read, or the plain reads where the server can't give one. TWIN: iOS OfflineFallbackApi. */
+/** The live index read, or the plain read while the server's limiter is down. A window too dense for
+ *  either is refused (`raw_window_too_large`), and each caller answers that. TWIN: iOS OfflineFallbackApi. */
 internal suspend fun liveMeasurementIndex(api: ApiService, familyId: String, memberId: String): MeasurementIndexOut =
     try {
         api.measurementIndex(familyId, memberId)
     } catch (error: HttpException) {
-        when {
-            // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
-            error.code() == 503 && com.dossiermd.ui.httpDetailCode(error) == "security_store_unavailable" ->
-                MeasurementIndexOut(true, api.measurements(familyId, memberId, maxPoints = 1000))
-            com.dossiermd.ui.isRawWindowRefusal(error) ->
-                MeasurementIndexOut(false, api.measurements(familyId, memberId, limit = 50))
-            else -> throw error
-        }
+        // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
+        if (error.code() != 503 || com.dossiermd.ui.httpDetailCode(error) != "security_store_unavailable") throw error
+        MeasurementIndexOut(true, api.measurements(familyId, memberId, maxPoints = 1000))
     }
 
 /** Measurement-only predicate; civil-date domains retain inWindow. TWIN: iOS OfflineFallbackApi. */

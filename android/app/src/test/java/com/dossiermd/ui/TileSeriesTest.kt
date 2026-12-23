@@ -132,8 +132,9 @@ class TileSeriesTest {
         api.on("$base/measurements", com.google.gson.Gson().toJson(listOf(newest)))
         assertEquals(MeasurementIndexOut(true, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
         api.on("$base/measurements/index", """{"detail":{"code":"raw_window_too_large"}}""", 422)
-        assertEquals(MeasurementIndexOut(false, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
-        assertTrue(api.requestUrls.last().contains("limit=50"))
+        assertTrue(runCatching { com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m") }.exceptionOrNull()?.let(::isRawWindowRefusal) == true)
+        // The person page cannot name the other series then, so it says the read failed.
+        assertTrue(runCatching { read() }.exceptionOrNull()?.let(::isRawWindowRefusal) == true)
         api.on("$base/measurements/index", """{"detail":"busy"}""", 503)
         assertTrue(runCatching { com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m") }.isFailure)
     }

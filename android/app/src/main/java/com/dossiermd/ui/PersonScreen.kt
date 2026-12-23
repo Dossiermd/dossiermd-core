@@ -2054,7 +2054,7 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
 /** The glucose card over a history too dense for the page's own read: time in range needs every
  *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS]. TWIN: iOS PersonSections. */
 @Composable
-private fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
+internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
     var retry by remember { mutableIntStateOf(0) }
     val zone = displayZone()
@@ -2067,9 +2067,12 @@ private fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, 
         }
         return
     }
-    val points = load(listOf(familyId, memberId, window.start, window.end, refresh, retry)) {
-        repo.api.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
-    }.value
+    // Keyed by window: `load` keeps the last answer, and another window's readings are not this one's.
+    val points = key(familyId, memberId, window.start, window.end) {
+        load(refresh to retry) {
+            repo.api.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
+        }.value
+    }
     // Read-safe: the failure is shown in the card below.
     val rows = points?.getOrNull()
     if (rows == null) {

@@ -143,9 +143,16 @@ private suspend fun readOnlineMeasurements(
         val start = measurementInstant(query.pickerStart)
         val end = measurementInstant(query.end)
         if (start != null && end != null && start >= now.minus(TILE_WINDOW_DAYS, ChronoUnit.DAYS) && end >= now) {
-            val index = liveMeasurementIndex(repo.rawApi, query.family, query.member)
-            val inWindow = index.readings.filter { r -> measurementInstant(r.measured_at)?.let { it >= start && it < end } == true }
-            return@async index.complete to inWindow
+            // Too dense even for the index: the window itself may still be read raw below.
+            val index = try {
+                liveMeasurementIndex(repo.rawApi, query.family, query.member)
+            } catch (error: HttpException) {
+                if (isRawWindowRefusal(error)) null else throw error
+            }
+            if (index != null) {
+                val inWindow = index.readings.filter { r -> measurementInstant(r.measured_at)?.let { it >= start && it < end } == true }
+                return@async index.complete to inWindow
+            }
         }
         try {
             repo.rawApi.measurements(query.family, memberId=query.member, start=query.pickerStart, end=query.end, maxPoints=1000, tz=query.tz)

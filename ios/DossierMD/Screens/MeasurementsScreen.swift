@@ -793,8 +793,13 @@ struct MeasurementsScreen: View {
             // The index read holds every series of its 90 days without a dense one in full; a longer or
             // earlier window still needs the raw read. Incomplete, it only names the series, as a
             // refused one, and day buckets draw the tiles. TWIN: android MeasurementsRead.
+            var held: MeasurementIndexOut?
             if indexHolds(requestedWindow) {
-                let index = try await vm.repo.api.measurementIndex(fid, memberId: memberId)
+                // Too dense even for the index: the window itself may still be read raw below.
+                do { held = try await vm.repo.api.measurementIndex(fid, memberId: memberId) }
+                catch { guard isRawWindowRefusal(error) else { throw error } }
+            }
+            if let index = held {
                 let inWindow = index.readings.filter { measurementContains($0.measured_at, requestedWindow) }
                 if index.complete {
                     await MainActor.run { if indexRefusedTask == measurementsTask { indexRefusedTask = nil } }

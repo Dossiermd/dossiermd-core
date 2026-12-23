@@ -184,9 +184,11 @@ final class TileSeriesTests: XCTestCase {
         let whole = try await vaultedApi().measurementIndex("family-1", memberId: "m")
         XCTAssertEqual(MeasurementIndexOut(complete: true, readings: [reading()]), whole)
         respond([indexPath: tooLarge, rawPath: rows])
-        let named = try await vaultedApi().measurementIndex("family-1", memberId: "m")
-        XCTAssertEqual(MeasurementIndexOut(complete: false, readings: [reading()]), named)
-        XCTAssertTrue(AuthStubURLProtocol.requests.last?.url?.query?.contains("limit=50") == true)
+        // The person page cannot name the other series then, so it says the read failed.
+        do {
+            _ = try await read()
+            XCTFail("expected the refusal")
+        } catch { XCTAssertTrue(isRawWindowRefusal(error)) }
     }
 
     func testOfflineTheSavedReadingsAreTheWholeIndexOfThatPerson() async throws {

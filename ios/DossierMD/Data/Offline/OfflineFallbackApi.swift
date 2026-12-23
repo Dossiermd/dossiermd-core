@@ -297,7 +297,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }
     }
 
-    /// The index read, or the plain reads where the server can't give one.
+    /// The index read, or the plain read while the server's limiter is down. A window too dense for
+    /// either is refused (`raw_window_too_large`), and each caller answers that.
     /// TWIN: Android OfflineFallbackApi `measurementIndex` / `liveMeasurementIndex`.
     override func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
         try await fallback(familyId, VaultDatasets.MEASUREMENTS, filter: { saved in
@@ -306,15 +307,11 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
             do {
                 return SavedIndex(try await super.measurementIndex(familyId, memberId: memberId))
             } catch let error as ApiError {
-                let bounds = try measurementRequestBounds()
                 // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
-                if error.status == 503, error.structuredDetail?["code"] as? String == "security_store_unavailable" {
-                    return SavedIndex(MeasurementIndexOut(complete: true, readings: try await super.measurements(
-                        familyId, memberId: memberId, maxPoints: 1000, tz: bounds.tz)))
-                }
-                guard isRawWindowRefusal(error) else { throw error }
-                return SavedIndex(MeasurementIndexOut(complete: false, readings: try await super.measurements(
-                    familyId, memberId: memberId, limit: 50, tz: bounds.tz)))
+                guard error.status == 503, error.structuredDetail?["code"] as? String == "security_store_unavailable" else { throw error }
+                let bounds = try measurementRequestBounds()
+                return SavedIndex(MeasurementIndexOut(complete: true, readings: try await super.measurements(
+                    familyId, memberId: memberId, maxPoints: 1000, tz: bounds.tz)))
             }
         }.index
     }
