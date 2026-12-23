@@ -1144,10 +1144,23 @@ internal fun AddLabPanelDialog(
                     // A report range we couldn't read stays blank: ours could call the value normal against it.
                     val suggested = a?.takeUnless { r.range_unread }?.let { suggestedRangeIn(r.analyte, it.ref_low, it.ref_high, it.unit, reported) }
                     val range = seedRange(r.ref_low, r.ref_high, suggested?.first, suggested?.second)
-                    LabRow(
+                    // A result printed only as a limit ("< 0.5") stays text, with its printed range
+                    // and no suggested one. TWIN: web AddLabPanelDialog ↔ iOS seedRows.
+                    if (r.value_text != null) LabRow(
                         key = if (a != null) r.analyte else "",
                         label = a?.label ?: r.analyte_label.ifBlank { r.analyte },
-                        value = formatDecimalInput(r.value),
+                        kind = "text",
+                        value = listOfNotNull(r.value_text, r.unit?.ifBlank { null }).joinToString(" "),
+                        refText = r.ref_text.orEmpty(),
+                        loinc = a?.loinc,
+                        custom = a == null,
+                        refSource = "report".takeIf { r.ref_text != null },
+                        reportFlag = r.report_flag?.takeIf { it in REPORT_FLAG_OPTIONS },
+                        rangeUnread = r.range_unread,
+                    ) else LabRow(
+                        key = if (a != null) r.analyte else "",
+                        label = a?.label ?: r.analyte_label.ifBlank { r.analyte },
+                        value = r.value?.let { formatDecimalInput(it) } ?: "",
                         unit = (r.unit ?: a?.unit).orEmpty(),
                         refLow = range.low?.let { formatDecimalInput(it) } ?: "",
                         refHigh = range.high?.let { formatDecimalInput(it) } ?: "",

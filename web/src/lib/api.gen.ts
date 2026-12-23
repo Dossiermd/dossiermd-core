@@ -13874,6 +13874,8 @@ export interface components {
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            /** Ref Text */
+            ref_text?: string | null;
             report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
@@ -13883,7 +13885,9 @@ export interface components {
             /** Unit */
             unit?: string | null;
             /** Value */
-            value: number;
+            value: number | null;
+            /** Value Text */
+            value_text?: string | null;
         };
         /**
          * ExtractedMeasurement

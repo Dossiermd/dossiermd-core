@@ -276,7 +276,7 @@ struct ExtractSection: View {
             if let labReadError { Text(labReadError).foregroundStyle(Color.brandDestructive) }
             if session.flag("labs"), labReview.canCreate, panelReadError == nil, let labs = processing.labResults, !labs.candidates.isEmpty {
                 ForEach(Array(labs.candidates.enumerated()), id: \.offset) { _, c in
-                    MutedText("\(c.analyte_label): \(formatLabValue(c.analyte, c.value, c.unit)) \(c.unit ?? "")")
+                    MutedText("\(c.analyte_label): \(c.value_text ?? formatLabValue(c.analyte, c.value, c.unit)) \(c.unit ?? "")")
                 }
                 if editable {
                     Button("Review \(labs.candidates.count) lab result\(labs.candidates.count == 1 ? "" : "s")") {
