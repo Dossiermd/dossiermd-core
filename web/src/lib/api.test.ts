@@ -100,33 +100,6 @@ it("sends the selected family on voice transcription and retains the session on 
 
 const HANDLE = "handle-sentinel" as CapabilityHandle;
 
-describe("catalogue repair contract", () => {
-  it("sends an empty explicit POST and preserves private coding in its response", async () => {
-    const corrected = { id: "r1", member_id: "m1", record_type: "allergy", title: "Tree nut allergy",
-      code_system: "icd10", code: "Z91.018", exclude_from_processing: true, catalog_repair_status: null };
-    fetchMock.mockResolvedValue(resp(200, corrected));
-    expect(await api.repairCatalogRecord("f1", "r1")).toEqual(corrected);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, options] = fetchMock.mock.calls[0];
-    expect(fetchUrl(url).pathname).toBe(`${BASE}/families/f1/records/r1/repair-catalog`);
-    expect(options.method).toBe("POST");
-    expect(options.body).toBeUndefined();
-  });
-
-  it("reads typed owner status and propagates a deliberate-review conflict", async () => {
-    const status = { repair_key: "condition_catalog_tree_nut_v1", version: 1, phase: "paused",
-      scanned: 2, changed: 0, ambiguous: 1, private_skipped: 1, unresolved: 2,
-      counts_complete: false, busy: false, unavailable: false };
-    fetchMock.mockResolvedValueOnce(resp(200, status));
-    const result = await api.catalogRepairStatus("f1");
-    expectTypeOf(result).toEqualTypeOf<Schemas["CatalogRepairStatusOut"]>();
-    expect(result).toEqual(status);
-    expect(fetchUrl(fetchMock.mock.calls[0][0]).pathname).toBe(`${BASE}/families/f1/catalog-repair`);
-    fetchMock.mockResolvedValueOnce(resp(409, { detail: { code: "catalog_repair_ambiguous" } }));
-    await expect(api.repairCatalogRecord("f1", "r1")).rejects.toMatchObject({ status: 409 });
-  });
-});
-
 function retryResponse(status = 429, header: string | null = "120", seconds = 2) {
   const response = resp(status, { detail: {
     code: status === 503 ? "security_store_unavailable" : "rate_limited",

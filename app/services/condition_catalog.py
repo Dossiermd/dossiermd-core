@@ -91,9 +91,6 @@ def catalog_payload() -> dict[str, Any]:
     return {"concepts": CONCEPTS}
 
 
-TREE_NUT_RULE_VERSION = "condition_catalog_tree_nut_v1"
-
-
 def normalise_catalog_concept(
     *,
     record_type: str,

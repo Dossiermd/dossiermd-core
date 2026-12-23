@@ -1,7 +1,7 @@
 """Postgres-only behaviour the SQLite harness can't model (see the `pg_client` fixture).
 
-The default suite runs on in-memory SQLite, which has no vector type (so the pgvector
-`record_chunks` table is skipped), no pg_trgm, and no native enums. That leaves three
+The default suite runs on in-memory SQLite, which skips the chunk tables (`record_chunks`),
+has no pg_trgm, and no native enums. That leaves three
 essential behaviours provable only against a real Postgres — most importantly the Tier-2
 RAG-purge security invariant, which `test_rag_tier2.py` can only assert by grepping source.
 This lane turns them into executing assertions. Skipped unless a Postgres is reachable.
@@ -54,10 +54,10 @@ def _unique_email(stem: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_tier2_stale_chunk_never_retrieved_over_pgvector(pg_client):
-    """The essential invariant #1 on the vector path: a record indexed into the pgvector
+async def test_tier2_stale_chunk_never_retrieved(pg_client):
+    """The essential invariant #1 on the vector path: a record indexed into the chunk
     store and THEN flipped to Tier-2 (without a reindex — a stale chunk) must never surface
-    through retrieval. Provable only here — SQLite skips the vector table entirely."""
+    through retrieval. Provable only here — SQLite skips the chunk table entirely."""
     token, unit_id, self_id = await _ctx(pg_client, _unique_email("rag"))
     family_id = uuid.UUID(unit_id)
     rec = await pg_client.post(
@@ -73,7 +73,7 @@ async def test_tier2_stale_chunk_never_retrieved_over_pgvector(pg_client):
     assert rec.status_code == 201, rec.text
     record_id = uuid.UUID(rec.json()["id"])
 
-    # Index into the pgvector store.
+    # Index into the chunk store.
     async with db.SessionLocal() as s:
         written = await reindex_family(s, family_id)
         await s.commit()

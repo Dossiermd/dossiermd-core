@@ -98,25 +98,6 @@ async def _visibility(client, token, family, member, event_id, private, *, cross
     assert next(e for e in response.json() if e["id"] == event_id)["title"] == TITLE
 
 
-def _legacy_archive(blob, *, supplement_id=None, privacy_version=None):
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(out, "w") as dst:
-        for name in src.namelist():
-            data = src.read(name)
-            if name == "manifest.json":
-                manifest = json.loads(data)
-                manifest.pop("event_source_privacy", None)
-                if privacy_version is not None:
-                    manifest["event_source_privacy"] = privacy_version
-                data = json.dumps(manifest).encode()
-            elif name == "data/events.json" and supplement_id:
-                rows = json.loads(data)
-                rows[0]["supplement_id"] = supplement_id
-                data = json.dumps(rows).encode()
-            dst.writestr(name, data)
-    return out.getvalue()
-
-
 def _skip_source(blob, source, source_id):
     dataset = {"record": "records", "document": "documents", "treatment": "treatment_cycles"}[
         source
@@ -147,9 +128,7 @@ async def _assert_copy(
     source,
     private,
     *,
-    legacy=False,
     pending=False,
-    privacy_version=None,
     skipped=False,
     event_private=False,
     empty_regimen=False,
@@ -240,12 +219,6 @@ async def _assert_copy(
             assert viewer_event["exclude_from_processing"] == exported["exclude_from_processing"]
         if skipped:
             blob = _skip_source(blob, source, source_id)
-        if legacy:
-            blob = _legacy_archive(
-                blob,
-                supplement_id=source_id if source == "supplement" else None,
-                privacy_version=privacy_version,
-            )
         moving_token, destination, _ = await _ctx(client, f"dest-{uuid.uuid4()}@example.com")
         response = await client.post(
             f"/families/{destination}/archive/import",
@@ -303,11 +276,7 @@ async def _assert_copy(
     # so the event link to it is KEPT; only other transports/sources still drop the source.
     export_dropped = transport != "family" or source == "supplement" or empty_regimen
     dropped = export_dropped or skipped
-    expected_private = (
-        private
-        or event_private
-        or (legacy and export_dropped and (transport != "family" or source == "supplement"))
-    )
+    expected_private = private or event_private
     await _visibility(
         client,
         moving_token,
@@ -360,19 +329,6 @@ async def test_copied_event_preserves_omitted_source_privacy_pg(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["record", "document", "supplement", "treatment"])
-async def test_older_archive_unresolved_source_is_private(client, source, *, mail):
-    await _assert_copy(client, "person", source, False, legacy=True, mail=mail)
-
-
-@pytest.mark.pg
-@pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["record", "document", "supplement", "treatment"])
-async def test_older_archive_unresolved_source_is_private_pg(pg_client, source, *, mail):
-    await _assert_copy(pg_client, "person", source, False, legacy=True, mail=mail)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["supplement", "treatment"])
 @pytest.mark.parametrize("transport", ["person", "family", "move-out", "graduation", "leave"])
 @pytest.mark.parametrize("private", [True, False])
@@ -408,53 +364,6 @@ async def test_whole_family_copy_without_document_bytes_keeps_source_privacy_pg(
     pg_client, private, *, mail
 ):
     await _assert_copy(pg_client, "family", "document", private, pending=True, mail=mail)
-
-
-# "stays_visible" names the SOURCE row: it keeps its public flag in the copy (asserted by
-# _assert_copied_source_flag). The event itself is hidden from egress because its source
-# belongs to another person. The node names are cited by the admission plan.
-@pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["record", "document"])
-async def test_older_archive_resolved_public_source_stays_visible(client, source, *, mail):
-    await _assert_copy(client, "family", source, False, legacy=True, mail=mail)
-
-
-@pytest.mark.pg
-@pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["record", "document"])
-async def test_older_archive_resolved_public_source_stays_visible_pg(pg_client, source, *, mail):
-    await _assert_copy(pg_client, "family", source, False, legacy=True, mail=mail)
-
-
-# "stays_visible" names the SOURCE row: it keeps its public flag in the copy (asserted by
-# _assert_copied_source_flag). The event itself is hidden from egress because its source
-# belongs to another person. The node names are cited by the admission plan.
-@pytest.mark.asyncio
-async def test_older_archive_public_document_without_bytes_stays_visible(client, *, mail):
-    await _assert_copy(client, "family", "document", False, legacy=True, pending=True, mail=mail)
-
-
-@pytest.mark.pg
-@pytest.mark.asyncio
-async def test_older_archive_public_document_without_bytes_stays_visible_pg(pg_client, *, mail):
-    await _assert_copy(pg_client, "family", "document", False, legacy=True, pending=True, mail=mail)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("version", [0, 2, True, "1"])
-async def test_unrecognized_privacy_metadata_is_conservative(client, version, *, mail):
-    await _assert_copy(
-        client, "person", "record", False, legacy=True, privacy_version=version, mail=mail
-    )
-
-
-@pytest.mark.pg
-@pytest.mark.asyncio
-@pytest.mark.parametrize("version", [0, 2, True, "1"])
-async def test_unrecognized_privacy_metadata_is_conservative_pg(pg_client, version, *, mail):
-    await _assert_copy(
-        pg_client, "person", "record", False, legacy=True, privacy_version=version, mail=mail
-    )
 
 
 async def _assert_null_reference(client, skipped_source=None):
@@ -641,21 +550,17 @@ async def test_export_after_member_read_preserves_source_privacy_pg(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["record", "document", "treatment"])
-@pytest.mark.parametrize("legacy", [False, True], ids=["new", "old"])
 @pytest.mark.parametrize(
     "private,event_private",
     [(True, False), (False, False), (False, True)],
     ids=["private-source", "public-source", "private-event"],
 )
-async def test_skipped_source_row_decides_privacy(
-    client, source, legacy, private, event_private, *, mail
-):
+async def test_skipped_source_row_decides_privacy(client, source, private, event_private, *, mail):
     await _assert_copy(
         client,
         "family",
         source,
         private,
-        legacy=legacy,
         skipped=True,
         event_private=event_private,
         mail=mail,
@@ -665,21 +570,19 @@ async def test_skipped_source_row_decides_privacy(
 @pytest.mark.pg
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["record", "document", "treatment"])
-@pytest.mark.parametrize("legacy", [False, True], ids=["new", "old"])
 @pytest.mark.parametrize(
     "private,event_private",
     [(True, False), (False, False), (False, True)],
     ids=["private-source", "public-source", "private-event"],
 )
 async def test_skipped_source_row_decides_privacy_pg(
-    pg_client, source, legacy, private, event_private, *, mail
+    pg_client, source, private, event_private, *, mail
 ):
     await _assert_copy(
         pg_client,
         "family",
         source,
         private,
-        legacy=legacy,
         skipped=True,
         event_private=event_private,
         mail=mail,

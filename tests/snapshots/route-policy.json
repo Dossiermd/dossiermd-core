@@ -10,7 +10,6 @@
       "app.api.restore_gate.RestoreGateMiddleware",
       "app.main.SecurityHeadersMiddleware",
       "app.services.client_signal.ClientSignalMiddleware",
-      "app.api.legacy_capabilities.RetiredLinkMiddleware",
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
@@ -23,7 +22,6 @@
       "app.api.restore_gate.RestoreGateMiddleware",
       "app.main.SecurityHeadersMiddleware",
       "app.services.client_signal.ClientSignalMiddleware",
-      "app.api.legacy_capabilities.RetiredLinkMiddleware",
       "app.security.grant_context.VaultGrantMiddleware",
       "app.main.PublicBodyCapMiddleware",
       "app.observability.middleware.MetricsMiddleware",
@@ -425,7 +423,6 @@
     },
     {
       "dependencies": [
-        "app.api.auth.register_and_accept > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.auth.register_and_accept > app.db.get_session",
         "app.api.auth.register_and_accept > app.deps.get_redis"
       ],
@@ -438,7 +435,6 @@
     },
     {
       "dependencies": [
-        "app.api.auth.register_and_graduate > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.auth.register_and_graduate > app.db.get_session",
         "app.api.auth.register_and_graduate > app.deps.get_redis",
         "app.api.auth.register_and_graduate > app.deps.get_dispatcher"
@@ -489,7 +485,6 @@
       ],
       "credential_response": true,
       "dependencies": [
-        "app.api.auth.verify_invitation > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.auth.verify_invitation > app.security.browser_transport.patient_issuer_guard",
         "app.api.auth.verify_invitation > app.db.get_session",
         "app.api.auth.verify_invitation > app.deps.get_redis",
@@ -539,7 +534,6 @@
     },
     {
       "dependencies": [
-        "app.api.auth.signin_link_exchange > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.auth.signin_link_exchange > app.db.get_session",
         "app.api.auth.signin_link_exchange > app.deps.get_redis"
       ],
@@ -1990,24 +1984,6 @@
       "operation": "POST /auth/email/resend"
     },
     {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.auth_email.verify_link",
-      "middleware": 0,
-      "operation": "POST /auth/email/verify-link/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.auth_email.verify_link",
-      "middleware": 0,
-      "operation": "POST /auth/email/verify-link"
-    },
-    {
       "cost_evidence": [
         "kdf: app.api.passkeys.register_begin > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
       ],
@@ -2335,6 +2311,7 @@
         "app.api.me_mcp.create_mcp_token > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.me_mcp._aware",
         "app.api.me_mcp._freeze",
         "app.api.me_mcp._grant_rows",
         "app.api.me_mcp._role_read_only",
@@ -2343,7 +2320,11 @@
         "app.schemas.mcp_connector.McpTokenCreatedOut",
         "app.services.cost_admission.admit_mcp_manage",
         "app.services.device_hold.require_settled_device",
+        "app.services.idempotency.form_endpoint",
+        "app.services.idempotency.receipt_for",
+        "app.services.idempotency.reserve",
         "app.services.mcp_connector.tokens.mint_connector",
+        "app.services.mcp_connector.tokens.revoke_grant",
         "app.services.recent_auth.require_sharing_auth"
       ],
       "endpoint": "app.api.me_mcp.create_mcp_token",
@@ -2764,24 +2745,6 @@
       "operation": "GET /units/{family_id}/invitations"
     },
     {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.units.lookup_invitation",
-      "middleware": 0,
-      "operation": "GET /invitations/lookup/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.units.lookup_invitation",
-      "middleware": 0,
-      "operation": "GET /invitations/lookup"
-    },
-    {
       "dependencies": [
         "app.api.units.cancel_invitation > app.deps.require_locked_family_admin",
         "app.deps.require_locked_family_admin > app.deps.require_locked_family_access",
@@ -3079,7 +3042,6 @@
     },
     {
       "dependencies": [
-        "app.api.units.start_accept_invitation > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.units.start_accept_invitation > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.api.units.start_accept_invitation > app.db.get_session",
@@ -3102,24 +3064,6 @@
       "endpoint": "app.api.units.start_accept_invitation",
       "middleware": 0,
       "operation": "POST /invitations/accept/start"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.units.accept_invitation",
-      "middleware": 0,
-      "operation": "POST /invitations/accept/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.units.accept_invitation",
-      "middleware": 0,
-      "operation": "POST /invitations/accept"
     },
     {
       "dependencies": [
@@ -3484,6 +3428,7 @@
         "app.audit.log.record_audit",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
+        "app.schemas.ConnectionRevokeOut",
         "app.schemas.quota.quota_responses",
         "app.services.breakglass.sever_emergency_access",
         "app.services.connection_authority.lock_connection_sides",
@@ -4379,50 +4324,6 @@
       "endpoint": "app.api.records.update_record",
       "middleware": 0,
       "operation": "PATCH /families/{family_id}/records/{record_id}"
-    },
-    {
-      "dependencies": [
-        "app.api.records.catalog_repair_status > app.deps.require_locked_family_admin",
-        "app.deps.require_locked_family_admin > app.deps.require_locked_family_access",
-        "app.deps.require_locked_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_locked_family_access > app.db.get_session",
-        "app.deps.require_locked_family_admin > app.db.get_session",
-        "app.api.records.catalog_repair_status > app.db.get_session",
-        "app.api.records.catalog_repair_status > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.services.condition_catalog_repair.catalog_repair_counts",
-        "app.services.ratelimit.catalog_repair_limit"
-      ],
-      "endpoint": "app.api.records.catalog_repair_status",
-      "middleware": 0,
-      "operation": "GET /families/{family_id}/catalog-repair"
-    },
-    {
-      "cost_evidence": [
-        "decrypt: app.api.records.repair_catalog_record > app.api.records._read_record > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.records.repair_catalog_record > app.services.condition_catalog_repair.repair_catalog_record > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.records.repair_catalog_record > app.deps.require_locked_family_member",
-        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
-        "app.deps.require_locked_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_locked_family_access > app.db.get_session",
-        "app.deps.require_locked_family_member > app.db.get_session",
-        "app.api.records.repair_catalog_record > app.db.get_session",
-        "app.api.records.repair_catalog_record > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.records._read_record",
-        "app.realtime.publish_change",
-        "app.services.condition_catalog_repair.repair_catalog_record",
-        "app.services.ratelimit.catalog_repair_limit"
-      ],
-      "endpoint": "app.api.records.repair_catalog_record",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/records/{record_id}/repair-catalog"
     },
     {
       "dependencies": [
@@ -5624,6 +5525,7 @@
         "app.schemas.MeasurementImportResult",
         "app.security.boundary.open_family_cipher",
         "app.services.health_import.count_failed_rows",
+        "app.services.import_issues.unreadable_warning",
         "app.services.integration_registry.integration_enabled_for",
         "app.services.measurement.MeasurementDraft",
         "app.services.measurement.MeasurementValue",
@@ -6936,24 +6838,6 @@
       "endpoint": "app.api.triggers.create_checkin",
       "middleware": 0,
       "operation": "POST /families/{family_id}/daily-checkins"
-    },
-    {
-      "dependencies": [
-        "app.api.triggers.delete_checkin > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
-        "app.api.triggers.delete_checkin > app.db.get_session",
-        "app.api.triggers.delete_checkin > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.audit.log.record_audit",
-        "app.realtime.publish_change",
-        "app.services.measurement.require_keys_to_replace"
-      ],
-      "endpoint": "app.api.triggers.delete_checkin",
-      "middleware": 0,
-      "operation": "DELETE /families/{family_id}/daily-checkins/{checkin_id}"
     },
     {
       "cost_evidence": [
@@ -11554,22 +11438,6 @@
     },
     {
       "dependencies": [
-        "app.api.documents.documents_for_record > app.deps.require_family_access",
-        "app.deps.require_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_access > app.db.get_session",
-        "app.api.documents.documents_for_record > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.api.documents._record_documents",
-        "app.services.records.get_record_resource"
-      ],
-      "endpoint": "app.api.documents.documents_for_record",
-      "middleware": 0,
-      "operation": "GET /families/{family_id}/records/{record_id}/documents"
-    },
-    {
-      "dependencies": [
         "app.api.documents.record_document_links > app.deps.require_family_access",
         "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -11886,24 +11754,6 @@
       "operation": "DELETE /me/trusted-senders/{sender_id}"
     },
     {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.inbound_senders.confirm_trusted_sender",
-      "middleware": 0,
-      "operation": "POST /inbound/confirm-sender/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired"
-      ],
-      "endpoint": "app.api.inbound_senders.confirm_trusted_sender",
-      "middleware": 0,
-      "operation": "POST /inbound/confirm-sender"
-    },
-    {
       "cost_evidence": [
         "decrypt: app.api.inbound_webhook.postmark_inbound > app.services.inbound_mail.receive.receive_message > app.services.inbound_mail.receive._store > app.security.boundary.open_family_cipher"
       ],
@@ -11928,28 +11778,6 @@
       "operation": "POST /webhooks/inbound-mail/postmark"
     },
     {
-      "cost_evidence": [
-        "decrypt: app.api.sharing.create_share > app.services.sharing.share_record > app.services.sharing._encrypt_shared_record > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.sharing.create_share > app.deps.require_family_admin",
-        "app.deps.require_family_admin > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_admin > app.db.get_session",
-        "app.api.sharing.create_share > app.db.get_session",
-        "app.api.sharing.create_share > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.sharing._publish_shares",
-        "app.services.recent_auth.require_sharing_auth",
-        "app.services.sharing.accepted_connection_between",
-        "app.services.sharing.share_record"
-      ],
-      "endpoint": "app.api.sharing.create_share",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/records/{record_id}/shares"
-    },
-    {
       "dependencies": [
         "app.api.sharing.shares_overview > app.deps.require_family_access",
         "app.deps.require_family_access > app.deps.get_current_user",
@@ -11969,56 +11797,6 @@
       "endpoint": "app.api.sharing.shares_overview",
       "middleware": 0,
       "operation": "GET /families/{family_id}/shares/overview"
-    },
-    {
-      "dependencies": [
-        "app.api.sharing.list_outgoing > app.deps.require_family_access",
-        "app.deps.require_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_access > app.db.get_session",
-        "app.api.sharing.list_outgoing > app.db.get_session"
-      ],
-      "direct_calls": [],
-      "endpoint": "app.api.sharing.list_outgoing",
-      "middleware": 0,
-      "operation": "GET /families/{family_id}/shares/outgoing"
-    },
-    {
-      "dependencies": [
-        "app.api.sharing.list_incoming > app.deps.require_family_access",
-        "app.deps.require_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_access > app.db.get_session",
-        "app.api.sharing.list_incoming > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.services.private_egress.lock_source_egress_families",
-        "app.services.sharing.current_shared"
-      ],
-      "endpoint": "app.api.sharing.list_incoming",
-      "middleware": 0,
-      "operation": "GET /families/{family_id}/shares/incoming"
-    },
-    {
-      "cost_evidence": [
-        "decrypt: app.api.sharing.read_incoming > app.services.sharing.read_shared > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.sharing.read_incoming > app.deps.require_family_access",
-        "app.deps.require_family_access > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_access > app.db.get_session",
-        "app.api.sharing.read_incoming > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.schemas.SharedRecordContent",
-        "app.services.record_onset.payload_onset_fields",
-        "app.services.sharing.read_shared",
-        "app.services.sharing.shared_record_date_fields"
-      ],
-      "endpoint": "app.api.sharing.read_incoming",
-      "middleware": 0,
-      "operation": "GET /families/{family_id}/shares/incoming/{shared_id}"
     },
     {
       "dependencies": [
@@ -13111,44 +12889,6 @@
       "operation": "POST /admin/supplement-sources/{source}/import"
     },
     {
-      "cost_evidence": [
-        "decrypt: app.api.admin.admin_reindex_family > app.rag.indexer.reindex_family > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.admin.admin_reindex_family > app.deps.require_admin_role.<locals>._dep(minimum='admin')",
-        "app.deps.require_admin_role.<locals>._dep(minimum='admin') > app.deps.get_current_admin",
-        "app.deps.get_current_admin > app.db.get_session",
-        "app.api.admin.admin_reindex_family > app.db.get_session",
-        "app.api.admin.admin_reindex_family > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.audit.log.record_audit",
-        "app.deps.require_admin_role",
-        "app.rag.indexer.reindex_family",
-        "app.services.quota.get_family"
-      ],
-      "endpoint": "app.api.admin.admin_reindex_family",
-      "middleware": 0,
-      "operation": "POST /admin/reindex"
-    },
-    {
-      "dependencies": [
-        "app.api.admin.admin_run_compaction > app.deps.require_admin_role.<locals>._dep(minimum='admin')",
-        "app.deps.require_admin_role.<locals>._dep(minimum='admin') > app.deps.get_current_admin",
-        "app.deps.get_current_admin > app.db.get_session",
-        "app.api.admin.admin_run_compaction > app.db.get_session",
-        "app.api.admin.admin_run_compaction > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.audit.log.record_audit",
-        "app.config.get_settings",
-        "app.deps.require_admin_role"
-      ],
-      "endpoint": "app.api.admin.admin_run_compaction",
-      "middleware": 0,
-      "operation": "POST /admin/measurement-compaction/run"
-    },
-    {
       "dependencies": [
         "app.api.admin.list_admins > app.deps.require_admin_role.<locals>._dep(minimum='super_admin')",
         "app.deps.require_admin_role.<locals>._dep(minimum='super_admin') > app.deps.get_current_admin",
@@ -13911,8 +13651,6 @@
         "app.api.capabilities.open_capability > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.legacy_capabilities.is_retired_open_envelope",
-        "app.api.legacy_capabilities.legacy_link_retired_error",
         "app.services.capabilities.open_capability"
       ],
       "endpoint": "app.api.capabilities.open_capability",
@@ -13942,7 +13680,6 @@
         "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
-        "app.api.capabilities.invite_accept > app.api.legacy_capabilities.reject_legacy_body_authority",
         "app.api.capabilities.invite_accept > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.api.capabilities.invite_accept > app.db.get_session",
@@ -14219,146 +13956,6 @@
       "endpoint": "app.api.capabilities.sender_confirmation",
       "middleware": 0,
       "operation": "POST /capabilities/sender_confirmation/confirm"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_report_meta",
-      "middleware": 0,
-      "operation": "GET /shared/report/{token}/meta/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_report_meta",
-      "middleware": 0,
-      "operation": "GET /shared/report/{token}/meta"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.view_shared_report",
-      "middleware": 0,
-      "operation": "GET /shared/report/{token}/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.view_shared_report",
-      "middleware": 0,
-      "operation": "GET /shared/report/{token}"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_intake_meta",
-      "middleware": 0,
-      "operation": "GET /shared/intake/{token}/meta/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_intake_meta",
-      "middleware": 0,
-      "operation": "GET /shared/intake/{token}/meta"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_intake_form",
-      "middleware": 0,
-      "operation": "GET /shared/intake/{token}/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_intake_form",
-      "middleware": 0,
-      "operation": "GET /shared/intake/{token}"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.submit_shared_intake",
-      "middleware": 0,
-      "operation": "POST /shared/intake/{token}/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.submit_shared_intake",
-      "middleware": 0,
-      "operation": "POST /shared/intake/{token}"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_document_meta",
-      "middleware": 0,
-      "operation": "GET /shared/{token}/meta/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.shared_document_meta",
-      "middleware": 0,
-      "operation": "GET /shared/{token}/meta"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.view_shared_document",
-      "middleware": 0,
-      "operation": "GET /shared/{token}/"
-    },
-    {
-      "dependencies": [],
-      "direct_calls": [
-        "app.api.legacy_capabilities.legacy_link_retired",
-        "app.api.legacy_capabilities.retired_path"
-      ],
-      "endpoint": "app.api.public.view_shared_document",
-      "middleware": 0,
-      "operation": "GET /shared/{token}"
     },
     {
       "dependencies": [

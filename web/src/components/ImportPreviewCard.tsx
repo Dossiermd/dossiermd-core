@@ -202,7 +202,7 @@ export function ImportPreviewCard({
         <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-sage" aria-hidden="true" />
         {duplicates > 0
           ? `${duplicates.toLocaleString()} ${plural(duplicates, "reading is", "readings are")} already in your record and ${committed ? "were" : "will be"} skipped.`
-          : "Nothing here duplicates what you already have."}
+          : "No duplicates found in this file."}
       </p>
 
       {preview.series.length > 0 && (

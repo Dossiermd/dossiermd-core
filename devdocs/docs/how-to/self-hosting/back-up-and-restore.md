@@ -174,6 +174,9 @@ ledger.
    docker compose exec -T db pg_restore -U dossiermd -d dossiermd --no-owner < dossiermd-2026-11-18.dump
    ```
 
+   A dump from v0.2.0 or older reports two errors about the `vector` extension. You can ignore
+   those: nothing uses it, and the rest of the dump loads.
+
 5. If the dump comes from an older release, apply the newer migrations:
 
    ```bash
@@ -257,7 +260,8 @@ two commands that differ.
    DM_IMAGE_RESTORE_RUNNER=ghcr.io/dossiermd/dossiermd-restore-runner:<version>
    ```
 
-   If you build from the checkout instead, build the restore runner once:
+   If you build from the checkout instead, build the restore runner. Do this again after every
+   upgrade: a runner from another release can refuse a good backup.
 
    ```bash
    docker compose --profile restore build restore-runner

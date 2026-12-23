@@ -15,6 +15,14 @@ struct HubAccessState: Codable {
     var authorized: Set<String>
 }
 
+/// What `OfflineVault.open` found. TWIN: Android `SavedFile`.
+enum SavedFile: Equatable {
+    case absent
+    case opened(String)
+    /// `damaged`: no later read can succeed, so the person may be offered to discard it.
+    case cannotOpen(damaged: Bool)
+}
+
 /// Dataset names the vault snapshots — one encrypted file each.
 /// Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
 /// name is part of each blob's AAD, so renaming one orphans (safely) its old file.
@@ -30,6 +38,7 @@ enum VaultDatasets {
     static let DOSES = "doses"
     static let SLEEP_ENTRIES = "sleep_entries"
     static let NOTIFICATIONS = "notifications"
+    static let FOOD_ENTRIES = "food_entries"
     static let RECORD_EXPLANATIONS = "record_explanations"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
 
@@ -164,6 +173,18 @@ final class OfflineVault: @unchecked Sendable {
     func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard dataset == VaultDatasets.FOOD_ENTRIES else { return store(userId, familyId, dataset, json) }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return false }
+        // The later copy already stored is the better answer, so this one counts as written.
+        guard let merged = foodToStore(userId, familyId, json) else { return true }
+        return store(userId, familyId, dataset, merged)
+    }
+
+    @discardableResult
+    private func store(_ userId: String, _ familyId: String, _ dataset: String, _ json: String,
+                       syncedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
               let key = key() else { return false }
         let blob = VaultCodec.seal(key, Data(json.utf8), VaultCodec.aad(userId, familyId, dataset))
@@ -172,9 +193,36 @@ final class OfflineVault: @unchecked Sendable {
         let manifestFile = dir.appendingPathComponent(Self.MANIFEST)
         var manifest = (try? Data(contentsOf: manifestFile))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        manifest[dataset] = Int64(Date().timeIntervalSince1970 * 1000)
+        manifest[dataset] = syncedAt
         guard let data = try? JSONSerialization.data(withJSONObject: manifest) else { return false }
         return atomicWrite(manifestFile, data)
+    }
+
+    /// What a food answer becomes beside the stored copy. A sweep and a top-up can be on the wire
+    /// together and the older answer can land last: nil, the later copy stays. An answer sent before an
+    /// edit was confirmed takes the edit. A stored time ahead of the clock (the clock was moved back)
+    /// proves nothing. TWIN: Android OfflineVault.foodToStore.
+    private func foodToStore(_ userId: String, _ familyId: String, _ json: String) -> String? {
+        guard let mine = foodSnapshot(json),
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json,
+              let stored = foodSnapshot(saved) else { return json }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if stored.fetched_at > mine.fetched_at && stored.fetched_at <= now { return nil }
+        let since = (stored.edits ?? []).filter { $0.at > mine.fetched_at && $0.at <= now }
+        guard !since.isEmpty, let merged = try? JSONEncoder().encode(since.reduce(mine) { $0.with($1) }) else { return json }
+        return String(decoding: merged, as: UTF8.self)
+    }
+
+    /// Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+    /// next refresh never lands. TWIN: Android OfflineVault.editFood.
+    func editFood(_ userId: String, _ familyId: String, _ edit: FoodEdit) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES), let stored = foodSnapshot(saved.json),
+              let next = try? JSONEncoder().encode(stored.with(edit)) else { return }
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`
@@ -191,6 +239,27 @@ final class OfflineVault: @unchecked Sendable {
                   FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(name).bin").path) else { return nil }
             return (name, (stamp as? NSNumber)?.int64Value ?? 0)
         }.sorted { $0.syncedAt != $1.syncedAt ? $0.syncedAt < $1.syncedAt : $0.name < $1.name }
+    }
+
+    /// The dataset files on disk whose name starts with `prefix`. Read from the directory, not the
+    /// manifest: a file whose stamp was lost is still there. TWIN: Android OfflineVault.datasetFiles.
+    func datasetFiles(withPrefix prefix: String, _ userId: String, _ familyId: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: familyDir(userId, familyId).path)) ?? [])
+            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }
+    }
+
+    /// What opening one dataset found, for data that exists only on this device: a file that cannot be
+    /// opened is never "nothing there" (`read` says nil for both). Damaged only when it fails its check
+    /// under the vault key; a locked phone, or a Keychain that did not answer, is not damage.
+    /// TWIN: Android OfflineVault.open.
+    func open(_ userId: String, _ familyId: String, _ dataset: String) -> SavedFile {
+        guard hasSnapshot(userId, familyId, dataset) else { return .absent }
+        let file = familyDir(userId, familyId).appendingPathComponent("\(dataset).bin")
+        guard let blob = try? Data(contentsOf: file), let key = key() else { return .cannotOpen(damaged: false) }
+        guard let plain = VaultCodec.open(key, blob, VaultCodec.aad(userId, familyId, dataset)) else {
+            return .cannotOpen(damaged: !VaultCodec.isNewer(blob))
+        }
+        return .opened(String(decoding: plain, as: UTF8.self))
     }
 
     // One counter per (user, family), moved whenever that family's saved summaries are

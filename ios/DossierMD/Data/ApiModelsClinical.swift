@@ -25,8 +25,6 @@ struct RecordOut: Codable, Hashable, Identifiable {
     var details: [String: String]?
     // "Keep private": exclude from reports, caregiver digest, and the assistant.
     @DefaultFalse var exclude_from_processing: Bool = false
-    // Twin: web MedicalRecord and Android RecordOut; absent on older cached records.
-    var catalog_repair_status: String?
     // Day | year | unknown (required on the wire; optional so an old vault snapshot still
     // decodes — read through UI/Records.swift recordPrecision). occurred_year is set only for "year".
     var date_precision: String?
@@ -35,21 +33,6 @@ struct RecordOut: Codable, Hashable, Identifiable {
     // read as unknown (UI/RecordOnset.swift onsetAgeLabel); never derived from a date or a birth date.
     var onset_age_years: Int?
     var onset_age_precision: String?
-}
-
-// Operational aggregates only. Twin: Android CatalogRepairStatusOut and generated web schema.
-struct CatalogRepairStatusOut: Codable, Hashable {
-    var repair_key: String
-    var version: Int
-    var phase: String
-    var scanned: Int
-    var changed: Int
-    var ambiguous: Int
-    var private_skipped: Int
-    var unresolved: Int
-    var counts_complete: Bool
-    var busy: Bool
-    var unavailable: Bool
 }
 
 struct RecordCreate: Codable, Hashable {

@@ -49,3 +49,24 @@ export function lifeDatesProblem(v: {
     ? { field: "deceased_on", message: "Date of passing can't be before the date of birth." }
     : null;
 }
+
+/** The earliest date of passing the picker offers. An approximate one is only its year, so it
+ *  may fall earlier in the birth year. */
+export function deceasedMinFor(v: {
+  birthDate: string;
+  birthYear: string;
+  deceasedApproximate: boolean;
+}): string | undefined {
+  const birth = v.birthDate || (v.birthYear ? `${v.birthYear}-01-01` : undefined);
+  return v.deceasedApproximate && birth ? `${birth.slice(0, 4)}-01-01` : birth;
+}
+
+/** What's wrong with a typed birth year on its own, or null ("" is fine: not entered). The
+ *  server takes whole years from 1850. */
+export function birthYearProblem(birthYear: string, today: string): string | null {
+  if (birthYear === "") return null;
+  if (!/^\d{4}$/.test(birthYear) || Number(birthYear) < 1850) {
+    return "Enter a year from 1850 on, like 1990.";
+  }
+  return Number(birthYear) > Number(today.slice(0, 4)) ? "Birth year can't be in the future." : null;
+}

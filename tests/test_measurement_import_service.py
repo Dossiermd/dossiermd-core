@@ -325,11 +325,10 @@ async def test_stage_warning_only_legacy_input_is_successful(client, supported):
 
 
 @pytest.mark.asyncio
-async def test_stage_typed_issues_are_encrypted_with_the_existing_aad(client):
+async def test_stage_returns_typed_issues_and_stores_none(client):
     import app.db as db
     from app.models.import_run import ImportRun
     from app.services.import_issues import format_import_issue, make_import_issue
-    from app.services.measurement_import import _decode_messages
 
     token, unit, member = await _ctx(client, "typed-issues@example.com")
     user = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
@@ -349,19 +348,12 @@ async def test_stage_typed_issues_are_encrypted_with_the_existing_aad(client):
             now,
             parse_issues=issues,
         )
-        run = await session.get(ImportRun, preview.run_id)
-        await session.refresh(run, ["errors_ciphertext"])
-        async with open_family_cipher(
-            session, unit, Principal.user(str(user)), reason="test import messages"
-        ) as cipher:
-            decoded = _decode_messages(
-                cipher.decrypt(run.errors_ciphertext, context=run.aad_context("errors_ciphertext"))
-            )
         assert preview.skipped == 2
         assert preview.errors == [format_import_issue(i) for i in issues]
-        assert decoded.issues == preview.issues
+        assert [i.message for i in preview.issues] == preview.errors
         assert not any(
-            "issue" in col or "value" in col for col in ImportRun.__table__.columns.keys()
+            "issue" in col or "error" in col or "value" in col
+            for col in ImportRun.__table__.columns.keys()
         )
 
 
@@ -667,14 +659,14 @@ async def test_exported_csv_parse_stage_commit_keeps_entered_pairs_and_rejection
     from app.models.measurement import Measurement
     from app.services.health_import import parse_csv
     from app.services.measurement import decrypt_measurement
-    from tests.test_portable import schema3_measurement_entries, zip_entries
+    from tests.test_portable import measurement_archive_entries, zip_entries
 
     token, source, _ = await _ctx(client, "csv-stage-source@example.com")
     response = await client.post(
         f"/families/{source}/archive/import",
         headers=_auth(token),
         files={
-            "file": ("legacy.zip", zip_entries(schema3_measurement_entries()), "application/zip")
+            "file": ("archive.zip", zip_entries(measurement_archive_entries()), "application/zip")
         },
     )
     assert response.status_code == 200, response.text

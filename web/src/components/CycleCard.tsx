@@ -7,10 +7,10 @@ import { PollReadError } from "@/components/PollReadError";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import { historyWindow } from "@/lib/historyPage";
 import { analyzeCycles, FLOW_LABEL, type Flow, PHASE_LABEL } from "@/lib/cycle";
-import { readState, sectionReadError } from "@/lib/readState";
+import { sectionReadError } from "@/lib/readState";
 import type { Member } from "@/lib/types";
+import { useCycleOptions } from "@/lib/useCycleOptions";
 import { formatDate } from "@/lib/utils";
 
 /**
@@ -25,38 +25,16 @@ export function CycleCard({ familyId, member }: { familyId: string; member: Memb
     queryFn: () => api.listCycle(familyId, member.id),
     enabled: !!familyId && !!member.id,
   });
-  // Keep this summary consistent with the full Cycle page: an active pregnancy suspends
-  // predictions, and the expected lengths seed them before averages are measurable.
-  const pregnanciesQ = useQuery({
-    queryKey: ["pregnancies", familyId, member.id],
-    queryFn: ({ signal }) => historyWindow((page) => api.listPregnancies(familyId, member.id, page), signal),
-    select: (history) => history.items,
-    enabled: !!familyId && !!member.id,
-  });
-  const prefQ = useQuery({
-    queryKey: ["cycle-preference", familyId, member.id],
-    queryFn: () => api.getCyclePreference(familyId, member.id),
-    enabled: !!familyId && !!member.id,
-  });
-  // A FAILED pregnancy read is not "not pregnant": predicting a next period over an active
-  // pregnancy is a false statement, so the day/phase line waits for a read that landed.
-  const pregRead = readState(pregnanciesQ);
-  const isPregnant = pregRead.state === "known" && pregRead.value.some((p) => p.active);
+  // The full Cycle page's own options, so this summary can't disagree with it.
+  const cycle = useCycleOptions(familyId, member.id);
   const logs = useMemo(() => logsQ.data ?? [], [logsQ.data]);
-  const stats = useMemo(
-    () =>
-      analyzeCycles(logs, undefined, {
-        pregnant: isPregnant,
-        expectedCycleLength: prefQ.data?.expected_cycle_length ?? null,
-        expectedPeriodLength: prefQ.data?.expected_period_length ?? null,
-      }),
-    [logs, isPregnant, prefQ.data?.expected_cycle_length, prefQ.data?.expected_period_length],
-  );
+  const options = cycle.options.state === "known" ? cycle.options.value : undefined;
+  const stats = useMemo(() => analyzeCycles(logs, undefined, options), [logs, options]);
 
   const header = (
     <CardHeader className="flex flex-row flex-wrap items-center justify-between space-y-0">
       <CardTitle className="flex items-center gap-2">
-        <DropletIcon className="size-4 text-rose-500" /> Cycle
+        <DropletIcon className="size-4 text-clay" /> Cycle
       </CardTitle>
       <Link to={`/cycle?member=${member.id}`} className="text-sm text-primary hover:underline">
         Open
@@ -87,17 +65,17 @@ export function CycleCard({ familyId, member }: { familyId: string; member: Memb
     <Card>
       {header}
       <CardContent className="space-y-3">
-        {pregRead.state === "unavailable" ? (
+        {cycle.options.state === "unavailable" ? (
           <PollReadError
             message={sectionReadError("this person's current cycle day and next period")}
-            onRetry={() => void pregnanciesQ.refetch()}
-            checking={pregnanciesQ.isFetching}
+            onRetry={cycle.retry}
+            checking={cycle.checking}
           />
-        ) : pregRead.state === "pending" ? (
+        ) : cycle.options.state === "pending" ? (
           <p className="text-sm text-muted-foreground">Checking…</p>
-        ) : stats.phase === "pregnancy" ? (
+        ) : stats.phase === "pregnancy" || stats.phase === "postpartum" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{PHASE_LABEL.pregnancy}</Badge>
+            <Badge variant="outline">{PHASE_LABEL[stats.phase]}</Badge>
             <span className="text-sm text-muted-foreground">predictions paused</span>
           </div>
         ) : stats.lastPeriodStart ? (

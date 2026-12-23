@@ -57,7 +57,7 @@ func followUpDef(_ key: String) -> FollowUpDef {
     case FollowUpKey.device:
         return FollowUpDef(title: "Connect a device", description: "Bring in readings from a watch, a scale or a health app.") { AnyView(DeviceStep(scope: $0)) }
     case FollowUpKey.targets:
-        return FollowUpDef(title: "Set your targets", description: "Pick daily goals for steps, sleep, calories and weight. All optional.") { AnyView(TargetsStep(scope: $0)) }
+        return FollowUpDef(title: "Set your targets", description: "Pick a few daily goals. All optional.") { AnyView(TargetsStep(scope: $0)) }
     default:
         preconditionFailure("Unknown follow-up step: \(key)")
     }

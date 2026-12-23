@@ -147,7 +147,6 @@ what it sends. Inbound requests, such as people opening a share link, are not li
 | An S3-compatible bucket for files | `DM_BLOB_BACKEND=s3` | ciphertext | off |
 | An S3-compatible bucket for installation backups, and a heartbeat URL | the `DM_REGIONAL_BACKUP_*` settings | encrypted backup sets; a ping after each set | off |
 | An S3-compatible bucket for the audit copy | `DM_AUDIT_SINK_S3_BUCKET` | audit rows, unencrypted | off |
-| Security alert webhook or mailbox | `DM_SECURITY_ALERT_WEBHOOK_URL`, `DM_SECURITY_ALERT_EMAIL` | the rule name, a count and a label | off |
 | abuse.ch, Spamhaus and Tor Project lists | security operations on, with `DM_SECOPS_FEEDS` | nothing from the installation | off |
 | Security operations webhook and heartbeat | `DM_SECOPS_WEBHOOK_URL`, `DM_SECOPS_HEARTBEAT_URL` | signed alerts; a ping after each detection run | off |
 

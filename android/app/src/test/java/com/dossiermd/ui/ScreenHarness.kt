@@ -31,6 +31,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dossiermd.DossierMDApp
+import com.dossiermd.SCREENSHOT_CHANGE_THRESHOLD
 import com.dossiermd.awaitWithTimeout
 import com.dossiermd.runBlockingWithTimeout
 import com.dossiermd.data.ApiService
@@ -89,9 +90,9 @@ import retrofit2.converter.gson.GsonConverterFactory
  *  * [captureDialog] captures a dialog, which composes into a window of its own.
  */
 
-/** Roborazzi's comparison tolerance, matching the existing suites. */
+/** How every capture is compared with its golden; see [SCREENSHOT_CHANGE_THRESHOLD]. */
 val SCREENSHOT_OPTIONS = RoborazziOptions(
-    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
+    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = SCREENSHOT_CHANGE_THRESHOLD),
 )
 
 /** Exact comparison for deterministic captures used to prove a corrected baseline is unchanged. */
@@ -144,7 +145,14 @@ class FakeApi {
         request.getHeader(CALL_HEADER)?.let(callsById::get)?.let(heldCalls::add)
     }
 
+    /** A form locks its fields while it saves, which takes the focus off them. A refusal that beats the frame that
+     *  locks them leaves the focus ring on, so a capture of the refused form would depend on the machine's speed. */
+    private fun letTheFormLock() = Thread.sleep(100)
+
     private fun trackedClient(): okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
+        // OkHttp's 10 s default fails every read at once ("Couldn't reach DossierMD") when a busy machine
+        // stalls that long. The screens' own deadlines are what a test may want to reach, not this one.
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val id = callSequence.incrementAndGet().toString()
             callsById[id] = chain.call()
@@ -253,9 +261,24 @@ class FakeApi {
                 request.getHeader("Idempotency-Key")?.let { requestIdempotencyKeys.add(path to it) }
                 request.requestUrl?.let { requestUrls.add(it.toString()) }
                 requestBodies.add(Triple(request.method.orEmpty(), path, request.body.clone().readUtf8()))
+                // A small history's index IS its readings: without an index of its own, a fixture's
+                // `measurements` answer (its status and delay too) serves both.
+                if (path.endsWith("/measurements/index") && !routes.containsKey(path) &&
+                    !methodHandlers.containsKey("GET" to path) && !methodRoutes.containsKey("GET" to path)) {
+                    val response = respond(request, path.removeSuffix("/index"))
+                    val body = response.getBody()?.readUtf8().orEmpty()
+                    return response.setBody(if (body.startsWith("[")) """{"complete":true,"readings":$body}""" else body)
+                }
+                return respond(request, path)
+            }
+
+            private fun respond(request: RecordedRequest, path: String): MockResponse {
                 val methodKey = request.method.orEmpty() to path
                 lostResponses[methodKey]?.let { left ->
-                    if (left.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) return MockResponse().setResponseCode(504)
+                    if (left.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) {
+                        letTheFormLock()
+                        return MockResponse().setResponseCode(504)
+                    }
                 }
                 methodHandlers[methodKey]?.let { markHeld(request); return it(request) }
                 val matchedBody = methodRoutes[methodKey] ?: queryRoutes.lastOrNull { (candidate, query, _) ->
@@ -271,8 +294,10 @@ class FakeApi {
                 val body = matchedBody ?: "[]"
                 val bodyDelay = methodResponseDelays[methodKey] ?: responseDelays[path] ?: 0
                 if (bodyDelay > 0) markHeld(request)
+                val status = methodResponseCodes[methodKey] ?: responseCodes[path] ?: 200
+                if (status >= 400 && request.method != "GET") letTheFormLock()
                 val response = MockResponse()
-                    .setResponseCode(methodResponseCodes[methodKey] ?: responseCodes[path] ?: 200)
+                    .setResponseCode(status)
                     .setBodyDelay(bodyDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
                     .setHeader("Content-Type", if (binary == null) responseContentTypes[path] ?: "application/json" else "application/octet-stream")
                 return if (binary == null) response.setBody(body) else response.setBody(okio.Buffer().write(binary))
@@ -372,10 +397,15 @@ fun ComposeContentTestRule.waitUntilAnswered(timeoutMillis: Long, condition: () 
 /** Every unheld fake-API call answered and its result composed, including the reads it started. The
  *  capture helpers call it; call it before acting on a screen whose other reads would reset the action. */
 fun ComposeContentTestRule.settleFakeApi() {
-    repeat(10) {
+    // A read that opens the vault first is on an IO thread between two calls, where nothing here sees
+    // it, so one idle look is not enough: the API has to stay idle for a moment.
+    var quiet = 0
+    repeat(40) {
         waitUntilShowing(20_000) { FakeApiIdling.idle() }
         waitForIdle()
-        if (FakeApiIdling.idle()) return
+        quiet = if (FakeApiIdling.idle()) quiet + 1 else 0
+        if (quiet == 4) return
+        Thread.sleep(10)
     }
 }
 
@@ -725,7 +755,8 @@ fun ComposeContentTestRule.awaitText(text: String) {
     } catch (timeout: ComposeTimeoutException) {
         // Say what the screen showed instead: a bare "condition not satisfied" cannot tell a stale
         // string from a screen that never got there.
-        throw ComposeTimeoutException("Never saw \"$text\". On screen: ${visibleTexts()} || Requests: ${FakeApi.recentRequests()}")
+        val waiting = PendingAdd.target?.let { " || Quick add not taken: $it" }.orEmpty()
+        throw ComposeTimeoutException("Never saw \"$text\". On screen: ${visibleTexts()} || Requests: ${FakeApi.recentRequests()}$waiting")
     }
 }
 
@@ -839,22 +870,6 @@ fun ComposeContentTestRule.awaitMeasurementDetail() {
         countOf("Loading reading-level statistics") == 0 && countOf("Loading activity") == 0 &&
             countOf("No reference range") == 0
     }
-}
-
-/**
- * Finish the ripples earlier taps left on screen before a capture.
- *
- * Compose draws a ripple with the framework's RippleDrawable, and under NATIVE graphics its animation
- * runs on WALL time — neither the Compose test clock nor Robolectric's looper clock moves it (advancing
- * both by a second left the phase varying run to run). So a ripple from a tap made before a network
- * wait is captured at a phase set by how long that wait really took: CI's slower runs caught it
- * mid-fade in support-new-ticket-failure-light. Waiting out the animation in real time is the only
- * settle. Not folded into the capture helpers: it costs 1.5 s a capture, and goldens recorded
- * mid-ripple would all move.
- */
-fun ComposeContentTestRule.settlePlatformRipples() {
-    Thread.sleep(1_500)
-    waitForIdle()
 }
 
 /** A capture is a no-op under a plain `testDebugUnitTest`, so every test also asserts on the tree —

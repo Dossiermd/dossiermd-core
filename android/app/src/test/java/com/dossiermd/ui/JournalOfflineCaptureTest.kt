@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -93,8 +95,11 @@ class JournalOfflineCaptureTest {
         com.dossiermd.security.VaultCustody.lockInMemory()
     }
 
+    private lateinit var focus: FocusManager
+
     private fun render(repo: DossierMDRepository) {
         compose.renderScreen {
+            focus = LocalFocusManager.current
             JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today)
         }
     }
@@ -134,7 +139,8 @@ class JournalOfflineCaptureTest {
 
         // The day is now visible in place, said in words rather than by tint alone.
         compose.onNodeWithText("Queued", substring = false).performScrollTo().assertIsDisplayed()
-        compose.settlePlatformRipples()
+        // Whether the text field keeps its focus ring after the save varies from run to run.
+        compose.runOnIdle { focus.clearFocus() }
         compose.capture("journal-day-queued-offline")
 
         // And it is the day's entry in the history list too, not only in the editor.

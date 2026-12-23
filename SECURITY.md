@@ -487,8 +487,8 @@ emails or health content**; errors use the exception class plus a fixed message,
 at most 200 characters. Audit actor UUIDs can outlive a deleted login until the
 audit window expires; the erasure record survives audit pruning.
 
-Both v2 and v1 backup restore check the record and mirror **before writing** and
-refuse an erased family, without an override. After **any database restore**, run
+Backup restore checks the record and mirror **before writing** and
+refuses an erased family, without an override. After **any database restore**, run
 `python -m app.cli reapply-erasures` before opening traffic. Production startup
 refuses unfinished reapply requests; missing or unverifiable history (the
 append-only, hash-chained `erasure-ledger-index/` checked by one bounded startup pass
@@ -544,7 +544,7 @@ primitives provide its separate fixed streaming profile; no in-process fallback
 exists. The parent independently validates row fields and blob references, reserves
 bounded ciphertext spool capacity, and applies only a complete admitted result.
 Backup emission uses the same limits and a refreshed coherent snapshot. Actual
-runtime isolation/resource proof and frozen pre-package/largest-family recovery
+runtime isolation/resource proof and largest-family recovery
 remain release gates; host tests alone do not establish them.
 
 `DM_BACKUP_MAX_DAYS=35` bounds every operator backup. The nightly regional backup deletes its
@@ -560,9 +560,7 @@ deletion batch; a self-hosted install may set shorter windows. Zero retains inde
 Manual retention changes/pruning remain closed pending verified operator MFA.
 The audit writer keeps canonical UUID resources, bounded UUID evidence and fixed
 reasons/count templates, never arbitrary patient text. All operator roles receive
-generic actor labels and safe context, including for legacy rows. Historical repair
-preserves identity, attribution, timestamps and retention class while atomically
-committing each bounded batch with its installation-local checkpoint.
+generic actor labels and safe context, including for legacy rows.
 
 Android/iOS wipe a vault whose family disappears from a successful live `/me`
 membership read, and retry app-export cleanup; an offline device cannot learn of
@@ -744,7 +742,8 @@ fence**, and is documented as such rather than being relied on for enforcement.
 reviewed detection rules, alerts pushed off the host, and human-led containment, reached through
 the console's **Security** page and `python -m app.cli secops`. **It defaults to off.** Off, every
 hook returns at once, the detection, notification and feed jobs stop at the flag, and no new
-personal data is processed by secops. Two secops jobs keep running. The nightly `secops_prune` only
+personal data is processed by secops. Three secops jobs keep running. The account-takeover rules
+(see "Account takeover defences") read the audit log and write no secops row. The nightly `secops_prune` only
 closes, deletes and clears, and retention must hold after a rollback. The off-host key service alarm
 runs whenever a webhook is usable, and its payload holds counts and fixed names with no identifier
 and no patient or staff data. Two records outside secops are written whatever the switch says. In
@@ -993,17 +992,10 @@ direct calendar edit or privacy toggle. The PAT events API and search index excl
 private reminders before decryption; cached event matches must still exist in the caller's
 family and be permissible.
 The in-app calendar keeps the neutral event. Android/iOS Meds widget snapshots also use
-neutral labels for private regimen items rather than copying the name. Worker startup
-and the hourly :12 cron enqueue a single-flight, one-time versioned repair through
-`open_family_cipher`, committing batches of 200 events per family under the family crypto
-lock. Startup does not wait for the sweep. Failed families retry until a sweep finishes
-without failures, then `instance_settings` stores key `private_reminder_titles_v1` with
-value `{"completed": true}`. Completed deployments only read this marker; they do not scan
-or decrypt reminders again. Operators confirm completion from both that row and
-`private reminder title backfill finished: retitled=N failed_families=0` in worker logs.
-Backup restore uses the same non-committing repair inside its transaction, so legacy
-private titles are neutral before the restored family becomes usable. This narrow
-repair reads the event title, never the private regimen payload.
+neutral labels for private regimen items rather than copying the name.
+Backup restore rewrites the reminder titles of private items inside its transaction, so
+legacy private titles are neutral before the restored family becomes usable. It reads the
+event title, never the private regimen payload.
 
 **Voice transcription hints are validated server-side.** Web supplies only explicitly
 non-private regimen names. `/voice/transcribe` accepts exact requested names from the
@@ -1529,8 +1521,9 @@ leaves rows pending and counts `audit_sink_failed`. The prune keeps a pending ro
 `SINK_PENDING_GRACE_DAYS` (90) past its window, then it goes, copied or not. So someone holding the
 database cannot rewrite what already left it, and they can still stop new rows from leaving.
 
-**Detection.** `app/services/security_detection.py`, the minute `security_detect` cron, single
-flight, with a 5-second statement limit per rule on PostgreSQL.
+**Detection.** `app/services/secops/audit_rules.py`, the minute `secops_audit_rules` cron, single
+flight, with a 5-second statement limit per rule on PostgreSQL. It runs whatever
+`DM_SECOPS_ENABLED` says, and no console mute, closure or alert cap applies to it.
 
 | Rule | Fires on | Goes to |
 |---|---|---|
@@ -1543,11 +1536,12 @@ flight, with a 5-second statement limit per rule on PostgreSQL.
 Group results are capped at 100; `ip_stuffing` reads at most 20,000 rows a window, newest first,
 and groups them in Python. Rows have no `ip` under `client_ip_mode` `unverified_proxy`, so there
 `ip_stuffing` never fires. An alert writes one `security_alert` row with reason
-`rule=<id>`, then carries only the rule, the count and an opaque key: a user UUID, an address masked
-to /24 (IPv4) or /48 (IPv6), or `global`. Never an email address, a name or a full address. The
-webhook goes through `net_guard.validate_public_url` with redirects off. The cool-down is one alert
-per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour starts when
-the alert is attempted, so a failed delivery counts `security_alert_failed` and is not retried.
+`rule=<id>`, and the operator gets one message for each rule that fired, with rule names and counts
+only: the signed security operations webhook, and mail to `DM_SECOPS_ALERT_EMAILS`. The cool-down
+is one alert per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour
+starts when the alert is attempted, so a failed or refused delivery to the operator counts
+`security_alert_failed` and is not retried. That mail has its own allowance (`takeover_alert`, 30 an
+hour), so a long attack cannot use up the one the security operations digests need.
 The owner's `account_failures` mail has its own cool-down of 24 hours per account: anyone who knows
 an address can keep the failures going, and the operator still hears hourly.
 

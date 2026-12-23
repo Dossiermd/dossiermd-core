@@ -887,7 +887,7 @@ function SearchTab({
               .join(" · ")}
           </p>
           {selected.unii && (
-            <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <p className="mt-1 text-xs font-medium text-success">
               ✓ Coded as UNII {selected.unii}
             </p>
           )}

@@ -241,9 +241,8 @@ async def test_production_startup_refuses_unreachable_redis(monkeypatch, environ
     from app.services.erasure import ledger
 
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    # The lifespan also runs the authority and session guards, which read the
-    # database; these tests boot without one.
-    monkeypatch.setattr("app.services.authority_repair.startup_guard", AsyncMock())
+    # The lifespan also runs the session guard, which reads the database; these tests
+    # boot without one.
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "_verify_master_key_loadable", lambda settings: None)

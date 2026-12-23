@@ -153,6 +153,8 @@ private struct FamilyAccessContent: View {
 
         SectionCard(DoctorSharingCopy.INVENTORY_HEADING) {
             MutedText(ACCESS_KINDS.first { $0.key == "logins" }?.copy ?? "")
+            FamilyKeyChangeOffer(repo: repo, session: session, refresh: "\(refresh)|\(membershipsRefresh.version)",
+                                 onOpenSecurity: onOpenSecurity)
             if let roleError { WriteErrorText(message: roleError) }
             if let roleNote { MutedText(roleNote) }
             Text("People with access").font(.subheadline).fontWeight(.semibold)

@@ -20,7 +20,7 @@ The worker is the same image as the API, started with a different command:
 arq app.worker.main.WorkerSettings
 ```
 
-[`WorkerSettings`](gh:app/worker/main.py#L2177) in `app/worker/main.py` lists two kinds of
+[`WorkerSettings`](gh:app/worker/main.py#L1952) in `app/worker/main.py` lists two kinds of
 function: **queued jobs**, which the API enqueues on demand, and **cron jobs**, which the worker
 runs on a schedule. Both come from one Redis-backed arq queue.
 
@@ -45,8 +45,8 @@ Three things about the worker process matter:
 
 Work that follows from a write goes through the dispatch seam in
 [`app/tasks.py`](gh:app/tasks.py), which ties the job to a committed transaction. A few routes
-enqueue directly: operator actions in the console (a catalogue import, a reindex, a compaction
-run) and wake-ups for durable rows that are already committed.
+enqueue directly: an operator's catalogue import in the console and wake-ups for durable rows
+that are already committed.
 
 ```mermaid
 sequenceDiagram
@@ -168,7 +168,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 The cron list is long; these are the groups. Times are UTC.
 
 - **Every minute:** erasure sweeps, key-change sweeps, security notices, release of password-reset holds, the audit
-  sink flush (when configured), account-takeover detection, expiry of live-update tickets,
+  sink flush (when configured), the account-takeover rules, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick
   (when `DM_SECOPS_ENABLED` is on).
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and

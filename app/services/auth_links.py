@@ -390,17 +390,6 @@ async def lookup_signin_authority(redis: Any, *, token_hash: str) -> SigninAutho
     return _authority(record) if record else None
 
 
-async def resolve_signin_reference(
-    redis: Any, *, account_key: str, reference_id: str
-) -> SigninAuthority | None:
-    """Nonconsuming: the same live record by its id; None once any sibling was consumed."""
-    async with auth_store_transaction():
-        record = await _state(
-            redis, account_key, "peek", id=reference_id, live=True, purpose="signin"
-        )
-    return _authority(record) if record else None
-
-
 def _authority(record: dict) -> SigninAuthority:
     return SigninAuthority(
         **{

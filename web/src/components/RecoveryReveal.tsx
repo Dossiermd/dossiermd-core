@@ -53,8 +53,8 @@ export function RecoveryReveal({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-        <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <div className="flex items-start gap-3 rounded-lg border border-ochre/40 bg-ochre-tint p-4">
+        <ShieldAlert className="mt-0.5 size-5 shrink-0 text-ochre" />
         <div className="text-sm">
           <p className="font-semibold text-foreground">Save your recovery phrase</p>
           <p className="mt-1 text-muted-foreground">

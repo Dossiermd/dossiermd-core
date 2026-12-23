@@ -269,7 +269,6 @@ async def test_rejected_rotation_keeps_live_address_in_callers_transaction(clien
         await session.commit()
         row = await addresses.get_active_address(session, uid)
         assert row is not None
-        assert row.disabled_at is None
         assert await addresses.address_string(row) == before
 
 
@@ -403,7 +402,7 @@ async def test_actions_are_user_scoped_and_audit_ids_only(client, monkeypatch):
         )
         assert len(audit) == 3 and {entry.action for entry in audit} == set(actions)
         rows = list((await session.execute(select(InboundAddress))).scalars())
-        assert len(rows) == 2 and all(not row.enabled and row.disabled_at for row in rows)
+        assert len(rows) == 2 and all(not row.enabled for row in rows)
         row_ids = {str(row.id) for row in rows}
         assert all(
             entry.actor_id == owner["user_id"]

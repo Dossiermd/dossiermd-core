@@ -56,11 +56,12 @@ import {
   unlockFromVaultKeys,
   markDemoSession,
   updateVaultClockSkew,
+  sealNewFamilyKeys,
   vaultClockSkewSec,
   wipeVaultBundle,
   withPendingTwofaMuk,
 } from "./vaultCustody";
-import type { SignedGrantEpochWire } from "./tnoCrypto";
+import type { SignedGrantEpochWire, VaultKeyBundle } from "./tnoCrypto";
 import type { EpisodeItem } from "@/lib/episodes";
 import { HISTORY_PAGE_LIMIT, type HistoryPage, type HistoryPageRequest } from "@/lib/historyPage";
 import type { CatalogueAnswer } from "@/lib/useCatalogueSearch";
@@ -1544,6 +1545,32 @@ export const api = {
       { method: "POST", body, auth: false, read: true },
     ),
   vaultKeys: () => request<Schemas["VaultKeysOut"]>("/auth/vault-keys"),
+  familyKeyChange: (familyId: string) =>
+    request<Schemas["FamilyKeyChangeOut"]>(`/families/${familyId}/key-change`),
+  /** The new keys travel sealed to the server like the current ones in `X-Vault-Grant`, which has
+   *  to carry all of them from the start: a second try would find the password proof spent. */
+  requestFamilyKeyChange: async (
+    familyId: string,
+    body: Omit<Schemas["FamilyKeyChangeIn"], "new_keys">,
+    keys: { bundle: VaultKeyBundle; epoch: SignedGrantEpochWire },
+  ) => {
+    // Before the seal, which is bound to the access token.
+    await freshAccessForChange();
+    const tokens = browserSession.snapshot();
+    if (!tokens) throw new NetworkError(SESSION_CHANGED);
+    const newKeys = await sealNewFamilyKeys({ ...keys, bearerToken: tokens.access_token, familyId });
+    return requestWithin<Schemas["FamilyKeyChangeOut"]>(
+      `/families/${familyId}/key-change`,
+      {
+        method: "POST",
+        body: { ...body, new_keys: newKeys },
+        retry: false,
+        _grantIncludePrivate: true,
+        _grantIncludeBlindSeeds: true,
+      },
+      FORM_WRITE_TIMEOUT_MS,
+    );
+  },
   // The strict-mode switch and the proof steps keep the session.
   setStrictTno: (body: Omit<Schemas["StrictTnoIn"], "opaque_record" | "change_id">) =>
     requestWithin<Schemas["StrictTnoOut"]>("/auth/strict-tno", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
@@ -2512,10 +2539,6 @@ export const api = {
     }),
   getRecord: (familyId: string, recordId: string) =>
     request<MedicalRecord>(`/families/${seg(familyId)}/records/${seg(recordId)}`),
-  repairCatalogRecord: (familyId: string, recordId: string) =>
-    request<MedicalRecord>(`/families/${seg(familyId)}/records/${seg(recordId)}/repair-catalog`, { method: "POST" }),
-  catalogRepairStatus: (familyId: string) =>
-    request<Schemas["CatalogRepairStatusOut"]>(`/families/${seg(familyId)}/catalog-repair`),
   updateRecord: (
     familyId: string,
     recordId: string,
@@ -3195,6 +3218,12 @@ export const api = {
     }
     const qs = params.size ? `?${params}` : "";
     return request<CycleLog[]>(`/families/${seg(familyId)}/cycle-logs${qs}`);
+  },
+  /** One day however old, null when none is saved: `listCycle` holds only the latest days. */
+  getCycleDay: async (familyId: string, memberId: string, day: string) => {
+    const params = new URLSearchParams({ member_id: memberId, since: day, until: day });
+    const rows = await request<CycleLog[]>(`/families/${seg(familyId)}/cycle-logs?${params}`);
+    return rows.find((row) => row.logged_on === day) ?? null;
   },
   logCycle: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CycleLog>(`/families/${seg(familyId)}/cycle-logs`, {
@@ -4211,7 +4240,7 @@ export const api = {
     mode: "preserve" | "remove" = "remove",
     revoke_shares = false,
   ) =>
-    request<Connection>(
+    request<Schemas["ConnectionRevokeOut"]>(
       `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),

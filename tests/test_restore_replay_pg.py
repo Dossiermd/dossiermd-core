@@ -34,6 +34,7 @@ from app.services.erasure.restore import (
     resume_restore_replays,
 )
 from tests.edition import hosted_cases
+from tests.restore_helpers import backup_bytes
 
 pytestmark = [
     pytest.mark.pg,
@@ -90,7 +91,6 @@ _EXISTING_KEYS = {
         {"k": f"dm_family_crypto:{uuid.uuid4()}"},
     ),
     "email": ("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))", {"k": "email-verify-probe"}),
-    "repair": ("SELECT pg_advisory_xact_lock(hashtext(:k))", {"k": "authority_repair_actors_v1"}),
     "cost": (
         "SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))",
         {"k": "cost-admission-probe"},
@@ -419,24 +419,12 @@ async def _seed_family(pg_client, email):
     }
 
 
-async def _backup_and_sweep(case, backup_format) -> bytes:
-    import json
-
-    from app.backup.archive import create_backup, create_backup_archive
+async def _backup_and_sweep(case) -> bytes:
     from app.security.principal import Principal
     from app.services.erasure.sweep import sweep_family
 
     async with app_db.SessionLocal() as session:
-        if backup_format == "v1":
-            data = json.dumps(
-                await create_backup(session, case["family_id"], Principal.worker("proof"))
-            ).encode()
-        else:
-            spool, _ = await create_backup_archive(
-                session, case["family_id"], Principal.worker("proof")
-            )
-            data = spool.read()
-            spool.close()
+        data = await backup_bytes(session, case["family_id"], Principal.worker("proof"))
         await session.commit()
     async with app_db.SessionLocal() as session:
         await sweep_family(session, case["family_id"])  # No fabricated erasure record.
@@ -444,9 +432,8 @@ async def _backup_and_sweep(case, backup_format) -> bytes:
     return data
 
 
-@pytest.mark.parametrize("backup_format", ["v1", "v2"])
 async def test_sigkill_after_restore_commit_cannot_serve_before_replay(
-    pg_race, pg_client, guarded, tmp_path, backup_format
+    pg_race, pg_client, guarded, tmp_path
 ):
     """B: the restore process commits rows + pending marker and is SIGKILLed before replay.
     The API and a worker transaction refuse; a NEW recovery process resumes the generation;
@@ -461,9 +448,9 @@ async def test_sigkill_after_restore_commit_cannot_serve_before_replay(
     from tests.erasure_helpers import _auth
 
     factory, created = guarded
-    case = await _seed_family(pg_client, f"sigkill-{backup_format}@example.com")
+    case = await _seed_family(pg_client, "sigkill@example.com")
     created.append(case["family_id"])
-    data = await _backup_and_sweep(case, backup_format)
+    data = await _backup_and_sweep(case)
     backup = tmp_path / "backup.bin"
     backup.write_bytes(data)
     phrase = tmp_path / "phrase.txt"
@@ -475,7 +462,6 @@ async def test_sigkill_after_restore_commit_cannot_serve_before_replay(
             {
                 "backup_path": str(backup),
                 "phrase_path": str(phrase),
-                "format": backup_format,
                 "ledger_dir": str(get_settings().erasure_ledger_dir),
                 "spool_dir": str(tmp_path / "spool"),
             }

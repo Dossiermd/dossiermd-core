@@ -481,9 +481,11 @@ async def test_link_document_to_condition(client):
 
     # The web from the condition's side.
     for_record = (
-        await client.get(f"/families/{unit_id}/records/{record_id}/documents", headers=_auth(token))
+        await client.get(
+            f"/families/{unit_id}/records/{record_id}/document-links", headers=_auth(token)
+        )
     ).json()
-    assert [d["id"] for d in for_record] == [doc["id"]]
+    assert [d["id"] for d in for_record["documents"]] == [doc["id"]]
 
     # And filtering documents by the linked record.
     by_record = (
@@ -1602,9 +1604,6 @@ async def test_combined_record_links_and_legacy_array_remain_compatible(client):
     assert [c["id"] for c in payload["collections"]] == [cid]
     assert payload["collections"][0]["linked_record_ids"] == [rid]
     assert "content_ciphertext" not in str(payload)
-    old = await client.get(f"{base}/records/{rid}/documents", headers=headers)
-    assert old.status_code == 200
-    assert [d["id"] for d in old.json()] == [did]
     for target in (f"documents/{did}", f"collections/{cid}"):
         response = await client.delete(f"{base}/{target}/links/{rid}", headers=headers)
         assert response.status_code == 204
@@ -1613,8 +1612,7 @@ async def test_combined_record_links_and_legacy_array_remain_compatible(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("suffix", ["documents", "document-links"])
-async def test_reverse_links_validate_source_before_listing(client, monkeypatch, suffix):
+async def test_reverse_links_validate_source_before_listing(client, monkeypatch):
     import datetime
     import uuid
 
@@ -1625,10 +1623,8 @@ async def test_reverse_links_validate_source_before_listing(client, monkeypatch,
     from app.models.family import FamilyMember
     from app.models.record import MedicalRecord
 
-    token, family, member = await _ctx(client, f"source-{suffix}@example.com")
-    other_token, other_family, other_member = await _ctx(
-        client, f"source-other-{suffix}@example.com"
-    )
+    token, family, member = await _ctx(client, "source-links@example.com")
+    other_token, other_family, other_member = await _ctx(client, "source-other-links@example.com")
     await _linked_join(client, token, other_family, "owner")
     headers = _auth(token)
     foreign = await _linked_record(client, other_token, other_family, other_member)
@@ -1659,12 +1655,14 @@ async def test_reverse_links_validate_source_before_listing(client, monkeypatch,
 
     monkeypatch.setattr(document_api, "open_family_cipher", forbidden)
     for rid in (foreign, str(uuid.uuid4()), erasing, moved):
-        response = await client.get(f"/families/{family}/records/{rid}/{suffix}", headers=headers)
+        response = await client.get(
+            f"/families/{family}/records/{rid}/document-links", headers=headers
+        )
         assert response.status_code == 404, (rid, response.text)
         assert response.json()["detail"] == "record not found"
-    ok = await client.get(f"/families/{family}/records/{valid}/{suffix}", headers=headers)
+    ok = await client.get(f"/families/{family}/records/{valid}/document-links", headers=headers)
     assert ok.status_code == 200
-    assert ok.json() == ([] if suffix == "documents" else {"documents": [], "collections": []})
+    assert ok.json() == {"documents": [], "collections": []}
 
 
 @pytest.mark.asyncio
@@ -1744,9 +1742,8 @@ async def test_viewer_reads_reverse_links_but_cannot_change_them(client):
             f"{base}/{target}/links", json={"record_id": rid}, headers=_auth(owner)
         )
         assert linked.status_code == 201
-    for suffix in ("documents", "document-links"):
-        read = await client.get(f"{base}/records/{rid}/{suffix}", headers=_auth(viewer))
-        assert read.status_code == 200
+    read = await client.get(f"{base}/records/{rid}/document-links", headers=_auth(viewer))
+    assert read.status_code == 200
     for target in (f"documents/{did}", f"collections/{cid}"):
         post = await client.post(
             f"{base}/{target}/links", json={"record_id": rid}, headers=_auth(viewer)

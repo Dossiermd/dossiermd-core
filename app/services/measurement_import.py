@@ -13,17 +13,23 @@ import json
 import math
 import uuid
 from dataclasses import asdict, dataclass
-from typing import Literal, cast
+from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import ActorType
 from app.models.family import FamilyMember
 from app.models.import_run import ImportRun
-from app.models.measurement import HealthDataSource, MetricType, ObservationSource, SourceKind
+from app.models.measurement import (
+    HealthDataSource,
+    Measurement,
+    MeasurementChunk,
+    MetricType,
+    ObservationSource,
+    SourceKind,
+)
 from app.schemas import (
     ImportIssue,
     ImportLimits,
@@ -38,18 +44,19 @@ from app.security.principal import Principal
 from app.services.health_import import FORMAT_LABELS, ImportedSample, count_failed_rows
 from app.services.import_issues import (
     MAX_IMPORT_ISSUES,
-    ImportIssueCode,
     ParsedImportIssue,
     format_import_issue,
     make_import_issue,
     safe_import_warning,
-    valid_import_issue_fields,
+    unreadable_warning,
 )
 from app.services.integration_authority import subject_live
 from app.services.measurement import (
+    ChunkReading,
     MeasurementDraft,
     MeasurementReadTooLarge,
     MeasurementValue,
+    _custom_metric_tokens,
     create_measurements_bulk,
     read_series,
 )
@@ -104,6 +111,43 @@ class ImportDedupWindowTooLarge(RuntimeError):
     Callers roll back and answer 422 ``import_dedup_window_too_large``."""
 
 
+class UnreadableStored:
+    """Stored data in a file's window that can't be read, found by its plain columns."""
+
+    def __init__(
+        self, cipher: FamilyCipher, items: list[MeasurementChunk | Measurement | ChunkReading]
+    ) -> None:
+        self._cipher = cipher
+        self._names: dict[str | None, list[str | None]] = {None: [None]}
+        self._rows: set[DedupKey] = set()
+        self._days: dict[
+            tuple[MetricType, datetime.date],
+            list[tuple[datetime.datetime, datetime.datetime, str | None]],
+        ] = {}
+        for item in items:
+            if isinstance(item, MeasurementChunk):
+                start, end = minute_key(item.start_at), minute_key(item.end_at)
+                self._days.setdefault((item.metric_type, start.date()), []).append(
+                    (start, end, item.custom_metric)
+                )
+            else:
+                self._rows.add(reading_key(item.metric_type, item.custom_metric, item.measured_at))
+
+    def may_hold(self, sample: ImportedSample) -> bool:
+        """Whether some of it is at this reading's minute, in a series that may be this one."""
+        if not self._rows and not self._days:
+            return False
+        name = sample.custom_metric
+        if name is not None and name not in self._names:
+            self._names[name] = list(_custom_metric_tokens(self._cipher, name))
+        names = self._names[name]
+        at = minute_key(sample.measured_at)
+        return any((sample.metric_type, stored, at) in self._rows for stored in names) or any(
+            start <= at <= end and stored in names
+            for start, end, stored in self._days.get((sample.metric_type, at.date()), ())
+        )
+
+
 async def existing_reading_keys(
     session: AsyncSession,
     *,
@@ -112,7 +156,7 @@ async def existing_reading_keys(
     cipher: FamilyCipher,
     start: datetime.datetime,
     end: datetime.datetime,
-) -> set[DedupKey]:
+) -> tuple[set[DedupKey], UnreadableStored]:
     """THE dedup key set for an import: raw rows AND packed chunks.
 
     Goes through ``read_series`` — the shared reader that merges Measurement rows with
@@ -128,7 +172,12 @@ async def existing_reading_keys(
     candidates across the file's whole window and refuses above it
     (``ImportDedupWindowTooLarge``) — it never deduplicates from a prefix, so a re-import
     cannot double readings that a truncated read left out.
+
+    Stored data that can't be read comes back beside the keys. A file reading it may hold is left
+    out (``plan_import``): a file can be imported again, and it writes under a source of its own,
+    so it would double the stored reading if that ever became readable.
     """
+    unreadable: list[MeasurementChunk | Measurement | ChunkReading] = []
     try:
         series = await read_series(
             session,
@@ -137,12 +186,16 @@ async def existing_reading_keys(
             member_id=member_id,
             start=start,
             end=inclusive_instant_successor(end) if end is not None else None,
+            unreadable=unreadable,
         )
     except MeasurementReadTooLarge as exc:
         raise ImportDedupWindowTooLarge() from exc
     if series.exploded_truncated:
         raise ImportDedupWindowTooLarge()
-    return {reading_key(m.metric_type, m.custom_metric, m.measured_at) for m, _ in series.items}
+    return (
+        {reading_key(m.metric_type, m.custom_metric, m.measured_at) for m, _ in series.items},
+        UnreadableStored(cipher, unreadable),
+    )
 
 
 # How long a staged preview survives before the cron reaps it. `expires_at` is stamped at
@@ -174,7 +227,7 @@ class ImportPlan:
     """The outcome of dedup -> reject -> normalise -> cap, in that order.
 
     ``rows`` deliberately EXCLUDES the truncated tail: it is what this run considered, and
-    it satisfies `rows == len(staged) + duplicates + len(rejected)`. The "In file"
+    it satisfies `rows == len(staged) + duplicates + len(rejected) + unreadable`. The "In file"
     figure is `rows + truncated + skipped`, and the server sends every addend so no client
     has to derive one.
     """
@@ -186,10 +239,13 @@ class ImportPlan:
     normalised_units: dict[str, str]
     span_start: datetime.datetime | None
     span_end: datetime.datetime | None
+    # Left out because stored data that can't be read may hold them. Only counted: it can be
+    # most of the file, and the reason is the same for each.
+    unreadable: int = 0
 
     @property
     def rows(self) -> int:
-        return len(self.staged) + self.duplicates + len(self.rejected)
+        return len(self.staged) + self.duplicates + len(self.rejected) + self.unreadable
 
 
 def normalise_and_validate_sample(sample: ImportedSample) -> ImportedSample | ImportRejection:
@@ -227,6 +283,7 @@ def plan_import(
     *,
     existing: set[DedupKey],
     max_rows: int,
+    unreadable: UnreadableStored | None = None,
 ) -> ImportPlan:
     """Dedup, validate provider lookup units while keeping originals, THEN cap.
 
@@ -240,12 +297,17 @@ def plan_import(
     rejected: list[ImportRejection] = []
     normalised: dict[str, str] = {}
     duplicates = 0
+    in_doubt = 0
     considered_at: list[datetime.datetime] = []
 
     for s in samples:
         key = reading_key(s.metric_type, s.custom_metric, s.measured_at)
         if key in seen:
             duplicates += 1
+            considered_at.append(s.measured_at)
+            continue
+        if unreadable is not None and unreadable.may_hold(s):
+            in_doubt += 1
             considered_at.append(s.measured_at)
             continue
         checked = normalise_and_validate_sample(s)
@@ -270,6 +332,7 @@ def plan_import(
         normalised_units=normalised,
         span_start=min(stamps) if stamps else None,
         span_end=max(stamps) if stamps else None,
+        unreadable=in_doubt,
     )
 
 
@@ -390,99 +453,6 @@ def safe_import_messages(
     return ImportMessages(warnings, [issue.message for issue in public], [], public)
 
 
-def _encode_messages(
-    warnings: list[str],
-    errors: list[str],
-    rejected: list[ImportRejection],
-    issues: list[ImportIssue] | None = None,
-) -> bytes:
-    """Versioned Tier-1 diagnostics under the existing import-run AAD.
-
-    History remains Tier-0; this compatibility codec adds no diagnostic read endpoint.
-    """
-    payload = {
-        "version": 2,
-        "warnings": warnings,
-        "errors": errors,
-        "rejected": [r.model_dump(mode="json") for r in rejected],
-        "issues": [i.model_dump() for i in issues[:MAX_IMPORT_ISSUES]]
-        if issues is not None
-        else None,
-    }
-    safe = _decode_messages(json.dumps(payload).encode())
-    return json.dumps(
-        {
-            "version": 2,
-            "warnings": safe.warnings,
-            "errors": safe.errors,
-            "rejected": [r.model_dump(mode="json") for r in safe.rejected],
-            "issues": [i.model_dump() for i in safe.issues],
-        }
-    ).encode()
-
-
-def _decode_messages(blob: bytes) -> ImportMessages:
-    fallback = _public_issue(make_import_issue(code="unreadable_file"))
-    try:
-        payload = json.loads(blob)
-    except (ValueError, UnicodeError):
-        return ImportMessages([], [fallback.message], [], [fallback])
-    if type(payload) is not dict:
-        return ImportMessages([], [fallback.message], [], [fallback])
-    invalid = "version" in payload and (
-        type(payload["version"]) is not int or payload["version"] != 2
-    )
-    messages: list[str] = []
-    for key in ("warnings", "errors"):
-        values = payload.get(key, [])
-        if type(values) is not list:
-            invalid = True
-        else:
-            invalid |= any(type(v) is not str for v in values)
-            messages.extend(v for v in values if type(v) is str)
-    parsed: list[ParsedImportIssue] | None = None
-    structured = payload.get("issues")
-    if payload.get("version") != 2 and structured is not None and structured != []:
-        invalid = True
-    if payload.get("version") == 2 and structured is not None:
-        if type(structured) is not list or len(structured) > MAX_IMPORT_ISSUES:
-            invalid = True
-        else:
-            parsed = []
-            for item in structured:
-                if (
-                    type(item) is not dict
-                    or set(item) != {"row", "column", "code", "value", "message"}
-                    or type(item["message"]) is not str
-                    or len(item["message"]) > 240
-                ):
-                    invalid = True
-                    break
-                fields = {k: v for k, v in item.items() if k != "message"}
-                if not valid_import_issue_fields(fields):
-                    invalid = True
-                    break
-                parsed.append(
-                    ParsedImportIssue(
-                        fields["row"],
-                        fields["column"],
-                        cast(ImportIssueCode, fields["code"]),
-                        fields["value"],
-                    )
-                )
-    rejected: list[ImportRejection] = []
-    try:
-        if type(payload.get("rejected", [])) is not list:
-            raise ValueError
-        rejected = [ImportRejection.model_validate(r) for r in payload.get("rejected", [])]
-    except (ValidationError, ValueError):
-        invalid = True
-    safe = safe_import_messages(messages, parsed)
-    if invalid:
-        return ImportMessages(safe.warnings, [fallback.message], [], [fallback])
-    return ImportMessages(safe.warnings, safe.errors, rejected, safe.issues)
-
-
 async def get_or_create_file_import_source(
     session: AsyncSession,
     *,
@@ -568,8 +538,9 @@ async def stage_import(
     validate_family_cipher(session, family_id, cipher)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     existing: set[DedupKey] = set()
+    unreadable: UnreadableStored | None = None
     if samples:
-        existing = await existing_reading_keys(
+        existing, unreadable = await existing_reading_keys(
             session,
             family_id=family_id,
             member_id=member_id,
@@ -577,7 +548,9 @@ async def stage_import(
             start=min(s.measured_at for s in samples),
             end=max(s.measured_at for s in samples),
         )
-    plan = plan_import(samples, existing=existing, max_rows=limits.max_import_rows)
+    plan = plan_import(
+        samples, existing=existing, max_rows=limits.max_import_rows, unreadable=unreadable
+    )
 
     messages = safe_import_messages(parse_errors, parse_issues)
     row_errors, warnings = messages.errors, messages.warnings
@@ -589,6 +562,8 @@ async def stage_import(
         )
     if plan.duplicates:
         warnings.append(f"{plan.duplicates} reading(s) are already in this person's history")
+    if plan.unreadable:
+        warnings.append(unreadable_warning(plan.unreadable))
     if plan.rejected:
         warnings.append(f"refused {len(plan.rejected)} implausible reading(s)")
 
@@ -613,18 +588,13 @@ async def stage_import(
         duplicates=plan.duplicates,
         skipped=count_failed_rows(parse_errors),
         truncated=plan.truncated,
-        rejected_count=len(plan.rejected),
+        rejected_count=len(plan.rejected) + plan.unreadable,
         requested_by=requested_by,
         expires_at=now + PENDING_RUN_TTL,
         staged_ciphertext=b"",
-        errors_ciphertext=b"",
     )
     run.staged_ciphertext = cipher.encrypt(
         _encode_samples(plan.staged), context=run.aad_context("staged_ciphertext")
-    )
-    run.errors_ciphertext = cipher.encrypt(
-        _encode_messages(warnings, row_errors, plan.rejected, messages.issues),
-        context=run.aad_context("errors_ciphertext"),
     )
     session.add(run)
     await session.flush()
@@ -645,7 +615,8 @@ async def stage_import(
         # truncating here breaks the invariant ON THE WIRE — and with it the "In file"
         # figure (rows + truncated + skipped) — for exactly the files with the most
         # implausible readings, i.e. the users who most need the number to be right.
-        # `errors` is capped because it is a message list; `rejected` is a COUNTED set.
+        # `errors` is capped because it is a message list; `rejected` is a COUNTED set. Readings
+        # left out beside unreadable stored data are in `rows` and a warning, never itemised.
         rejected=plan.rejected,
         normalised_units=plan.normalised_units,
         span_start=plan.span_start,
@@ -765,8 +736,9 @@ async def _commit_locked_import(
     )
 
     existing: set[DedupKey] = set()
+    unreadable: UnreadableStored | None = None
     if samples:
-        existing = await existing_reading_keys(
+        existing, unreadable = await existing_reading_keys(
             session,
             family_id=family_id,
             member_id=run.member_id,
@@ -779,11 +751,14 @@ async def _commit_locked_import(
         session, family_id=family_id, member_id=run.member_id, format=run.format
     )
     drafts: list[MeasurementDraft] = []
-    late_duplicates = 0
+    late_duplicates = late_unreadable = 0
     for s in samples:
         key = reading_key(s.metric_type, s.custom_metric, s.measured_at)
         if key in existing:
             late_duplicates += 1
+            continue
+        if unreadable is not None and unreadable.may_hold(s):
+            late_unreadable += 1
             continue
         existing.add(key)
         drafts.append(
@@ -818,6 +793,7 @@ async def _commit_locked_import(
 
     run.created = len(rows)
     run.duplicates += late_duplicates
+    run.rejected_count += late_unreadable
     run.source_id = source.id
     run.status = "completed"
     run.completed_at = now

@@ -428,10 +428,10 @@ export function dayOfWeekAverages(series: Measurement[], cumulative: boolean): B
 
 /** Blood-pressure category from a systolic/diastolic pair (ACC/AHA-style). */
 export function bpCategory(sys: number, dia: number): { label: string; tone: string } {
-  if (sys >= 180 || dia >= 120) return { label: "Hypertensive crisis", tone: "text-rose-600" };
-  if (sys >= 140 || dia >= 90) return { label: "Stage 2 hypertension", tone: "text-rose-600" };
-  if (sys >= 130 || dia >= 80) return { label: "Stage 1 hypertension", tone: "text-amber-600" };
-  if (sys >= 120) return { label: "Elevated", tone: "text-amber-600" };
+  if (sys >= 180 || dia >= 120) return { label: "Hypertensive crisis", tone: "text-destructive" };
+  if (sys >= 140 || dia >= 90) return { label: "Stage 2 hypertension", tone: "text-destructive" };
+  if (sys >= 130 || dia >= 80) return { label: "Stage 1 hypertension", tone: "text-ochre" };
+  if (sys >= 120) return { label: "Elevated", tone: "text-ochre" };
   return { label: "Normal", tone: "text-success" };
 }
 
@@ -579,10 +579,10 @@ export function bmiCategory(
   ageYears?: number | null,
 ): { label: string; tone: string } | null {
   if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
-  if (bmi < 18.5) return { label: "Underweight", tone: "text-amber-600" };
+  if (bmi < 18.5) return { label: "Underweight", tone: "text-ochre" };
   if (bmi < 25) return { label: "Healthy weight", tone: "text-success" };
-  if (bmi < 30) return { label: "Overweight", tone: "text-amber-600" };
-  return { label: "Obese", tone: "text-rose-600" };
+  if (bmi < 30) return { label: "Overweight", tone: "text-ochre" };
+  return { label: "Obese", tone: "text-destructive" };
 }
 
 // Category bands for the BMI-alternative shape indices. Twin: Android `ui/Analytics.kt`
@@ -591,10 +591,10 @@ export function bmiCategory(
 /** Waist-to-height ratio band — the widely-used "keep your waist under half your
  *  height" guidance (Ashwell). Sex-independent. */
 export function whtrCategory(whtr: number): { label: string; tone: string } {
-  if (whtr < 0.4) return { label: "Lean", tone: "text-amber-600" };
+  if (whtr < 0.4) return { label: "Lean", tone: "text-ochre" };
   if (whtr < 0.5) return { label: "Healthy", tone: "text-success" };
-  if (whtr < 0.6) return { label: "Increased risk", tone: "text-amber-600" };
-  return { label: "High risk", tone: "text-rose-600" };
+  if (whtr < 0.6) return { label: "Increased risk", tone: "text-ochre" };
+  return { label: "High risk", tone: "text-destructive" };
 }
 
 /** Waist-to-hip ratio band — WHO abdominal-obesity cutoffs (>0.90 men, >0.85 women). */
@@ -604,16 +604,16 @@ export function whrCategory(
 ): { label: string; tone: string } {
   const cutoff = sex === "female" ? 0.85 : 0.9;
   if (whr < cutoff) return { label: "Healthy", tone: "text-success" };
-  if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-amber-600" };
-  return { label: "High risk", tone: "text-rose-600" };
+  if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-ochre" };
+  return { label: "High risk", tone: "text-destructive" };
 }
 
 /** Body Roundness Index band — coarse visceral-adiposity quintiles (Thomas et al.). */
 export function briCategory(bri: number): { label: string; tone: string } {
-  if (bri < 3.41) return { label: "Very lean", tone: "text-amber-600" };
+  if (bri < 3.41) return { label: "Very lean", tone: "text-ochre" };
   if (bri < 5.46) return { label: "Healthy", tone: "text-success" };
-  if (bri < 6.91) return { label: "Elevated", tone: "text-amber-600" };
-  return { label: "High", tone: "text-rose-600" };
+  if (bri < 6.91) return { label: "Elevated", tone: "text-ochre" };
+  return { label: "High", tone: "text-destructive" };
 }
 
 /**

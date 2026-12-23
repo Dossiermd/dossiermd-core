@@ -15,6 +15,7 @@ from tests.account_acceptance import valid_acceptance
 from tests.capability_client import document_content
 from tests.capability_helpers import link_token
 from tests.hub_helpers import add_login
+from tests.record_share_helpers import share_with
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,
@@ -543,11 +544,7 @@ async def test_overview_can_revoke_follows_each_kinds_own_rule(client):
         headers=_auth(owner),
     )
     assert rec.status_code == 201, rec.text
-    shared = await client.post(
-        f"/families/{unit_id}/records/{rec.json()['id']}/shares",
-        json={"recipient_family_id": other_unit},
-        headers=_auth(owner),
-    )
+    shared = await share_with(rec.json()["id"], other_unit)
     assert shared.status_code == 201, shared.text
     fid = uuid.UUID(unit_id)
     member = await add_login(client, fid, "kinds-mem@example.com", Role.member)

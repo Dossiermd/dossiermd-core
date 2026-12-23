@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import colors from "tailwindcss/colors";
 import { afterEach, describe, expect, it } from "vitest";
 import { buttonVariants } from "@/components/ui/button";
+import { severityBadgeClass } from "@/lib/questionnaires";
 import { ACCENTS } from "@/providers/ThemeProvider";
-import { accents, contrast, declarations, luminance, modes, paintedContrast, stylesheet, tokens } from "./test/themeContrast";
+import { accents, contrast, hexContrast, declarations, luminance, modes, paintedContrast, stylesheet, tokens } from "./test/themeContrast";
 
 afterEach(() => {
   document.documentElement.className = "";
@@ -18,6 +21,41 @@ describe("theme contrast", () => {
     expect(checked).toEqual(accents.flatMap((accent) =>
       ["", " (dark)", " (high contrast)", " (dark, high contrast)"].map((mode) => `Accent ${accent}${mode}`)));
     expect(stdout.match(/^(Dark|Operator) .+$/gm)).toEqual(["Dark band", "Operator console", "Operator console (dark)"]);
+  });
+
+  // check-contrast.mjs only measures the theme's tokens, so status text may not use a raw Tailwind
+  // colour (text-amber-600 read 3.1:1 on a card).
+  it("writes status text in the theme's colours only", () => {
+    const measuredElsewhere = [
+      "src/lib/questionnaires.ts", // the five severity badges, measured below
+      "src/pages/EmergencyCardPage.tsx", // always a white card, measured below
+    ];
+    const raw = /\btext-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g;
+    const found = ["src", "../viewer/src", "../shared/src"].flatMap((root) =>
+      (readdirSync(root, { recursive: true }) as string[])
+        .filter((file) => /\.(tsx?|css)$/.test(file) && !/\.test\.tsx?$/.test(file))
+        .map((file) => `${root}/${file}`))
+      .filter((file) => !measuredElsewhere.includes(file))
+      .flatMap((file) => (readFileSync(file, "utf8").match(raw) ?? []).map((name) => `${file}: ${name}`));
+    expect(found, "use text-ochre, text-destructive, text-success or text-steel").toEqual([]);
+  });
+
+  it("keeps the severity badges and the emergency card's warning label readable", () => {
+    const shade = (classes: string, prefix: string) => {
+      const [, hue, step] = classes.match(new RegExp(`(?:^| )${prefix}-([a-z]+)-(\\d+)`))!;
+      return (colors as unknown as Record<string, Record<string, string>>)[hue][step];
+    };
+    for (const severity of ["none", "low", "moderate", "high", "severe"]) {
+      const badge = severityBadgeClass(severity);
+      for (const theme of ["", "dark:"]) {
+        expect(hexContrast(shade(badge, `${theme}text`), shade(badge, `${theme}bg`)), `${theme}${severity}`)
+          .toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const card = readFileSync("src/pages/EmergencyCardPage.tsx", "utf8");
+    expect(card.match(/\btext-red-\d+/g)).toEqual(["text-red-700"]);
+    expect(card).toContain("bg-red-600/10");
+    expect(hexContrast(colors.red[700], "#ffffff", colors.red[600], 0.1)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("prints readable text on white paper from every theme", () => {

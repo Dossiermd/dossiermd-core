@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.NonCancellable
@@ -207,6 +206,14 @@ class TokenStore(
     /** Which login this is; compare two reads to learn whether it ended in between. */
     fun loginGeneration(): Int = logins.value
 
+    /** Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+     *  may already be the family's only one. */
+    private fun loginEnded(): Int {
+        val next = logins.updateAndGet { it + 1 }
+        FamilyKeyChange.forget()
+        return next
+    }
+
     private class LoginFence(val login: Int) : AbstractCoroutineContextElement(LoginFence) {
         companion object Key : CoroutineContext.Key<LoginFence>
     }
@@ -248,7 +255,18 @@ class TokenStore(
     private val boundaryRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val sessionBoundary: kotlinx.coroutines.flow.StateFlow<Long> = boundaryRevision
 
-    private fun bumpGeneration() {
+    // Moves with every generation except an app lock and its unlock: what a person typed, and a save
+    // still on the wire, belong to the login and wait behind the lock screen. Anything secret or
+    // one-time follows [sessionBoundary] instead.
+    private val formRevision = MutableStateFlow(0L)
+    val formEpoch: kotlinx.coroutines.flow.StateFlow<Long> = formRevision
+
+    /** An app lock covers the login that was open. False for a cold start behind the lock and for
+     *  the signed-out look a duress PIN opens. */
+    @Volatile var lockedInPlace = false
+        private set
+
+    private fun bumpGeneration(sameLogin: Boolean = false) {
         endingReservation?.active = false
         endingReservation = null
         reminderPublication.invalidateIdentity()
@@ -256,6 +274,8 @@ class TokenStore(
         refreshCooldown = null
         refreshedAccessOwner = null
         boundaryRevision.value = sessionGeneration
+        if (!sameLogin) formRevision.value = sessionGeneration
+        lockedInPlace = false
         credentialChangeGeneration = null
         credentialChangeSessionId = null
         deferredRefusal = null
@@ -1184,7 +1204,7 @@ class TokenStore(
     suspend fun save(tokens: TokenPair, login: Int = loginGeneration()): Int = mutateSession {
         if (login != logins.value) throw LoginEndedException()
         val next = CredentialRecord.fromPair(tokens, apiBase())
-        val mine = logins.updateAndGet { it + 1 }
+        val mine = loginEnded()
         // Before the credential: a stop in between leaves the old login with less, never the new one
         // with something of the old.
         wipeLoginFiles(newSignIn = true)
@@ -1246,7 +1266,7 @@ class TokenStore(
     }
 
     private suspend fun clearValue() {
-        logins.update { it + 1 }
+        loginEnded()
         runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
         runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
         reminderPublication.retire()
@@ -1544,7 +1564,7 @@ class TokenStore(
         val custodyToRestore = custodyFromPin ?: extractVaultCustody(plaintext)
         mutateSession {
             if (sessionGeneration != snapshot.first || credentialPrefs()[credentialKey] != snapshot.second) storageFailure()
-            bumpGeneration()
+            bumpGeneration(sameLogin = true)
             record = decoded; installedItem = snapshot.second
             pinMode = snapshot.third.mode == "pin"; biometricMode = snapshot.third.mode == "biometric"
             heldPin = pin?.takeIf { pinMode }?.let { HeldPin(sessionGeneration, it) }
@@ -1567,6 +1587,16 @@ class TokenStore(
     }
 
     // Compatibility handover: the production REAL unlock uses unlockCredentials before refresh.
+    /**
+     * Seal the vault keys now in memory into the lock-protected credential, so an app unlock
+     * restores THEM and not the ones it replaced. False when the login moved on; without an app
+     * lock there is nothing to do (the device's own wrap was written with the keys).
+     */
+    internal suspend fun resealVaultCustody(): Boolean {
+        val owner = refreshOwner() ?: return false
+        return editRecord(owner) { it }
+    }
+
     suspend fun resealPinRefresh(pin: String): Boolean {
         val owner = refreshOwner() ?: return false
         val s = mutateSession {
@@ -1609,8 +1639,10 @@ class TokenStore(
         if (sessionEnding) notifySessionEnding()
         synchronized(sessionMutationLock) {
             reminderPublication.retire()
-            bumpGeneration()
-            if (sessionEnding) logins.update { it + 1 }
+            val open = record != null || lockedInPlace
+            bumpGeneration(sameLogin = !sessionEnding)
+            lockedInPlace = open && !sessionEnding
+            if (sessionEnding) loginEnded()
             record = null
             com.dossiermd.security.VaultCustody.lockInMemory()
         }

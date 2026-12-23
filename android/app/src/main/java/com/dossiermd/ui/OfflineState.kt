@@ -211,6 +211,9 @@ object OfflineState {
         return if (elapsed < 0) 0L else (dwellMs - elapsed).coerceAtLeast(0L)
     }
 
+    /** The family's keys were opened again: every mounted read asks once more. */
+    fun refreshReads() { recoveryVersion++ }
+
     /** The one offline→online transition: [recoveryVersion] bumps exactly once per episode. */
     private fun goOnline() {
         retryArmedAt = 0L
@@ -220,6 +223,10 @@ object OfflineState {
             recoveryVersion++
         }
     }
+
+    /** Mounted screens read again at an unlock: they were still behind the lock, so what they show can
+     *  be hours old. It stays on screen until the answer lands, and offline until the return online. */
+    fun refreshAfterUnlock() { if (!offline) recoveryVersion++ }
 
     /**
      * The user asked again — let the reissued calls through the short-circuit.
@@ -331,7 +338,7 @@ fun rememberQueuedWriteCount(queue: OfflineQueue?): QueuedWriteCount {
         value = when (opened) {
             // An entry this build cannot read has not been sent either, and a sign-out deletes it.
             is QueueOpen.Entries -> QueuedWriteCount(read = true, count = opened.entries.size + opened.unreadable.size)
-            QueueOpen.Empty -> QueuedWriteCount(read = true, count = 0)
+            QueueOpen.Empty, QueueOpen.KeyDamaged -> QueuedWriteCount(read = true, count = 0)
             is QueueOpen.CannotOpen -> QueuedWriteCount(read = true, count = value.count, cannotOpen = true)
             null -> QueuedWriteCount(read = true, count = value.count)
         }
@@ -378,6 +385,7 @@ fun rememberQueuedWrites(queue: OfflineQueue?): QueuedWrites {
                     damage = if (opened.unreadable.isEmpty()) null else com.dossiermd.data.offline.QueueDamage.ENTRIES,
                 )
                 QueueOpen.Empty -> QueuedWrites()
+                QueueOpen.KeyDamaged -> QueuedWrites(damage = com.dossiermd.data.offline.QueueDamage.KEY_ONLY)
                 is QueueOpen.CannotOpen -> QueuedWrites(cannotOpen = true, damage = opened.damage)
             }
         }

@@ -7,14 +7,13 @@ description: "The structure of DossierMD's encrypted backups, portable archives 
 
 # Backup, archive and export formats
 
-DossierMD writes several kinds of file for a family's data. This page describes the structure of each one: the encrypted backup (version 2, and the legacy version 1 that restore still reads), the portable archive with its offline viewer, the optional passphrase wrapper for an archive, and the readable JSON and FHIR exports. It is for self-hosters who keep these files, people checking what a file exposes if it leaks, and developers who read or write them. For the steps to make and use them, see [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) and [Export data in readable formats](../how-to/self-hosting/export-your-data.md). For why backup and export are separate, see [ADR-0013](/adr/0013-backup-and-export-are-first-class).
+DossierMD writes several kinds of file for a family's data. This page describes the structure of each one: the encrypted backup, the portable archive with its offline viewer, the optional passphrase wrapper for an archive, and the readable JSON and FHIR exports. It is for self-hosters who keep these files, people checking what a file exposes if it leaks, and developers who read or write them. For the steps to make and use them, see [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) and [Export data in readable formats](../how-to/self-hosting/export-your-data.md). For why backup and export are separate, see [ADR-0013](/adr/0013-backup-and-export-are-first-class).
 
 ## Summary
 
 | File | Format marker | Container | Contents are | Restores or imports with |
 | --- | --- | --- | --- | --- |
 | Encrypted backup | `dossiermd.backup.v2` | ZIP | Encrypted fields and files as ciphertext; operational fields in plain text | `python -m app.cli restore` and the family's recovery phrase |
-| Legacy backup | `dossiermd.backup.v1` | One JSON document | Encrypted fields and files as ciphertext; operational fields in plain text | The same restore command (read only; no longer written) |
 | Portable archive | `dossiermd.archive.v2`, schema version 6 | ZIP | Decrypted data, original files and the offline viewer | `python -m app.cli import-archive`, or the in-app import when enabled |
 | Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) or the in-app archive import, with the same passphrase |
 | Readable export | `dossiermd.export.v1` | One JSON document | Decrypted people, relationships, records and document metadata | `POST /families/{id}/import` |
@@ -26,9 +25,9 @@ For diagrams of every entry in a backup and an archive, with its tier, its state
 
 ## Encrypted backup, version 2
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#L709) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#L707) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L602-L620)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L600-L618)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -88,7 +87,7 @@ The phrase itself is never stored. The code is in [`app/security/recovery.py`](g
 
 ### Restore
 
-`python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads either format; it tells them apart by the ZIP signature. The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
+`python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads both versions and refuses anything else ([ADR-0081](/adr/0081-restore-reads-current-formats-only)). The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
 
 1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
 2. for a legacy family's backup, checks the phrase's BIP39 checksum before any key work (a zero-standing-key family's phrase has none)
@@ -97,22 +96,9 @@ The phrase itself is never stored. The code is in [`app/security/recovery.py`](g
 5. derives the key from the phrase and unwraps the data key; for a legacy family it wraps the key again under the target installation's master key, and a zero-standing-key family keeps only its phrase-wrapped copy
 6. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
 
+A review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. A document with no recorded scan state restores as `not_scanned`; `python -m app.cli rescan` queues it for a scan.
+
 The family must not already exist on the target. A restored family has no logins. Integrations come back disconnected with no credentials, and must be reconnected. Files restore into database storage. Restored rollups are marked stale and rebuilt. For the safeguards around restore and erasure, see [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md).
-
-## Legacy backup, version 1
-
-A single JSON document. Restore still accepts it; DossierMD no longer writes it for downloads.
-
-| Field | Meaning |
-| --- | --- |
-| `format` | `"dossiermd.backup.v1"` |
-| `encrypted`, `created_at`, `family`, `key` | As in version 2 |
-| `members` | People: `id`, `display_name`, `relationship_label` |
-| `records` | Medical records with their ciphertext fields (`title_ciphertext`, `body_ciphertext`, `details_ciphertext`, `concept_ciphertext`) and date fields |
-| `documents` | Document metadata with `content_ciphertext` inlined as base64, and review state (`extraction_reviewed_at`, `extraction_review_method`, `extracted_count`) |
-| `record_document_links` | `record_id` and `document_id` pairs |
-
-Version 1 covers only people, records, documents and their links. Files written before review state was carried restore with review open. In either version, a review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. Files written before scan state was recorded restore as `not_scanned`; `python -m app.cli rescan` queues them for a scan. Files written before record coding was carried restore without codes.
 
 ## Portable archive
 
@@ -151,7 +137,7 @@ File names under `documents/` and `photos/` are the file's UUID with a suffix ch
 | Field | Meaning |
 | --- | --- |
 | `format` | `"dossiermd.archive.v2"` |
-| `schema_version` | `6`. Version 4 added `dataset_omissions`, 5 hub privacy ancestry, 6 canonical measurement values and the unit registry snapshot |
+| `schema_version` | `6`. An import refuses any other version |
 | `application` | `"dossiermd"` |
 | `created_at` | ISO 8601 timestamp |
 | `family` | The family's `id` and `name` |
@@ -199,7 +185,7 @@ For the viewer's design, see [The offline archive viewer](../explanation/archite
 
 [`import_portable_archive`](gh:app/export/portable.py) reads an archive into an existing family:
 
-- It requires `manifest.json` with a `format` that starts with `dossiermd.archive`, and a `schema_version` from 1 to 6.
+- It requires `manifest.json` with `format` `dossiermd.archive.v2`, `schema_version` 6 and `event_source_privacy` 1, and refuses any other archive before it writes anything ([ADR-0081](/adr/0081-restore-reads-current-formats-only)).
 - It reads `data/*.json` and the original files, and ignores `viewer/`, `fhir/`, `README.md` and any file it does not know.
 - It is additive and remaps ids: every imported person and row gets a new id in the target family, so importing never overwrites existing data.
 - It encrypts everything again under the target family's key.

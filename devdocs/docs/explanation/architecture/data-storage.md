@@ -145,12 +145,8 @@ retrieval re-checks the flag in case a record was marked private after it was in
 chunk records which embedding model made it (`embedder_id`), so a model change is detected and
 the chunk is rebuilt.
 
-:::note
-The database image is `pgvector/pgvector`, and the baseline migration enables the `vector`
-extension, because earlier versions stored plaintext vectors with an approximate-nearest-neighbour
-index. An earlier migration replaced them with encrypted vectors, and the
-schema has not used the extension since. Both the image and the extension are leftovers. Text search over catalogues and Tier 0 names uses the `pg_trgm` extension.
-:::
+Because the vectors are encrypted, PostgreSQL needs no vector extension. Text search over
+catalogues and Tier 0 names uses the `pg_trgm` extension, which the standard image includes.
 
 ## Blob storage
 

@@ -78,6 +78,24 @@ interface ApiService {
     @POST("auth/opaque/reauth/start")
     suspend fun opaqueReauthStart(@Body body: OpaqueProofStartIn): OpaqueProofStartOut
 
+    /** Settle a proof used only on this device: the start charged one attempt, this clears it. */
+    @POST("auth/opaque/reauth/finish")
+    suspend fun opaqueReauthFinish(@Body body: OpaqueLoginFinishIn): retrofit2.Response<Unit>
+
+    @GET("units/{familyId}/member-keys/public")
+    suspend fun memberPublicKeys(@Path("familyId") familyId: String): List<MemberPublicKeyOut>
+
+    @GET("families/{familyId}/key-change")
+    suspend fun familyKeyChange(@Path("familyId") familyId: String): FamilyKeyChangeOut
+
+    /** [grant] carries ALL of the family's current keys: a retry would find the proof spent. */
+    @POST("families/{familyId}/key-change")
+    suspend fun requestFamilyKeyChange(
+        @Path("familyId") familyId: String,
+        @Header("X-Vault-Grant") grant: String,
+        @Body body: FamilyKeyChangeIn,
+    ): FamilyKeyChangeOut
+
     @POST("auth/opaque/change-password/start")
     suspend fun opaqueChangePasswordStart(@Body body: OpaqueChangePasswordStartIn): OpaqueChangePasswordStartOut
 
@@ -989,6 +1007,14 @@ interface ApiService {
         @Query("tz") tz: String = com.dossiermd.ui.measurementRequestBounds().tz,
     ): List<MeasurementOut>
 
+    // One person's series over the last 90 days without reading a dense one in full: every reading
+    // when there are at most 1,000, else each series' first and newest ones.
+    @GET("families/{familyId}/measurements/index")
+    suspend fun measurementIndex(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+    ): MeasurementIndexOut
+
     // Per-BUCKET rollup aggregates + the coverage envelope — one point per bucket per series, no
     // raw-row decrypt (wide chart windows). `grain` is "day" or "hour" and is picked by the CALL
     // SITE from the visible span (ui/Rollup.kt `grainForSpan`), never by the endpoint. With no
@@ -1271,7 +1297,7 @@ interface ApiService {
         // also drops the recipient's access to anything you shared with them.
         @Query("mode") mode: String = "remove",
         @Query("revoke_shares") revokeShares: Boolean = false,
-    ): ConnectionOut
+    ): ConnectionRevokeOut
 
     // Member-linking across an accepted connection.
     @GET("connections/{connectionId}/links")
@@ -1479,6 +1505,7 @@ interface ApiService {
     @POST("me/mcp/tokens")
     suspend fun createMcpToken(
         @Body body: McpTokenCreate,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): McpTokenCreatedOut
 
@@ -1819,15 +1846,6 @@ interface ApiService {
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
 
-    @POST("families/{familyId}/records/{recordId}/repair-catalog")
-    suspend fun repairCatalogRecord(
-        @Path("familyId") familyId: String,
-        @Path("recordId") recordId: String,
-    ): RecordOut
-
-    @GET("families/{familyId}/catalog-repair")
-    suspend fun catalogRepairStatus(@Path("familyId") familyId: String): CatalogRepairStatusOut
-
     @PATCH("families/{familyId}/records/{recordId}")
     suspend fun updateRecord(
         @Path("familyId") familyId: String,
@@ -2127,6 +2145,8 @@ interface ApiService {
         @Query("since") since: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("intimacy_only") intimacyOnly: Boolean? = null,
+        // The last day read; the same day as `since` reads that one day, however old.
+        @Query("until") until: String? = null,
     ): List<CycleLogOut>
 
     @POST("families/{familyId}/cycle-logs")
@@ -2298,7 +2318,8 @@ interface ApiService {
     @GET("families/{familyId}/food-entries")
     suspend fun foodEntries(
         @Path("familyId") familyId: String,
-        @Query("member_id") memberId: String,
+        // Null reads the whole family's diary (the offline copy).
+        @Query("member_id") memberId: String?,
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int = HISTORY_PAGE_LIMIT,

@@ -358,8 +358,9 @@ model seen from two sides:
 - **After a co-member leaves a legacy family**, an operator can rotate the family's data key.
   Rotation re-encrypts the family's data under a fresh key and issues a new recovery phrase, so a
   phrase the departed person may have kept no longer opens the family's current data or new
-  backups. A zero-standing-key family has no rotation yet: a removed member keeps the keys their
-  devices already hold, though the server stops answering them. See
+  backups. In a zero-standing-key family the server stops answering a removed member, whose
+  devices still hold the keys, and an owner can
+  [change the keys](../security/encryption-model.md#changing-the-keys). See
   [Rotate a family's data key](../../how-to/self-hosting/rotate-a-family-key.md).
 - **Erasing a family destroys the keys the server stores first**, before the asynchronous sweep
   deletes the rows. For a legacy family that makes its encrypted data unreadable at once.

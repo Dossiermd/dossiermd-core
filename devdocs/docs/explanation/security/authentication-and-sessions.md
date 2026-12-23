@@ -288,7 +288,7 @@ The two clients carry the refresh credential differently.
 - On Android and iOS, tokens live in the app's private storage or the Keychain, and can be
   sealed behind a biometric or PIN lock. See [Devices and offline data on phones](devices-and-offline-data.md).
 
-In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2787) checks the account, then
+In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2777) checks the account, then
 `token_version`, then the device, then expiry, in that order. Every sign-out raises the device's
 sign-out epoch, which each token carries, so a token copied before a sign-out stays refused
 (`device_revoked`) after the owner signs in again on the same install; access tokens are checked
@@ -315,7 +315,7 @@ Every client sends a device id it minted itself (`X-Device-Id`). The server keep
 `user_devices` row per login and device, with a label, platform, and when it was last seen
 ([`app/models/device.py`](gh:app/models/device.py)). A sign-in from an unknown device, from a
 device that was signed out, or with no device id at all, emails the account holder and adds a
-security notification ([`_finalize_signin`](gh:app/api/auth.py#L340)). Absence of the header is
+security notification ([`_finalize_signin`](gh:app/api/auth.py#L336)). Absence of the header is
 treated as a new device, so dropping it does not avoid the alert. The device that registers the
 account is recorded as known without an alert.
 
@@ -369,7 +369,7 @@ A receipt lasts five minutes and can be reused within that time, so several shar
 once ([`require_recent_auth`](gh:app/services/recent_auth.py#L177)). It is bound to its purpose,
 family and session, so a download receipt cannot authorise a share. Step-up takes the password or
 a passkey assertion, plus the TOTP code when the authenticator app is on
-([`step_up`](gh:app/api/auth.py#L4793)). On an account with a passkey and no authenticator app,
+([`step_up`](gh:app/api/auth.py#L4783)). On an account with a passkey and no authenticator app,
 the password branch of step-up is refused and the passkey is required. None of these routes exists under the public `/api/v1`, so a
 personal access token cannot reach them.
 
@@ -406,7 +406,7 @@ off, and the account is active ([`_still_bound`](gh:app/services/password_reset_
 **The recovery phrase** is the 24-word phrase shown when a family is created
 ([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
 ([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and it can also authenticate
-[`POST /auth/recover-account`](gh:app/api/auth.py#L4649) for someone who has lost their password
+[`POST /auth/recover-account`](gh:app/api/auth.py#L4639) for someone who has lost their password
 and access to their inbox. The request carries the owner's email address, the phrase and a new
 password, and needs nothing from the inbox. The phrase must unwrap a family's key, the login must
 be the one recorded as holding that phrase, the login must still own that family, and the phrase

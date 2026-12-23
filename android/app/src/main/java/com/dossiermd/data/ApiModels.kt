@@ -739,8 +739,6 @@ data class RecordOut(
     val details: Map<String, String>? = null,
     // "Keep private": exclude from reports, caregiver digest, and the assistant.
     val exclude_from_processing: Boolean = false,
-    // Twin: web MedicalRecord and iOS RecordOut; old cached records omit the hint.
-    val catalog_repair_status: String? = null,
     // Day | year | unknown (required on the wire; nullable so an old vault snapshot still
     // decodes — read through ui/Records.kt recordPrecision). occurred_year is set only for "year".
     val date_precision: String? = null,
@@ -749,21 +747,6 @@ data class RecordOut(
     // read as unknown (ui/RecordOnset.kt onsetAgeLabel); never derived from a date or a birth date.
     val onset_age_years: Int? = null,
     val onset_age_precision: String? = null,
-)
-
-// Operational aggregates only. Twin: iOS CatalogRepairStatusOut and generated web schema.
-data class CatalogRepairStatusOut(
-    val repair_key: String,
-    val version: Int,
-    val phase: String,
-    val scanned: Int,
-    val changed: Int,
-    val ambiguous: Int,
-    val private_skipped: Int,
-    val unresolved: Int,
-    val counts_complete: Boolean,
-    val busy: Boolean,
-    val unavailable: Boolean,
 )
 
 data class CollectionOut(
@@ -1072,6 +1055,14 @@ data class MeasurementOut(
     val canonical_unit: String? = null,
     val canonical_status: String? = null,
     val canonical_version: Int? = null,
+)
+
+/** Which series a person has, from the last 90 days. [complete]: every reading of them; else each
+ *  series' first and newest readings, its newest in each unit, and the body measurements left out
+ *  of calculations. Mirrors backend MeasurementIndexOut. */
+data class MeasurementIndexOut(
+    val complete: Boolean = false,
+    val readings: List<MeasurementOut> = emptyList(),
 )
 
 /** One rollup BUCKET for a metric series (the wide-window chart shape). Every number is EXACT
@@ -2568,6 +2559,9 @@ data class ConnectionOut(
     val relationship_label: String? = null,
     val created_at: String? = null,
 )
+
+/** A connection just ended. [relationships_not_kept]: family links that keeping their people left out. */
+data class ConnectionRevokeOut(val id: String, val status: String, val relationships_not_kept: Int = 0)
 
 // Code-only clients ship before the server removes its temporary legacy selector.
 data class ConnectionCreate(val connection_code: String, val relationship_label: String? = null)
@@ -4675,7 +4669,7 @@ class MeasurementUpdateAdapter : com.google.gson.TypeAdapterFactory {
 // named by the group key), "conditions" (a body-system checklist → conditions[]), "list" (a
 // repeatable entry built from `entry_fields` → the answers list named by the group key).
 //
-// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /shared/intake endpoints)
+// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /capabilities/intake endpoints)
 // is a browser-only surface — Android mints + shares the link instead, so those DTOs
 // (IntakeShareMeta, IntakePublicSubmitResult) are intentionally omitted here.
 
@@ -6496,6 +6490,52 @@ data class VaultKeysOut(
     val family_keys: List<FamilyMemberKeyOut>? = null,
     val demo_bundles: List<DemoVaultBundleOut>? = null,
     val vault_epoch: Map<String, Any?>,
+)
+
+/** Who in the family holds its keys, and the public key a new copy is sealed to. */
+data class MemberPublicKeyOut(
+    val user_id: String,
+    val has_family_key: Boolean = false,
+    val pub_user_kem: String? = null,
+    val pub_user_sign: String? = null,
+)
+
+/** One member's sealed copy of the new keys; [sealed_to] is the SHA-256 of their public key. */
+data class KeyChangeMemberCopy(
+    val user_id: String,
+    val sealed_to: String,
+    val wrapped_vk: String,
+    val signature: String,
+)
+
+data class FamilyKeyChangeIn(
+    val attempt_id: String,
+    val new_keys: String,
+    val new_pub_vault_sig: String,
+    val new_pub_vault_private_sig: String,
+    val member_copies: List<KeyChangeMemberCopy>,
+    val recovery_wrapped: String,
+    val recovery_hsm_wrapped: String? = null,
+    val password: String = "",
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val totp_code: String? = null,
+    val passkey_handle: String? = null,
+    val passkey_assertion: com.google.gson.JsonObject? = null,
+) {
+    override fun toString() = "FamilyKeyChangeIn([redacted])"
+}
+
+data class FamilyKeyChangeAttempt(
+    val attempt_id: String,
+    val status: String,
+    val status_at: String,
+    val error: String? = null,
+)
+
+data class FamilyKeyChangeOut(
+    val recommended: Boolean,
+    val attempt: FamilyKeyChangeAttempt? = null,
 )
 
 data class StrictTnoIn(

@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.newbornLogHistory
 import com.dossiermd.data.pregnancyHistory
-import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.workoutSessionHistory
 import kotlinx.coroutines.ensureActive
 
@@ -35,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,8 +66,10 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TreatmentCycleOut
+import com.dossiermd.data.offline.mayBeIn
 import com.dossiermd.ui.design.AddTarget
 import com.dossiermd.ui.design.HouseholdRail
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.SectionReadError
@@ -320,7 +320,9 @@ private fun TodayScreenContent(
             OfflineHomeContent(queuedProjection, roster.orEmpty())
         } else {
             GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
-                measurements?.getOrNull(), documents?.getOrNull(),
+                measurements?.getOrNull(),
+                // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
+                if (session.flag("documents") || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) documents?.getOrNull() else emptyList(),
                 if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen)
         }
         // Nothing below renders until the person's own edits are known: a hidden card must never
@@ -451,7 +453,7 @@ private fun TodayScreenContent(
             dayRead(nutritionOn, selectedId) { repo.api.nutritionGoal(fid, it) }
         }
         val foodRead by load(dayKey + nutritionOn + "food") {
-            dayRead(nutritionOn, selectedId) { repo.api.foodEntryHistory(fid, it, since.toString(), today.toString()).completeOrThrow() }
+            dayRead(nutritionOn, selectedId, { fromSavedCopy["food"] = it }) { repo.foodHistory(fid, it, since.toString(), today.toString()) }
         }
         val glucoseRead by load(listOf(dayKey + "glucose", displayZone().id)) {
             dayRead(true, selectedId, { fromSavedCopy["glucose"] = it }) {
@@ -597,23 +599,31 @@ private fun TodayScreenContent(
                 )
             }
 
-            OnCaptureConfirmed(doseCaptures, fid, setOf("measurement", "sleep", "food_entry")) { dayRetry++ }
+            OnCaptureConfirmed(doseCaptures, fid, setOf("measurement", "sleep", "food_entry", "meal_preset_log")) { dayRetry++ }
             val waterProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.MeasurementOut>() }
             val sleepProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.SleepEntryOut>() }
-            val foodProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.FoodEntryOut>() }
+            val foodProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.FoodProjection() }
             val member = selectedId.orEmpty()
             val unconfirmed = doseCaptures.filter { it.confirmedId == null && it.failureStatus == null }
             val waterBaseline = waterProjection.baseline(waterRead?.getOrNull(), !captureRead.ready || com.dossiermd.data.offline.projectHydration(emptyList(), unconfirmed, fid, member, today.toString(), todayWaterWindow).isNotEmpty(), waterRead?.isFailure == true)
             val sleepBaseline = sleepProjection.baseline(sleepRead?.getOrNull(), !captureRead.ready || com.dossiermd.data.offline.projectSleep(emptyList(), unconfirmed, fid, member).isNotEmpty(), sleepRead?.isFailure == true)
-            val foodBaseline = foodProjection.baseline(foodRead?.getOrNull(), !captureRead.ready || queuedFoodEntries(unconfirmed, fid, member).isNotEmpty(), foodRead?.isFailure == true)
+            // Read-safe: a failed read is `foodBaseline == null`.
+            val foodAnswer = foodRead?.getOrNull()
+            val foodBaseline = foodProjection.adopt(foodAnswer, !captureRead.ready || queuedFoodEntries(unconfirmed.filter { it.mayBeIn(foodAnswer) }, fid, member).isNotEmpty(), foodRead?.isFailure == true)
             val dayWater = com.dossiermd.data.offline.projectHydration(waterBaseline.orEmpty(), waterProjection.update(doseCaptures, waterBaseline.orEmpty().map { it.id }.toSet()), fid, member, today.toString(), todayWaterWindow)
             val daySleep = com.dossiermd.data.offline.projectSleep(sleepBaseline.orEmpty(), sleepProjection.update(doseCaptures, sleepBaseline.orEmpty().map { it.id }.toSet()), fid, member)
-            val dayFood = foodBaseline.orEmpty() + queuedFoodEntries(foodProjection.update(doseCaptures, foodBaseline.orEmpty().map { it.id }.toSet()).filter { it.failureStatus == null }, fid, member).map(::queuedFoodEntry)
+            val pendingFood = foodProjection.waiting(doseCaptures).filter { it.failureStatus == null }
+            val dayFood = foodBaseline?.rows.orEmpty() + queuedFoodEntries(pendingFood, fid, member).map(::queuedFoodEntry)
+            // A saved meal still waiting is not in the figure: the phone does not hold its nutrients.
+            val foodPending = dayFood.size > foodBaseline?.rows.orEmpty().size ||
+                queuedMealPresetLogs(pendingFood.filter { it.willReplay || it.confirmedId != null }, fid, member).any { it.body.logged_on == today.toString() }
+            // Without the saved diary the figure holds waiting food only, so no waiting food today is no figure.
+            val foodKnown = foodBaseline != null || dayFood.any { it.logged_on == today.toString() }
             fun pendingTile(tile: DayTile?, rowsPending: Boolean, baselineKnown: Boolean): DayTile? =
                 tile?.let { if (rowsPending) it.copy(note = it.note + if (baselineKnown) " · Pending" else " · Pending; saved history unavailable") else it }
             // The day so far, in the spec's tile order. Derived once per answer, not on
             // each of Today's read landings: the steps tile alone parses every reading's timestamp.
-            val tiles = remember(selectedId, selected?.sleep_target_min, today, zone, daySleep, stepsRead, stepsWindowSummary, stepsTodaySummary, dayWater, goalRead, dayFood, glucoseRead, exerciseRead) {
+            val tiles = remember(selectedId, selected?.sleep_target_min, today, zone, daySleep, stepsRead, stepsWindowSummary, stepsTodaySummary, dayWater, goalRead, dayFood, foodPending, foodKnown, foodBaseline != null, glucoseRead, exerciseRead) {
                 selectedId?.let { id ->
                     listOfNotNull(
                         pendingTile(sleepTile(daySleep, today, id, sleepTargetMin(selected)), daySleep.any { it.id.startsWith("pending:") }, sleepBaseline != null),
@@ -621,7 +631,7 @@ private fun TodayScreenContent(
                             stepsWindowSummary?.getOrNull() ?: SummaryState.Unavailable(),
                             stepsTodaySummary?.getOrNull() ?: SummaryState.Unavailable()) },
                         pendingTile(waterTile(dayWater, goalRead?.getOrNull(), today, zone, id), dayWater.any { it.id.startsWith("pending:") }, waterBaseline != null),
-                        pendingTile(foodTile(dayFood, goalRead?.getOrNull(), today, id), dayFood.any { it.id !in foodBaseline.orEmpty().map { saved -> saved.id } }, foodBaseline != null),
+                        pendingTile(if (foodKnown) foodTile(dayFood, goalRead?.getOrNull(), today, id) else null, foodPending, foodBaseline != null),
                         glucoseRead?.getOrNull()?.let { readings ->
                             val latest = readings.filter { it.metric_type == "blood_glucose" }
                                 .maxByOrNull { measurementInstant(it.measured_at) ?: java.time.Instant.MIN }
@@ -636,8 +646,8 @@ private fun TodayScreenContent(
             // (an InterruptedIOException — boundedRead's deadline) was still opening it and needed no
             // connection. Anything else — nothing saved, a read only the server can answer, or one
             // that began on the network (the same exception is a network timeout) — needs it.
-            val savedCopyReads = mapOf("sleep" to sleepRead, "steps" to stepsRead, "water" to waterRead, "glucose" to glucoseRead)
-            val serverOnlyReads = listOf(goalRead, foodRead, exerciseRead)
+            val savedCopyReads = mapOf("sleep" to sleepRead, "steps" to stepsRead, "water" to waterRead, "glucose" to glucoseRead, "food" to foodRead)
+            val serverOnlyReads = listOf(goalRead, exerciseRead)
             fun stillOpening(tag: String, read: Result<*>?) =
                 read?.exceptionOrNull() is java.io.InterruptedIOException && fromSavedCopy[tag] == true
             val dayReads = savedCopyReads.values + serverOnlyReads
