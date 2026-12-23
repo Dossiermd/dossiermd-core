@@ -10,9 +10,11 @@ import Foundation
 ///
 /// Port of data/offline/VaultSync.kt.
 enum VaultSync {
-    /// Windows mirroring the design table: intakes 30d; the rest use the server's default
+    /// Windows mirroring the design table: intakes and food 30d; the rest use the server's default
     /// windows (measurements 90d + LTTB downsample to 1000 points).
     private static let INTAKE_LOOKBACK_DAYS = 30
+    // TWIN: Android VaultSync.FOOD_LOOKBACK_DAYS.
+    static let FOOD_LOOKBACK_DAYS = 30
     private static let MEASUREMENT_MAX_POINTS = 1000
     /// Visible hub layouts vaulted per person — each GET is a server decrypt on every refresh.
     static let HUB_LAYOUT_VAULT_CAP = 20
@@ -29,6 +31,38 @@ enum VaultSync {
         // Explicitly taken_on: this snapshot never certifies an account-day (zoned) read.
         return IntakeSnapshot(rows: rows, coverage: IntakeCoverage(start: start, end: day.minusDays(1).description,
                                                                    basis: INTAKE_BASIS_TAKEN_ON))
+    }
+
+    // TWIN: Android VaultSync.fetchFoodSnapshot. Account days, as the diary's own screens count them;
+    // calendar and clock are captured before the request starts.
+    static func fetchFoodSnapshot(_ api: ApiService, _ fid: String, day: LocalDate = LocalDate.now(in: displayZone()),
+                                  now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> FoodSnapshot {
+        let start = day.minusDays(FOOD_LOOKBACK_DAYS).description
+        let end = day.description
+        let rows = try await api.foodEntryHistory(fid, memberId: nil, start: start, end: end).completeOrThrow()
+        return FoodSnapshot(rows: rows, start: start, end: end, fetched_at: now)
+    }
+
+    /// Reads the food diary again after a write that is not a capture (a delete, several foods at once,
+    /// voice). False when it could not be read or stored. TWIN: Android VaultSync.refreshDataset.
+    static func refreshFood(api: ApiService, vault: OfflineVault, uid: String, fid: String, epoch: VaultRefreshGuard) async -> Bool {
+        // Read-safe: a failed read leaves the previous copy, and the caller tries again.
+        guard let data = try? await OfflinePolicy.withDeadline(fetchDeadline, {
+            try JSONEncoder().encode(try await fetchFoodSnapshot(api, fid))
+        }), let json = String(data: data, encoding: .utf8) else { return false }
+        var stored = false
+        epoch.publish { stored = vault.write(uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
+        if stored { await reconcileCaptures(vault, uid, fid, VaultDatasets.FOOD_ENTRIES, json) }
+        return stored
+    }
+
+    /// A receipt leaves the queue only once the vault holds its confirmed row.
+    /// TWIN: Android VaultSync.reconcileCaptures.
+    private static func reconcileCaptures(_ vault: OfflineVault, _ uid: String, _ fid: String, _ dataset: String, _ json: String) async {
+        let kinds = VAULTED_CAPTURE_KINDS.filter { datasetForQuickLog($0) == dataset }
+        guard !kinds.isEmpty, vault.activeScope()?.user == uid, vault.activeScope()?.family == fid,
+              vault.read(uid, fid, dataset)?.json == json else { return }
+        for kind in kinds { try? await vault.queue(uid).reconcileSnapshot(kind, fid, json) }
     }
 
     /// One sweep request shape: all series at the label options, glucose also with its profile.
@@ -56,6 +90,8 @@ enum VaultSync {
         case "supplement_intake": return VaultDatasets.SUPPLEMENT_INTAKES
         case "sleep": return VaultDatasets.SLEEP_ENTRIES
         case "dose": return VaultDatasets.DOSES
+        // Logging a saved meal writes a diary entry.
+        case "food_entry", "meal_preset_log": return VaultDatasets.FOOD_ENTRIES
         default: return nil
         }
     }
@@ -99,11 +135,7 @@ enum VaultSync {
                 // TWIN: Android VaultSync.put. Keep all non-ME publications alive during a save.
                 if dataset == VaultDatasets.ME, let mePublication { mePublication.publish(write) } else { write() }
             }
-            guard vault.activeScope()?.user == uid, vault.activeScope()?.family == fid,
-                  vault.read(uid, fid, dataset)?.json == json,
-                  let kind = VAULTED_CAPTURE_KINDS.first(where: { datasetForQuickLog($0) == dataset }),
-                  !data.isEmpty else { return }
-            try? await vault.queue(uid).reconcileSnapshot(kind, fid, json)
+            await reconcileCaptures(vault, uid, fid, dataset, json)
         }
         await put(VaultDatasets.ME) { try await api.me() }
         await put(VaultDatasets.FEATURE_FLAGS) { try await api.featureFlags(fid) }
@@ -122,6 +154,10 @@ enum VaultSync {
         await put(VaultDatasets.DOSES) { try await api.doses(fid) }
         await put(VaultDatasets.SLEEP_ENTRIES) { try await api.sleepEntries(fid) }
         await put(VaultDatasets.NOTIFICATIONS) { try await api.notifications(fid) }
+        // The session's own zone: a background replay has not applied the account's to the app.
+        let account = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let foodDay = LocalDate.now(in: displayZone(account))
+        await put(VaultDatasets.FOOD_ENTRIES) { try await fetchFoodSnapshot(api, fid, day: foodDay) }
         // Lists/layouts use the sweep's deadline and publication guards; resolver data is visited-only.
         if session.flag("condition_hubs") {
             if session.flag("trigger_finder") {

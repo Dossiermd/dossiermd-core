@@ -1,9 +1,9 @@
 package com.dossiermd.ui
 
 import androidx.compose.runtime.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.dossiermd.ui.design.AlertDialog
 
 // Twins: web components/settings/SettingsDraftGuard.tsx ↔ iOS UI/SettingsDraftGuard.swift.
 // Bound to one mounted account/family, never saved to disk or the navigation saved-state store.

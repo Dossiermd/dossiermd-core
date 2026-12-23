@@ -69,7 +69,7 @@ fun FamilyAccessInventory(
     onOpenPerson: (String) -> Unit,
     onOpenHelp: () -> Unit,
     onOpenSecurity: () -> Unit,
-) = key(repo, repo.tokens.refreshOwner()?.generation, session.me.id, session.activeFamilyId, session.role, canManage(session)) {
+) = key(repo, sessionGeneration(repo), session.me.id, session.activeFamilyId, session.role, canManage(session)) {
     FamilyAccessInventoryContent(repo, session, onOpenPerson, onOpenHelp, onOpenSecurity)
 }
 

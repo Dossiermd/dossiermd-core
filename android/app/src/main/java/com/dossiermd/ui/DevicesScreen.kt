@@ -65,7 +65,7 @@ private fun DevicesOwner(
         accountId = session.me.id,
         familyId = session.activeFamilyId,
         role = session.role,
-        sessionGeneration = vm.repo.tokens.refreshOwner()?.generation,
+        sessionGeneration = sessionGeneration(vm.repo),
     )
     // Device metadata and action state belong to the complete authenticated owner. Disposing this
     // subtree synchronously prevents a previous account, unit, role or repository from lingering.
