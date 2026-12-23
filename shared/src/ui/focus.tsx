@@ -15,6 +15,9 @@ type FocusScope = DialogFocusOptions & {
 // Sibling confirmations temporarily own the scope while their editor remains mounted.
 export type DialogFocusOwner = {
   mounted: boolean;
+  /** The dialog on screen: where focus goes when a confirmation over it closes and its opener is
+   *  gone or disabled (a Save that locked its form), never the page behind. */
+  content: HTMLElement | null;
   previous: DialogFocusOwner | null;
 };
 
