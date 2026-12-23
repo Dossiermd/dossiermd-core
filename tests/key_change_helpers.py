@@ -7,14 +7,17 @@ import os
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import select
 
 from app import db
+from app.models.feature_flag import FeatureFlag
 from app.security.envelope import wrap_key_to_xwing
 from app.security.grant_context import with_vault_bundle
 from app.security.opaque import wrap_recovery_v4
 from app.security.rotation import purge_rotation_blobs, rotate_tno_family_keys
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import xwing_keygen_derand
+from app.services.key_change import FLAG
 from tests.outward_helpers import Device
 
 PHRASE = "a new recovery phrase"
@@ -85,3 +88,13 @@ class ChangedDevice(Device):
         if self.standard_only:
             full.dk_private = full.priv_vault_private_seed = None
         return full
+
+
+async def turn_on_key_changes() -> None:
+    async with db.SessionLocal() as session:
+        flag = await session.scalar(select(FeatureFlag).where(FeatureFlag.key == FLAG))
+        if flag is None:
+            session.add(FeatureFlag(key=FLAG, default_enabled=True, rules={}))
+        else:
+            flag.default_enabled = True
+        await session.commit()
