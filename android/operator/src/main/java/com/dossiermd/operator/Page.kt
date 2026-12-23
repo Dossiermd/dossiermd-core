@@ -207,14 +207,14 @@ internal fun Tags(tags: List<Pair<String, Tone>>) = FlowRow(
     verticalArrangement = Arrangement.spacedBy(6.dp),
 ) { tags.forEach { (text, tone) -> StatusTag(text, tone) } }
 
-/** A name with its value, on one line where both fit. */
+/** A name with its value, on one line where both fit. A [tone] marks a value that needs attention. */
 @Composable
-internal fun Fact(label: String, value: String) = FlowRow(
+internal fun Fact(label: String, value: String, tone: Tone? = null) = FlowRow(
     Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.SpaceBetween,
 ) {
     MutedText(label)
-    Text(value, style = MaterialTheme.typography.bodyMedium)
+    if (tone == null) Text(value, style = MaterialTheme.typography.bodyMedium) else StatusTag(value, tone)
 }
 
 /** One of several things that can all be true. */

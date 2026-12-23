@@ -128,7 +128,7 @@ private fun OperatorDialog(page: PageScope, admin: AdminAccountOut?, onDismiss: 
     val passwordFits = password.length in 12..256 || (admin != null && password.isEmpty())
     ActionDialog(
         page, if (admin == null) "New operator" else "Edit ${admin.email}", "Save", onDismiss, error = error,
-        enabled = passwordFits && (admin != null || email.isNotBlank()),
+        enabled = passwordFits && name.isNotBlank() && (admin != null || email.isNotBlank()),
         onConfirm = {
             error = null
             val save: suspend (String) -> AdminAccountOut = if (admin == null) {

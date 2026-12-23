@@ -43,10 +43,15 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
     private var refreshId: String? = null
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         // A redirect could carry a password to another address.
         .followRedirects(false)
         .cookieJar(cookies)
+        .addInterceptor { chain ->
+            // The server gives the assistant's model 30 seconds, and says so itself when that is not enough.
+            val slow = chain.request().url.encodedPath.endsWith("/admin/ai-settings/test")
+            (if (slow) chain.withReadTimeout(45, TimeUnit.SECONDS) else chain).let { it.proceed(it.request()) }
+        }
         .addInterceptor(::intercept)
         .build()
 
