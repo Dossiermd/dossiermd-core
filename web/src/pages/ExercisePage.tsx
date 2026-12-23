@@ -204,7 +204,7 @@ function ImportRouteButton({
       </Button>
       {imp.snapshot && (
         <div className="basis-full">
-          <FormWriteError id={errorId} write={imp} onRetry={imp.retry} onStartNewAfterReview={imp.startNewAfterReview} />
+          <FormWriteError id={errorId} nothingToCorrect write={imp} onRetry={imp.retry} onStartNewAfterReview={imp.startNewAfterReview} />
         </div>
       )}
     </>
@@ -858,7 +858,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
     <div className="mx-auto max-w-[1040px]">
       {restore.snapshot && (
         <div className="mb-3">
-          <FormWriteError id={restoreErrorId} write={restore} onRetry={restore.retry}
+          <FormWriteError id={restoreErrorId} nothingToCorrect write={restore} onRetry={restore.retry}
             onStartNewAfterReview={restore.startNewAfterReview} />
           {/* A definite refusal stored nothing: it can be dismissed so the next waiting Undo runs. */}
           {restore.phase === "failed" && restore.canRetry && !restore.busy && (

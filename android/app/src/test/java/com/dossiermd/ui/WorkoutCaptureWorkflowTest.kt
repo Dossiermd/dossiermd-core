@@ -41,9 +41,9 @@ class WorkoutCaptureWorkflowTest {
         runBlocking { NativeRefreshFixtures.saveRefreshOnly(repo.tokens, TokenPair("fixture-access", "refresh-workout-user-1")) }
     }
     @After fun cleanup() { api.stop(); OfflineState.markOnline(); runBlocking { repo.tokens.clear(); WorkoutDraftStore.clear(context) } }
-    private fun render(onSaved: () -> Unit = {}) {
-        compose.renderScreen { WorkoutEditorDialog(repo, FAMILY_ID, "mem-1", draft.day, null, emptyList(), initialDraft = draft, onDismiss = {}, onSaved = onSaved) }
-        compose.awaitText("Log a workout")
+    private fun render(draft: WorkoutDraftData = this.draft, onSaved: () -> Unit = {}) {
+        compose.renderScreen { WorkoutEditorDialog(repo, FAMILY_ID, "mem-1", draft.day, null, emptyList(), live = draft.live, initialDraft = draft, onDismiss = {}, onSaved = onSaved) }
+        compose.awaitText(if (draft.live) "Workout in progress" else "Log a workout")
     }
     @Test fun doubleTapCapturesOneWorkoutWithOriginalDateAndSetsAndClearsDraft() {
         var saved = 0
@@ -76,6 +76,36 @@ class WorkoutCaptureWorkflowTest {
             Assert.assertEquals("capture-stable-key-0001", WorkoutDraftStore.load(context)?.submissionKey)
             Assert.assertNotNull(WorkoutDraftStore.load(context)?.submissionBody)
         }
+    }
+    @Test fun aWorkoutCorrectedAfterADiskFailureIsSavedAsCorrected() {
+        val blocker = File(tmp.root, "user-1/queue.bin.tmp").apply { mkdirs() }
+        var saved = 0; render { saved++ }
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.awaitText("Could not save on this device. Your details are still here.")
+        blocker.deleteRecursively()
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        runBlocking {
+            val captured = OfflineQueue(tmp.root, { key }, "user-1").snapshot().single()
+            Assert.assertEquals("capture-stable-key-0001", captured.idempotencyKey)
+            Assert.assertEquals("Corrected strength", Gson().fromJson(captured.bodyJson, WorkoutSessionCreate::class.java).title)
+        }
+    }
+    @Test fun aLiveWorkoutSavedAgainAfterADiskFailureKeepsWhenItWasFinished() {
+        val blocker = File(tmp.root, "user-1/queue.bin.tmp").apply { mkdirs() }
+        var saved = 0
+        render(draft.copy(live = true, startedAtMs = System.currentTimeMillis() - 3_600_000)) { saved++ }
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.awaitText("Could not save on this device. Your details are still here.")
+        fun endedAt(body: String?) = Gson().fromJson(body, WorkoutSessionCreate::class.java).ended_at
+        val finished = endedAt(runBlocking { WorkoutDraftStore.load(context)?.submissionBody })
+        Assert.assertNotNull(finished)
+        blocker.deleteRecursively()
+        Thread.sleep(50)
+        compose.onNodeWithText("Finish", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        runBlocking { Assert.assertEquals(finished, endedAt(OfflineQueue(tmp.root, { key }, "user-1").snapshot().single().bodyJson)) }
     }
     @Test fun rejectedInitialPostRetainsEditableDraftAndDoesNotQueue() {
         OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)

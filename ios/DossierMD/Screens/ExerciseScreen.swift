@@ -458,7 +458,7 @@ struct ExerciseScreen: View {
                 Text(routeReadError).font(.footnote).foregroundStyle(Color.brandDestructive)
             }
             FormActionMessage(error: routeSubmit.error.map { routeSubmit.phase == .FAILED ? "Could not import this route. \($0)" : $0 },
-                onRetry: routeSubmit.canRetry ? { if let snapshot = routeSubmit.snapshot { dispatchRoute(snapshot) } } : nil,
+                onRetry: routeSubmit.canReplay ? { if let snapshot = routeSubmit.snapshot { dispatchRoute(snapshot) } } : nil,
                 retryEnabled: !routeSubmit.saving, failureRevision: routeSubmit.failureRevision,
                 onStartNewAfterReview: routeSubmit.phase == .PARKED ? { routeSubmit.startNewAfterReview() } : nil)
         }

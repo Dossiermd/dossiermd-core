@@ -184,7 +184,9 @@ class FormWriteDeadlineTest {
             assertEquals(original, restored.snapshot)
             assertEquals(state.phase, restored.phase)
             assertEquals(state.editsLocked, restored.editsLocked)
-            assertEquals(status == 422, restored.canRetry)
+            assertEquals(status == 422, restored.canReplay)
+            // The refusal unlocked the fields: their own button sends them, never a Retry of the old body.
+            assertFalse(restored.canRetry)
         }
     }
 
@@ -311,7 +313,8 @@ class FormWriteDeadlineTest {
             }) {}
             runCurrent()
             assertEquals(original, state.snapshot)
-            assertEquals(status !in listOf(404, 409), state.canRetry)
+            assertEquals(status !in listOf(404, 409, 422), state.canRetry)
+            assertEquals(status !in listOf(404, 409), state.canReplay)
             assertEquals(status == 422, !state.editsLocked)
             assertEquals(if (status >= 500) WritePhase.UNKNOWN else if (status in listOf(404, 409)) WritePhase.PARKED else WritePhase.FAILED, state.phase)
             if (status in listOf(404, 409)) { state.retry(); runCurrent(); assertEquals(1, calls) }
