@@ -103,6 +103,15 @@ class WorkoutSubmissionTest {
         assertEquals(original.capturedAtEpochMs, replay.capturedAtEpochMs)
     }
 
+    @Test fun workout_refused_by_the_app_lock_waits_and_is_not_an_outage() = runBlocking {
+        com.dossiermd.ui.OfflineState.markOnline()
+        val q = queue()
+        val outcome = captureWorkout(q, entry, true, { true }) { throw com.dossiermd.data.offline.AppLockedException() }
+        assertEquals(QuickLogOutcome.SAVED_OFFLINE, outcome)
+        assertTrue(q.snapshot().single().willReplay)
+        assertEquals(false, com.dossiermd.ui.OfflineState.offline)
+    }
+
     @Test fun workout_clock_or_parking_io_failure_never_dispatches() = runBlocking {
         for (capture in listOf(0L, clock.wall + 1)) {
             val q = OfflineQueue(tmp.newFolder(), { key }, "u", retryClock = clock)

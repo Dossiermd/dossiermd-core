@@ -665,6 +665,22 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1", replace_unreadable: true });
   });
 
+  it("a damaged day that opens again under the same revision is shown before typed words replace it", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "damaged" })]);
+    const view = renderPage();
+    await screen.findAllByText(JOURNAL_UNREADABLE_COPY.damaged);
+    type("Written again");
+    view.unmount();
+    state.listJournalEntries.mockResolvedValue([saved("Readable after all", "r1")]);
+    renderPage();
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
+    expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1" });
+    expect(sentBody(0).replace_unreadable).toBeUndefined();
+  });
+
   it("Keep mine over a day that turned out damaged still asks", async () => {
     state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
     renderPage();

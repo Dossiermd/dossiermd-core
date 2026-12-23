@@ -618,7 +618,7 @@ private struct JournalDayEditor: View {
                 retryEnabled: !journalSubmit.saving, failureRevision: journalSubmit.failureRevision,
                 onStartNewAfterReview: journalSubmit.phase == .PARKED ? { journalSubmit.startNewAfterReview() } : nil)
             Button {
-                if dayEntry?.isDamaged == true { replacing = dayRevision } else { save(replacesDamaged: false) }
+                if dayEntry?.isDamaged == true { replacing = dayEntry?.updated_at } else { save(replacesDamaged: false) }
             } label: {
                 Text(journalSubmit.saving ? "Saving…" : isToday ? "Save today's entry" : "Save this entry").frame(maxWidth: .infinity)
             }
@@ -751,7 +751,8 @@ private struct JournalDayEditor: View {
             day = sent.entry_date
             let opened = sentJournalDraft(sent, session.me.id, fid, [syncedId]) ?? found.opened.first { $0.day == sent.entry_date }?.words
             sentUnopened = opened == nil
-            editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids), sent.expected_updated_at)
+            editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids),
+                           sent.replace_unreadable == true ? sent.expected_updated_at.map { damagedRevision + $0 } : sent.expected_updated_at)
         } else if let kept = found.opened.first {
             day = kept.day
             editor.restore(kept.words, kept.base)
@@ -835,7 +836,7 @@ private struct JournalDayEditor: View {
             mood: editor.mood,
             tags: Array(editor.tags.prefix(10)),
             record_ids: editor.conditions.sorted(),
-            expected_updated_at: editor.base,
+            expected_updated_at: sentRevision(editor.base),
             replace_unreadable: replacesDamaged ? true : nil
         )
         error = nil

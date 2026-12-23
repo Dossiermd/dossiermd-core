@@ -712,10 +712,14 @@ const entryDraft = (entry: JournalEntry | null): JournalDraft => ({
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while
  *  its sealed text is still locked, so words typed before the unlock never replace it unseen. A
  *  damaged entry has its own notice and its own question before a save replaces it. */
-const seenRevision = (entry: JournalEntry | null): string | null =>
-  entry && !(entry.encrypted_text && !entry.text) && entry.unreadable !== "locked"
-    ? (entry.updated_at ?? null)
-    : null;
+const seenRevision = (entry: JournalEntry | null): string | null => {
+  if (!entry?.updated_at || (entry.encrypted_text && !entry.text) || entry.unreadable === "locked") return null;
+  return entry.unreadable === "damaged" ? DAMAGED_REVISION + entry.updated_at : entry.updated_at;
+};
+const DAMAGED_REVISION = "damaged:";
+/** `seenRevision` as the server knows it. */
+const sentRevision = (seen: string | null) =>
+  seen?.startsWith(DAMAGED_REVISION) ? seen.slice(DAMAGED_REVISION.length) : seen;
 
 function EntryEditor({
   familyId,
@@ -959,7 +963,7 @@ function EntryEditor({
     if (!settled) return;
     const saved = entryDraft(existing);
     if (!dirty || !draftWorthRestoring(draft, saved)) seed(saved, revision);
-    else if (base === undefined || base === revision) {
+    else if (base === undefined || base === revision || (base && revision === DAMAGED_REVISION + base)) {
       setSavedDraft(saved);
       setBase(revision);
     }
@@ -995,7 +999,7 @@ function EntryEditor({
         mood,
         tags,
         record_ids: conditions,
-        expected_updated_at: replaces,
+        expected_updated_at: sentRevision(replaces),
         // Only the confirmation leads here for a damaged entry.
         ...(damaged ? { replace_unreadable: true } : {}),
       };

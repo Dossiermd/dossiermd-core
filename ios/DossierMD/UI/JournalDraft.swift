@@ -192,7 +192,7 @@ struct JournalEditorState: Equatable {
     mutating func follow(_ content: JournalDraft, _ revision: String?) {
         if content == saved && revision == base { return }
         if !dirty || draft.sameAs(content) { seed(content, revision) }
-        else if base == revision || (savedKnown && saved.sameAs(content)) { keepMine(content, revision) }
+        else if base == revision || base.map({ damagedRevision + $0 == revision }) == true || (savedKnown && saved.sameAs(content)) { keepMine(content, revision) }
     }
 
     /// The typed words replace `content`, now that the person has seen it.
@@ -208,10 +208,19 @@ struct JournalEditorState: Equatable {
 
 /// The revision of the saved entry as the person has seen it: nil when none is saved, or while its
 /// sealed text is still locked, so words typed before that never replace it unseen. A damaged entry has
-/// its own notice and its own question before a save replaces it.
+/// its own notice and its own question before a save replaces it, and is marked: should it open later
+/// under the same revision, its words are still unseen. TWIN: web, Android `seenRevision`.
 func seenRevision(_ entry: JournalEntryOut?) -> String? {
     guard let entry, !entry.isLocked, !entry.keyMissing else { return nil }
-    return entry.updated_at
+    return entry.updated_at.map { entry.isDamaged ? damagedRevision + $0 : $0 }
+}
+
+let damagedRevision = "damaged:"
+
+/// `seenRevision` as the server knows it.
+func sentRevision(_ seen: String?) -> String? {
+    guard let seen, seen.hasPrefix(damagedRevision) else { return seen }
+    return String(seen.dropFirst(damagedRevision.count))
 }
 
 // Copy byte-identical with web `JOURNAL_CONFLICT_COPY` and Android `JournalConflictCopy`. `REFUSED`

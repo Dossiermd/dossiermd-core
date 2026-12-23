@@ -649,6 +649,21 @@ class JournalConflictTest {
         assertFalse(editor.moved("r3"))
     }
 
+    @Test fun aDamagedDayThatOpensAgainIsStillUnseen() {
+        val damaged = JournalEntryOut("j1", "mem-1", today.toString(), "", null, updated_at = "r1", unreadable = "damaged")
+        val opened = damaged.copy(text = "Readable after all.", unreadable = null)
+        val editor = JournalEditorState()
+        editor.follow(JournalDraft(), seenRevision(damaged))
+        assertEquals("r1", sentRevision(editor.base))
+        editor.text = "Written again."
+        editor.follow(JournalDraft("Readable after all."), seenRevision(opened))
+        assertTrue(editor.moved(seenRevision(opened)))
+        // The other way round the person has seen the words: only the question before a save is new.
+        editor.keepMine(JournalDraft("Readable after all."), seenRevision(opened))
+        editor.follow(JournalDraft(), seenRevision(damaged))
+        assertFalse(editor.moved(seenRevision(damaged)))
+    }
+
     @Test fun wordsAddedToARestoredDraftFollowItsOwnSave() {
         val editor = JournalEditorState()
         editor.restore(JournalDraft("restored"), "r1")
