@@ -131,6 +131,9 @@ Two distinct kinds of "together":
     the leave re-auth fields (`password`, `totp_code`, `preauth_nonce`, `attempt_grant`, plus the
     passkey assertion on a passkey-only account), checked by `prepare_reauth` after the person
     checks and before any archive work. `POST /units` re-authenticates the same way.
+    Each client hands the answer to its one accepted-leave result host, above the pages: the person
+    page closes the form as soon as the moved person is read again. A lost answer says so and points
+    to Settings → Security, where the new family's owner makes a new phrase.
     **Graduation** is the same machinery for a *managed* person who never had a
     login: `Invitation.kind='graduation'` + `POST .../graduation-invite` →
     `POST /auth/register-and-graduate` starts independent inbox proof;

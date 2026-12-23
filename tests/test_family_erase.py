@@ -911,6 +911,7 @@ async def test_close_preview_lists_erase_and_shared(client, *, mail):
                 "family_id": shared,
                 "name": "Shared preview",
                 "is_last_owner": True,
+                "left_without_owner": False,
                 "candidates": [
                     {"user_id": co_id, "display_name": "preview-co", "pending_role": None},
                 ],
@@ -927,6 +928,7 @@ async def test_close_preview_lists_erase_and_shared(client, *, mail):
                 "family_id": shared,
                 "name": "Shared preview",
                 "is_last_owner": False,
+                "left_without_owner": False,
                 "candidates": [
                     {"user_id": owner_id, "display_name": "preview-owner", "pending_role": None},
                 ],
@@ -1434,6 +1436,9 @@ async def test_closure_without_live_co_members_still_needs_password(client, mail
         json={
             "confirm": True,
             "password": "correct horse battery staple",
+            "shared_families": []
+            if membership_state == "none"
+            else [{"family_id": fid, "stays": "everything", "accept_no_owner": True}],
         },
     )
     assert accepted.status_code == 202, accepted.text

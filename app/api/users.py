@@ -15,7 +15,8 @@ from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
 from app.models.audit import SECURITY_ACTIVITY_PREDICATE, ActorType, AuditAction, AuditLog
-from app.models.family import Family, FamilyMember, Membership
+from app.models.family import Family, FamilyMember, Membership, Role
+from app.models.family_key import FamilyKey
 from app.realtime import publish_change, publish_user_change
 from app.schemas import ONBOARDING_GOALS, MeResponse, ProfileUpdate, SecurityActivityOut, UnitOut
 from app.security.tno_metadata import is_tno_v3_family
@@ -38,8 +39,17 @@ router = APIRouter(tags=["users"])
 async def _me_response(current: CurrentUser, session: AsyncSession) -> MeResponse:
     rows = (
         await session.execute(
-            select(Family, Membership.role, Membership.pending_role)
+            select(
+                Family,
+                Membership.role,
+                Membership.pending_role,
+                and_(
+                    FamilyKey.id.is_not(None),
+                    FamilyKey.recovery_holder_user_id.is_(None),
+                ),
+            )
             .join(Membership, Membership.family_id == Family.id)
+            .outerjoin(FamilyKey, FamilyKey.family_id == Family.id)
             .where(Membership.user_id == current.user.id)
         )
     ).all()
@@ -75,8 +85,11 @@ async def _me_response(current: CurrentUser, session: AsyncSession) -> MeRespons
                 role=role,
                 pending_role=pending_role,
             )
-            for f, role, pending_role in rows
+            for f, role, pending_role, _ in rows
         ],
+        recovery_phrase_needed=[]
+        if current.user.is_demo
+        else [f.id for f, role, _, unheld in rows if role == Role.owner and unheld],
     )
 
 

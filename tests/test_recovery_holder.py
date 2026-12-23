@@ -49,6 +49,56 @@ async def test_co_owner_cannot_recover_with_the_holders_phrase(client, *, mail):
     assert ok.status_code == 204 and ok.content == b""
 
 
+async def _needed(client, token):
+    return (await client.get("/me", headers=_auth(token))).json()["recovery_phrase_needed"]
+
+
+@pytest.mark.asyncio
+async def test_only_owners_are_told_when_nobody_holds_the_family_phrase(client, mail):
+    holder, _, family_id, other, _ = await _owners(client, mail=mail)
+    token = holder["access_token"]
+    admin = await _join(client, token, family_id, "admin@example.com", "admin", mail=mail)
+    # A normal account, and a co-owner of somebody else's phrase, are never prompted: the
+    # co-owner's new phrase would void the holder's.
+    for login in (token, other, admin):
+        assert await _needed(client, login) == []
+    left = await client.post(
+        f"/families/{family_id}/leave",
+        json={"password": PASSWORD, "stays": "everything"},
+        headers=_auth(token),
+    )
+    assert left.status_code == 202, left.text
+    assert await _needed(client, other) == [family_id]
+    assert await _needed(client, admin) == []
+    # The leaver's own fresh unit has a phrase nobody saw either.
+    fresh = left.json()["new_family_id"]
+    assert await _needed(client, token) == [fresh]
+    await _reissue(client, other, family_id)
+    await _reissue(client, token, fresh)
+    assert await _needed(client, other) == await _needed(client, token) == []
+
+
+@pytest.mark.asyncio
+async def test_a_family_deletions_survivor_is_told_to_make_a_phrase(client, mail):
+    from app.services.erasure.outbox import NOTICE_TEMPLATES
+
+    holder = await _register(client, "deletes@example.com")
+    token = holder["access_token"]
+    family_id = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
+    survivor = await _join(client, token, family_id, "survives@example.com", "member", mail=mail)
+    erased = await client.post(
+        f"/families/{family_id}/erase",
+        json={"password": PASSWORD, "confirm": "DELETE"},
+        headers=_auth(token),
+    )
+    assert erased.status_code == 202, erased.text
+    me = (await client.get("/me", headers=_auth(survivor))).json()
+    assert me["recovery_phrase_needed"] == [me["units"][0]["id"]]
+    assert "recovery phrase" in NOTICE_TEMPLATES["family_erased"][1]
+    await _reissue(client, survivor, me["units"][0]["id"])
+    assert await _needed(client, survivor) == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("departure", ["removed", "departed", "demoted", "closed", "moved"])
 async def test_departing_holder_is_cleared_and_remaining_owners_are_notified(

@@ -392,6 +392,15 @@ export function isDueToday(s: ScheduledRow, todayIso: string, now: Date = new Da
   return isDoseDay(scheduleOf(s, day), day);
 }
 
+/** The day a dose taken at `takenAtIso` is filed under (its `taken_on`): a zoned schedule's own
+ *  date at that instant, the day its reminders fire on and its doses are counted on, else
+ *  `localDate`, the day picked. Twins: Android `quickDoseDay` (ui/QuickDoseSheet.kt), iOS
+ *  `quickDoseDay` (Screens/QuickDoseSheet.swift). */
+export function quickDoseDay(s: ScheduledRow, takenAtIso: string, localDate: string): string {
+  const at = new Date(takenAtIso);
+  return s.schedule?.tz && !Number.isNaN(at.getTime()) ? todayIn(s.schedule.tz, at) : localDate;
+}
+
 /** Whether any dose says when — a clock time or a label. A legacy `timing` ("morning") then
  *  adds nothing, or contradicts it, so summaries show that only while this is false.
  *  Twin: Android `slotsCarryWhen` (ui/SupplementsScreen.kt), iOS `slotsCarryWhen`

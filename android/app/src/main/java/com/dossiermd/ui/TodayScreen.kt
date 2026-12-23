@@ -351,6 +351,7 @@ private fun TodayScreenContent(
                 if (members?.isFailure == true) rosterRetry++
             },
         )
+        if (!offline) RecoveryPhrasePromptCard(session) { onOpen("security") }
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen("security") },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) {

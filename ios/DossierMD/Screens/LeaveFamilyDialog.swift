@@ -9,6 +9,23 @@ struct LeaveFamilyDraft {
     var onLeft: () -> Void = {}
 }
 
+/// Moving out lives in the same root sheet: the person page closes its own as soon as the moved
+/// person is read again, which can be before the answer arrives.
+struct MoveOutDraft {
+    let familyId: String
+    let memberId: String
+    let memberName: String
+    var onMovedOut: () -> Void = {}
+}
+
+struct MovedOut { let requestSent: Bool }
+
+// ↔ web LeaveFamilyResultProvider.tsx / Android ui/LeaveFamilyDialog.kt.
+let MOVED_OUT_TITLE = "Your new family is ready"
+let MOVED_OUT_BODY = "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below."
+let MOVE_OUT_UNCONFIRMED_TITLE = "Check your families"
+let MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security."
+
 struct AcceptedLeave {
     // TWIN: Android ui/LeaveFamilyDialog.kt AcceptedLeave; one login owns this memory-only receipt.
     let userId: String
@@ -16,6 +33,31 @@ struct AcceptedLeave {
     let familyName: String
     let result: LeaveFamilyOut
     let onDismiss: () -> Void
+    /// Set when the person moved out into their own new family, which has its own wording.
+    var movedOut: MovedOut? = nil
+    /// The answer was lost: there may be a new family, whose phrase was lost with it.
+    var unconfirmed = false
+}
+
+/// What the form says when the device refused before any request; nil when one was sent.
+func departureNotSent(_ error: Error) -> String? {
+    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    return (error as? OpaqueAccount.Refusal)?.message
+}
+
+extension MainViewModel {
+    /// Send a departure that makes a new family. A lost answer goes to [LeaveFamilyResultHost] like
+    /// the answer itself: by the time it is known to be lost, the form may be gone.
+    @MainActor func sendDeparture<T>(userId: String, familyId: String, familyName: String,
+                                     _ call: () async throws -> T) async throws -> T {
+        do { return try await call() } catch {
+            if outcomeUnknown(error), departureNotSent(error) == nil {
+                acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName,
+                                          result: LeaveFamilyOut(), onDismiss: {}, unconfirmed: true))
+            }
+            throw error
+        }
+    }
 }
 
 func leaveFamilyConfirmEnabled(
@@ -31,6 +73,7 @@ func leaveFamilyFailureMessage(_ error: Error) -> String {
     let unknown = "We couldn't confirm whether you left. Check your families before trying again."
     // Nothing was sent: the passkey prompt failed or was cancelled.
     if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
+    if let message = departureNotSent(error) { return message }
     if isPasskeyRequired(error) { return PASSKEY_REQUIRED }
     guard let api = error as? ApiError, !outcomeUnknown(error) else { return unknown }
     let detail = api.detail ?? ""
@@ -38,6 +81,7 @@ func leaveFamilyFailureMessage(_ error: Error) -> String {
         return "You don't have a person record in this family to copy. Turn off the copy option to leave."
     }
     if detail.contains("sole_login") { return "You are the only login in this family. Use Delete this family in Your data to remove it." }
+    if detail.contains("no_owner_left") { return ErasureCopy.noOwnerLeft }
     if detail.contains("new_owner_required") { return "Choose a new owner before leaving this family." }
     if detail.contains("membership_changed") { return "Your family memberships changed. Review the updated choices and confirm again." }
     if api.status == 400, detail.localizedCaseInsensitiveContains("password") { return "That password didn't match." }
@@ -80,6 +124,7 @@ struct LeaveFamilyDialog: View {
         let code = totpCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = LeaveFamilyRequest(stays: stays, take_copy: takeCopy,
                                         new_owner_user_id: current?.is_last_owner == true ? newOwner : nil,
+                                        accept_no_owner: current?.left_without_owner == true,
                                         password: password, totp_code: code.isEmpty ? nil : code)
         busy = true
         error = nil
@@ -87,19 +132,21 @@ struct LeaveFamilyDialog: View {
             defer { busy = false }
             do {
                 // Security review: a passkey-only account confirms with its passkey too.
-                let result = try await reauth.send(vm.repo.api, familyId: familyId) { proof in
+                try await reauth.send(vm.repo.api, familyId: familyId) { proof in
                     var sending = request
                     sending.passkey_handle = proof?.handle
                     sending.passkey_assertion = proof?.assertion
-                    return try await ownerCode.perform(vm.repo, sending) { body in
-                        try await boundedFormWrite { [repo = vm.repo] in try await repo.rawApi.leaveFamily(familyId, body) }
+                    try await ownerCode.perform(vm.repo, sending) { body in
+                        let send = { try await boundedFormWrite { [repo = vm.repo] in try await repo.rawApi.leaveFamily(familyId, body) } }
+                        let result = body.take_copy
+                            ? try await vm.sendDeparture(userId: userId, familyId: familyId, familyName: familyName, send)
+                            : try await send()
+                        // Accepted as the answer lands, whatever happened to this form: it may hold the
+                        // only copy of a phrase. The SAME root sheet then shows the result. A family
+                        // switch cannot discard it or cancel adoption.
+                        vm.acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName, result: result, onDismiss: onLeft))
                     }
                 }
-                try Task.checkCancellation()
-                guard case .LoggedIn(let latest) = vm.auth, latest.me.id == userId else { return }
-                // Publish receipt before recovery, then transition the SAME root sheet to the
-                // result. A family switch cannot discard the one-time phrase or cancel adoption.
-                vm.acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName, result: result, onDismiss: onLeft))
                 onDismiss()
             } catch is CancellationError { return
             } catch {
@@ -122,6 +169,7 @@ struct LeaveFamilyDialog: View {
                             Toggle("Take a copy into a new personal family", isOn: $takeCopy)
                                 .disabled(busy)
                                 .accessibilityLabel("Take a copy into a new personal family")
+                            if current.left_without_owner { Text(noOwnerWarning(familyName)) }
                             if current.is_last_owner {
                                 NewOwnerPicker(candidates: current.candidates, selected: newOwner, enabled: !busy) { newOwner = $0 }
                             }
@@ -180,10 +228,11 @@ struct LeaveFamilyResultHost: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .sheet(isPresented: Binding(
-                get: { signedInAndUnlocked && (vm.leavingFamily != nil || vm.canPresentAcceptedLeave) },
+                get: { signedInAndUnlocked && (vm.leavingFamily != nil || vm.movingOut != nil || vm.canPresentAcceptedLeave) },
                 set: { presented in
                     if !presented && signedInAndUnlocked {
                         vm.leavingFamily = nil
+                        vm.movingOut = nil
                         vm.dismissAcceptedLeave()
                     }
                 }
@@ -194,6 +243,9 @@ struct LeaveFamilyResultHost: View {
                 } else if let draft = vm.leavingFamily {
                     LeaveFamilyDialog(vm: vm, familyId: draft.familyId, familyName: draft.familyName,
                                       onDismiss: { vm.leavingFamily = nil }, family: draft.family, onLeft: draft.onLeft)
+                } else if let draft = vm.movingOut {
+                    MoveOutDialog(vm: vm, familyId: draft.familyId, memberId: draft.memberId, memberName: draft.memberName,
+                                  onDismiss: { vm.movingOut = nil }, onMovedOut: draft.onMovedOut)
                 }
             }
     }
@@ -209,13 +261,14 @@ private struct LeaveFamilyResult: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("You have left \(accepted.familyName).")
+                        Text(accepted.unconfirmed ? MOVE_OUT_UNCONFIRMED : accepted.movedOut != nil ? MOVED_OUT_BODY : "You have left \(accepted.familyName).")
+                        if accepted.movedOut?.requestSent == true { Text(BRIDGE_REQUEST_SENT) }
                         if let requestId = accepted.result.request_id {
                             Text(completed ? "Your data has been deleted according to your choice." :
                                  "Your data is being deleted according to your choice. Your access to this family has ended.")
                             ErasureStatusCard(requestId: requestId, load: vm.repo.api.erasureRequest, onCompleted: { completed = true })
                         }
-                        MutedText(ErasureCopy.notReached)
+                        if accepted.movedOut == nil && !accepted.unconfirmed { MutedText(ErasureCopy.notReached) }
                         LeaveSessionRefreshStatus(vm: vm)
                         if let phrase = accepted.result.recovery_code {
                             Text("Save your recovery phrase").font(.headline)
@@ -228,7 +281,7 @@ private struct LeaveFamilyResult: View {
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle("You have left the family")
+            .navigationTitle(accepted.unconfirmed ? MOVE_OUT_UNCONFIRMED_TITLE : accepted.movedOut != nil ? MOVED_OUT_TITLE : "You have left the family")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -37,18 +37,12 @@ class ConnectionScopeTest {
         assertEquals(link.replace("{family}", copy["link_family_fallback"].asString), connectionScopeText(ConnectionScopeStage.LINK))
     }
 
-    @Test fun moveOutShowsTheLinkNoticeWhileKeepConnectedIsOn() {
-        val repo = api.repository()
-        compose.renderScreen { MoveOutDialog(repo, FAMILY_ID, "mem-2", "Maya", {}, {}) }
-        val notice = connectionScopeText(ConnectionScopeStage.LINK, "their new family")
+    @Test fun moveOutNamesTheFamilyYouLeaveWhileKeepConnectedIsOn() {
+        val vm = compose.loggedInTestViewModel(api.repository())
+        compose.renderScreen { MoveOutDialog(vm, FAMILY_ID, "mem-1", "Robert", {}) }
+        val notice = connectionScopeText(ConnectionScopeStage.LINK, "Ellison household")
         compose.onNodeWithText(notice).assertExists()
         compose.onNode(androidx.compose.ui.test.isToggleable()).performScrollTo().performClick()
         compose.onNodeWithText(notice).assertDoesNotExist()
-    }
-
-    @Test fun movingYourselfOutNamesTheFamilyYouLeave() {
-        val repo = api.repository()
-        compose.renderScreen { MoveOutDialog(repo, FAMILY_ID, "mem-1", "Robert", {}, {}, me = testSession().me, movingSelf = true) }
-        compose.onNodeWithText(connectionScopeText(ConnectionScopeStage.LINK, "Ellison household")).assertExists()
     }
 }

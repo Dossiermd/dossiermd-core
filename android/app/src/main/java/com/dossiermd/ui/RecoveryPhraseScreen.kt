@@ -68,6 +68,7 @@ internal fun ReissueRecoveryDialog(
     unconfirmed: Set<String> = emptySet(),
     onUnconfirmedChange: (Set<String>) -> Unit = {},
     me: com.dossiermd.data.Me? = null,
+    onReissued: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val owner = rememberSigninCodeState(repo, familyId)
@@ -88,7 +89,7 @@ internal fun ReissueRecoveryDialog(
         RecoveryPhraseResultDialog(
             phrase = it,
             title = "Save your recovery phrase",
-            onAcknowledged = dismissOwner,
+            onAcknowledged = { dismissOwner(); onReissued() },
         )
         return
     }

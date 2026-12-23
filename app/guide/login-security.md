@@ -129,7 +129,10 @@
   `BackgroundTask` writes `Notification.kind = "share_used"` for the link's creator, after the bytes
   left, for document, collection and report content only, never `/meta`. One unread row per link
   (`uq_notifications_share_used_unread`), re-armed after 7 days. Failures count
-  `share_used_bell_failed`. `/me` also carries `mfa_enrolled`, which drives `MfaPromptCard`.
+  `share_used_bell_failed`. `/me` also carries `mfa_enrolled`, which drives `MfaPromptCard`,
+  and `recovery_phrase_needed`: the families the caller owns whose recovery phrase nobody holds
+  (`FamilyKey.recovery_holder_user_id` is NULL). `RecoveryPhrasePromptCard` (web Home, Android and iOS
+  Today) asks for a new phrase until an owner makes one; it has no "Not now".
 - **Export notice** (`security_alerts.notify_export_ordered` + `announce_export_ordered`): the four full-export handlers in `app/api/data.py` (`export_data`,
   `download_backup`, `download_archive`, `request_export`) write a user-scoped
   `security_export` bell row for every owner login in the export's own transaction, then mail

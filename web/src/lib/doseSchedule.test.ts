@@ -28,6 +28,7 @@ import {
   MAX_SLOTS,
   normalizeForSave,
   PATTERN_OPTIONS,
+  quickDoseDay,
   removeSlot,
   resolvedTimeZone,
   SCHEDULE_PRESETS,
@@ -353,6 +354,18 @@ describe("scheduleOf / isDueToday (read through these — archives predate `sche
     const mondayUtc = new Date("2026-09-28T12:00:00Z");
     const stale = { ...row, due_today: true };
     expect(isDueToday(stale, "2026-09-28", mondayUtc)).toBe(false);
+  });
+});
+
+// TWIN: Android QuickDoseRowsTest.kt, iOS QuickDoseRowsTests.swift.
+describe("quickDoseDay", () => {
+  const row = (tz: string | null) => ({ frequency: "daily", started_on: null, schedule: defaultSchedule(tz) });
+  it("files a dose on its schedule's own day", () => {
+    // 23:30 in London on the 9th is already the 10th in Auckland.
+    expect(quickDoseDay(row("Pacific/Auckland"), "2026-09-09T22:30:00Z", "2026-09-09")).toBe("2026-09-10");
+    expect(quickDoseDay(row("Australia/Sydney"), "2026-09-09T23:30:00Z", "2026-09-09")).toBe("2026-09-10");
+    expect(quickDoseDay(row(null), "2026-09-09T23:30:00Z", "2026-09-09")).toBe("2026-09-09");
+    expect(quickDoseDay(row("Australia/Sydney"), "not-an-instant", "2026-09-09")).toBe("2026-09-09");
   });
 });
 

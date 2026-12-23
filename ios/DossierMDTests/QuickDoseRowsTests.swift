@@ -500,7 +500,28 @@ final class QuickDoseRowsTests: XCTestCase {
         sydneySchedule.tz = "Australia/Sydney"
         let sydney = item("amlodipine", schedule: sydneySchedule)
         XCTAssertEqual("2026-09-10", quickDoseDay(sydney, "2026-09-09T23:30:00Z", "2026-09-09"))
+        do {
+            var schedule = daily(1)
+            schedule.tz = "Pacific/Auckland"
+            XCTAssertEqual("2026-09-10", quickDoseDay(item("amlodipine", schedule: schedule), "2026-09-09T22:30:00Z", "2026-09-09"))
+        }
         XCTAssertEqual("2026-09-09", quickDoseDay(item("amlodipine"), "2026-09-09T23:30:00Z", "2026-09-09"))
         XCTAssertEqual("2026-09-09", quickDoseDay(sydney, "not-an-instant", "2026-09-09"))
+    }
+
+    func testAnEarlierDoseIsFiledOnItsSchedulesOwnDayAndReopensAsTyped() {
+        let previous = DateFormatPrefs.timeZone
+        defer { DateFormatPrefs.timeZone = previous }
+        DateFormatPrefs.timeZone = "Europe/London"
+        var aucklandSchedule = daily(1)
+        aucklandSchedule.tz = "Pacific/Auckland"
+        let auckland = item("amlodipine", schedule: aucklandSchedule)
+        // 22:30 in London on the 9th is already the 10th in Auckland.
+        let typed = LogEarlierDraft(date: "2026-09-09", time: "22:30")
+        let body = earlierDose(auckland, typed)
+        XCTAssertEqual("2026-09-10", body.taken_on)
+        XCTAssertEqual("2026-09-09T21:30:00Z", body.taken_at)
+        XCTAssertEqual(typed, logEarlierDraft(body))
+        XCTAssertEqual("2026-09-09", earlierDose(item("amlodipine"), typed).taken_on)
     }
 }

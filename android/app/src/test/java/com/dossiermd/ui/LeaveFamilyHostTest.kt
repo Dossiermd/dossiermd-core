@@ -337,6 +337,21 @@ class LeaveFamilyHostTest {
         assertEquals("123456", body["totp_code"].asString)
     }
 
+    @Test fun leavingAFamilyWithNoOwnerIsWarnedAboutAndAccepted() {
+        api.on(leave, """{"detail":"no_owner_left"}""", statusCode = 409)
+        render(); openFromSettings()
+        compose.onNodeWithText(noOwnerWarning("Shared household")).assertDoesNotExist()
+        // The family lost its last possible owner since the choices were read.
+        api.on(preview, """{"erase":[],"shared":[{"family_id":"$FAMILY_ID","name":"Shared household","is_last_owner":false,"left_without_owner":true,"candidates":[]}]}""")
+        submit()
+        compose.awaitText(ErasureCopy.NO_OWNER_LEFT)
+        compose.awaitText(noOwnerWarning("Shared household"))
+        api.on(leave, """{"request_id":"leave-1"}""", statusCode = 202)
+        compose.onNodeWithText("Leave family", substring = false).performClick()
+        compose.awaitText("You have left the family")
+        assertEquals(listOf(false, true), payloads().map { gson.fromJson(it.third, JsonObject::class.java)["accept_no_owner"].asBoolean })
+    }
+
     @Test fun soleLoginRefusalShowsEraseGuidanceWithoutClaimingLeave() {
         api.on(leave, """{"detail":"sole_login"}""", statusCode = 409)
         render(); openFromSettings(); submit()

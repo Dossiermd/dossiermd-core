@@ -237,6 +237,7 @@ final class ErasureChoiceWiringTests: XCTestCase {
         let move = try source("Screens/MoveOutDialog.swift")
         XCTAssertTrue(move.contains("RETENTION_OPTIONS.map"))
         XCTAssertTrue(move.contains("retention: stays"))
+        XCTAssertTrue(move.contains("vm.acceptLeave(AcceptedLeave("), "the phrase is shown by the root sheet, not the form")
         XCTAssertTrue(move.contains("Their journal always moves with them and stays private to them"))
     }
 

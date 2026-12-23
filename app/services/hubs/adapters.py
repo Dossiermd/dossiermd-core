@@ -53,7 +53,7 @@ from app.services.read_budgets import (
     RAW_READING_CAP,
 )
 from app.services.stand_test import orthostatic_summary
-from app.services.triggers import compute_triggers
+from app.services.triggers import compute_triggers, day_bounds
 
 # ↔ web/components/TriggersPanel.tsx, Android HubPanels.kt, iOS HubPanels.swift.
 TRIGGER_ANALYSIS_DAYS = 180
@@ -147,8 +147,8 @@ async def charge_trigger_inputs(
     ctx: ResolveContext, pack: ConditionPack, start: datetime.date, end: datetime.date
 ) -> None:
     """Match compute_triggers' inputs; count before any decrypt, including packed samples."""
-    start_dt = datetime.datetime.combine(start, datetime.time.min, tzinfo=datetime.UTC)
-    end_dt = datetime.datetime.combine(end, datetime.time.max, tzinfo=datetime.UTC)
+    start_dt, after = day_bounds(start, end, ctx.tz)
+    end_dt = after - datetime.timedelta(microseconds=1)
     sources = {f.source for f in pack.features}
     tables: list[tuple[Any, Any, Any, Any]] = [(Episode, Episode.started_at, start_dt, end_dt)]
     if SRC_SLEEP in sources:
@@ -187,13 +187,11 @@ async def triggers(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     pack = get_pack(tile.pack)
     if pack is None:
         raise TileError("unavailable", "reference_missing")
-    today = ctx.now.astimezone(datetime.UTC).date()
+    today = ctx.now.astimezone(ctx.tz).date()
     start = today - datetime.timedelta(days=TRIGGER_ANALYSIS_DAYS - 1)
-    # The in-app endpoint and compute_triggers both use inclusive UTC days.
-    used = Win(
-        datetime.datetime.combine(start, datetime.time.min, tzinfo=datetime.UTC),
-        datetime.datetime.combine(today, datetime.time.max, tzinfo=datetime.UTC),
-    )
+    # The in-app endpoint and compute_triggers both use the reader's inclusive days.
+    first, after = day_bounds(start, today, ctx.tz)
+    used = Win(first, after - datetime.timedelta(microseconds=1))
     await charge_trigger_inputs(ctx, pack, start, today)
     result = await compute_triggers(
         ctx.session,
@@ -204,6 +202,7 @@ async def triggers(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
         start=start,
         end=today,
         exclude_private=ctx.mode == "egress",
+        zone=ctx.tz,
     )
     if ctx.mode == "egress":
         result["change_label"] = None  # med_change derives this label from episode notes.
