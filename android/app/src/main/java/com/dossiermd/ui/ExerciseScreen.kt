@@ -4,7 +4,9 @@ import com.dossiermd.data.workoutSessionHistory
 import androidx.compose.runtime.key
 import kotlinx.coroutines.ensureActive
 
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -87,7 +88,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.notify.GpsRecorderService
 import com.dossiermd.notify.RouteRecorder
@@ -294,9 +294,9 @@ fun ExerciseScreen(
         val importScope = rememberCoroutineScope()
         remember { RouteImportState(repo, context.applicationContext, fid, memberId, importScope, routeImportWrite) { refresh++ } }
     }
-    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         uri?.let(routeImport::select)
-    }
+    })
 
     val defaultActivity = defaultActivityForView(view)
 
@@ -1275,7 +1275,7 @@ private fun GpsRecorderCard(
         // a Retry after a lost response cannot create a second workout out of the same track.
         // The key survives process death because the recording it is derived from does
         // (PendingTrackStore). The body is encoded once, here.
-        val frozen = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(),
+        val frozen = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value, repo.offlineScope()?.first.orEmpty(),
             fid, memberId, "workout-sessions"), com.google.gson.Gson().toJson(body), gpsIdempotencyKey(t),
             com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())
         saveWrite.runKeyed(frozen, write = { sending ->
@@ -2358,24 +2358,24 @@ internal fun WorkoutEditorDialog(
     val system = UnitSystemPrefs.system
     val isDraftable = existing == null && routineEdit == null
     val offline = OfflineState.offline
-    // The capture identity (this login's queue + session generation) is pinned at mount and
-    // re-checked before every draft write and save — both OFF the main thread. `refreshOwner()` is a
-    // `runBlocking` DataStore read inside TokenStore's session monitor and `offlineQueue()` takes the
-    // vault's queue-membership lock (and may read the active-scope file): read from composition and
-    // from the 400 ms autosave, they put a blocking disk read on Main at every pause in typing, and
-    // froze the editor for as long as a token refresh or a sign-out held either lock.
+    // The capture identity (this login's queue + its form epoch) is pinned at mount and re-checked
+    // before every draft write and save, both OFF the main thread: `offlineQueue()` takes the vault's
+    // queue-membership lock (and may read the active-scope file), and `refreshOwner()`, which a save
+    // also asks, is a `runBlocking` DataStore read inside TokenStore's session monitor. Read from
+    // composition and from the 400 ms autosave, they put a blocking disk read on Main at every pause
+    // in typing, and froze the editor for as long as a token refresh or a sign-out held either lock.
     // A save awaits the pin, never skips it.
     var captureUserId by remember { mutableStateOf<String?>(null) }
-    val captureIdentity = remember { kotlinx.coroutines.CompletableDeferred<Triple<com.dossiermd.data.offline.OfflineQueue?, Long?, String?>>() }
+    val captureIdentity = remember { kotlinx.coroutines.CompletableDeferred<Triple<com.dossiermd.data.offline.OfflineQueue?, Long, String?>>() }
     LaunchedEffect(captureIdentity) {
-        val capture = withContext(Dispatchers.IO) { Triple(repo.offlineQueue(), repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first) }
+        val capture = withContext(Dispatchers.IO) { Triple(repo.offlineQueue(), repo.tokens.formEpoch.value, repo.offlineScope()?.first) }
         captureUserId = capture.third
         captureIdentity.complete(capture)
     }
     suspend fun currentCaptureOwner(): Boolean {
         val (captureQueue, captureOwner) = captureIdentity.await()
-        return captureOwner != null && withContext(Dispatchers.IO) {
-            repo.offlineQueue() === captureQueue && repo.tokens.refreshOwner()?.generation == captureOwner
+        return withContext(Dispatchers.IO) {
+            repo.offlineQueue() === captureQueue && repo.tokens.formEpoch.value == captureOwner
         }
     }
     val submissionKey = rememberSaveable { initialDraft?.submissionKey ?: java.util.UUID.randomUUID().toString() }

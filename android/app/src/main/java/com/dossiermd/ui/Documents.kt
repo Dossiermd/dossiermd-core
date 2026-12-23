@@ -84,7 +84,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Vaccines
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -1742,7 +1741,7 @@ fun DocumentRow(
                     if (onOpenDetails != null) {
                         onOpenDetails()
                     } else if (gate == ScanGate.CHECKING || gate == ScanGate.REMOVED) {
-                        Toast.makeText(context, scanGateHint(gate, doc.file_available), Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, scanGateHint(gate, doc.file_available), Toast.LENGTH_LONG).showUnlessLocked()
                     } else if (!busy) {
                         // DICOM / CDA → in-app viewer; everything else → system viewer/download.
                         // With the imaging_viewer flag off, DICOM falls through to download too.
@@ -1839,7 +1838,7 @@ fun DocumentRow(
                                             ?.let { scanFailureMessage(it, PREPARE_FAILED) }
                                         else -> null
                                     }
-                                    if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).showUnlessLocked()
                                 }
                             }),
                         )
@@ -2103,7 +2102,7 @@ fun CollectionRow(
         onClick = { onOpen(collection.id) },
         onLongClick = if (editable) ({
             if (isFileServable(scanStatus)) shareOpen = true
-            else Toast.makeText(context, SCAN_PENDING_HINT, Toast.LENGTH_LONG).show()
+            else Toast.makeText(context, SCAN_PENDING_HINT, Toast.LENGTH_LONG).showUnlessLocked()
         }) else null,
     )
     if (shareOpen) {
@@ -2181,7 +2180,8 @@ suspend fun openDownloaded(
             }
         }
     }.getOrThrow()
-    try { currentCoroutineContext().ensureActive() } catch (cancelled: CancellationException) { file.delete(); throw cancelled }
+    // The share sheet would open over the lock screen.
+    try { HiddenShell.awaitShown(); currentCoroutineContext().ensureActive() } catch (cancelled: CancellationException) { file.delete(); throw cancelled }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val share = Intent(Intent.ACTION_SEND).apply {
         type = resolvedType
