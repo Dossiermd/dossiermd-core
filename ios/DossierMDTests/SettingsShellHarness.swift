@@ -81,6 +81,7 @@ struct LiveSettingsShell: View {
         RecoveryURLProtocol.route("/2fa/status", .init(body: #"{"enabled":false}"#))
         let fixture = VMFixture.make()
         try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        RecoveryURLProtocol.prepend("/me", delay: 6)
         let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         do {
             try await openSession(vm)
