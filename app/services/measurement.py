@@ -1301,7 +1301,7 @@ def _custom_metric_tokens(
 
 
 def stored_custom_name(m: Measurement) -> str:
-    """The series name of a row ``find_overwrite_measurements`` returned, never its blind index."""
+    """The series name of a row that was decrypted, never its blind index."""
     return getattr(m, "_raw_custom_metric", None) or m.custom_metric or ""
 
 

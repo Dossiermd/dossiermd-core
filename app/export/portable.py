@@ -164,6 +164,7 @@ from app.services.measurement import (
     decrypt_measurement,
     explode_chunk,
     mark_rollups_stale,
+    stored_custom_name,
     stored_spelling,
 )
 from app.services.measurement_units import (
@@ -1209,14 +1210,14 @@ async def _collect(
                 }
             )
 
-        # Decrypt first so tno_v3 custom_metric is hydrated in memory before building
+        # Decrypt first so a sealed custom name is known before building
         # measurement_row_keys (which dedups against chunk atoms).
         decrypted_measurements = [(ms, decrypt_measurement(cipher, ms)) for ms in measurements]
         measurement_row_keys = {
             _dedup_key(
                 ms.member_id,
                 ms.metric_type,
-                ms.custom_metric,
+                stored_custom_name(ms) or None,
                 ms.unit,
                 ms.source,
                 ms.source_id,
@@ -1232,7 +1233,7 @@ async def _collect(
                     "id": str(ms.id),
                     "member_id": str(ms.member_id),
                     "metric_type": ms.metric_type.value,
-                    "custom_metric": ms.custom_metric,
+                    "custom_metric": stored_custom_name(ms) or None,
                     "unit": ms.unit,
                     "original_unit": ms.original_unit,
                     "measured_at": ms.measured_at.isoformat(),

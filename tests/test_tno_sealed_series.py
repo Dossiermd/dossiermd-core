@@ -338,6 +338,7 @@ async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(f
                 s, fam.fid, archive, principal, dispatcher=InlineDispatcher()
             )
             await s.commit()
+    assert await fam.stored() == [("Ketones", 1.0)] * 2  # the archive holds the name, not its hash
     async with _db.SessionLocal() as s:
         reading = await s.scalar(select(Measurement.custom_metric).limit(1))
         reminders = list(await s.scalars(select(CalendarEvent.custom_metric)))
