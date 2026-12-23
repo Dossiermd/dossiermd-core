@@ -45,9 +45,12 @@ final class CycleDayConflictTests: XCTestCase {
         }
         let before = try day("heavy", nil, "r1"), landed = try day("light", "tired", "r2")
         let inPlace = UnsentDayChange(replaces: "k1", revision: "r1"), asBefore = UnsentDayChange(replaces: nil, revision: "r1")
-        // Waiting: it takes its place, whatever was saved elsewhere since.
+        // Waiting: it takes its place, and a day saved elsewhere since is refused for review.
         XCTAssertEqual(unsentDayChange(unsent, [entry()], before), inPlace)
-        XCTAssertEqual(unsentDayChange(unsent, [entry()], landed), inPlace)
+        XCTAssertEqual(unsentDayChange(unsent, [entry()], try day("light", "other", "r2")), inPlace)
+        XCTAssertEqual(unsentDayChange(unsent, [entry()], nil), inPlace)
+        // It arrived and only its answer was lost: the change replaces the day it created.
+        XCTAssertEqual(unsentDayChange(unsent, [entry()], landed), UnsentDayChange(replaces: "k1", revision: "r2"))
         // Refused: saved for review against the revision it named.
         XCTAssertEqual(unsentDayChange(unsent, [entry(failure: 409)], before), asBefore)
         // Sent, and the day not read since.
@@ -56,10 +59,11 @@ final class CycleDayConflictTests: XCTestCase {
         var first = body; first.expected_updated_at = nil
         XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [], nil))
         // Sent, and read back as sent.
-        XCTAssertEqual(unsentDayChange(unsent, [], landed), UnsentDayChange(replaces: nil, revision: "r2"))
+        XCTAssertEqual(unsentDayChange(unsent, [], landed), UnsentDayChange(replaces: nil, revision: "r2", landed: true))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
         XCTAssertEqual(unsentDayChange(unsent, [], try day("light", "other", "r2")), asBefore)
-        XCTAssertEqual(unsentDayChange(unsent, [], nil), asBefore)
+        // Not read, or answered from an offline copy without that day: nothing is known yet.
+        XCTAssertNil(unsentDayChange(unsent, [], nil))
         // A privacy the person chose is part of the day.
         var open = body; open.exclude_from_processing = false
         XCTAssertEqual(unsentDayChange(UnsentCycleDay(key: "k1", body: open), [], landed), asBefore)

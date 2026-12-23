@@ -49,9 +49,12 @@ class CycleDayConflictTest {
         val before = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", "heavy", updated_at = "r1", exclude_from_processing = false)
         val landed = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", "light", listOf("bloating", "cramps"),
             null, "tired", 36.5, null, null, null, true, "r2")
-        // Waiting: it takes its place, whatever was saved elsewhere since.
+        // Waiting: it takes its place, and a day saved elsewhere since is refused for review.
         assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), before))
-        assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), landed))
+        assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), landed.copy(notes = "other")))
+        assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), null))
+        // It arrived and only its answer was lost: the change replaces the day it created.
+        assertEquals(UnsentDayChange("k1", "r2"), unsentDayChange(unsent, listOf(entry), landed))
         // Refused: saved for review against the revision it named.
         assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, listOf(entry.copy(failureStatus = 409)), before))
         // Sent, and the day not read since.
@@ -59,10 +62,11 @@ class CycleDayConflictTest {
         assertEquals(null, unsentDayChange(unsent, emptyList(), before))
         assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), emptyList(), null))
         // Sent, and read back as sent.
-        assertEquals(UnsentDayChange(null, "r2"), unsentDayChange(unsent, emptyList(), landed))
+        assertEquals(UnsentDayChange(null, "r2", landed = true), unsentDayChange(unsent, emptyList(), landed))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
         assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), landed.copy(notes = "other")))
-        assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), null))
+        // Not read, or answered from an offline copy without that day: nothing is known yet.
+        assertEquals(null, unsentDayChange(unsent, emptyList(), null))
         // A privacy the person chose is part of the day.
         assertEquals(UnsentDayChange(null, "r1"),
             unsentDayChange(UnsentCycleDay("k1", body.copy(exclude_from_processing = false)), emptyList(), landed))

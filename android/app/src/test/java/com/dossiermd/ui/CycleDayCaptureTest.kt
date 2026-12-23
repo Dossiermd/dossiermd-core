@@ -267,6 +267,54 @@ class CycleDayCaptureTest {
         assertTrue("made against no saved day, like the first", sent["expected_updated_at"]?.isJsonNull != false)
     }
 
+    /** The unsent save goes out while it is being changed: what was typed stays and replaces that
+     *  day, and a privacy the person had switched off on a private day stays off. */
+    @Test fun whatWasTypedOverAnUnsentSaveSurvivesItsSending() {
+        fun day(flow: String, notes: String, private: Boolean, revision: String) =
+            """[{"id":"c2","member_id":"mem-1","logged_on":"$today","flow":"$flow","symptoms":[],"notes":"$notes",""" +
+                """"exclude_from_processing":$private,"updated_at":"$revision"}]"""
+        api.on("$base/members", members)
+        api.on("$base/cycle-logs", day("light", "Before", true, "r1"))
+        api.on("$base/events", "[]")
+        api.on("$base/pregnancies", "[]")
+        api.on("$base/usage", """{"default_private":true}""")
+        api.on("$base/cycle-preference",
+            """{"member_id":"mem-1","expected_cycle_length":28,"expected_period_length":5,"suppresses_ovulation":false}""")
+        val posts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        api.onMethodResponse("$base/cycle-logs", "POST") { request ->
+            posts += request.body.readUtf8()
+            MockResponse().setResponseCode(201).setHeader("Content-Type", "application/json")
+                .setBody(day("heavy", "Unsent", false, "r2").removePrefix("[").removeSuffix("]"))
+        }
+        val repo = api.repository(vault)
+        runBlocking {
+            repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite("unsent-day", "cycle_log", FAMILY_ID, "cycle-logs",
+                """{"member_id":"mem-1","logged_on":"$today","flow":"heavy","symptoms":[],"notes":"Unsent","exclude_from_processing":false,"expected_updated_at":"r1"}""",
+                System.currentTimeMillis()))
+        }
+        render(repo)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.awaitText(CYCLE_DAY_EDIT_UNSENT)
+        compose.onNodeWithText(CYCLE_DAY_EDIT_UNSENT).performScrollTo().performClick()
+        val notes = hasText("Notes") and hasSetTextAction()
+        compose.waitUntilShowing(20_000) { compose.onAllNodes(notes and hasText("Unsent", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(notes).performScrollTo().performTextReplacement("Typed")
+
+        api.on("$base/cycle-logs", day("heavy", "Unsent", false, "r2"))
+        runBlocking { drainOfflineQueue(repo) { error("Nothing was refused") } }
+        // "Clear this day" is back: the editor shows the saved day again.
+        compose.waitUntilShowing(20_000) { compose.onAllNodes(hasText("Clear this day")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(notes).assert(hasText("Typed", substring = true))
+        compose.waitUntilShowing(20_000) { compose.onAllNodes(hasText("Update day") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.waitUntilShowing(20_000) { posts.size == 2 }
+        val sent = JsonParser.parseString(posts[1]).asJsonObject
+        assertEquals("Typed", sent["notes"].asString)
+        assertEquals("heavy", sent["flow"].asString)
+        assertEquals(false, sent["exclude_from_processing"].asBoolean)
+        assertEquals("r2", sent["expected_updated_at"].asString)
+    }
+
     /** An offline save of a new day that is later sent: the editor, still open, takes the day's
      *  new revision from the next read, so its next save replaces that day instead of being
      *  refused as changed on another device. */
