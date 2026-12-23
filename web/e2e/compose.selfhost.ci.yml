@@ -1,5 +1,5 @@
 # Added to compose.selfhost.yml by .github/scripts/selfhost-gate.sh, never on a real server.
-# A local mail catcher stands in for SMTP, so the sign-in journey can read the verification
+# A local mail catcher stands in for SMTP, so the first-use journey can read the verification
 # code; its API is published on this computer only.
 services:
   mailpit:

@@ -33,7 +33,7 @@ own names. This guide explains each of those steps.
 :::
 
 For a smaller start, [Quick start on a server](quick-start-on-a-server.md) runs the same app in
-three containers, from the same `.env`, without AI, malware scanning or the 72-hour recovery
+four containers, from the same `.env`, without AI, malware scanning or the 72-hour recovery
 service.
 
 ## What you will build

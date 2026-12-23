@@ -550,8 +550,10 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                 </p>
               )}
             </Field>
-            <Field label="Status" htmlFor="ep-status">
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium leading-none">Status</p>
               <Segmented
+                label="Status"
                 options={[
                   { value: "ongoing", label: "Ongoing" },
                   { value: "resolved", label: "Resolved" },
@@ -559,7 +561,7 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                 value={ongoing ? "ongoing" : "resolved"}
                 onChange={(v) => setOngoing(v === "ongoing")}
               />
-            </Field>
+            </div>
             {!ongoing && (
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">

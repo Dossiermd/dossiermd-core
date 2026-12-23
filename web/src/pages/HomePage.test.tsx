@@ -114,7 +114,7 @@ beforeEach(() => {
   vi.spyOn(api, "listDocuments").mockResolvedValue([]);
   vi.spyOn(api, "listRecords").mockResolvedValue([]);
   vi.spyOn(api, "listCollections").mockResolvedValue([]);
-  vi.spyOn(api, "auditLog").mockResolvedValue([]);
+  vi.spyOn(api, "auditLog").mockResolvedValue(historyPageOf([]));
   // The vitals and the window comparison also read the complete-data summary and the plan usage.
   vi.spyOn(api, "getMeasurementsSummary").mockResolvedValue([]);
   vi.spyOn(api, "unitUsage").mockResolvedValue({ default_private: false, preferred_taxonomy: "icd10" } as Awaited<ReturnType<typeof api.unitUsage>>);
@@ -127,13 +127,13 @@ afterEach(() => {
 
 describe("HomePage — the one-line answer", () => {
   it("requests six recent changes under a separate cache key and renders the server page", async () => {
-    vi.mocked(api.auditLog).mockResolvedValue(Array.from({ length: 6 }, (_, i) => ({
+    vi.mocked(api.auditLog).mockResolvedValue(historyPageOf(Array.from({ length: 6 }, (_, i) => ({
       id: `audit-${i}`, created_at: "2026-10-16T09:00:00Z", actor_type: "user",
       actor_label: `Actor ${i}`, action: "record_create", resource: null, reason: "Action recorded.",
-    })));
+    }))));
     const { qc } = renderHome();
     expect(await screen.findByText(/Actor 2/)).toBeTruthy();
-    expect(api.auditLog).toHaveBeenCalledWith(demoUnit.id, { view: "recent_changes", limit: 6 });
+    expect(api.auditLog).toHaveBeenCalledWith(demoUnit.id, { view: "recent_changes" }, { limit: 6 });
     expect(qc.getQueryData(["audit", demoUnit.id, "recent_changes", 6])).toHaveLength(6);
     expect(qc.getQueryData(["audit", demoUnit.id, 6])).toBeUndefined();
   });
@@ -596,7 +596,7 @@ it("opens with exactly these requests", async () => {
       `${(Date.parse(date.slice(0, 10)) - Date.parse(today())) / 86_400_000}d`)).sort();
     const expected = [
       "/api/families/fam_demo/measurements/latest?member_id=mem_self&active_days=90",
-      'auditLog ["fam_demo",{"view":"recent_changes","limit":6}]',
+      'auditLog ["fam_demo",{"view":"recent_changes"},{"limit":6}]',
       'getMeasurementsDaily ["fam_demo",{"grain":"day","start":"-14d","end":"1d"}]',
       'getMeasurementsDaily ["fam_demo",{"member_id":"mem_self","grain":"day","start":"-90d","end":"0d"}]',
       'getMeasurementsSummary ["fam_demo",{"start":"-13d","end":"1d","tz":"UTC","hist_bins":12,"agp_slots":0}]',

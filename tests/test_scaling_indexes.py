@@ -53,6 +53,24 @@ def test_idempotency_prune_indexes_declared():
     }
 
 
+@pytest.mark.parametrize(
+    "parent", ["auth_sessions", "refresh_credentials", "browser_auth_contexts"]
+)
+def test_every_column_that_points_at_a_pruned_session_row_is_indexed(parent):
+    """Each row ``sessions.prune`` deletes makes PostgreSQL look up the rows pointing at it."""
+    for table in Base.metadata.tables.values():
+        leading = {next(iter(ix.columns)).name for ix in table.indexes}
+        leading.add(next(iter(table.primary_key.columns)).name)
+        for key in table.foreign_keys:
+            if key.column.table.name == parent:
+                assert key.parent.name in leading, f"{table.name}.{key.parent.name}"
+
+
+def test_the_session_prune_finds_retry_secrets_by_index():
+    indexes = _index_columns("refresh_credentials")
+    assert indexes["ix_refresh_credentials_retry_envelope"] == ("session_id",)
+
+
 def test_single_active_row_indexes_declared():
     expected = {
         "break_glass_requests": {"uq_break_glass_requests_pending_grant": ("grant_id",)},

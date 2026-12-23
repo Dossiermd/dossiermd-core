@@ -476,6 +476,12 @@ class AuthReservation:
     credential_epoch: str | None = None
     authority_expires_at: int | None = None
     authority_id: str | None = None
+    # Carries the KE3 of a proof whose start already charged the account and waited out its
+    # delay, so the delay that same charge set does not hold this request back.
+    charged_at_start: bool = False
+
+
+AuthOutcome = Literal["failed", "passed", "complete", "refunded", "cancelled"]
 
 
 @dataclass(frozen=True)
@@ -617,7 +623,7 @@ if a.account ~= '' then
     redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
     local failures = tonumber(redis.call('HGET', KEYS[3], 'failures') or '0')
     local ready = tonumber(redis.call('HGET', KEYS[3], 'ready_at_ms') or '0')
-    if a.failures and ready > now then return {0, ready-now} end
+    if a.waits and ready > now then return {0, ready-now} end
     local pending = redis.call('ZCARD', KEYS[2])
     local cap = 5
     if a.failures and failures >= 5 then cap = 1 end
@@ -655,7 +661,7 @@ if a.account ~= '' then
     redis.call('ZADD', KEYS[2], expiry, a.id)
     redis.call('PEXPIRE', KEYS[2], 30000)
     local failures = tonumber(redis.call('HGET', KEYS[3], 'failures') or '0')
-    if a.failures and failures >= 5 then
+    if a.waits and failures >= 5 then
         redis.call('HSET', KEYS[3], 'ready_at_ms', now+delay(failures))
     end
 end
@@ -706,6 +712,10 @@ if a.account ~= '' and a.outcome == 'failed' and a.failures then
     elseif count >= 5 then delay = 2000 end
     local ready = tonumber(redis.call('HGET', KEYS[3], 'ready_at_ms') or '0')
     redis.call('HSET', KEYS[3], 'ready_at_ms', math.max(ready, now+delay))
+end
+if a.account ~= '' and a.outcome == 'refunded' and
+   tonumber(redis.call('HGET', KEYS[3], 'failures') or '0') > 0 then
+    redis.call('HINCRBY', KEYS[3], 'failures', -1)
 end
 if a.account ~= '' and a.outcome == 'complete' then
     -- Retire older leases: their late failures cannot recreate the cleared window.
@@ -784,6 +794,7 @@ async def _reserve_auth(
         "ceremony_ttl": reservation.ceremony_ttl,
         "authority_expires_at": reservation.authority_expires_at or 0,
         "failures": p.failures and not reservation.protected,
+        "waits": p.failures and not reservation.protected and not reservation.charged_at_start,
         "continuation": continuation,
         "caps": [
             [p.user[0], p.user[1] * 1000]
@@ -832,6 +843,7 @@ async def auth_admit(
     session_key: str | None = None,
     ceremony_key: str | None = None,
     ceremony_ttl: int = 300,
+    charged_at_start: bool = False,
 ) -> AuthDecision:
     record(f"auth.{purpose}.admit")
     try:
@@ -841,7 +853,14 @@ async def auth_admit(
                 await _admit_global(redis)
             return await _reserve_auth(
                 redis,
-                AuthReservation(uuid4().hex, account_key, purpose, ceremony_key, ceremony_ttl),
+                AuthReservation(
+                    uuid4().hex,
+                    account_key,
+                    purpose,
+                    ceremony_key,
+                    ceremony_ttl,
+                    charged_at_start=charged_at_start,
+                ),
                 continuation=False,
                 session_key=session_key,
             )
@@ -885,8 +904,11 @@ async def auth_finish(
     redis: Any,
     reservation: AuthReservation,
     *,
-    outcome: Literal["failed", "passed", "complete", "cancelled"],
+    outcome: AuthOutcome,
 ) -> bool:
+    """``complete`` clears the account's ledger, so it needs the whole proof. ``refunded`` takes
+    back only the one attempt an OPAQUE start charged: its password was right, but the account's
+    authenticator code was not asked for."""
     record(f"auth.{reservation.purpose}.finish")
     # Outside admission, completion gets its own budget; nested work shares it.
     try:
