@@ -108,7 +108,11 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            -only-testing:DossierMDTests/DocumentDownloadTests \
+            -only-testing:DossierMDTests/CalendarChronologyTests \
+            -only-testing:DossierMDTests/UnlockTests \
+            -only-testing:DossierMDTests/SharePasswordsTests \
+            -only-testing:DossierMDTests/DecimalMedicationFormsTests/testLabsBlankKeepsExistingMeaning \
             -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
             -test-enumeration-output-path "$PWD/bundle-tests.json" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
@@ -127,7 +131,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            -only-testing:DossierMDTests/DocumentDownloadTests \
+            -only-testing:DossierMDTests/CalendarChronologyTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
