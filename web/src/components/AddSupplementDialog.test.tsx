@@ -1063,6 +1063,23 @@ describe("Keep private while the family's default loads", () => {
     },
   );
 
+  it("holds an out-of-date cached default until it is read again", async () => {
+    const usage = deferred();
+    state.unitUsage.mockReturnValue(usage.promise);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["usage", "family-1"], { default_private: false });
+    render(
+      <QueryClientProvider client={client}>
+        <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    await fillCustom(userEvent.setup());
+    expect([isOn(), toggle().disabled, add().disabled]).toEqual([true, true, true]);
+    await act(async () => usage.resolve({ default_private: true }));
+    await waitFor(() => expect(add().disabled).toBe(false));
+    expect(isOn()).toBe(true);
+  });
+
   it("never turns off by itself once it settled on private", async () => {
     state.unitUsage.mockRejectedValue(new Error("offline"));
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });

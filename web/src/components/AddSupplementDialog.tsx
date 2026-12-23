@@ -4,7 +4,7 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { outcomeUnknown } from "@/lib/writeOutcome";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
@@ -58,6 +58,7 @@ import {
 } from "@/lib/supplements";
 import type { Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
 import { CatalogueScopeNote, CatalogueSearchNotice, useCatalogueSearch } from "@/lib/useCatalogueSearch";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { addDaysIso, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
 
 /** The generated `Schemas` types mark every field the server defaults as required
@@ -308,21 +309,12 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
   // draft host (the Inbox): a filing's own Keep private decides for everything in it, so a
   // collected item is never private, and the control is hidden.
   const collecting = !!props.onSubmitDraft;
-  const usage = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId),
-    enabled: !!familyId && !collecting,
-  });
-  const familyDefault = !collecting && (usage.data?.default_private ?? true);
-  // Fail closed: until that default is known the item shows private, with the toggle and Save held,
-  // and a failed read leaves it private. Once this open has settled on private, a later answer never
-  // turns it off under the person. TWIN: Android / iOS AddSupplementDialog `privacyReady`.
-  const [settledPrivate, setSettledPrivate] = useState(false);
-  const privacyReady = collecting || settledPrivate || !usage.isPending;
-  const defaultPrivate = settledPrivate || familyDefault;
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
+  const familyDefault = useKeepPrivateDefault(familyId, open && !collecting && !props.supplement);
+  const defaultPrivate = !collecting && familyDefault.defaultPrivate;
+  const privacyReady = collecting || familyDefault.privacyReady;
   // A reopened draft (one saved with a name) opens on its fields, with no Search/Custom tabs and so
   // no way back to the catalogue: the fields ARE the item. TWIN: Android ui/SupplementsScreen.kt /
   // iOS Screens/SupplementDialogs.swift AddSupplementDialog `reopened`.
@@ -344,10 +336,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       setTab("search");
       setPrefillName("");
       setSeedVersion((v) => v + 1);
-      setSettledPrivate(false);
     }
-  } else if (open && privacyReady && defaultPrivate && !settledPrivate) {
-    setSettledPrivate(true);
   }
 
   const invalidate = () =>
