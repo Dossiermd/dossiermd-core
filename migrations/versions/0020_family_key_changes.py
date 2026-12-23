@@ -3,8 +3,8 @@
 ``family_key_changes`` holds each family's latest key change and how it ended.
 ``family_keys.rotation_recommended_at`` is set when somebody who held the keys leaves.
 
-Revision ID: 0017_family_key_changes
-Revises: 0015_mcp_grant_per_sign_in
+Revision ID: 0020_family_key_changes
+Revises: 0016_one_stored_reading_value
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0017_family_key_changes"
-down_revision = "0015_mcp_grant_per_sign_in"
+revision = "0020_family_key_changes"
+down_revision = "0016_one_stored_reading_value"
 branch_labels = None
 depends_on = None
 

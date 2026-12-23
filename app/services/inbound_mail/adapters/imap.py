@@ -27,6 +27,7 @@ from app.config import Settings, get_settings
 from app.models.inbound_mail import InboundVia
 from app.services.inbound_mail.addresses import recipient_addresses
 from app.services.inbound_mail.gate import imap_configured
+from app.services.inbound_mail.health import note_drops
 from app.services.inbound_mail.receive import receive_message
 
 logger = logging.getLogger("mm.inbound_mail.imap")
@@ -290,6 +291,7 @@ async def _poll(session_factory: Callable[[], Any], s: Settings, lease: _Lease) 
             if size > s.inbound_max_mb * 1024 * 1024:
                 await _thread(lease, _uid, lease, "STORE", uid, "+FLAGS", "(\\Seen)")
                 skipped += 1
+                await note_drops(lease.redis, ["too_large"])
                 continue
             message = await _thread(lease, _fetch_one, lease, uid)
             try:

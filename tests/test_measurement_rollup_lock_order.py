@@ -8,7 +8,6 @@ from sqlalchemy import event
 
 from app import db
 from app.models.integration import Integration
-from app.models.measurement import Measurement
 from app.security.principal import Principal
 from app.services import libreview
 from app.services import measurement as svc
@@ -20,10 +19,8 @@ from tests.test_rollup_coverage import _auth, _ctx
 from tests.test_rollup_coverage import rclient as rclient
 
 
-@pytest.mark.parametrize("operation", ["patch", "delete", "bulk-delete", "repair"])
+@pytest.mark.parametrize("operation", ["patch", "delete", "bulk-delete"])
 async def test_row_mutations_lock_rollups_before_data_rows(rclient, monkeypatch, operation):
-    from app.services.measurement_canonical_repair import repair_measurement_canonical_batch
-
     token, family, member = await _ctx(rclient, f"row-lock-{operation}@example.com")
     response = await rclient.post(
         f"/families/{family}/measurements",
@@ -32,11 +29,6 @@ async def test_row_mutations_lock_rollups_before_data_rows(rclient, monkeypatch,
     )
     assert response.status_code == 201, response.text
     rid = response.json()["id"]
-    if operation == "repair":
-        async with db.SessionLocal() as session:
-            row = await session.get(Measurement, uuid.UUID(rid))
-            row.canonical_status, row.canonical_version = "pending", None
-            await session.commit()
     locked, mutations = [], []
     original = svc._locked_rollup_state
 
@@ -55,13 +47,7 @@ async def test_row_mutations_lock_rollups_before_data_rows(rclient, monkeypatch,
         engine = session.get_bind()
     event.listen(engine, "before_cursor_execute", before_write)
     try:
-        if operation == "repair":
-            async with db.SessionLocal() as session:
-                result = await repair_measurement_canonical_batch(
-                    session, uuid.UUID(family), Principal.worker("test")
-                )
-                assert result.processed == 1
-        elif operation == "patch":
+        if operation == "patch":
             response = await rclient.patch(
                 f"/families/{family}/measurements/{rid}", headers=_auth(token), json={"value": 65}
             )

@@ -330,15 +330,24 @@ private func statusTone(_ s: DoseStatus) -> Color {
 // Screen
 // ===========================================================================
 
+/// TWIN: web `ONBOARDING_KEYS`, Android `IMMUNIZATIONS_ONBOARDING_KEY`.
+let IMMUNIZATIONS_ONBOARDING_KEY = "immunizations"
+
 struct ImmunizationsScreen: View {
     let repo: DossierMDRepository
     let session: Session
     var preselectMemberId: String? = nil
+    /// Marks the first-run step "done" or "skipped"; nil offers no first-run card.
+    var onMarkOnboarding: ((String) -> Void)? = nil
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var deleting: ImmunizationOut?
+    // Either answer on the first-run card opens the page at once, also when it can't be saved
+    // (offline): the schedule must never stay behind the card. "Record a dose" opens it on its form.
+    @State private var setupAnswered = false
+    @State private var openForm = false
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var membersScope: String? = nil
@@ -371,11 +380,16 @@ struct ImmunizationsScreen: View {
         let requestedDosesScope = "\(accountScope)|\(memberId ?? "")"
         let records = immsState.value ?? []
         let ageMonths = member.flatMap { ageInMonths($0.birth_date, $0.is_deceased, $0.deceased_on, LocalDate.now()) }
-        let schedule = scheduleStatus(records, ageMonths)
+        // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
+        let deceased = member?.is_deceased == true
+        let schedule = deceased ? [] : scheduleStatus(records, ageMonths)
         let summary = summarize(schedule, records)
+        let firstRun = onMarkOnboarding != nil && !setupAnswered && !deceased && records.isEmpty
+            && onboardingActive(session, IMMUNIZATIONS_ONBOARDING_KEY)
 
+        ScrollViewReader { proxy in
         ScreenColumn("Immunisations") {
-            MutedText("Track vaccines against the standard schedule — what's given, due, and overdue.")
+            if !deceased { MutedText("Track vaccines against the standard schedule — what's given, due, and overdue.") }
             if let memberId {
                 let owner = doseOwner(fid, memberId)
                 let marks = submitStore.rows(owner).filter { $0.key.hasPrefix("mark|") && $0.value.snapshot != nil }
@@ -394,14 +408,28 @@ struct ImmunizationsScreen: View {
             } else if membersState.error != nil || immsState.error != nil {
                 MutedText("Could not load immunisations. Try again to see the recorded doses.")
                 Button("Try again") { retryRead { refresh += 1 } }
-            } else if let memberId, member != nil {
-                if (member?.birth_date ?? "").isEmpty {
+            } else if member != nil, firstRun {
+                PageSetup(
+                    session: session,
+                    pageKey: IMMUNIZATIONS_ONBOARDING_KEY,
+                    title: "Record a vaccination",
+                    description: "Add the doses already given and see what's due next — the schedule fills in like the preview behind this.",
+                    primaryLabel: "Record a dose",
+                    onPrimary: { onMarkOnboarding?("done"); setupAnswered = true; openForm = true },
+                    onSkip: { onMarkOnboarding?("skipped"); setupAnswered = true },
+                    icon: "syringe"
+                )
+            } else if let memberId, let member {
+                if deceased {
+                    MutedText(hasDiedLine(member.display_name))
+                } else if (member.birth_date ?? "").isEmpty {
                     AmberNote(
                         "Add this person's date of birth (on their profile) to see which vaccines are due " +
                         "or overdue by age."
                     )
                 }
 
+                if !deceased {
                 // Summary tiles.
                 HStack(spacing: 8) {
                     // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
@@ -445,6 +473,7 @@ struct ImmunizationsScreen: View {
                             }
                         }
                     }
+                }
                 }
 
                 if editable {
@@ -496,14 +525,19 @@ struct ImmunizationsScreen: View {
                     }
                 }
 
-                MutedText(
+                if !deceased { MutedText(
                     "The schedule shown is a general routine guide, not medical advice — vaccine timing " +
                     "varies by country and individual circumstances. Follow your clinician and national " +
                     "immunisation schedule."
-                )
+                ) }
             } else {
                 MutedText("Add a person to start tracking.")
             }
+        }
+        .onChange(of: openForm) { _, now in
+            // The form exists only once the card has gone, so scroll on the next pass.
+            if now { DispatchQueue.main.async { withAnimation { proxy.scrollTo(requestedDosesScope, anchor: .top) } } }
+        }
         }
         .actionWriteErrors(actions)
         .confirmDialog(

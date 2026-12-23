@@ -119,7 +119,7 @@ async def test_summary_bands_refuse_missing_or_unsupported_declared_unit(
     assert (await rclient.get("/me", headers=_auth(token))).status_code == 200
 
 
-async def pack_clinical_rows(family, member, ids, *, pending=False, mixed=False):
+async def pack_clinical_rows(family, member, ids, *, mixed=False):
     import uuid
 
     from sqlalchemy import select
@@ -139,55 +139,49 @@ async def pack_clinical_rows(family, member, ids, *, pending=False, mixed=False)
                 )
             ).scalars()
         )
-        if pending:
-            for row in rows:
-                row.canonical_version, row.canonical_status = None, "pending"
-        else:
-            async with open_family_cipher(
-                session, uuid.UUID(family), Principal.worker("test"), reason="fixture pack"
-            ) as c:
-                for i, row in enumerate(rows):
-                    if mixed and i % 2:
-                        continue
-                    v = decrypt_measurement(c, row)
-                    at = row.measured_at
-                    import datetime
+        async with open_family_cipher(
+            session, uuid.UUID(family), Principal.worker("test"), reason="fixture pack"
+        ) as c:
+            for i, row in enumerate(rows):
+                if mixed and i % 2:
+                    continue
+                v = decrypt_measurement(c, row)
+                at = row.measured_at
+                import datetime
 
-                    at = at.replace(tzinfo=datetime.UTC) if at.tzinfo is None else at
-                    ch = MeasurementChunk(
-                        id=uuid.uuid4(),
-                        family_id=row.family_id,
-                        member_id=row.member_id,
-                        metric_type=row.metric_type,
-                        unit=row.unit,
-                        source=row.source,
-                        source_id=row.source_id,
-                        source_app=row.source_app,
-                        day=at.date(),
-                        start_at=at,
-                        end_at=at,
-                        count=1,
-                        payload_ciphertext=b"",
-                    )
-                    write_measurement_value(
-                        c,
-                        ch,
-                        samples=[
-                            ChunkSample(at, v.value, v.value2, original_unit=row.original_unit)
-                        ],
-                        mode="archive",
-                    )
-                    session.add(ch)
-                    await session.delete(row)
+                at = at.replace(tzinfo=datetime.UTC) if at.tzinfo is None else at
+                ch = MeasurementChunk(
+                    id=uuid.uuid4(),
+                    family_id=row.family_id,
+                    member_id=row.member_id,
+                    metric_type=row.metric_type,
+                    unit=row.unit,
+                    source=row.source,
+                    source_id=row.source_id,
+                    source_app=row.source_app,
+                    day=at.date(),
+                    start_at=at,
+                    end_at=at,
+                    count=1,
+                    payload_ciphertext=b"",
+                )
+                write_measurement_value(
+                    c,
+                    ch,
+                    samples=[ChunkSample(at, v.value, v.value2, original_unit=row.original_unit)],
+                    mode="archive",
+                )
+                session.add(ch)
+                await session.delete(row)
         await session.commit()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("layout", ["pending", "chunks", "mixed"])
+@pytest.mark.parametrize("layout", ["chunks", "mixed"])
 async def test_canonical_summary_is_independent_of_primary_storage(rclient, layout):
     token, fid, member = await _ctx(rclient, "canonical-layout@example.com")
     ids = await seed_clinical_readings(rclient, token, fid, member)
-    await pack_clinical_rows(fid, member, ids, pending=layout == "pending", mixed=layout == "mixed")
+    await pack_clinical_rows(fid, member, ids, mixed=layout == "mixed")
     r = await rclient.get(
         f"/families/{fid}/measurements/summary",
         headers=_auth(token),
@@ -266,31 +260,15 @@ async def test_report_fixed_as_of_includes_all_five_canonical_readings(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("layout", ["rows", "pending", "chunks", "header0", "mixed"])
+@pytest.mark.parametrize("layout", ["rows", "chunks", "mixed"])
 async def test_csv_uses_canonical_primary_and_preserves_the_five_entered_pairs(rclient, layout):
     import csv
     import io
-    import uuid
-
-    from sqlalchemy import update
-
-    from app import db
-    from app.models.measurement import MeasurementChunk
 
     token, family, member = await _ctx(rclient, "clinical-csv@example.com")
     ids = await seed_clinical_readings(rclient, token, family, member)
     if layout != "rows":
-        await pack_clinical_rows(
-            family, member, ids, pending=layout == "pending", mixed=layout == "mixed"
-        )
-    if layout == "header0":
-        async with db.SessionLocal() as s:
-            await s.execute(
-                update(MeasurementChunk)
-                .where(MeasurementChunk.family_id == uuid.UUID(family))
-                .values(canonical_version=0)
-            )
-            await s.commit()
+        await pack_clinical_rows(family, member, ids, mixed=layout == "mixed")
     from tests.recent_auth_cases import proof_headers
 
     response = await rclient.get(

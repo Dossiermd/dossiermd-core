@@ -20,6 +20,7 @@ import app.api.integrations as integrations_api
 import app.services.libreview as libreview
 from app.services.libreview import GlucoseReading, LibreViewError, _host_for_region
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 from tests.test_oauth_sync import _creator_user_id
 
 
@@ -131,8 +132,6 @@ async def test_connect_stores_readings_and_never_returns_credentials(client, mon
     assert sorted(r["value"] for r in rows) == [90.091, 180.182]
     assert all(r["unit"] == "mg/dL" for r in rows)
 
-    import json
-
     from sqlalchemy import select
 
     from app import db
@@ -149,18 +148,7 @@ async def test_connect_stores_readings_and_never_returns_credentials(client, mon
                     select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
                 )
             )
-            assert all(
-                row.canonical_status == "ready" and row.canonical_version == 1 for row in stored
-            )
-            assert sorted(
-                json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )["value"]
-                for row in stored
-            ) == [5, 10]
+            assert sorted(derived_pair(cipher, row)["value"] for row in stored) == [5, 10]
 
 
 @pytest.mark.asyncio
@@ -467,7 +455,6 @@ async def test_sync_dedups_packed_glucose_without_extra_unwrap(client, monkeypat
 @pytest.mark.asyncio
 async def test_phone_mgdl_replay_replaces_packed_mmol_minute_without_duplicates(client):
     """Older phones still send mmol/L; new Android/iOS send original 90.091 mg/dL."""
-    import json
 
     from sqlalchemy import select
 
@@ -523,20 +510,10 @@ async def test_phone_mgdl_replay_replaces_packed_mmol_minute_without_duplicates(
             row = await session.scalar(
                 select(Measurement).where(Measurement.id == uuid.UUID(minute[0]["id"]))
             )
-            assert (row.canonical_unit, row.canonical_status, row.canonical_version) == (
-                "mmol/L",
-                "ready",
-                1,
-            )
             async with open_family_cipher(
                 session, uuid.UUID(family), Principal.worker("test"), reason="phone replay test"
             ) as cipher:
-                canonical = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                canonical = derived_pair(cipher, row)
                 assert canonical["value"] == 5
 
 

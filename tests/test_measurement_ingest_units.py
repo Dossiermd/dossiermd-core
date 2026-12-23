@@ -580,7 +580,6 @@ async def test_legacy_respiratory_rate_aliases_keep_old_stored_unit(client, entr
                 .order_by(Measurement.measured_at)
             )
         )
-        assert [(r.unit, r.original_unit, r.canonical_unit, r.canonical_status) for r in rows] == [
-            ("bpm", spelling, "/min", "ready")
-            for spelling in ("bpm", "beats/min", "beats per minute")
+        assert [(r.unit, r.original_unit) for r in rows] == [
+            ("bpm", spelling) for spelling in ("bpm", "beats/min", "beats per minute")
         ]

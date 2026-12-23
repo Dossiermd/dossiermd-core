@@ -376,11 +376,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
     assert len(rows) == len(readings)
     cells = []
     for row, expected in zip(rows, readings, strict=True):
-        assert (row.canonical_status, row.canonical_unit, row.canonical_version) == (
-            "ready",
-            "kg",
-            1,
-        )
         cells.extend(
             [
                 EncryptedCell(
@@ -388,13 +383,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
                     row.id,
                     "value_ciphertext",
                     row.aad_context("value_ciphertext"),
-                    json.dumps({"value": expected["value"], "value2": None}).encode(),
-                ),
-                EncryptedCell(
-                    Measurement,
-                    row.id,
-                    "canonical_value_ciphertext",
-                    row.canonical_aad_context("canonical_value_ciphertext"),
                     json.dumps({"value": expected["value"], "value2": None}).encode(),
                 ),
                 EncryptedCell(

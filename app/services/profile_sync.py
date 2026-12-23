@@ -45,6 +45,7 @@ from app.services.measurement import (
     MeasurementValue,
     create_measurements_bulk,
     decrypt_measurement,
+    derive_canonical,
     lock_rollup_families,
 )
 
@@ -303,13 +304,14 @@ async def mirror_measurement(
     reading: MeasurementValue,
     acting_user_id: uuid.UUID | None,
 ) -> int:
+    canonical = derive_canonical(primary, reading.value, reading.value2)
     return await mirror_measurements_bulk(
         session,
         primaries=[(primary, member, reading)],
         principal=principal,
         acting_user_id=acting_user_id,
         write_mode="archive"
-        if primary.canonical_status in ("pending", "unconvertible")
+        if canonical.canonical_status == "unconvertible"
         else "interactive"
         if primary.source in (ObservationSource.manual, ObservationSource.voice)
         else "ingest",

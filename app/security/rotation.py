@@ -283,7 +283,6 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
         (
             _Field("value_ciphertext", "measurement"),
             _Field("notes_ciphertext", "measurement"),
-            _Field("canonical_value_ciphertext", "measurement_canonical"),
         ),
         names=(
             _BlindName(

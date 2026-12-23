@@ -232,17 +232,18 @@ class SignInDeadlineTest {
         assertNull(vm.loginError)
     }
 
+    private fun signInAndSettle() {
+        onSignIn().on("me", Gson().toJson(testSession().me))
+            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
+            .on("feature-flags", "{}").on("families/$FAMILY_ID/usage", Gson().toJson(UsageOut()))
+        signIn()
+        awaitOrFail(20_000, scale = 1, what = "the sign-in never finished") {
+            vm.auth is AuthState.LoggedIn && !vm.loggingIn
+        }
+    }
+
     // TWIN: iOS ReportScheduleSessionTests' duress case.
     @Test fun aNewSignInWithNoAppLockDoesNotShowTheOldLockAsOn() {
-        fun signInAndSettle() {
-            onSignIn().on("me", Gson().toJson(testSession().me))
-                .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
-                .on("feature-flags", "{}").on("families/$FAMILY_ID/usage", Gson().toJson(UsageOut()))
-            signIn()
-            awaitOrFail(20_000, scale = 1, what = "the sign-in never finished") {
-                vm.auth is AuthState.LoggedIn && !vm.loggingIn
-            }
-        }
         signInAndSettle()
         compose.runOnIdle { vm.enablePinLock("246813", "135790") }
         awaitOrFail(20_000, scale = 1, what = "the PIN lock was not armed") { vm.pinLockEnabled }
@@ -257,6 +258,21 @@ class SignInDeadlineTest {
 
         assertFalse("the new sign-in is saved without a lock", vm.repo.tokens.lockMode)
         assertFalse("a lock that is off is shown as on", vm.pinLockEnabled)
+    }
+
+    // TWIN: iOS ReportScheduleSessionTests' logout case.
+    @Test fun aNewSignInShowsTheSavedAutoLockTime() {
+        signInAndSettle()
+        val initial = vm.lockTimeoutMinutes
+        compose.runOnIdle { vm.setLockTimeout(0) }
+        awaitOrFail(5_000, scale = 1, what = "the time was not saved") { runBlocking { vm.repo.tokens.lockTimeoutMinutes() } == 0 }
+        compose.runOnIdle { vm.logout() }
+        awaitOrFail(10_000, scale = 1, what = "the sign-out never finished") { vm.auth == AuthState.LoggedOut }
+
+        signInAndSettle()
+
+        assertEquals(initial, runBlocking { vm.repo.tokens.lockTimeoutMinutes() })
+        assertEquals("the time from before the sign-out is still shown", initial, vm.lockTimeoutMinutes)
     }
 
     /**

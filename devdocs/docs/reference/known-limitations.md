@@ -1010,7 +1010,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- The first nightly runs on a large existing installation rebuild chart summaries for many
+- The first hourly runs on a large existing installation rebuild chart summaries for many
   families, capped by `DM_ROLLUP_BACKFILL_MAX_FAMILIES`. Watch the first runs.
 - Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
   outcome is unknown is never repeated.
