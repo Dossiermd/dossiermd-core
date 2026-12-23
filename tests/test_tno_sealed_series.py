@@ -31,7 +31,6 @@ from app.models.schedule import CalendarEvent, EventStatus
 from app.security.boundary import open_family_cipher
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
@@ -40,6 +39,7 @@ from app.services.measurement_compaction import compact_family
 from app.services.schedule import _encrypt_into, decrypt_event
 from app.tasks import InlineDispatcher
 from tests.hub_helpers import resolve_ctx
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER
 from tests.test_tno_read_fold_roles import _add_login
@@ -48,10 +48,10 @@ AT = "2026-06-01T10:00:00Z"
 
 
 class Fam:
-    def __init__(self, client, seeded):
+    def __init__(self, client, seeded, token):
         self.client = client
-        self.uid, self.fid, self.mid, tv, self.dk, self.dk_private, self.vault, _ = seeded
-        self.token = create_token(str(self.uid), "access", token_version=tv)
+        self.uid, self.fid, self.mid, _, self.dk, self.dk_private, self.vault, _ = seeded
+        self.token = token
 
     @property
     def bundle(self) -> VaultKeyBundle:
@@ -162,7 +162,8 @@ async def fam(client):
         ):
             await conn.run_sync(lambda c, t=table: t.__table__.create(c, checkfirst=True))
         await s.commit()
-    return Fam(client, await _seed_tno_family(email="sealed-series@example.com"))
+    seeded = await _seed_tno_family(email="sealed-series@example.com")
+    return Fam(client, seeded, await issue_access(seeded[0]))
 
 
 # --- typed names (single, batch, overwrite) ----------------------------------------------------
@@ -490,8 +491,8 @@ async def test_a_chart_read_asks_for_the_seed_that_keyless_readings_need(fam):
     lean = fam.keys(seed=False)
     await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
     await fam.daily(bundle=lean, asks="vault_pending_batches")
-    vid, vtv = await _add_login(fam.fid, "sealed-seed-viewer@example.com", Role.viewer)
-    viewer = create_token(str(vid), "access", token_version=vtv)
+    vid, _ = await _add_login(fam.fid, "sealed-seed-viewer@example.com", Role.viewer)
+    viewer = await issue_access(vid)
     assert (await fam.daily(token=viewer, bundle=lean))["coverage"]["complete"] is False
     assert (await fam.daily())["coverage"]["complete"] is True
     assert (await fam.daily(bundle=lean))["coverage"]["complete"] is True
@@ -562,8 +563,8 @@ async def test_a_long_history_is_built_over_several_reads(fam, monkeypatch):
 async def test_only_a_login_that_may_write_rebuilds(fam):
     await fam.log("Ketones", 1.0)
     await fam.stale()
-    vid, vtv = await _add_login(fam.fid, "sealed-series-viewer@example.com", Role.viewer)
-    viewer = create_token(str(vid), "access", token_version=vtv)
+    vid, _ = await _add_login(fam.fid, "sealed-series-viewer@example.com", Role.viewer)
+    viewer = await issue_access(vid)
     assert (await fam.daily(token=viewer))["coverage"]["complete"] is False
     assert (await fam.state()).version == 0
     assert (await fam.daily())["coverage"]["complete"] is True
