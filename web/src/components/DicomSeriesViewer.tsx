@@ -137,8 +137,8 @@ export function DicomSeriesViewer({
           (signal) => api.downloadDocument(familyId, doc.id, signal)))();
         const safety = await classifyBlob(doc.filename, doc.content_type, blob);
         if (!fresh()) return;
-        // Neither call throws on a file it can't read, so only a download that never arrived
-        // reaches the catch below.
+        // Neither call throws on a file it can't read, so only a download that never arrived or
+        // a drawing that got stuck reaches the catch below.
         const image = safety.previewKind === "dicom" ? await renderDicom(blob, controller.signal) : null;
         if (!fresh()) return;
         const reason = image ? null

@@ -54,6 +54,28 @@ it("draws in the page when the worker can't run, waiting files included", async 
   expect(FakeWorker.made).toHaveLength(1);
 });
 
+it("gives up on a stuck file and draws the next in a new worker", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const { renderDicom } = await import("./dicomRender");
+    const next = new Blob(["b"]);
+    const stuck = expect(renderDicom(new Blob(["a"]))).rejects.toThrow("too long");
+    const second = renderDicom(next);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await stuck;
+    const [first, fresh] = FakeWorker.made;
+    expect(first.terminate).toHaveBeenCalled();
+    expect(fresh.sent).toEqual([next]);
+    fresh.onmessage({ data: next });
+    expect(await second).toBe(next);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("draws in the page when a worker has no canvas", async () => {
   vi.stubGlobal("Worker", FakeWorker);
   const { renderDicom } = await import("./dicomRender");

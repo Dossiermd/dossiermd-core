@@ -64,13 +64,13 @@ describe("DICOM raster bounds (TWIN: Android ui/DicomDecoder.kt and iOS UI/Dicom
 });
 
 /** SOI, a baseline frame header (one component) and EOI: just enough to state a size. */
-function sofJpeg(rows: number, columns: number): Uint8Array {
-  return new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, rows >> 8, rows & 0xff, columns >> 8, columns & 0xff,
+function sofJpeg(rows: number, columns: number, bits = 8): Uint8Array {
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, bits, rows >> 8, rows & 0xff, columns >> 8, columns & 0xff,
     1, 1, 0x11, 0, 0xff, 0xd9]);
 }
 
 function jpegDicom(rows: number, columns: number, jpeg: Uint8Array, 
-  { offsetTable = true, frames = 1, pieces = 1, bits = 8, photometric = "MONOCHROME2 " } = {}): ArrayBuffer {
+  { offsetTable = true, frames = 1, pieces = 1, photometric = "MONOCHROME2 " } = {}): ArrayBuffer {
   const preamble = new Uint8Array(132);
   preamble.set(encoder.encode("DICM"), 128);
   const item = (tag: number, value: Uint8Array) => {
@@ -88,7 +88,7 @@ function jpegDicom(rows: number, columns: number, jpeg: Uint8Array,
     element(0x0028, 0x0008, "IS", encoder.encode(`${frames} `)),
     element(0x0028, 0x0010, "US", u16(rows)),
     element(0x0028, 0x0011, "US", u16(columns)),
-    element(0x0028, 0x0100, "US", u16(bits)),
+    element(0x0028, 0x0100, "US", u16(8)),
     // Pixel Data, undefined length: the Basic Offset Table, the fragments, the delimiter.
     Uint8Array.from([...u16(0x7fe0), ...u16(0x0010), ...encoder.encode("OB"), 0, 0, 0xff, 0xff, 0xff, 0xff]),
     item(0xe000, offsetTable ? u32(0) : new Uint8Array(0)), ...fragments.map((part) => item(0xe000, part)), Uint8Array.from([...u16(0xfffe), ...u16(0xe0dd), ...u32(0)]),
@@ -124,12 +124,16 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
   });
 
   it.each([
-    { label: "12-bit", options: { bits: 16 } },
-    { label: "inverted (MONOCHROME1)", options: { photometric: "MONOCHROME1 " } },
-    { label: "RGB without a colour marker", options: { photometric: "RGB " } },
-  ])("refuses a JPEG the browser would draw wrongly: $label", async ({ options }) => {
+    { label: "12-bit", jpeg: sofJpeg(2, 2, 12), photometric: "MONOCHROME2 " },
+    { label: "inverted (MONOCHROME1)", jpeg: sofJpeg(2, 2), photometric: "MONOCHROME1 " },
+    { label: "RGB without a colour marker", jpeg: sofJpeg(2, 2), photometric: "RGB " },
+    {
+      label: "RGB with Adobe only in a comment", photometric: "RGB ",
+      jpeg: Uint8Array.from([0xff, 0xd8, 0xff, 0xfe, 0, 14, ...encoder.encode("Adobe camera"), ...sofJpeg(2, 2).slice(2)]),
+    },
+  ])("refuses a JPEG the browser would draw wrongly: $label", async ({ jpeg, photometric }) => {
     for (const offsetTable of [true, false]) {
-      await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), { offsetTable, ...options }))).resolves.toBeNull();
+      await expect(renderDicomToPng(jpegDicom(2, 2, jpeg, { offsetTable, photometric }))).resolves.toBeNull();
     }
   });
 
@@ -148,11 +152,11 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
   });
 
   it("reads the frame header by walking segments", () => {
-    expect(jpegFrameSize(sofJpeg(2, 3))).toEqual({ rows: 2, cols: 3 });
+    expect(jpegFrameSize(sofJpeg(2, 3))).toMatchObject({ rows: 2, cols: 3 });
     expect(jpegFrameSize(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))).toBeNull();
     expect(jpegFrameSize(sofJpeg(2, 2).slice(0, 8))).toBeNull();
     // A fake frame header inside an APP0 payload is skipped by its segment length.
     const app0 = [0xff, 0xe0, 0, 10, 0xff, 0xc0, 0, 8, 8, 0x7f, 0x7f, 0x7f];
-    expect(jpegFrameSize(Uint8Array.from([0xff, 0xd8, ...app0, ...sofJpeg(2, 2).slice(2)]))).toEqual({ rows: 2, cols: 2 });
+    expect(jpegFrameSize(Uint8Array.from([0xff, 0xd8, ...app0, ...sofJpeg(2, 2).slice(2)]))).toMatchObject({ rows: 2, cols: 2 });
   });
 });
