@@ -145,7 +145,7 @@ function Cell({ s }: { s: Support }) {
   if (s === "yes")
     return <Check className="mx-auto size-4 text-success" aria-label="Supported" />;
   if (s === "partial")
-    return <CircleDashed className="mx-auto size-4 text-amber-500" aria-label="Partial" />;
+    return <CircleDashed className="mx-auto size-4 text-ochre" aria-label="Partial" />;
   if (s === "planned")
     return <Clock className="mx-auto size-4 text-muted-foreground" aria-label="Planned" />;
   return <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="Not supported" />;
@@ -188,7 +188,7 @@ export function IntegrationMatrix({ rows }: { rows: IntegrationRow[] }) {
           <Check className="size-3.5 text-success" /> Supported
         </span>
         <span className="inline-flex items-center gap-1">
-          <CircleDashed className="size-3.5 text-amber-500" /> Partial
+          <CircleDashed className="size-3.5 text-ochre" /> Partial
         </span>
         <span className="inline-flex items-center gap-1">
           <Clock className="size-3.5" /> Planned

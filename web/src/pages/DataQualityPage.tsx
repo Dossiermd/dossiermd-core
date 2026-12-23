@@ -143,14 +143,14 @@ export function DataQualityPage() {
         <SectionCard label="Needs attention">
           {issues.length === 0 ? (
             <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-              <CheckCircle2 className="size-4 text-green-600" aria-hidden /> Nothing needs
+              <CheckCircle2 className="size-4 text-success" aria-hidden /> Nothing needs
               attention.
             </p>
           ) : (
             <ul className="divide-y divide-border">
               {issues.map((issue) => (
                 <li key={issue.text} className="flex items-center gap-2 py-2.5 text-sm">
-                  <AlertTriangle className="size-4 shrink-0 text-amber-500" aria-hidden />
+                  <AlertTriangle className="size-4 shrink-0 text-ochre" aria-hidden />
                   {issue.to ? (
                     <Link to={issue.to} className="text-ink-1 hover:underline">
                       {issue.text}
@@ -209,7 +209,7 @@ export function DataQualityPage() {
                         const s = staleness(domain.last);
                         return (
                           <td key={key} className="px-2 py-2">
-                            <span className={s.stale && !m.is_deceased ? "text-amber-600 dark:text-amber-400" : "text-ink-2"}>
+                            <span className={s.stale && !m.is_deceased ? "text-ochre" : "text-ink-2"}>
                               {domain.count} · {s.label}
                             </span>
                           </td>

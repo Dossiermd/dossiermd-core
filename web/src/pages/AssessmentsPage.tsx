@@ -70,7 +70,7 @@ function TrendArrow({ delta, higherIsWorse }: { delta: number; higherIsWorse: bo
   return (
     <Icon
       role="img"
-      className={cn("size-3.5 shrink-0", worse ? "text-destructive" : "text-emerald-600")}
+      className={cn("size-3.5 shrink-0", worse ? "text-destructive" : "text-success")}
       aria-label={worse ? "worse than last time" : "better than last time"}
     />
   );

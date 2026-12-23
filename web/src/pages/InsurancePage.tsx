@@ -58,9 +58,9 @@ function renewalBadge(policy: Policy) {
   const days = daysUntil(policy.renewal_date);
   const cls =
     days < 0
-      ? "bg-red-500/10 text-red-600 dark:text-red-400"
+      ? "bg-destructive/10 text-destructive"
       : days <= 30
-        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        ? "bg-ochre-tint text-ochre"
         : "bg-muted text-muted-foreground";
   const label =
     days < 0 ? `Lapsed ${formatDate(policy.renewal_date)}` : days === 0 ? "Renews today" : `Renews in ${days} d`;
@@ -68,9 +68,9 @@ function renewalBadge(policy: Policy) {
 }
 
 const TONE: Record<string, string> = {
-  good: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  warn: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  bad: "bg-red-500/10 text-red-600 dark:text-red-400",
+  good: "bg-sage-tint text-sage",
+  warn: "bg-ochre-tint text-ochre",
+  bad: "bg-destructive/10 text-destructive",
   neutral: "bg-muted text-muted-foreground",
 };
 
@@ -586,7 +586,7 @@ function ExpensesTab({
                 <p className="text-sm font-semibold text-ink-1">{formatMoney(e.amount, e.currency)}</p>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{expenseCategoryLabel(e.category)}</span>
                 {e.reimbursable && (
-                  <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400">
+                  <span className="rounded-full bg-steel-tint px-2 py-0.5 text-[11px] font-medium text-steel">
                     {e.reimbursed_amount ? "Reimbursed" : "Claimable"}
                   </span>
                 )}
