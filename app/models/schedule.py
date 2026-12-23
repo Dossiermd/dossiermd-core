@@ -108,6 +108,9 @@ class CalendarEvent(UUIDPrimaryKey, Timestamps, Base):
         Boolean, default=False, server_default=text("false")
     )
     event_type: Mapped[EventType] = mapped_column(Enum(EventType), index=True)
+    # For event_type=other: a reminder the person wrote themselves, not an appointment. The
+    # self-logging types are reminders by type (``schedule.is_reminder_event`` reads both).
+    is_reminder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # For event_type=measurement: which metric this reminder is to record.
     metric_type: Mapped[MetricType | None] = mapped_column(
         Enum(MetricType, native_enum=False, length=40), default=None
@@ -122,8 +125,8 @@ class CalendarEvent(UUIDPrimaryKey, Timestamps, Base):
     schedule_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     scheduled_for: Mapped[datetime.date] = mapped_column(Date, index=True)
     scheduled_time: Mapped[str | None] = mapped_column(String(5), default=None)  # "HH:MM"
-    # IANA zone `scheduled_time` is in; set for supplement reminders written from a schedule.
-    # Null = legacy day-granular delivery. Tier-0.
+    # IANA zone `scheduled_time` is in: a schedule's own zone, a forwarded invitation's, or the
+    # account zone of whoever typed the time. Null = day-granular delivery. Tier-0.
     timezone: Mapped[str | None] = mapped_column(String(64), default=None)
     status: Mapped[EventStatus] = mapped_column(
         Enum(EventStatus), default=EventStatus.scheduled, index=True

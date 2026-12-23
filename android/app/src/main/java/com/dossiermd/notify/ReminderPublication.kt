@@ -51,11 +51,14 @@ class ReminderRetirement internal constructor() {
 /** Delivery seams observe the actual synchronous boundary; they never grant admission. */
 internal class ReminderDelivery(
     context: Context,
-    val cancelPolls: () -> List<Operation> = { Reminders.cancelPolls(context) },
-    val clear: () -> Unit = { NotificationManagerCompat.from(context).cancelAll() },
+    cancelPolls: (() -> List<Operation>)? = null,
+    clear: (() -> Unit)? = null,
     var beforeClear: (() -> Unit)? = null,
     var beforeEffect: (() -> Unit)? = null,
-)
+) {
+    val cancelPolls: () -> List<Operation> = cancelPolls ?: { Reminders.cancelPolls(context) }
+    val clear: () -> Unit = clear ?: { NotificationManagerCompat.from(context).cancelAll() }
+}
 
 /** State, notify/shown transactions and retirement share the token mutation monitor. No Main hop
  *  or await under it. DataStore transforms are IO-only (TokenStore.editPrefs). Cancellation

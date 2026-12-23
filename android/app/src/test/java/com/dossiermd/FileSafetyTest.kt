@@ -40,6 +40,13 @@ class FileSafetyTest {
             "FS27_literal_html_text" to listOf("text/plain", "txt", "text", "00000000-0000-0000-0000-000000000024.txt"),
             "FS28_cda_lf" to listOf("application/x-cdax", "cdax", "cda", "00000000-0000-0000-0000-000000000024.cdax"),
             "FS29_cda_crlf" to listOf("application/x-cdax", "cdax", "cda", "00000000-0000-0000-0000-000000000024.cdax"),
+            "FS30_heic" to listOf("image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"),
+            "FS31_heic_no_type" to listOf("image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"),
+            "FS32_heif_compatible_brand" to listOf("image/heic", "heic", "unsupported", "00000000-0000-0000-0000-000000000024.heic"),
+            "FS33_avif_named_heic" to listOf("application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"),
+            "FS34_heic_brand_outside_box" to listOf("application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"),
+            "FS35_heic_minor_version" to listOf("application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"),
+            "FS36_heic_named_jpg" to listOf("application/octet-stream", "bin", "unsupported", "00000000-0000-0000-0000-000000000024.bin"),
         )
         val fixture = sequenceOf(File("../../tests/fixtures/file_safety/goldens.json"), File("../tests/fixtures/file_safety/goldens.json"))
             .first { it.exists() }

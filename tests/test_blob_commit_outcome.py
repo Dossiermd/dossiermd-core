@@ -1,23 +1,29 @@
-"""A new file survives a COMMIT whose acknowledgement was lost.
+"""A new file stays exactly when the row naming it was committed.
 
-``blob_mutation`` deletes a staged file when its transaction rolls back. A commit that raised
-is not a rollback: the server may have committed before the connection dropped, and the saved
-row then points at the file. Only a row known not to exist lets the file go."""
+It is queued for deletion in a commit of its own before it is written, and taken off the queue
+in the caller's transaction. So a rollback, a crash and a commit that never landed all leave the
+queue row behind, and a commit whose answer was lost does not. These need PostgreSQL: SQLite's
+one test connection cannot commit apart."""
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import datetime
+import threading
 import uuid
+from pathlib import Path
 
 import pytest
+from sqlalchemy import select, update
 from sqlalchemy.engine.base import RootTransaction
 from sqlalchemy.exc import OperationalError
 
 from app import db
 from app.config import get_settings
-from app.models.family import FamilyMember
-from app.services import blob_mutation
-from app.services.blob_mutation import drain_scheduled_settlements
+from app.models.blob_delete import BlobDelete
+from app.services import blobstore
+from app.services.blob_mutation import run_due_blob_deletes, stage_blob
 from app.services.blobstore import FsBlobStore
 from tests.test_idempotency import _auth, _ctx
 
@@ -32,20 +38,57 @@ def blob_root(tmp_path, monkeypatch):
     return root
 
 
-def _files(root) -> list:
-    return [p for p in root.rglob("*") if p.is_file()]
+def _files(root) -> set[str]:
+    return {p.name for p in root.rglob("*.bin")}
 
 
-def _lose_the_commit_after_staging(monkeypatch, *, lands: bool) -> list[bool]:
-    """The first root COMMIT after a file is stored raises like a dropped connection, with
-    (``lands``) or without the server having committed."""
-    armed: list[bool] = []
-    lost: list[bool] = []
-    put, commit = FsBlobStore.put, RootTransaction._do_commit
+def _later(**by):
+    return datetime.datetime.now(datetime.UTC) + datetime.timedelta(**by)
+
+
+async def _queued(ref):
+    async with db.SessionLocal() as session:
+        return len((await session.scalars(select(BlobDelete).where(BlobDelete.ref == ref))).all())
+
+
+async def _stage(session, root, ref, data=b"new"):
+    return await stage_blob(session, store=FsBlobStore(str(root)), ref=ref, data=data)
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("ending", ["commit", "rollback", "savepoint", "close"])
+async def test_only_a_commit_keeps_a_new_file(pg_client, blob_root, ending):
+    ref = f"{uuid.uuid4().hex}.bin"
+    async with db.SessionLocal() as session:
+        if ending == "savepoint":
+            with pytest.raises(RuntimeError, match="refused"):
+                async with session.begin_nested():
+                    await _stage(session, blob_root, ref)
+                    raise RuntimeError("refused")
+            await session.commit()
+        else:
+            await _stage(session, blob_root, ref)
+            if ending != "close":
+                await getattr(session, ending)()
+    kept = ending == "commit"
+    assert await _queued(ref) == (0 if kept else 1)
+    await run_due_blob_deletes()  # not yet: a write may still be under way
+    assert _files(blob_root) == {ref}
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == ({ref} if kept else set())
+    assert await _queued(ref) == 0
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("lands", [True, False])
+async def test_a_commit_whose_answer_is_lost(pg_client, blob_root, monkeypatch, lands):
+    """The upload answers 500 either way; the file stays only if its row is there."""
+    token, family, member = await _ctx(pg_client, f"blob-lost-{uuid.uuid4().hex}@example.com")
+    put, commit, armed, lost = FsBlobStore.put, RootTransaction._do_commit, [], []
 
     async def arming_put(self, ref, data):
         await put(self, ref, data)
-        armed.append(True)
+        armed.append(ref)
 
     def losing_commit(self):
         if not armed or lost:
@@ -53,91 +96,132 @@ def _lose_the_commit_after_staging(monkeypatch, *, lands: bool) -> list[bool]:
         lost.append(True)
         if lands:
             commit(self)
+        else:
+            self._connection_rollback_impl()
         raise OperationalError("COMMIT", {}, ConnectionError("connection is closed"))
 
     monkeypatch.setattr(FsBlobStore, "put", arming_put)
     monkeypatch.setattr(RootTransaction, "_do_commit", losing_commit)
-    return lost
-
-
-async def _upload(client, token, family, member):
-    return await client.put(
-        f"/families/{family}/members/{member}/photo",
-        files={"file": ("photo.png", _PNG, "image/png")},
-        headers=_auth(token),
+    path = f"/families/{family}/members/{member}/photo"
+    sent = await pg_client.put(
+        path, files={"file": ("photo.png", _PNG, "image/png")}, headers=_auth(token)
     )
-
-
-@pytest.mark.asyncio
-async def test_a_commit_that_landed_but_raised_keeps_the_file(client, blob_root, monkeypatch):
-    token, family, member = await _ctx(client, "blob-landed@example.com")
-    lost = _lose_the_commit_after_staging(monkeypatch, lands=True)
-    assert (await _upload(client, token, family, member)).status_code == 500
-    await drain_scheduled_settlements()
-    assert lost
-    assert len(_files(blob_root)) == 1
-    read = await client.get(f"/families/{family}/members/{member}/photo", headers=_auth(token))
-    assert read.status_code == 200, read.text
-    assert read.content == _PNG
-
-
-@pytest.mark.asyncio
-async def test_a_failed_commit_that_did_not_land_removes_the_file(client, blob_root, monkeypatch):
-    token, family, member = await _ctx(client, "blob-not-landed@example.com")
-    lost = _lose_the_commit_after_staging(monkeypatch, lands=False)
-    assert (await _upload(client, token, family, member)).status_code == 500
-    await drain_scheduled_settlements()
-    assert lost
-    assert _files(blob_root) == []
-
-
-@pytest.mark.asyncio
-async def test_an_outcome_nobody_can_check_keeps_the_file(client, blob_root, monkeypatch):
-    token, family, member = await _ctx(client, "blob-unknown@example.com")
-    _lose_the_commit_after_staging(monkeypatch, lands=False)
-
-    async def unreachable(*args, **kwargs):
-        raise OperationalError("SELECT", {}, ConnectionError("still down"))
-
-    monkeypatch.setattr(blob_mutation, "acquire_family_crypto_lock", unreachable)
-    assert (await _upload(client, token, family, member)).status_code == 500
-    await drain_scheduled_settlements()
-    assert len(_files(blob_root)) == 1
+    assert sent.status_code == 500 and lost
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert len(_files(blob_root)) == (1 if lands else 0)
+    read = await pg_client.get(path, headers=_auth(token))
+    assert read.status_code == (200 if lands else 404), read.text
 
 
 @pytest.mark.pg
-@pytest.mark.asyncio
-@pytest.mark.parametrize("lands", [True, False])
-async def test_the_check_waits_for_a_commit_still_running_on_the_server(pg_client, tmp_path, lands):
-    """The connection can drop while the server is still committing: a read at that moment
-    finds no row. The check queues behind the writer's family lock, so it sees the outcome."""
-    from app.security.locks import acquire_family_crypto_lock
+async def test_a_failed_write_is_cleaned_up_too(pg_client, blob_root, monkeypatch):
+    """The store may have the file although the write raised."""
+    ref, put = f"{uuid.uuid4().hex}.bin", FsBlobStore.put
 
-    _, family, member = await _ctx(pg_client, f"blob-inflight-{uuid.uuid4().hex}@example.com")
-    family_id = uuid.UUID(family)
-    store = FsBlobStore(str(tmp_path))
-    async with db.SessionLocal() as writer:
-        await acquire_family_crypto_lock(writer, family_id, blocking=True)
-        ref = await blob_mutation.stage_blob(
-            writer,
-            store=store,
-            ref=f"{family}/inflight.bin",
-            data=b"new",
-            family_id=family_id,
-            column=FamilyMember.photo_storage_ref,
-        )
-        row = await writer.get(FamilyMember, uuid.UUID(member))
-        row.photo_storage_ref = ref
-        await writer.flush()
-        staged = list(writer.info[blob_mutation._STAGED].items())
-        check = asyncio.create_task(blob_mutation._delete_unreferenced(staged))
-        await asyncio.sleep(0.5)
-        assert not check.done()
-        assert len(_files(tmp_path)) == 1
-        if lands:
-            await writer.commit()
+    async def lost_answer(self, ref, data):
+        await put(self, ref, data)
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(FsBlobStore, "put", lost_answer)
+    async with db.SessionLocal() as session:
+        with pytest.raises(OSError, match="connection reset"):
+            await _stage(session, blob_root, ref)
+        await session.commit()
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == set() and await _queued(ref) == 0
+
+
+@pytest.mark.pg
+async def test_a_write_that_ends_after_its_request_was_cancelled(pg_client, blob_root, monkeypatch):
+    """Cancelling the request does not stop the thread that writes the file."""
+    ref = f"{uuid.uuid4().hex}.bin"
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    replace = blobstore.os.replace
+
+    def blocked_replace(src, dst):
+        started.set()
+        assert release.wait(10)
+        replace(src, dst)
+        finished.set()
+
+    async def upload():
+        async with db.SessionLocal() as session:
+            await _stage(session, blob_root, ref)
+
+    monkeypatch.setattr(blobstore.os, "replace", blocked_replace)
+    request = asyncio.create_task(upload())
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    finally:
+        release.set()
+    assert await asyncio.to_thread(finished.wait, 10)
+    assert _files(blob_root) == {ref}
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == set() and await _queued(ref) == 0
+
+
+@pytest.mark.pg
+async def test_the_worker_leaves_a_file_whose_transaction_is_open(pg_client, blob_root):
+    ref = f"{uuid.uuid4().hex}.bin"
+    async with db.SessionLocal() as session:
+        await _stage(session, blob_root, ref)
+        await run_due_blob_deletes(now=_later(hours=2))
+        assert _files(blob_root) == {ref}
+        await session.commit()
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == {ref}
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("worker", ["claimed", "finished"])
+async def test_a_write_slower_than_its_hold_is_refused(pg_client, blob_root, monkeypatch, worker):
+    """The worker took the file for abandoned, so no row may name it, and what the slow write
+    left behind goes as well."""
+    ref, put = f"{uuid.uuid4().hex}.bin", FsBlobStore.put
+
+    async def slow_put(self, ref, data):
+        if worker == "finished":
+            await run_due_blob_deletes(now=_later(hours=2))
         else:
-            await writer.rollback()
-        await asyncio.wait_for(check, timeout=10)
-    await drain_scheduled_settlements()
-    assert len(_files(tmp_path)) == (1 if lands else 0)
+            async with db.SessionLocal() as other:
+                await other.execute(
+                    update(BlobDelete)
+                    .where(BlobDelete.ref == ref)
+                    .values(next_attempt_at=_later(hours=2))
+                )
+                await other.commit()
+        await put(self, ref, data)
+
+    monkeypatch.setattr(FsBlobStore, "put", slow_put)
+    async with db.SessionLocal() as session:
+        with pytest.raises(TimeoutError):
+            await _stage(session, blob_root, ref)
+        await session.rollback()
+    await run_due_blob_deletes(now=_later(hours=3))
+    assert _files(blob_root) == set() and await _queued(ref) == 0
+
+
+def test_every_new_file_is_staged():
+    """A direct ``put`` leaves its file behind when the transaction does not commit."""
+    reviewed = {
+        "app/services/blob_mutation.py",  # stage_blob
+        "app/services/outward.py",  # its own lease and sweep, on fixed names
+        "app/services/erasure/ledger.py",  # the erasure ledger, committed before its request
+        "app/backup/regional_restore.py",  # restores into an empty store
+        "app/selfhost_cli.py",  # writes and deletes one probe
+    }
+    root = Path(__file__).resolve().parents[1]
+    found = set()
+    for path in (root / "app").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "put"
+                and "store" in ast.unparse(node.func.value)
+            ):
+                found.add(path.relative_to(root).as_posix())
+    assert found == reviewed

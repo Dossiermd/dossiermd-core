@@ -211,6 +211,7 @@ def summary_for_test(
     hist_bins=12,
     accept=False,
     context=PolicyContext(),
+    minor=False,
 ):
     """``accept=True`` stores the product's suggestion as the person's own range first."""
     key = SummarySeriesKey(UUID(int=100), metric, custom_metric, unit)
@@ -227,7 +228,29 @@ def summary_for_test(
         generated_at=dt.datetime(2026, 10, 17, tzinfo=dt.UTC),
         complete=True,
         hist_bins=hist_bins,
+        minor=minor,
     )
+
+
+def test_a_minors_blood_pressure_is_never_staged_as_an_adults():
+    t = dt.datetime(2026, 10, 16, 8, tzinfo=dt.UTC)
+    rows = [(t + dt.timedelta(minutes=i), 132, 84) for i in range(5)]
+
+    def codes(s):
+        return {v.basis: v.code for v in s.verdicts}
+
+    adult = summary_for_test(M.blood_pressure, "mmHg", None, rows)
+    assert codes(adult)["window_mean"] == "stage_1_range"
+    assert adult.bp_below_stage1.percentage == 0
+    child = summary_for_test(M.blood_pressure, "mmHg", None, rows, minor=True)
+    assert child.verdicts == [] and child.bp_below_stage1 is None
+    assert (child.mean, child.value2.mean) == (132, 84)
+    # Their own range still judges it, and a dangerously high reading is still urgent.
+    own = summary_for_test(M.blood_pressure, "mmHg", None, rows, accept=True, minor=True)
+    assert codes(own)["latest_reading"] == codes(own)["window_mean"] == "high_range"
+    assert own.bp_below_stage1 is None
+    high = summary_for_test(M.blood_pressure, "mmHg", None, [(t, 185, 84)], minor=True)
+    assert high.urgency.trigger == "bp_very_high"
 
 
 def test_bp_components_have_independent_shares_and_secondary_trend():

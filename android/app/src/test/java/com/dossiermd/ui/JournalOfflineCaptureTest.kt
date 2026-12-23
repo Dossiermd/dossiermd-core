@@ -128,12 +128,13 @@ class JournalOfflineCaptureTest {
 
         // The day is now visible in place, said in words rather than by tint alone.
         compose.onNodeWithText("Queued", substring = false).performScrollTo().assertIsDisplayed()
+        compose.settlePlatformRipples()
         compose.capture("journal-day-queued-offline")
 
         // And it is the day's entry in the history list too, not only in the editor.
         compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
-        compose.awaitText("Slept badly, headache all afternoon.")
-        assertEquals(2, compose.onAllNodesWithText("Queued", substring = false).fetchSemanticsNodes().size)
+        // The editor already holds the words, so wait for the list's own row.
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Queued", substring = false).fetchSemanticsNodes().size == 2 }
     }
 
     @Test fun aDayCapturedEarlierIsTheDaysEntryWhenTheScreenOpensOffline() {
@@ -169,11 +170,9 @@ class JournalOfflineCaptureTest {
         assertTrue(api.requests.isEmpty())
     }
 
-    @Test fun aDayThisDeviceAlreadyQueuedStaysEditableEvenWhenItCannotBeRead() {
-        // The counterpart to the test above, and the reason the gate is not simply "isSuccess".
-        // The editor is seeded from this device's own queued body, and that capture is ALREADY
-        // going to replace the server's copy of the day — so refusing the amendment protects
-        // nothing and only strands the person in front of their own words.
+    @Test fun aSecondSaveOfADayWaitsUntilTheEarlierOneIsSent() {
+        // The next save must name the version it replaces, and that is only known once the earlier
+        // capture has reached the server. The words typed meanwhile stay in the editor.
         OfflineState.markOffline(1_788_851_100_000L)
         val repo = api.repository(vaultWithoutJournal)
         runBlocking {
@@ -188,28 +187,20 @@ class JournalOfflineCaptureTest {
             .assert(hasText("First capture.", substring = true))
         // The "can't be opened" copy would be wrong here: the day IS the queued capture.
         compose.onNodeWithText(JOURNAL_UNREADABLE_DAY).assertDoesNotExist()
+        compose.awaitText(CYCLE_DAY_SENDING)
 
         typeToday("Amended before it replays.")
-        compose.waitUntil(20_000) {
-            compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Save today's entry").performScrollTo().performClick()
-        compose.awaitText(OFFLINE_RECEIPT)
-
-        val queued = queue(repo)
-        assertEquals("the amendment is a second capture; the later body replays last", 2, queued.size)
-        assertTrue(queued.all { it.kind == "journal_entry" && it.method == "PUT" })
+        compose.waitForIdle()
+        compose.onNodeWithText("Save today's entry").performScrollTo().assertIsNotEnabled()
+        assertEquals(1, queue(repo).size)
         assertTrue(api.requests.isEmpty())
-        // The reopened editor must show the body the QUEUE will replay last, not the earlier one.
         compose.onNode(hasText("How was your day?") and hasSetTextAction())
             .assert(hasText("Amended before it replays.", substring = true))
     }
 
     @Test fun aRefusedCaptureDoesNotUnlockSaveOnADayThatCannotBeRead() {
-        // The escape exists because a queued PUT has ALREADY condemned the server's copy of the
-        // day. A capture the server REFUSED (4xx) is retained as "Needs review" and skipped for
-        // ever by OfflineQueue.peek, so it condemns nothing — treating it as a base would rebuild
-        // Exactly the blind replace: a fresh whole-day replace over a day this device has never read.
+        // A capture the server REFUSED (4xx) is retained as "Needs review" and never sent, so it says
+        // nothing about what the server holds: saving over it would replace a day never read.
         OfflineState.markOffline(1_788_851_100_000L)
         val repo = api.repository(vaultWithoutJournal)
         runBlocking {

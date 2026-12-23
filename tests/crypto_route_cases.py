@@ -403,6 +403,7 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
     count = 2 if batch else 1
     payload = {
         "sum": 141.0 if batch else 70.0,
+        "total": 141.0 if batch else 70.0,
         "min": 70.0,
         "max": 71.0 if batch else 70.0,
         "first": 70.0,
@@ -412,7 +413,7 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
         "min_at": "2026-01-15T12:00:00+00:00",
         "max_at": "2026-01-15T12:05:00+00:00" if batch else "2026-01-15T12:00:00+00:00",
         "count": count,
-        "v": 3,
+        "v": 4,
         "n_total": count,
         "excluded_unconvertible": 0,
         "units": {"kg": count},

@@ -44,6 +44,10 @@ object VaultDatasets {
     // TWIN: iOS VaultDatasets.hubAccess — encrypted, per-reader/family/person quarantine.
     fun hubAccess(memberId: String): String = "hub_access_" + safeSegment(memberId)
 
+    // Unsaved journal words for one person and day; the login is the vault's directory. Written only
+    // on this device, never fetched. TWIN: iOS VaultDatasets.journalDraft ↔ web `draftKey`.
+    fun journalDraft(memberId: String, day: String): String = "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day)
+
 }
 
 /** Ids are server-issued UUIDs, but never trust them as path segments — anything outside

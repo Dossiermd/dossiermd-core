@@ -296,6 +296,8 @@ internal data class QueuedWrite<T>(
     /** Copy [OfflineQueue.PendingWrite.willReplay]; never infer it from refusal status.
      *  TWIN: iOS Data/Offline/PendingProjection.swift keeps PendingWrite itself. */
     val willReplay: Boolean,
+    /** The entry a sealed journal body is bound to ([OfflineQueue.PendingWrite.sealedEntryId]). */
+    val sealedEntryId: String? = null,
 ) {
     val id: String get() = "queued:$idempotencyKey"
     val statusLabel: String get() = if (failureStatus != null) "Needs review" else "Queued"
@@ -312,7 +314,7 @@ private inline fun <reified T> queuedWrites(
         // normal replay policy rather than crashing the list that is merging it.
         val body = runCatching { gson.fromJson(w.bodyJson, T::class.java) }.getOrNull()
             ?: return@mapNotNull null
-        QueuedWrite(w.idempotencyKey, w.capturedAtEpochMs, w.failureStatus, body, willReplay = w.willReplay)
+        QueuedWrite(w.idempotencyKey, w.capturedAtEpochMs, w.failureStatus, body, willReplay = w.willReplay, sealedEntryId = w.sealedEntryId)
     }
 }
 

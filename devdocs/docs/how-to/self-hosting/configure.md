@@ -169,7 +169,7 @@ address already has an account.
 
 Every new login confirms that the person is 18 or over, accepts your terms and privacy policy, and
 consents to processing of health data. The controller defaults to DossierMD and the two links are
-empty, so the form shows no link until you set them. Point them at your own:
+empty, so the sign-up form and Settings show no link until you set them. Point them at your own:
 
 | Setting | Notes |
 | --- | --- |

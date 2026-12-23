@@ -19,7 +19,6 @@ from app.services import ai_queue
 from app.services.erasure.engine import run_due_erasures
 from app.services.erasure.outbox import run_due_side_effects
 from app.services.inbound_mail import process as inbound_process
-from app.services.inbound_mail.actions import purge_inbound_blobs
 from app.services.inbound_mail.retention import prune_inbound_messages
 from tests.inbound_mail_fixtures import forward_with_text_attachment, plain_trusted_forward
 from tests.inbound_mail_helpers import (
@@ -70,7 +69,6 @@ async def _prune(now: datetime.datetime) -> int:
     async with _db.SessionLocal() as session:
         n = await prune_inbound_messages(session, now=now)
         await session.commit()
-        await purge_inbound_blobs(session)
         return n
 
 
@@ -390,6 +388,7 @@ async def test_offloaded_purge_deletes_bytes_after_commit(
     client, monkeypatch, tmp_path, operation, deferred_erasure, *, mail
 ):
     from app.models.erasure import ErasureSideEffect
+    from app.services.blob_mutation import run_due_blob_deletes
     from app.services.blobstore import FsBlobStore
     from app.worker.main import prune_inbound_messages_job
 
@@ -397,6 +396,7 @@ async def test_offloaded_purge_deletes_bytes_after_commit(
     store = FsBlobStore(str(blob_root))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
+    monkeypatch.setattr("app.services.blob_mutation.blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "ret-blob@example.com")
     assert any(p.is_file() for p in blob_root.rglob("*"))
     if operation == "close":
@@ -435,6 +435,8 @@ async def test_offloaded_purge_deletes_bytes_after_commit(
                 terminal_at=_now() - datetime.timedelta(days=31),
             )
         assert await prune_inbound_messages_job({}) == 1
+        assert await store.get(msg.raw_storage_ref)
+        assert await run_due_blob_deletes() == 1
     assert not any(p.is_file() for p in blob_root.rglob("*"))
     if operation in ("tombstone", "close"):
         assert await items(ctx.user_id) == []
@@ -878,7 +880,6 @@ async def test_user_purge_does_not_autoflush_dirty_user_before_family_lock(clien
             user.is_active = False
             assert await retention.purge_user_inbound(session, ctx.user_id) == 1
             await session.commit()
-            await purge_inbound_blobs(session)
     finally:
         event.remove(engine, "before_cursor_execute", track_write)
     assert writes

@@ -1913,6 +1913,7 @@ final class DossierMDRepository: @unchecked Sendable {
         method: String = "POST", headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true,
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
+        sealedEntryId: String? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
@@ -1935,7 +1936,8 @@ final class DossierMDRepository: @unchecked Sendable {
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
             pathSuffix: pathSuffix, bodyJson: bodyJson,
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
-            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId)
+            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId,
+            sealedEntryId: sealedEntryId)
         guard tokens.refreshOwner()?.generation == generation, publication.active else { throw CancellationError() }
         guard let queue else {
             guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
@@ -2206,12 +2208,11 @@ final class DossierMDRepository: @unchecked Sendable {
     /// replace), so the queued entry replays as a PUT too — replayed as a POST it would be a 405.
     ///
     /// Because the body REPLACES the day, a screen may offer Save only when it knows what it is
-    /// replacing: the day was read successfully, or this device already has a capture queued for it
-    /// (Android `journalSaveEnabled`). An editor that opened blank because the read
+    /// replacing: the day was read successfully (Android `journalSaveEnabled`). An editor that opened blank because the read
     /// failed would otherwise capture the user's one new line, and the replay would delete the entry
     /// written on another device that day. JournalScreen saves through this wrapper behind the ported
     /// `journalSaveEnabled` read gate (Screens/JournalScreen.swift). Android's vaulted journal dataset
-    /// and its `hasQueuedDay` escape are not ported, so offline the read fails and Save stays disabled;
+    /// is not ported, so offline the read fails and Save stays disabled;
     /// a capture happens only when the read succeeded and the save then got no answer (tripwire:
     /// QuickLogCaptureTests.testTheJournalWrapperIsOnlyUsedBehindTheReadGate).
     func saveJournalEntry(
@@ -2222,8 +2223,51 @@ final class DossierMDRepository: @unchecked Sendable {
         sealEntryId: String? = nil
     ) async throws -> QuickLogOutcome {
         let wireBody = try Self.sealedJournalBody(body, familyId: familyId, authorUserId: sealAuthorUserId, entryId: sealEntryId)
-        return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey) { [api] captured in
+        return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey,
+            sealedEntryId: (wireBody.encrypted_text ?? "").isEmpty ? nil : sealEntryId) { [api] captured in
             return try await api.upsertJournalEntry(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    private static let journalDraftLane = DispatchQueue(label: "com.dossiermd.journal-drafts", qos: .userInitiated)
+
+    /// Keep one day's unsaved journal words in the active vault, or forget them (nil). They share the
+    /// offline queue's fate: held for the same user when a session expires, wiped at sign-out, an
+    /// account switch or a duress unlock. With no vault nothing is stored. Written in call order.
+    /// TWIN: Android DossierMDRepository.keepJournalDraft.
+    func keepJournalDraft(_ userId: String, _ familyId: String, _ memberId: String, _ day: String, _ draft: StoredJournalDraft?) {
+        guard let vault else { return }
+        let publication = withSweepState { vaultPublication }
+        let dataset = VaultDatasets.journalDraft(memberId, day)
+        Self.journalDraftLane.async {
+            publication.publish {
+                guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId else { return }
+                if let draft {
+                    // Refused while the device is locked (complete file protection); the previous copy stays.
+                    guard let json = try? JSONEncoder().encode(draft) else { return }
+                    vault.write(userId, familyId, dataset, String(decoding: json, as: UTF8.self))
+                } else {
+                    vault.remove(userId, familyId, dataset)
+                }
+            }
+        }
+    }
+
+    /// The newest day with unsaved words for this person, or nil.
+    func journalDraft(_ userId: String, _ familyId: String, _ memberId: String) async -> (day: String, draft: StoredJournalDraft)? {
+        guard let vault else { return nil }
+        return await withCheckedContinuation { answer in
+            Self.journalDraftLane.async {
+                let prefix = VaultDatasets.journalDraft(memberId, "")
+                guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId,
+                      let dataset = vault.datasets(withPrefix: prefix, userId, familyId).map(\.name).max(),
+                      let json = vault.read(userId, familyId, dataset)?.json,
+                      let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)) else {
+                    answer.resume(returning: nil)
+                    return
+                }
+                answer.resume(returning: (String(dataset.dropFirst(prefix.count)), draft))
+            }
         }
     }
 

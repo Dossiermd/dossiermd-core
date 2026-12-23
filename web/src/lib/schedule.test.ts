@@ -51,13 +51,13 @@ import bandFormatVectors from "../../../tests/fixtures/measurement_band_format_v
 describe("isReminderEvent (self-log reminder classification)", () => {
   it("treats every recurring log-something nudge as a reminder", () => {
     for (const t of ["measurement", "supplement", "sleep", "cycle", "assessment", "checkin"]) {
-      expect(isReminderEvent(t as never)).toBe(true);
+      expect(isReminderEvent({ event_type: t })).toBe(true);
     }
   });
 
   it("does not treat clinical calendar events as reminders", () => {
     for (const t of ["appointment", "test", "screening", "vaccination", "treatment", "review"]) {
-      expect(isReminderEvent(t as never)).toBe(false);
+      expect(isReminderEvent({ event_type: t })).toBe(false);
     }
   });
 });

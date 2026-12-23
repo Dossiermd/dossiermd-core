@@ -241,8 +241,9 @@ private data class UploadPresentation(
  */
 class MainViewModel(
     app: Application,
-    private val networkValidated: () -> Boolean = { hasValidatedNetwork(app) },
+    networkValidated: (() -> Boolean)? = null,
 ) : AndroidViewModel(app) {
+    private val networkValidated: () -> Boolean = networkValidated ?: { hasValidatedNetwork(app) }
     val repo: DossierMDRepository = DossierMDApp.repository(app)
 
     private val reportScheduleStates = mutableMapOf<Pair<String, String>, ReportScheduleWrites>()

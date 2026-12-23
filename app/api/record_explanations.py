@@ -272,7 +272,10 @@ async def saved_questions(
     session: AsyncSession = Depends(get_session),
 ) -> SavedQuestionsPage:
     if member_id is not None:
-        await get_member(session, family_id, member_id, allow_missing=True)
+        # This feature's own refusal: phones drop their saved copies on it and on no other 404.
+        await get_member(
+            session, family_id, member_id, detail="source_not_found", allow_missing=True
+        )
     try:
         return await lifecycle.list_saved_questions(
             session, family_id, current, member_id=member_id, cursor=cursor
@@ -352,7 +355,9 @@ async def remove(
             await require_keys_to_replace(session, family_id)
             row = await session.get(RecordExplanation, explanation_id)
             if row is None or row.family_id != family_id:
-                raise ExplanationUnavailable("source_not_found")
+                # Already gone, as after a first delete whose answer was lost. A 404 stays a
+                # refusal, so an app never reads "not allowed" as "deleted".
+                return
             await session.execute(delete(RecordExplanation).where(RecordExplanation.id == row.id))
             await record_audit(
                 session,

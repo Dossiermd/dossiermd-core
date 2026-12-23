@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app import db
+from app.config import get_settings
 from app.models.document import Document
 from app.models.exercise import WorkoutSession
 from app.models.family import Family, FamilyMember, Membership
@@ -288,6 +289,9 @@ async def test_route_replacement_refusal_keeps_old_bytes(client, backend, tmp_pa
     assert shrunk.status_code == 200, shrunk.text
     assert await _usage(fid) == _route_bytes(5)
     if backend == "fs":
+        from app.services.blob_mutation import run_due_blob_deletes
+
+        await run_due_blob_deletes()
         remaining = [p for p in (tmp_path / "blobs").rglob("*") if p.is_file()]
         assert len(remaining) == 1 and str(remaining[0]) not in files_before
 
@@ -322,59 +326,26 @@ async def test_profile_photo_replacement_delta(client):
         assert member.has_photo and member.photo_size_bytes == len(_PNG)
 
 
-async def _stage(session, store, ref, data):
-    from app.services.blob_mutation import stage_blob
-
-    await stage_blob(
-        session,
-        store=store,
-        ref=ref,
-        data=data,
-        family_id=uuid.uuid4(),
-        column=FamilyMember.photo_storage_ref,
-    )
-
-
 @pytest.mark.asyncio
-async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
-    from app.services.blob_mutation import (
-        defer_blob_delete,
-        mark_settle_owner,
-        settle_blob_writes,
-    )
+async def test_a_rolled_back_savepoint_keeps_the_old_file(client, tmp_path, monkeypatch):
+    from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes
     from app.services.blobstore import FsBlobStore
 
-    store = FsBlobStore(str(tmp_path))
-    await store.put("old.bin", b"old")
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "blob_fs_root", str(root))
+    await FsBlobStore(str(root)).put("old.bin", b"old")
     async with db.SessionLocal() as s:
-        mark_settle_owner(s)  # explicit-owner semantics (get_session)
-        # Savepoint rollback drops only what it staged; the old ref survives.
-        async with s.begin():
-            try:
-                async with s.begin_nested():
-                    await _stage(s, store, "a.bin", b"a")
-                    defer_blob_delete(s, store=store, ref="old.bin")
-                    raise RuntimeError("refused")
-            except RuntimeError:
-                pass
-            await _stage(s, store, "b.bin", b"b")
-        await settle_blob_writes(s)
-        names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
-        assert names == ["b.bin", "old.bin"]
-        # A root rollback deletes the new ref and keeps the old one.
-        await s.begin()
-        await _stage(s, store, "c.bin", b"c")
-        defer_blob_delete(s, store=store, ref="old.bin")
-        await s.rollback()
-        await settle_blob_writes(s)
-        names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
-        assert names == ["b.bin", "old.bin"]
-        # A root commit releases the old ref.
-        await s.begin()
-        defer_blob_delete(s, store=store, ref="old.bin")
+        with pytest.raises(RuntimeError, match="refused"):
+            async with s.begin_nested():
+                defer_blob_delete(s, backend="fs", ref="old.bin")
+                raise RuntimeError("refused")
         await s.commit()
-        await settle_blob_writes(s)
-        assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["b.bin"]
+        await run_due_blob_deletes()
+        assert (root / "old.bin").exists()
+        defer_blob_delete(s, backend="fs", ref="old.bin")
+        await s.commit()
+        await run_due_blob_deletes()
+        assert not (root / "old.bin").exists()
 
 
 @pytest.mark.asyncio
@@ -807,7 +778,7 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
     from dataclasses import replace
 
     from app.config import get_settings
-    from app.services.blob_mutation import drain_scheduled_settlements
+    from app.services.blob_mutation import run_due_blob_deletes
     from app.services.connector_activity import upsert_pulled_workout
     from tests.test_connector_activity import ids, workout
 
@@ -819,7 +790,6 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
     async with db.SessionLocal() as session:
         assert await upsert_pulled_workout(session, workout=first, **ids(fid, self_id)) == "created"
         await session.commit()
-    await drain_scheduled_settlements()
     before = sorted(p for p in root.rglob("*") if p.is_file())
     assert len(before) == 1
     changed = replace(first, title="Changed upstream", route_points=_route(25))
@@ -828,24 +798,10 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
             await upsert_pulled_workout(session, workout=changed, **ids(fid, self_id)) == "updated"
         )
         await session.commit()
-    await drain_scheduled_settlements()
+    await run_due_blob_deletes()
     after = sorted(p for p in root.rglob("*") if p.is_file())
     assert len(after) == 1 and after != before  # old ciphertext gone, only the new one left
     assert await _usage(fid) == _route_bytes(25)
-
-
-@pytest.mark.asyncio
-async def test_a_rolled_back_worker_session_deletes_its_staged_blob(tmp_path):
-    from app.services.blob_mutation import drain_scheduled_settlements
-    from app.services.blobstore import FsBlobStore
-
-    store = FsBlobStore(str(tmp_path))
-    async with db.SessionLocal() as s:
-        await s.begin()
-        await _stage(s, store, "new.bin", b"n")
-        await s.rollback()
-    await drain_scheduled_settlements()
-    assert not [p for p in tmp_path.iterdir() if p.is_file()]
 
 
 def test_server_quota_copy_matches_the_client_fixture():

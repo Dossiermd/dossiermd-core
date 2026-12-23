@@ -1680,6 +1680,7 @@ data class EstimatedItemOut(
 data class EventCreate(
     val custom_metric: String? = null,
     val event_type: EventType? = null,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val member_id: String,
     val metric_type: MetricType? = null,
@@ -1694,6 +1695,7 @@ data class EventCreate(
     val reminder_days_before: Int? = null,
     val scheduled_for: String,
     val scheduled_time: String? = null,
+    val timezone: String? = null,
     val title: String,
 )
 
@@ -1707,6 +1709,7 @@ data class EventOut(
     val exclude_from_processing: Boolean? = null,
     val external_uid_hash: String? = null,
     val id: String,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val member_id: String,
     val metric_type: MetricType? = null,
@@ -1719,10 +1722,13 @@ data class EventOut(
     val recurrence_until: String? = null,
     val recurrence_weekdays: String? = null,
     val reminder_days_before: Int,
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val scheduled_for: String,
     val scheduled_time: String? = null,
     val status: EventStatus,
     val supplement_id: String? = null,
+    val timezone: String? = null,
     val title: String,
     val treatment_cycle_id: String? = null,
 )
@@ -1739,6 +1745,7 @@ typealias EventType = String // enum: appointment | test | screening | vaccinati
 data class EventUpdate(
     val custom_metric: String? = null,
     val event_type: EventType? = null,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val metric_type: MetricType? = null,
     val notes: String? = null,
@@ -1752,6 +1759,7 @@ data class EventUpdate(
     val scheduled_for: String? = null,
     val scheduled_time: String? = null,
     val status: EventStatus? = null,
+    val timezone: String? = null,
     val title: String? = null,
 )
 
@@ -3333,11 +3341,13 @@ data class JournalEntryOut(
     val record_ids: List<String>? = null,
     val tags: List<String>? = null,
     val text: String,
+    val updated_at: String? = null,
 )
 
 data class JournalEntryUpsert(
     val encrypted_text: String? = null,
     val entry_date: String,
+    val expected_updated_at: String? = null,
     val member_id: String,
     val mood: Int? = null,
     val record_ids: List<String>? = null,
@@ -5375,6 +5385,7 @@ data class ReportMeasurementItem(
     val canonical_value: Double? = null,
     val canonical_value2: Double? = null,
     val canonical_version: Int? = null,
+    val counted_in_day_total: Boolean? = null,
     val custom_metric: String? = null,
     val measured_at: String,
     val metric_type: String,
@@ -7589,6 +7600,7 @@ data class VoiceApplyRequest(
     val encrypted_text: String? = null,
     val food_items: List<VoiceFoodItemIn>? = null,
     val intake_dose: String? = null,
+    val journal_expected_updated_at: String? = null,
     val journal_tags: List<String>? = null,
     val journal_text: String? = null,
     val kind: String,
