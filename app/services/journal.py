@@ -24,6 +24,7 @@ from app.models.journal import JournalEntry
 from app.security.boundary import open_family_cipher
 from app.security.envelope import (
     ENVELOPE_V2_1,
+    ENVELOPE_V3,
     FamilyCipher,
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
@@ -247,15 +248,19 @@ def unreadable_reason(
     else and must propagate (a request that still has to unlock the family is an HTTP 428).
 
     ``damaged`` only when no key opens it: it failed under the family's CURRENT key, or it opened
-    and is not an entry. An entry under another key epoch or an ungranted private key is
-    ``locked``: a key for it may still exist, so it is never offered for replacement."""
+    and is not an entry. An entry under another key epoch or an ungranted private key, or one the
+    cipher refused without trying a key, is ``locked``: a key for it may still exist, so it is
+    never offered for replacement."""
     if isinstance(exc, LockedPrivateEpochError | PrivateSlotUnavailableError):
         return "locked"
     if isinstance(exc, InvalidTag):
         blob = entry.payload_ciphertext
-        if blob[0] == ENVELOPE_V2_1 and int.from_bytes(blob[2:4], "big") != cipher.key_epoch:
-            return "locked"
-        return "damaged"
+        if blob[0] == ENVELOPE_V2_1:
+            tried = int.from_bytes(blob[2:4], "big") == cipher.key_epoch
+        else:
+            # A strict cipher tries its key only on versioned blobs; a batch key may not be loaded.
+            tried = blob[0] != ENVELOPE_V3 and (blob[0] in (1, 2) or not cipher.strict_versioned)
+        return "damaged" if tried else "locked"
     return "damaged" if isinstance(exc, ValueError) else None
 
 

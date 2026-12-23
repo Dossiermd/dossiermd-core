@@ -18,6 +18,7 @@ import app.db as _db
 from app.models.journal import JournalEntry
 from app.security.envelope import (
     ENVELOPE_V2_1,
+    ENVELOPE_V3,
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
     encrypt_journal_prose,
@@ -270,6 +271,9 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 3]) + b"x" * 40, "damaged"),
         (InvalidTag(), bytes([ENVELOPE_V2_1, 2, 0, 2]) + b"x" * 40, "locked"),
         (InvalidTag(), bytes([2]) + b"x" * 40, "damaged"),
+        # Refused by a strict cipher without trying a key.
+        (InvalidTag(), b"x" * 40, "locked"),
+        (InvalidTag(), bytes([ENVELOPE_V3, 1]) + b"x" * 60, "locked"),
         (ValueError("not an entry"), b"", "damaged"),
         (LockedPrivateEpochError(), b"", "locked"),
         (PrivateSlotUnavailableError(), b"", "locked"),
@@ -279,7 +283,7 @@ async def test_a_locked_day_is_listed_and_never_replaced(client):
     ],
 )
 def test_only_an_entry_no_key_opens_counts_as_damaged(exc, blob, reason):
-    cipher = SimpleNamespace(key_epoch=3)
+    cipher = SimpleNamespace(key_epoch=3, strict_versioned=True)
     entry = SimpleNamespace(payload_ciphertext=blob)
     assert unreadable_reason(cipher, entry, exc) == reason
 

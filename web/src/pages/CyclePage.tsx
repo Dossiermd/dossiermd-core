@@ -428,10 +428,15 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onSettled: (_done, error) => {
+    onSettled: (_done, error, day) => {
       const changed = isCycleDayConflict(error);
-      // Nothing was deleted: show the day as it is saved now, for the person to review first.
-      if (changed && !pendingDelete) setDraft(null);
+      // Nothing was deleted: show the day as it is saved now, for the person to review first. The
+      // list's question was about the version before, so it closes; the form resets only while it
+      // still shows this day.
+      if (changed && pendingDelete) {
+        setPendingDelete(null);
+        toast.error(CYCLE_DAY_DELETE_CONFLICT);
+      } else if (changed && day.id === current?.id) setDraft(null);
       if (changed || deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
     },
   });

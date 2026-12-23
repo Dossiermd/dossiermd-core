@@ -33,9 +33,10 @@ class CycleWriteRetryTest {
         api.on("$base/cycle-preference", """{"member_id":"mem-1","expected_cycle_length":28,"expected_period_length":5,"suppresses_ovulation":false}""")
     }
     @After fun cleanup() { api.stop(); ActivePerson.memberId = null; DateFormatPrefs.clear() }
-    private fun open(scale: Float = 1f, repo: com.dossiermd.data.DossierMDRepository = api.repository()): MainViewModel {
+    private fun open(scale: Float = 1f, repo: com.dossiermd.data.DossierMDRepository = api.repository(), signedIn: () -> Unit = {}): MainViewModel {
         val session = testSession(format = AccountFormatPreferences(country = "US", timezone = "UTC"))
         val vm = compose.loggedInTestViewModel(repo, session)
+        signedIn()
         compose.renderScreen(fontScale = scale, theme = if (scale > 1f) ThemeMode.DARK else ThemeMode.LIGHT) {
             CycleScreen(vm, session, currentDay = day.value)
         }
@@ -138,13 +139,14 @@ class CycleWriteRetryTest {
             okhttp3.mockwebserver.MockResponse().setResponseCode(204)
         }
         val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
-        val repo = api.signedInRepository(vault)
-        vault.setActiveScope("user-1", FAMILY_ID)
-        kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
-            idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
-            bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true,"expected_updated_at":"r1"}""",
-            capturedAtEpochMs = 1L, failureStatus = 409)) }
-        open(repo = repo)
+        val repo = api.repository(vault)
+        open(repo = repo) {
+            vault.setActiveScope("user-1", FAMILY_ID)
+            kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+                idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+                bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true,"expected_updated_at":"r1"}""",
+                capturedAtEpochMs = 1L, failureStatus = 409)) }
+        }
         compose.awaitText("Review day")
         compose.onNodeWithText("Review day").performScrollTo().performClick()
         compose.awaitText("My capture")
@@ -159,18 +161,20 @@ class CycleWriteRetryTest {
         Assert.assertEquals(listOf("r2"), asked.toList())
     }
 
-    @Test fun deletingAListedDayThatChangedKeepsTheVersionAskedAbout() {
+    @Test fun deletingAListedDayThatChangedAsksAgainAboutTheNewerDay() {
         api.on("$base/cycle-logs", revised("Retained note", "r1"))
-        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2")) }
+        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2").replace("light", "heavy")) }
         open()
         compose.awaitText("Private")
         compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
-        compose.settleFakeApi()
+        compose.onNodeWithText("Delete day").assertDoesNotExist()
+        compose.awaitText("Heavy")
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 2 }
-        Assert.assertEquals("the open question never moves to a day not shown", listOf("r1", "r1"), asked.toList())
+        Assert.assertEquals(listOf("r1", "r2"), asked.toList())
     }
 
     /**

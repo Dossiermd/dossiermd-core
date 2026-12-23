@@ -72,6 +72,26 @@ import CryptoKit
         XCTAssertEqual(answers.asked, ["r1", "r2"])
     }
 
+    /// "Try again" could only resend the refused revision: the list shows the newer day instead.
+    func testDeletingAListedDayThatChangedAsksAgainAboutTheNewerDay() async throws {
+        let answers = DayAnswers(cycleTodayIso())
+        serve(answers)
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_DELETE_CONFLICT) == true } }
+        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Try again" })
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { answers.asked.count == 2 }
+        XCTAssertEqual(answers.asked, ["r1", "r2"])
+    }
+
     /// The form shows the person's own refused capture, so clearing must show the saved day first.
     func testClearingWhileReviewingARefusedCaptureShowsTheSavedDayFirst() async throws {
         let answers = DayAnswers(cycleTodayIso())
