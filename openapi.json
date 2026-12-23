@@ -18086,9 +18086,15 @@
             "type": "array"
           },
           "private": {
-            "default": false,
-            "title": "Private",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           }
         },
         "required": [

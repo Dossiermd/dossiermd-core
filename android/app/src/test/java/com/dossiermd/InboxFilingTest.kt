@@ -180,7 +180,7 @@ class InboxFilingTest {
         )
         assertEquals("m1", req.member_id)
         assertTrue(req.keep_email)
-        assertFalse(req.`private`)
+        assertEquals(false, req.`private`)
         assertEquals(listOf(InboxFilePart("1", true, "letter"), InboxFilePart("2", false, "letter")), req.parts)
         assertEquals(
             listOf(
@@ -1963,6 +1963,7 @@ class InboxScreenTest {
         compose.onNodeWithText("$LINKED_FILE_LABEL: $KEEP_FILE_LABEL").assertExists()
         compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
         compose.waitUntil(5_000) { done }
+        assertFalse("an \"off\" nobody chose is left to the server", filedBody().has("private"))
         val claims = filedBody()["claims"].asJsonArray.map { it.asJsonObject }
         assertEquals("part-1", claims[0]["file"].asString)
         assertEquals("c1", claims[1]["claim_id"].asString)

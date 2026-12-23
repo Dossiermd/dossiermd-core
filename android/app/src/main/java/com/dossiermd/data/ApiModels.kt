@@ -5804,7 +5804,8 @@ data class InboxFileRequest(
     val member_id: String,
     val keep_email: Boolean = true,
     // JSON key "private" (Gson uses the field name); back-ticked because it is a Kotlin modifier.
-    val `private`: Boolean = false,
+    // Null (left out) = the family's "Private by default" when the email is filed.
+    val `private`: Boolean? = null,
     val parts: List<InboxFilePart> = emptyList(),
     val appointments: List<InboxFileAppointment> = emptyList(),
     // Records filed with the email. A private filing sends all four empty.

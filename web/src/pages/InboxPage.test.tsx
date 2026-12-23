@@ -328,7 +328,6 @@ describe("InboxPage — filing a ready item", () => {
     expect(api.fileInboxItem).toHaveBeenCalledWith("fam_demo", "item-1", {
       member_id: "mem_child",
       keep_email: true,
-      private: false,
       parts: [{ part_id: "2", include: true, document_type: "letter" }],
       appointments: [{ proposal_id: "txt:0", action: "add", event_id: null }],
       new_appointments: [],
@@ -842,7 +841,6 @@ describe("Inbox — Add to your records", () => {
     expect(api.fileInboxItem.mock.calls[0][2]).toEqual({
       member_id: "mem_child",
       keep_email: true,
-      private: false,
       parts: [{ part_id: "2", include: true, document_type: "lab_report" }],
       appointments: [{ proposal_id: "txt:0", action: "add", event_id: null }],
       new_appointments: [],

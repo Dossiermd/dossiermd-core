@@ -190,7 +190,7 @@ final class InboxFilingScreenTests: XCTestCase {
         let included = buildFileRequest(d, memberId: "m1", keepEmail: false)
         XCTAssertEqual(included.parts.map(\.part_id), ["3"])
         XCTAssertEqual(included.parts.first?.include, true)
-        XCTAssertTrue(included.private)
+        XCTAssertEqual(included.private, true)
         XCTAssertTrue(canFile(included))
 
         let excluded = buildFileRequest(d, memberId: "m1", keepEmail: false, included: ["3": false])
@@ -335,8 +335,8 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertEqual(cancel.appointments[0].event_id, "event-1")
         // A #private item stays private, whatever the toggle says.
         d.is_private = true
-        XCTAssertTrue(buildFileRequest(d, memberId: "m1").private)
-        XCTAssertTrue(buildFileRequest(d, memberId: "m1", keepPrivate: false).private)
+        XCTAssertEqual(buildFileRequest(d, memberId: "m1").private, true)
+        XCTAssertEqual(buildFileRequest(d, memberId: "m1", keepPrivate: false).private, true)
     }
 
     func testFileToDefaultsToTheCallersRosterPersonAndNeverTheFirstPerson() throws {
@@ -364,14 +364,18 @@ final class InboxFilingScreenTests: XCTestCase {
     func testDefaultPrivateFamilyFilesPrivatelyUntilAnExplicitChoice() throws {
         let d = try detail()
         let request = buildFileRequest(d, memberId: "m1", defaultPrivate: true)
-        XCTAssertTrue(request.private)
+        XCTAssertEqual(request.private, true)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
         XCTAssertEqual(json["private"] as? Bool, true)
-        XCTAssertFalse(buildFileRequest(d, memberId: "m1", keepPrivate: false, defaultPrivate: true).private)
-        XCTAssertTrue(buildFileRequest(d, memberId: "m1", keepPrivate: true, defaultPrivate: false).private)
+        XCTAssertEqual(buildFileRequest(d, memberId: "m1", keepPrivate: false, defaultPrivate: true).private, false)
+        XCTAssertEqual(buildFileRequest(d, memberId: "m1", keepPrivate: true, defaultPrivate: false).private, true)
+        // An "off" nobody chose is left to the server.
+        let unchosen = buildFileRequest(d, memberId: "m1", defaultPrivate: false)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(unchosen)) as? [String: Any])
+        XCTAssertNil(sent["private"])
         var locked = d
         locked.is_private = true
-        XCTAssertTrue(buildFileRequest(locked, memberId: "m1", keepPrivate: false, defaultPrivate: false).private)
+        XCTAssertEqual(buildFileRequest(locked, memberId: "m1", keepPrivate: false, defaultPrivate: false).private, true)
     }
 
     func testFilingWaitsForPrivacyPreferenceEvenWithAnExplicitChoice() throws {

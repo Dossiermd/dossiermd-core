@@ -1417,7 +1417,7 @@ private fun DayEditorCard(
         )
 
         if (write.busy) MutedText("Keep this day private: ${if (keepPrivate) "Yes" else "No"}")
-        else ToggleRow("Keep this day private", keepPrivate) {
+        else ToggleRow("Keep this day private", keepPrivate, enabled = !write.editsLocked) {
             chosenPrivacy = it
         }
         if (!privacyReady) {

@@ -48,7 +48,8 @@ func buildFileRequest(
 ) -> InboxFileRequest {
     let privateItem = d.is_private || (keepPrivate ?? defaultPrivate ?? false)
     var request = InboxFileRequest(
-        member_id: memberId, keep_email: keepEmail, private: privateItem,
+        // An "off" nobody chose is left out: the server applies the setting as it is when filed.
+        member_id: memberId, keep_email: keepEmail, private: privateItem ? true : keepPrivate,
         parts: fileableParts(d.parts, isPrivate: d.is_private).map { p in
             let on = included[p.part_id] ?? true
             let password = passwords[p.part_id]

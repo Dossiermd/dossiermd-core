@@ -9,7 +9,7 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as _db
 from app.models.document import (
@@ -222,6 +222,20 @@ async def test_private_filing_sets_exclude_and_never_parses(client, monkeypatch)
     for doc in await _documents(resp.json()["document_ids"]):
         assert doc.exclude_from_processing is True
         assert doc.parse_status == ParseStatus.pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent", [{}, {"private": False}], ids=["omitted", "chosen_off"])
+async def test_filing_follows_private_by_default_unless_the_person_chose(client, monkeypatch, sent):
+    ctx, msg = await _ready(client, monkeypatch, "file-family-private@example.com")
+    async with _db.SessionLocal() as session:
+        await session.execute(update(Family).values(default_private=True))
+        await session.commit()
+    resp = await _file(client, ctx, msg, **sent)
+    assert resp.status_code == 200, resp.text
+    documents = await _documents(resp.json()["document_ids"])
+    assert documents
+    assert {doc.exclude_from_processing for doc in documents} == {not sent}
 
 
 @pytest.mark.asyncio

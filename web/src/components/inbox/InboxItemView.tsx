@@ -181,7 +181,11 @@ function FilingForm({
         if (readOnly) return;
         if (!empty && memberId && privacyReady && !wouldRefuse && !file.isPending) {
           setPasswordError(null);
-          file.mutate({ request, member: { id: memberId, display_name: memberName } });
+          file.mutate({
+            // An "off" nobody chose is left out: the server applies the setting as it is when filed.
+            request: { ...request, private: effectivePrivate || (priv ?? undefined) },
+            member: { id: memberId, display_name: memberName },
+          });
         }
       }}
     >

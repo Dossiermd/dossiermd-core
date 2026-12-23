@@ -464,7 +464,9 @@ private fun InboxItemForm(
                                     choices = choices,
                                     passwords = passwords,
                                     records = records,
-                                )
+                                    // An "off" nobody chose is left out: the server applies the
+                                    // setting as it is when the email is filed.
+                                ).copy(`private` = if (keepPrivate) true else privateChoice)
                                 act(block = { repo.api.fileInboxItem(fid, itemId, req) }, state = filing, onSuccess = {
                                     val name = members.firstOrNull { it.id == req.member_id }?.display_name.orEmpty()
                                     Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).show()
