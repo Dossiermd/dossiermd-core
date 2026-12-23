@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { clock, registerFreshUser, signIn } from "./helpers";
+import { registerFreshUser, signIn } from "./helpers";
 
 // Issue 2: "Remind me" only offered once-daily-style frequencies. The dose
 // schedule editor now takes specific weekdays, meal-anchored times and timed reminders; the
@@ -39,17 +39,12 @@ test("a Monday-only, with-meals medication with reminders round-trips through th
   const remind = add.getByRole("switch", { name: "Remind me" });
   await remind.click();
   await expect(remind).toBeChecked();
-  await add.getByRole("button", { name: "Add to stack" }).click();
+  await add.getByRole("button", { name: "Add medication", exact: true }).click();
   await expect(add).toBeHidden();
 
-  const [breakfast, lunch, dinner] = [
-    await clock(page, "08:00"),
-    await clock(page, "12:30"),
-    await clock(page, "18:30"),
-  ];
+  // The account is British (registerFreshUser), so the app shows a 24-hour clock.
   const summary =
-    `Mon · 3 times a day · with breakfast (${breakfast}), with lunch (${lunch}) ` +
-    `and with dinner (${dinner})`;
+    "Mon · 3 times a day · with breakfast (08:00), with lunch (12:30) and with dinner (18:30)";
   await expect(page.getByText(summary, { exact: true })).toBeVisible();
 
   // The card's menu is labelled "Supplement actions" even on Medications today; accept a
@@ -70,41 +65,52 @@ test("a Monday-only, with-meals medication with reminders round-trips through th
   await expect(edit.getByRole("switch", { name: "Remind me" })).toBeChecked();
 });
 
+// The calendar opens on the real current month (sign-in needs the real clock), so the dates come
+// from it: the second Wednesday, with a week on either side inside the same month.
+function secondWednesday(): (offsetDays: number, offsetMonths?: number) => string {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const day = 8 + ((3 - first.getUTCDay() + 7) % 7);
+  return (offsetDays, offsetMonths = 0) =>
+    new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + offsetMonths, day + offsetDays))
+      .toISOString().slice(0, 10);
+}
+
 for (const mode of ["contrast", "motion"] as const) {
   test(`calendar date keyboard and inspection ${mode}`, async ({page, request}) => {
-    await page.clock.install({time: new Date("2026-09-07T12:00:00Z")});
     const user = await registerFreshUser(request);
     await signIn(page, user);
     await page.emulateMedia(mode === "contrast" ? {forcedColors: "active", contrast: "more"} : {reducedMotion: "reduce"});
     const writes: string[] = [];
-    page.on("request", r => { if (["POST", "PATCH", "DELETE"].includes(r.method()) && /\/events(?:\/|\?|$)/.test(r.url())) writes.push(r.method()); });
+    page.on("request", r => { if (["POST", "PATCH", "DELETE"].includes(r.method()) && /\/families\/[^/]+\/events(?:\/|\?|$)/.test(r.url())) writes.push(r.method()); });
     await page.goto(`/calendar?member=${user.selfMemberId}`);
     const grid = page.getByRole("grid");
     await expect(grid.getByRole("row")).toHaveCount(6);
     await expect(grid.getByRole("gridcell")).toHaveCount(42);
     await expect(grid.locator('button[tabindex="0"]')).toHaveCount(1);
-    const date = (iso: string) => grid.locator(`[data-date="${iso}"]`);
-    await date("2026-09-09").focus();
-    expect(await date("2026-09-09").evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe("none");
-    await page.keyboard.press("ArrowLeft"); await expect(date("2026-09-08")).toBeFocused();
-    await page.keyboard.press("ArrowRight"); await expect(date("2026-09-09")).toBeFocused();
-    await page.keyboard.press("ArrowUp"); await expect(date("2026-09-02")).toBeFocused();
-    await page.keyboard.press("ArrowDown"); await expect(date("2026-09-09")).toBeFocused();
-    await page.keyboard.press("Home"); await expect(date("2026-09-07")).toBeFocused();
-    await page.keyboard.press("End"); await expect(date("2026-09-13")).toBeFocused();
-    await page.keyboard.press("PageDown"); await expect(date("2026-10-13")).toBeFocused();
-    await page.keyboard.press("PageUp"); await expect(date("2026-09-13")).toBeFocused();
+    const iso = secondWednesday();
+    const date = (offsetDays: number, offsetMonths = 0) => grid.locator(`[data-date="${iso(offsetDays, offsetMonths)}"]`);
+    await date(0).focus();
+    await page.keyboard.press("ArrowLeft"); await expect(date(-1)).toBeFocused();
+    expect(await date(-1).evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe("none");
+    await page.keyboard.press("ArrowRight"); await expect(date(0)).toBeFocused();
+    await page.keyboard.press("ArrowUp"); await expect(date(-7)).toBeFocused();
+    await page.keyboard.press("ArrowDown"); await expect(date(0)).toBeFocused();
+    await page.keyboard.press("Home"); await expect(date(-2)).toBeFocused();
+    await page.keyboard.press("End"); await expect(date(4)).toBeFocused();
+    await page.keyboard.press("PageDown"); await expect(date(4, 1)).toBeFocused();
+    await page.keyboard.press("PageUp"); await expect(date(4)).toBeFocused();
     const sheet = page.getByRole("dialog");
     await page.keyboard.press("Enter");
     await expect(sheet.getByText("0 events", {exact: true})).toBeVisible();
     if (mode === "motion") expect(await sheet.evaluate(el => getComputedStyle(el).animationName)).toBe("none");
-    await page.keyboard.press("Escape"); await expect(date("2026-09-13")).toBeFocused();
+    await page.keyboard.press("Escape"); await expect(date(4)).toBeFocused();
     await page.keyboard.press("Space");
     await sheet.getByRole("button", {name: "Go back"}).click();
-    await expect(date("2026-09-13")).toBeFocused();
+    await expect(date(4)).toBeFocused();
     await page.keyboard.press("Tab");
     expect(await grid.evaluate(el => el.contains(document.activeElement))).toBe(false);
-    await date("2026-09-13").focus(); await page.keyboard.press("Shift+Tab");
+    await date(4).focus(); await page.keyboard.press("Shift+Tab");
     expect(await grid.evaluate(el => el.contains(document.activeElement))).toBe(false);
     expect(writes).toEqual([]);
     await page.screenshot({path: test.info().outputPath(`calendar-${mode}.png`), fullPage: true});

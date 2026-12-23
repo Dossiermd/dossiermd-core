@@ -71,7 +71,7 @@ mask "$master_key"
 mask "$jwt_secret"
 # Compose refuses to start without these (docker-compose.yml's required variables).
 compose_secrets=""
-for name in DM_POSTGRES_PASSWORD DM_KMS_SERVICE_TOKEN DM_KMS_WORKER_TOKEN DM_KMS_PROBE_TOKEN DM_AI_SERVICE_TOKEN; do
+for name in DM_POSTGRES_PASSWORD DM_KMS_SERVICE_TOKEN DM_KMS_WORKER_TOKEN DM_KMS_PROBE_TOKEN DM_AI_SERVICE_TOKEN DM_PARSER_RUNNER_TOKEN; do
   value="$(random_token)"
   mask "$value"
   compose_secrets+="$name=$value"$'\n'
@@ -159,5 +159,5 @@ export CI=1
   cd web/e2e
   npx playwright test --trace=off tests/ci-admission-reset.spec.ts
   env E2E_BASE_URL=http://localhost:7401 E2E_API_URL=http://localhost:7400 npx playwright test --trace=off tests/shared-consumers.spec.ts
-  env E2E_BASE_URL=http://localhost:7401 E2E_API_URL=http://localhost:7400 npx playwright test --trace=off tests/quick-add-reading.spec.ts tests/quick-add-dose.spec.ts tests/accessibility-appearance.spec.ts
+  env E2E_BASE_URL=http://localhost:7401 E2E_API_URL=http://localhost:7400 npx playwright test --trace=off tests/quick-add-reading.spec.ts tests/quick-add-dose.spec.ts tests/accessibility-appearance.spec.ts tests/measurement-back-entry.spec.ts tests/family-history-context.spec.ts tests/empty-state.spec.ts tests/schedule.spec.ts tests/measurements.spec.ts tests/create-form-retry.spec.ts
 )

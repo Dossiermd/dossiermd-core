@@ -24,9 +24,7 @@ The chain goes from the running app's schema to each client's types:
 flowchart TB
   A["FastAPI app<br/>(app/)"] -->|export_openapi.py| B["openapi.json"]
   B -->|openapi-typescript| C["web/src/lib/api.gen.ts"]
-  C -->|copy| D["admin/src/lib/api.gen.ts"]
-  B -->|gen_android_models.py| E["android/generated/<br/>ApiModels.generated.kt"]
-  E -.->|"reconcile by hand"| F["Android data/ApiModels.kt"]
+  B -.->|"reconcile by hand"| F["Android data/ApiModels.kt"]
   F -.->|"port by hand"| G["iOS Data/ApiModels*.swift"]
 ```
 
@@ -66,40 +64,26 @@ one for one.
 
    `gen:api` runs `openapi-typescript` on `../openapi.json`. It needs no running service.
 
-4. Copy the web types to the operator console. The console uses the same contract:
+   The operator console imports the same file, so it needs no step of its own.
 
-   ```bash
-   cp web/src/lib/api.gen.ts admin/src/lib/api.gen.ts
-   ```
-
-5. Update the web code that uses the changed shapes. For new DTOs, use the generated type
+4. Update the web code that uses the changed shapes. For new DTOs, use the generated type
    through [web/src/lib/schema.ts](gh:web/src/lib/schema.ts) (`Schemas["FooOut"]`) instead of
    writing the shape by hand. Some entries in [web/src/lib/types.ts](gh:web/src/lib/types.ts)
    deliberately narrow a generated type, for example to a union of string literals. Check each one
    that covers a changed model against the new `api.gen.ts`.
 
-6. Regenerate the Android reference. It is pure Python and needs no dependencies:
-
-   ```bash
-   python3 scripts/gen_android_models.py
-   ```
-
-   This rewrites [android/generated/ApiModels.generated.kt](gh:android/generated/ApiModels.generated.kt).
-   That file sits outside the Android source set and is never compiled. It is a reference to diff
-   against.
-
-7. Compare the reference with the hand-written DTOs and update
+5. Read the diff of the contract and update the hand-written Android DTOs in
    [ApiModels.kt](gh:android/app/src/main/java/com/dossiermd/data/ApiModels.kt) to match:
 
    ```bash
-   git diff android/generated/ApiModels.generated.kt
+   git diff openapi.json
    ```
 
    Add new fields the app reads, rename renamed fields, and remove fields the contract dropped.
    Keep the client's deliberate differences: enums are often `String`, unused fields are omitted,
    and some classes have client names.
 
-8. Check that no hand-written Android field points at a field the contract no longer has:
+6. Check that no hand-written Android field points at a field the contract no longer has:
 
    ```bash
    python3 scripts/check_android_dtos.py
@@ -108,22 +92,21 @@ one for one.
    The script prints `Android DTOs in sync: …`. The Android pre-merge gate runs it and fails on
    drift, because a renamed field would otherwise decode to `null` on the phone with no error.
 
-9. Port the same change to the iOS DTOs in `ios/DossierMD/Data/ApiModels*.swift`. Keep the Kotlin
+7. Port the same change to the iOS DTOs in `ios/DossierMD/Data/ApiModels*.swift`. Keep the Kotlin
    type and property names (snake_case properties, no `CodingKeys`), as
    [ios/PORTING.md](gh:ios/PORTING.md) describes.
 
-10. Run the contract test:
+8. Run the contract test:
 
-    ```bash
-    pytest tests/test_contract.py
-    ```
+   ```bash
+   pytest tests/test_contract.py
+   ```
 
-    `test_openapi_matches_committed_contract` compares the live app's schema with the committed
-    `openapi.json`. It passes when every path and schema matches.
+   `test_openapi_matches_committed_contract` compares the live app's schema with the committed
+   `openapi.json`. It passes when every path and schema matches.
 
-11. Commit the backend change, `openapi.json`, both `api.gen.ts` files, the Android reference and
-    the DTO changes on all three clients together. The diff of `openapi.json` is the reviewable
-    record of the API change.
+9. Commit the backend change, `openapi.json`, `api.gen.ts` and the DTO changes on all three
+   clients together. The diff of `openapi.json` is the reviewable record of the API change.
 
 ## What CI checks
 
@@ -133,9 +116,8 @@ one for one.
 | No stale hand-written Android field (`check_android_dtos.py`) | Android pre-merge gate, when Android files or `openapi.json` change | yes |
 | `openapi.json` stays compatible with released clients ([`check_openapi_compat.py`](gh:scripts/check_openapi_compat.py)) | API compatibility pre-merge gate | once it is a required check |
 
-No gate regenerates the web and admin `api.gen.ts` or the Android reference and compares them
-with the committed copies, so a stale copy can merge unnoticed. Regenerate all three in the same
-pull request.
+No gate regenerates `api.gen.ts` and compares it with the committed file, so a stale one can
+merge unnoticed. Regenerate it in the same pull request.
 
 ## Keep released clients working
 

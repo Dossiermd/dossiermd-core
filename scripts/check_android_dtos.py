@@ -1,27 +1,26 @@
 """Guard the hand-written Android DTOs against silent contract drift.
 
 `android/app/src/main/java/com/dossiermd/data/ApiModels.kt` is hand-written (Gson-tuned) and
-what actually SHIPS; `android/generated/ApiModels.generated.kt` is a machine-generated
-reference derived from `openapi.json`. CI regenerates the reference, but nothing checked the
-shipped file against it — so a backend field rename that updated the reference but not the
-hand-written DTO would deserialize to null on-device (invisible until it breaks at runtime).
+what actually SHIPS; `openapi.json` is the contract. A backend field rename that updated the
+contract but not the hand-written DTO would deserialize to null on-device (invisible until it
+breaks at runtime).
 
-This does the ONE high-signal, false-positive-free comparison that survives the two files'
+This does the ONE high-signal, false-positive-free comparison that survives the Kotlin file's
 *intentional* divergences (the hand-written maps enums to `String`, omits fields it doesn't
-use, and renames some classes): for every class present in BOTH files, flag any field the
+use, and renames some classes): for every class present in BOTH, flag any field the
 hand-written DTO declares that the contract class no longer has — a stale/renamed field the
 client still expects. We deliberately do NOT flag the reverse (a contract field the
 hand-written omits — often intentional) or type differences (enum-as-String is by design).
 
-Every hand-written class must have a contract to compare against: a class with no generated
-counterpart fails, unless it is listed in ``NOT_IN_CONTRACT`` (client-side shapes and classes
-the client names differently). The generated reference is built from the CORE contract
-(``openapi.json``). The DTOs for operations an extension adds (``EXTENSION_DTOS``) are
-compared with the full contract, ``<DM_EXTENSION_DIR>/openapi.json``, when that variable names
-the extension's tree; without it those classes alone are skipped, by name.
+Every hand-written class must have a contract to compare against: a class with no schema
+fails, unless it is listed in ``NOT_IN_CONTRACT`` (client-side shapes and classes the client
+names differently). ``openapi.json`` is the CORE contract. The DTOs for operations an extension
+adds (``EXTENSION_DTOS``) are compared with the full contract,
+``<DM_EXTENSION_DIR>/openapi.json``, when that variable names the extension's tree; without it
+those classes alone are skipped, by name.
 
 The native session bridge lets TokenPair and LoginResult decode optional metadata
-from the generated NativeSessionOut contract before the server publishes it on the live
+from the NativeSessionOut contract before the server publishes it on the live
 /auth/refresh and login response models. Remove this allowance once it is published.
 """
 
@@ -34,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HAND = ROOT / "android/app/src/main/java/com/dossiermd/data/ApiModels.kt"
-GEN = ROOT / "android/generated/ApiModels.generated.kt"
+SPEC = ROOT / "openapi.json"
 _EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
 FULL_SPEC = ROOT / _EXTENSION_DIR / "openapi.json" if _EXTENSION_DIR else None
 
@@ -114,7 +113,7 @@ EXTENSION_DTOS = frozenset(
     }
 )
 
-# Temporary native session bridge: extra wire fields must exist in the generated source contract.
+# Temporary native session bridge: extra wire fields must exist in this source contract.
 _BRIDGE_CONTRACTS = {
     "TokenPair": ("NativeSessionOut",),
     # /auth/login is a union; Android folds both members into one tolerant LoginResult.
@@ -166,39 +165,42 @@ def _classes(path: Path) -> dict[str, set[str]]:
     return out
 
 
-def _spec_classes(spec_path: Path, names: frozenset[str]) -> dict[str, set[str]]:
+def _spec_classes(spec_path: Path) -> dict[str, set[str]]:
     schemas = json.loads(spec_path.read_text())["components"]["schemas"]
-    return {name: set(schemas[name].get("properties", {})) for name in names if name in schemas}
+    return {name: set(s["properties"]) for name, s in schemas.items() if s.get("properties")}
 
 
-def main(hand_path: Path = HAND, gen_path: Path = GEN, full_spec: Path | None = FULL_SPEC) -> int:
+def main(hand_path: Path = HAND, spec_path: Path = SPEC, full_spec: Path | None = FULL_SPEC) -> int:
     hand = _classes(hand_path)
-    gen = _classes(gen_path)
+    contract = _spec_classes(spec_path)
     if full_spec is not None:
-        gen = {**_spec_classes(full_spec, EXTENSION_DTOS), **gen}
+        full = _spec_classes(full_spec)
+        contract = {**{n: full[n] for n in EXTENSION_DTOS if n in full}, **contract}
         skipped: frozenset[str] = frozenset()
     else:
         skipped = EXTENSION_DTOS
-    unmatched = sorted(set(hand) - set(gen) - NOT_IN_CONTRACT - skipped)
+    unmatched = sorted(set(hand) - set(contract) - NOT_IN_CONTRACT - skipped)
     if unmatched:
         print(
             "Android DTOs with no contract schema (a schema was renamed or removed, or the "
             f"class is client-side and belongs in NOT_IN_CONTRACT): {', '.join(unmatched)}"
         )
         return 1
-    missing = sorted({c for contracts in _BRIDGE_CONTRACTS.values() for c in contracts} - set(gen))
+    missing = sorted(
+        {c for contracts in _BRIDGE_CONTRACTS.values() for c in contracts} - set(contract)
+    )
     if missing:
         print(
-            "Android DTO bridge contract missing from generated reference: "
-            f"{', '.join(missing)}. Regenerate with python scripts/gen_android_models.py."
+            "Android DTO bridge contract missing from openapi.json: "
+            f"{', '.join(missing)}. Regenerate it with python scripts/export_openapi.py."
         )
         return 1
-    shared = sorted(set(hand) & set(gen))
+    shared = sorted(set(hand) & set(contract))
     problems: list[str] = []
     for name in shared:
-        allowed = gen[name]
-        for contract in _BRIDGE_CONTRACTS.get(name, ()):
-            allowed = allowed | gen[contract]
+        allowed = contract[name]
+        for bridge in _BRIDGE_CONTRACTS.get(name, ()):
+            allowed = allowed | contract[bridge]
         stale = sorted(hand[name] - allowed)
         if stale:
             problems.append(f"  {name}: {stale}")
@@ -208,10 +210,7 @@ def main(hand_path: Path = HAND, gen_path: Path = GEN, full_spec: Path | None = 
             "contract no longer has (they'll deserialize to null at runtime):"
         )
         print("\n".join(problems))
-        print(
-            "\nReconcile data/ApiModels.kt against the contract. Regenerate the reference with:\n"
-            "  python scripts/gen_android_models.py"
-        )
+        print("\nReconcile data/ApiModels.kt against openapi.json.")
         return 1
     print(
         f"Android DTOs in sync: none of the {len(shared)} shared classes declare a field the "
