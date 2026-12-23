@@ -23,7 +23,6 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
 
 from app.config import get_settings
@@ -327,13 +326,6 @@ class KhsClient:
             int(data["expires_at"]),
             base64.b64decode(str(data["public_key"])),
         )
-
-    def local_identity_public_key(self) -> bytes:
-        master = get_settings().khs_seed_bytes()
-        sk = Ed25519PrivateKey.from_private_bytes(
-            _hkdf32(master, b"dossiermd-khs-identity-ed25519-v1")
-        )
-        return sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
     def sign_local_epoch(
         self, *, kid: str, issued_at: int, expires_at: int, epoch_public_key: bytes

@@ -22,7 +22,7 @@ import Foundation
 ///
 /// Port of data/offline/OfflineFallbackApi.kt. Platform substitution: Kotlin delegates to an
 /// interface (`ApiService by delegate`); Swift's ApiService is a concrete class, so this is a
-/// **subclass** overriding just the 11 vaulted GETs — `super` is the delegate (built by
+/// **subclass** overriding just the vaulted GETs — `super` is the delegate (built by
 /// `Network.create(tokens:vault:)` with the same session/config as the raw client).
 ///
 /// The vault stores each dataset as the *whole-family* fetch; the caller's query params
@@ -39,6 +39,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     private let offlineDecoder = JSONDecoder()
     private let attemptDeadline: TimeInterval
     private var hubPublication: @Sendable () -> VaultRefreshGuard?
+    // Hears the dataset a write made here has just changed, so its copy is read again.
+    private var changed: @Sendable (String) -> Void = { _ in }
 
     /// [attemptDeadline] is injectable so a test can stall the network without waiting 12 s.
     init(
@@ -56,23 +58,27 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     // Installed once during repository initialization, before the client starts any reads.
     func setHubPublication(_ publication: @escaping @Sendable () -> VaultRefreshGuard?) { hubPublication = publication }
+    func setChanged(_ changed: @escaping @Sendable (String) -> Void) { self.changed = changed }
 
-    /// The saved copy, or nil when there is none. One that is there and cannot be opened throws
-    /// `SavedCopyUnreadableError`: it is never reported as nothing saved.
-    private func cached<T: Decodable>(
+    /// The saved copy, or nil when there is none that covers this read. One that is there and cannot be
+    /// opened throws `SavedCopyUnreadableError`: it is never reported as nothing saved.
+    private func cached<T>(
         _ familyId: String?,
         _ dataset: String,
-        filter: (T) -> T
+        decode: (String) throws -> T?
     ) throws -> (value: T, syncedAt: Int64, json: String)? {
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
-        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset),
-              let data = try? (dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(stored.json) : Data(stored.json.utf8)),
-              let value = try? offlineDecoder.decode(T.self, from: data) else {
+        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset) else {
             if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
             return nil
         }
-        return (filter(value), stored.syncedAt, stored.json)
+        let decoded: T?
+        do { decoded = try decode(stored.json) } catch { throw SavedCopyUnreadableError() }
+        guard let value = decoded else {
+            return nil
+        }
+        return (value, stored.syncedAt, stored.json)
     }
 
     /// Network first while connected; once known offline, read the vault without touching URLSession.
@@ -84,12 +90,28 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         allowCached: Bool = true,
         _ call: @escaping @Sendable () async throws -> T
     ) async throws -> T {
+        try await fallback(familyId, dataset, decode: { json in
+            let data = try dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(json) : Data(json.utf8)
+            return filter(try self.offlineDecoder.decode(T.self, from: data))
+        }, onCached: onCached, allowCached: allowCached, call)
+    }
+
+    /// `decode` answers nil when the stored copy does not cover this read, and throws when it can't
+    /// be read at all.
+    private func fallback<T: Sendable>(
+        _ familyId: String?,
+        _ dataset: String,
+        decode: (String) throws -> T?,
+        onCached: ((Int64, String) -> Void)? = nil,
+        allowCached: Bool = true,
+        _ call: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
         // `shortCircuit` is `offline` MINUS a retry the user asked for: on a retry, take the
         // network-first path below rather than answering from the snapshot, or "Retry" never
         // reaches the network and can only repeat the answer it was tapped on.
         let shortCircuit = await MainActor.run { OfflineState.shared.shortCircuit }
         if allowCached && shortCircuit {
-            guard let saved = try cached(familyId, dataset, filter: filter) else {
+            guard let saved = try cached(familyId, dataset, decode: decode) else {
                 throw URLError(.notConnectedToInternet)
             }
             await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
@@ -135,7 +157,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         try Task.checkCancellation()
         guard allowCached else { throw failure }
         let copy: (value: T, syncedAt: Int64, json: String)?
-        do { copy = try cached(familyId, dataset, filter: filter) } catch {
+        do { copy = try cached(familyId, dataset, decode: decode) } catch {
             // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
             throw readFailure(failure).kind == .server ? failure : error
         }
@@ -346,6 +368,154 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     override func notifications(_ familyId: String) async throws -> [NotificationOut] {
         try await fallback(familyId, VaultDatasets.NOTIFICATIONS) { try await super.notifications(familyId) }
+    }
+
+    // The stored diary answers only for days it holds: any other day is "not saved", never empty.
+    // A read with an open start or end asks for days no copy holds.
+    private func readableFood(_ json: String) throws -> FoodSnapshot {
+        guard let copy = foodSnapshot(json) else { throw SavedCopyUnreadableError() }
+        return copy
+    }
+
+
+    private func foodCovering(_ json: String, _ start: String?, _ end: String?) throws -> FoodSnapshot? {
+        let copy = try readableFood(json)
+        guard let start, let end, start >= copy.start, end <= copy.end else { return nil }
+        return copy
+    }
+
+    override func foodEntries(
+        _ familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int,
+        cursor: String?
+    ) async throws -> HistoryPage<FoodEntryOut> {
+        try await fallback(
+            familyId, VaultDatasets.FOOD_ENTRIES,
+            decode: { json in
+                try self.foodCovering(json, start, end).map { copy in
+                    HistoryPage(items: copy.rows.filter {
+                        (memberId == nil || $0.member_id == memberId) && self.inWindow($0.logged_on, start, end)
+                    })
+                }
+            },
+            allowCached: cursor == nil
+        ) { try await super.foodEntries(familyId, memberId: memberId, start: start, end: end, limit: limit, cursor: cursor) }
+    }
+
+    /// The whole diary from `start` to `end`, or from the first day the saved copy holds: a day inside
+    /// the copy stays readable when the look-back behind it is not. `end` itself must be covered.
+    /// `partial` accepts whichever rows there are: a saved copy from an earlier day, or the newest
+    /// pages when an older one fails. Everyone else gets the failure.
+    /// TWIN: Android OfflineFallbackApi.foodHistory.
+    func foodHistory(_ familyId: String, memberId: String, start: String, end: String,
+                     partial: Bool = false) async throws -> FoodHistoryRead {
+        let asOf = Int64(Date().timeIntervalSince1970 * 1000)
+        var savedAt: Int64?
+        // The first live page, or the saved copy: `super`, because `foodEntries` would report saved
+        // rows as a live answer.
+        let first: FoodFirstPage = try await fallback(
+            familyId, VaultDatasets.FOOD_ENTRIES,
+            decode: { json in
+                try (partial ? self.readableFood(json) : self.foodCovering(json, end, end)).map { copy -> FoodFirstPage in
+                    func mine(_ rows: [FoodEntryOut]) -> [FoodEntryOut] {
+                        rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) }
+                    }
+                    return .saved(FoodHistoryRead(
+                        rows: mine(copy.rows),
+                        start: max(start, copy.start), asOf: copy.fetched_at,
+                        edits: (copy.edits ?? []).map { FoodEdit(at: $0.at, removed: $0.removed, added: mine($0.added)) }))
+                }
+            },
+            onCached: { stamp, _ in savedAt = stamp }
+        ) {
+            .live(try await super.foodEntries(familyId, memberId: memberId, start: start, end: end,
+                                              limit: historyPageLimit, cursor: nil))
+        }
+        switch first {
+        case .saved(var read):
+            read.savedAt = savedAt
+            return read
+        case .live(let page):
+            // The later pages, each with its own deadline: a long history on a slow link is not offline.
+            let live = try await collectHistoryWindow(idOf: { (row: FoodEntryOut) in row.id }) { cursor in
+                guard let cursor else { return page }
+                return try await self.foodEntries(familyId, memberId: memberId, start: start, end: end,
+                                                  limit: historyPageLimit, cursor: cursor)
+            }
+            return FoodHistoryRead(rows: try partial ? live.items : live.completeOrThrow(), start: start, asOf: asOf)
+        }
+    }
+
+    private enum FoodFirstPage: Sendable {
+        case saved(FoodHistoryRead)
+        case live(HistoryPage<FoodEntryOut>)
+    }
+
+    override func deleteFood(_ familyId: String, _ entryId: String) async throws {
+        do {
+            try await super.deleteFood(familyId, entryId)
+        } catch {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { await removeSavedFood(familyId, entryId) }
+            throw error
+        }
+        await removeSavedFood(familyId, entryId)
+    }
+
+    private func removeSavedFood(_ familyId: String, _ entryId: String) async {
+        await foodChanged(familyId, FoodEdit(at: Int64(Date().timeIntervalSince1970 * 1000), removed: entryId))
+    }
+
+    override func logFoodBatch(_ familyId: String, idempotencyKey: String? = nil, _ body: FoodEntryBatch) async throws -> FoodBatchCreateResult {
+        let saved = try await super.logFoodBatch(familyId, idempotencyKey: idempotencyKey, body)
+        await batchLogged(familyId, saved)
+        return saved
+    }
+
+    override func logFoodBatch(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> FoodBatchCreateResult {
+        let saved = try await super.logFoodBatch(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
+        await batchLogged(familyId, saved)
+        return saved
+    }
+
+    private func batchLogged(_ familyId: String, _ answer: FoodBatchCreateResult) async {
+        // A replayed answer has no rows: only the next read holds them.
+        var edit: FoodEdit?
+        if case .created(let rows) = answer { edit = FoodEdit(at: Int64(Date().timeIntervalSince1970 * 1000), added: rows) }
+        await foodChanged(familyId, edit)
+    }
+
+    /// DossierMD confirmed a food write that is not a capture: the saved copy takes it at once, then
+    /// is read again. The write stands whatever happens here.
+    private func foodChanged(_ familyId: String, _ edit: FoodEdit?) async {
+        if let edit, let scope = vault.activeScope(), scope.family == familyId {
+            let write = { self.vault.editFood(scope.user, familyId, edit) }
+            if let publication = hubPublication() { publication.publish(write) } else { write() }
+            if let removed = edit.removed { try? await vault.queue(scope.user).forgetDeleted(familyId, removed) }
+        }
+        changed(VaultDatasets.FOOD_ENTRIES)
+    }
+
+    override func voiceIntentApplyBatch(_ familyId: String, _ idempotencyKey: String, _ body: VoiceApplyBatch) async throws -> VoiceApplyBatchOut {
+        let answer = try await super.voiceIntentApplyBatch(familyId, idempotencyKey, body)
+        voiceApplied(answer)
+        return answer
+    }
+
+    override func voiceIntentApplyBatch(_ familyId: String, _ idempotencyKey: String, bodyJson: String) async throws -> VoiceApplyBatchOut {
+        let answer = try await super.voiceIntentApplyBatch(familyId, idempotencyKey, bodyJson: bodyJson)
+        voiceApplied(answer)
+        return answer
+    }
+
+    private func voiceApplied(_ answer: VoiceApplyBatchOut) {
+        // A replayed answer does not say what it wrote.
+        if answer.idempotent_replay || answer.results.contains(where: { $0.resource == "nutrition" }) {
+            changed(VaultDatasets.FOOD_ENTRIES)
+        }
     }
 
     // DIY hubs: only live successes write through, under the scope captured BEFORE the read.

@@ -521,7 +521,9 @@ struct CycleScreen: View {
     @ObservedObject private var activePerson = ActivePerson.shared
     @StateObject private var captures = PendingCaptures()
     @State private var savedCapture: CaptureReceipt?
-    @State private var reviewDay: OfflineQueue.PendingWrite?
+    // The refused capture opened with "Review day".
+    @State private var reviewPick: OfflineQueue.PendingWrite?
+    private var reviewDay: OfflineQueue.PendingWrite? { reviewDayFor(reviewPick, memberId: memberId, date: date) }
     @StateObject private var actions = ActionWrites()
     // After a `cycle_day_conflict` or a synced save the editor re-seeds from the next read of
     // the day (not from the refused attempt), so it shows, and sends the revision of, the day
@@ -552,6 +554,10 @@ struct CycleScreen: View {
     // Whose logs `logsState` holds: for one render after a person switch it still holds the
     // previous person's, which must never seed the new person's day editor.
     @State private var logsMemberId: String?
+    // The shown day read by itself, when it is from before the list (nil: no such read is needed).
+    @State private var olderDayState: LoadState<OlderCycleDay?> = .loading
+    // Bumped by "Load this day again": the list is not read again, so the day stays held.
+    @State private var olderDayRetry = 0
     @State private var eventsState: LoadState<[EventOut]> = .loading
     @State private var pregnanciesState: LoadState<[PregnancyOut]> = .loading
     @State private var prefState: LoadState<CyclePreferenceOut?> = .loading
@@ -584,7 +590,9 @@ struct CycleScreen: View {
         guard formWriteCurrent(proposal, repo: repo), let frozen = write.begin(snapshot: proposal) else { return }
         submitStore[proposal.owner, row: Self.dayRow] = write
         let attempt = write.attempt
-        let refused = reviewDay ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
+        // By the day being sent: the date on screen can move while its save is unresolved.
+        let sent = try? frozen.decoded(CycleLogCreate.self)
+        let refused = sent.flatMap { reviewDayFor(reviewPick, memberId: $0.member_id, date: $0.logged_on) } ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
                 do {
@@ -602,7 +610,7 @@ struct CycleScreen: View {
             if (result.error as? LocalWriteRefusal)?.message == CYCLE_DAY_CONFLICT {
                 // Show the saved day again for the person to review, not the refused capture or
                 // the refused attempt (nothing was stored, so dropping it loses nothing saved).
-                reviewDay = nil
+                reviewPick = nil
                 daySubmit.clear()
                 dayError = CYCLE_DAY_CONFLICT
                 dayReseedOnRead = true
@@ -612,7 +620,7 @@ struct CycleScreen: View {
             if let outcome = result.outcome {
                 savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
                 refresh += 1
-                if outcome == .SYNCED { reviewDay = nil }
+                if outcome == .SYNCED { reviewPick = nil }
                 // Sent (not only queued offline): adopt the day's new revision from the next read.
                 if outcome != .SAVED_OFFLINE { dayReseedOnRead = true }
             }
@@ -652,18 +660,24 @@ struct CycleScreen: View {
         let logByDay = Dictionary(logs.map { ($0.logged_on, $0) }, uniquingKeysWith: { _, b in b })
         let basis = statsBasis.value ?? ([], CycleOptions())
         let stats = analyzeCycles(basis.0, cycleTodayIso(), basis.1)
-        let current = logByDay[date]
+        // A day from before the list is read by itself, so the editor shows it and names its
+        // revision. Only the read made for this person, day and refresh counts.
+        let olderDayNeeded = editable && logsRead != nil && cycleDayNeedsRead(date, logs, cycleTodayIso())
+        let olderDay: OlderCycleDay? = olderDayNeeded
+            ? (olderDayState.value ?? nil).flatMap { $0.memberId == memberId && $0.date == date && $0.refresh == refresh ? $0 : nil }
+            : nil
+        let current = logByDay[date] ?? olderDay?.log
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
         // revision. The editor follows only a landed read.
-        let dayLanded: String? = logsRead.map { _ in current?.updated_at ?? "" }
+        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
 
         ScreenColumn("Cycle") {
             if let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
             ForEach(captures.current(repo).writes.filter { $0.familyId == fid && $0.kind == "cycle_log" && $0.failureStatus != nil }, id: \.idempotencyKey) { write in
                 if let body = try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)), body.member_id == memberId {
                     RefusedCaptureReceipt(repo: repo, write: write, title: "Cycle day refused: \(fmtDate(body.logged_on))", noun: "day",
-                        reviewLabel: "Review day", onReview: { date = body.logged_on; reviewDay = write })
+                        reviewLabel: "Review day", onReview: { date = body.logged_on; reviewPick = write })
                 }
             }
             MutedText("Track periods, symptoms and mood — and predict your next period and fertile window.")
@@ -724,11 +738,13 @@ struct CycleScreen: View {
                         // A reviewed refusal, else this person's retained attempt for the shown day.
                         draft: reviewDay.flatMap { try? JSONDecoder().decode(CycleLogCreate.self, from: Data($0.bodyJson.utf8)) }
                             ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil },
+                        draftIsAttempt: reviewDay == nil,
                         defaultPrivate: defaultPrivate,
                         privacyFailed: usageState.error != nil,
                         onRetryPrivacy: { usageRetry += 1 },
-                        dayFailed: logsRead == nil && logsState.error != nil,
-                        onRetryDay: { refresh += 1 },
+                        dayUnread: olderDayNeeded && olderDay == nil,
+                        dayFailed: (logsRead == nil && logsState.error != nil) || (olderDayNeeded && olderDayState.error != nil),
+                        onRetryDay: { if olderDayNeeded { olderDayRetry += 1 } else { refresh += 1 } },
                         saving: daySaving,
                         error: dayError,
                         submit: daySubmit,
@@ -862,7 +878,7 @@ struct CycleScreen: View {
         .consumeQuickAdd("cycle", inline: true) {
             if editable && !daySaving {
                 date = cycleTodayIso()
-                reviewDay = nil
+                reviewPick = nil
                 dayError = nil
             }
         }
@@ -879,6 +895,10 @@ struct CycleScreen: View {
             try Task.checkCancellation()
             logsMemberId = memberId
             return rows
+        }
+        .loadTask(id: "day|\(fid)|\(memberId ?? "")|\(date)|\(refresh)|\(olderDayRetry)|\(olderDayNeeded)", into: $olderDayState) {
+            guard let memberId, olderDayNeeded else { return nil }
+            return OlderCycleDay(memberId: memberId, date: date, refresh: refresh, log: try await repo.cycleDay(fid, memberId, date))
         }
         .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(reminderRefresh)", into: $eventsState) {
             guard let memberId else { return [] }
@@ -1244,6 +1264,39 @@ func isCycleDayConflict(_ error: Error) -> Bool {
     return api.structuredDetail?["code"] as? String == "cycle_day_conflict"
 }
 
+/// Whether the day editor must read `day` itself. The list read holds the newest days only (two
+/// years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
+/// list says that of any day before today. TWIN: web `lib/cycle.ts` / Android `ui/CycleScreen.kt`
+/// `cycleDayNeedsRead`.
+func cycleDayNeedsRead(_ day: String, _ listed: [CycleLogOut], _ today: String) -> Bool {
+    day < today && listed.allSatisfy { day < $0.logged_on }
+}
+
+/// The refused capture under review, only for the person and day it was made for: another day never
+/// takes its fields. TWIN: Android `ui/CycleScreen.kt` `reviewDayFor`.
+func reviewDayFor(_ write: OfflineQueue.PendingWrite?, memberId: String?, date: String) -> OfflineQueue.PendingWrite? {
+    guard let write, let body = try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)),
+          body.member_id == memberId, body.logged_on == date else { return nil }
+    return write
+}
+
+/// "Keep private" for the day on screen: the person's choice here, else private when the day is saved
+/// private. A reviewed capture never undoes that: it may have been made offline, where the saved day
+/// could not be seen. Then the capture's own, the saved day's, the family default, and private while
+/// unknown. TWIN: Android `ui/CycleScreen.kt` `cycleDayPrivacy`.
+func cycleDayPrivacy(chosen: Bool?, reviewed: Bool?, stored: Bool?, familyDefault: Bool?) -> Bool {
+    if let chosen { return chosen }
+    return stored == true ? true : reviewed ?? stored ?? familyDefault ?? true
+}
+
+/// One day read by itself, tagged with what it was read for. `log` is nil when none is saved.
+private struct OlderCycleDay {
+    let memberId: String
+    let date: String
+    let refresh: Int
+    let log: CycleLogOut?
+}
+
 private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
@@ -1251,6 +1304,8 @@ private struct DayEditorCard: View {
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
     let draft: CycleLogCreate?
+    // `draft` is this person's own unsettled save, not a reviewed capture: it shows what it sends.
+    let draftIsAttempt: Bool
     // This device still has a save of the day to send (CYCLE_DAY_SENDING).
     let queuedDay: Bool
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet. Nil
@@ -1258,6 +1313,8 @@ private struct DayEditorCard: View {
     let defaultPrivate: Bool?
     let privacyFailed: Bool
     let onRetryPrivacy: () -> Void
+    // A day from before the list, not read yet.
+    let dayUnread: Bool
     // The day's read failed, so whether a saved day exists is unknown: Save waits for a retry.
     let dayFailed: Bool
     let onRetryDay: () -> Void
@@ -1284,14 +1341,15 @@ private struct DayEditorCard: View {
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
     // The person's own choice; nil until they set it. "Keep private" is derived live from it,
     // the day as stored or reviewed, then the family default (private while unknown), so no
-    // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
+    // late answer ever overwrites a choice.
     @State private var chosenPrivacy: Bool?
     /// While a save has no confirmed answer the editor shows what that save sent.
     private var keepPrivate: Bool {
         if submit.editsLocked, let sent = try? submit.snapshot?.decoded(CycleLogCreate.self) {
             return sent.exclude_from_processing ?? false
         }
-        return chosenPrivacy ?? storedPrivacy ?? defaultPrivate ?? true
+        return cycleDayPrivacy(chosen: chosenPrivacy ?? (draftIsAttempt ? draft?.exclude_from_processing : nil), reviewed: draft?.exclude_from_processing,
+                               stored: dayShown?.exclude_from_processing, familyDefault: defaultPrivate)
     }
     /// The privacy already recorded: the reviewed capture's own choice, else the saved day's. Nil on
     /// a new day, which follows the family's "Private by default".
@@ -1319,9 +1377,11 @@ private struct DayEditorCard: View {
         landed: String?,
         queuedDay: Bool,
         draft: CycleLogCreate? = nil,
+        draftIsAttempt: Bool = false,
         defaultPrivate: Bool?,
         privacyFailed: Bool = false,
         onRetryPrivacy: @escaping () -> Void = {},
+        dayUnread: Bool = false,
         dayFailed: Bool = false,
         onRetryDay: @escaping () -> Void = {},
         saving: Bool,
@@ -1337,10 +1397,12 @@ private struct DayEditorCard: View {
         self.current = current
         self.landed = landed
         self.draft = draft
+        self.draftIsAttempt = draftIsAttempt
         self.queuedDay = queuedDay
         self.defaultPrivate = defaultPrivate
         self.privacyFailed = privacyFailed
         self.onRetryPrivacy = onRetryPrivacy
+        self.dayUnread = dayUnread
         self.dayFailed = dayFailed
         self.onRetryDay = onRetryDay
         self.saving = saving
@@ -1368,6 +1430,10 @@ private struct DayEditorCard: View {
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
     }
+
+    /// Until a day from before the list is first read nobody knows whether it was saved: nothing is
+    /// filled in. TWIN: Android `dayHeld`, web `dayUnread`.
+    private var fieldsHeld: Bool { dayUnread && awaitingRead && !offlineState.offline }
 
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
     // Offline before any read: a new day saves private (the fallback) and the server refuses it
@@ -1427,7 +1493,9 @@ private struct DayEditorCard: View {
                 // A day can't be logged before it happens: a future-dated flow entry forges a
                 // phantom period start that corrupts every derived average.
                 DateField("Date", value: date, max: cycleTodayIso()) { onSelectDate($0) }
+                if fieldsHeld && !dayFailed { CenteredLoader() }
 
+                Group {
                 Text("Flow")
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -1468,6 +1536,8 @@ private struct DayEditorCard: View {
                     activity: activity,
                     onActivity: { activity = $0 }
                 )
+                }
+                .disabled(fieldsHeld)
 
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
@@ -1491,7 +1561,7 @@ private struct DayEditorCard: View {
                         "and still in your own backups and exports."
                 )
 
-                Field("Notes", text: $notes)
+                Field("Notes", text: $notes).disabled(fieldsHeld)
 
                 if submit.error == nil, let error {
                     Text(error)
@@ -1518,7 +1588,7 @@ private struct DayEditorCard: View {
                                 sexual_activity: activity,
                                 // An "off" nobody chose is left out: the server applies the setting as it
                                 // is when the day is saved, however long it waited in the queue.
-                                exclude_from_processing: chosenPrivacy ?? storedPrivacy ?? (keepPrivate ? true : nil),
+                                exclude_from_processing: keepPrivate || chosenPrivacy != nil || storedPrivacy != nil ? keepPrivate : nil,
                                 expected_updated_at: revision
                             )
                         )

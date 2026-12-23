@@ -754,7 +754,6 @@ struct AddRecordDialog: View {
     var preferredTaxonomy: String = "none"
     var existing: RecordOut? = nil
     var onDelete: (() -> Void)? = nil
-    var onRepairCatalogCode: (@MainActor () async throws -> Void)? = nil
     var defaultType: String = "condition"
     // Seed the title on a fresh add — e.g. enabling a condition hub pre-fills the matching
     // condition so it's genuinely one tap. Still fully editable. TWIN: web `defaultTitle`.
@@ -824,11 +823,6 @@ struct AddRecordDialog: View {
         get { submitStore[writeOwner, row: submitRow] }
         nonmutating set { submitStore[writeOwner, row: submitRow] = newValue }
     }
-    @State private var repairRequested = false
-    @State private var repairError: String?
-    @State private var repairNeedsReview = false
-    @State private var repairTask: Task<Void, Never>?
-    @FocusState private var repairFocused: Bool
 
     init(
         memberId: String,
@@ -841,7 +835,6 @@ struct AddRecordDialog: View {
         preferredTaxonomy: String = "none",
         existing: RecordOut? = nil,
         onDelete: (() -> Void)? = nil,
-        onRepairCatalogCode: (@MainActor () async throws -> Void)? = nil,
         defaultType: String = "condition",
         defaultTitle: String = "",
         allowedTypes: [String] = GENERIC_RECORD_TYPES,
@@ -863,7 +856,6 @@ struct AddRecordDialog: View {
         self.preferredTaxonomy = preferredTaxonomy
         self.existing = existing
         self.onDelete = onDelete
-        self.onRepairCatalogCode = onRepairCatalogCode
         self.defaultType = defaultType
         self.defaultTitle = defaultTitle
         self.allowedTypes = allowedTypes
@@ -969,43 +961,8 @@ struct AddRecordDialog: View {
         return currentSelection.alternatives(catalog, taxonomy: preferredTaxonomy, retained: retainCode ? existing : nil)
     }
 
-    // Twin: Android AddRecordDialog.repairDirty — every editable field, not just the title.
-    private var repairDirty: Bool {
-        guard let existing else { return false }
-        let d = existing.details ?? [:]
-        // Typed locals: as one expression this did not type-check in reasonable time.
-        let fields: [String] = [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
-                                reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury]
-        let saved: [String] = [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
-                               existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
-                               d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
-                               d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""]
-        let flags: [Bool?] = [ongoing, hereditary, keepPrivate == true, erVisit]
-        let savedFlags: [Bool?] = [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
-        if selection.concept != nil { return true }
-        if dates != recordFormState(existing) || onset != onsetFormState(existing) { return true }
-        return fields != saved || flags != savedFlags
-    }
-
-    private func repair() {
-        guard let onRepairCatalogCode, !repairDirty, !offlineState.offline, let key = submit.begin() else { return }
-        let owner = writeOwner, row = submitRow, attempt = submit.attempt
-        repairRequested = true
-        repairError = nil
-        repairTask = Task { @MainActor in
-            let message = await runFormWrite(key: key, failure: "Couldn't correct the code. Try again.",
-                failureMessage: { error, fallback in (error as? ApiError)?.status == 409 ? "This code may need review" : fallback }
-            ) { _ in try await onRepairCatalogCode() }
-            // A repair hidden by a person switch is ignored (canonical rule).
-            guard !Task.isCancelled, submitStore.settle(owner, row: row, attempt: attempt, error: nil) else { return }
-            repairNeedsReview = message == "This code may need review"
-            repairError = repairNeedsReview ? nil : message
-            if message != nil { repairFocused = true }
-        }
-    }
-
     private func save() {
-        guard session.activeFamilyId == familyId, session.permitsCurrentRead(currentSession: currentSession), valid, !offlineState.offline, !repairRequested, heldMatch == nil else { return }
+        guard session.activeFamilyId == familyId, session.permitsCurrentRead(currentSession: currentSession), valid, !offlineState.offline, heldMatch == nil else { return }
         guard !submit.editsLocked else { return }
         var details: [String: String] = existing?.record_type == type ? (existing?.details ?? [:]) : [:]
         for key in ["dose", "frequency", "route", "intake_timing", "reaction", "severity", "pattern", "surgeon", "facility", "body_site", "outcome", "follow_up", "injury", "er_visit"] {
@@ -1104,18 +1061,18 @@ struct AddRecordDialog: View {
     }
 
     private func clearRetainedDraft() {
-        repairTask?.cancel(); submit.clear(); selection.clear()
+        submit.clear(); selection.clear()
         title = ""; bodyText = ""; dates = RecordFormState(); coding = .preserve; endedOn = ""; inheritance = ""; dose = ""; frequency = ""; route = ""; intakeTiming = ""
         reaction = ""; severity = ""; pattern = ""; surgeon = ""; facility = ""; bodySite = ""; outcome = ""; followUp = ""; injury = ""
         ongoing = false; hereditary = defaultHereditary; onset = OnsetFormState(); keepPrivate = nil; privacyTouched = false; erVisit = false
-        debouncedTitle = ""; catalogQuery = ""; repairError = nil
+        debouncedTitle = ""; catalogQuery = ""
         isPresented?.wrappedValue = false
     }
 
     var body: some View {
         DialogSheet(
             title: existing == nil ? "Add record" : "Edit record",
-            valid: valid && !repairRequested && heldMatch == nil,
+            valid: valid && heldMatch == nil,
             busy: submit.saving,
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline),
@@ -1166,20 +1123,6 @@ struct AddRecordDialog: View {
             if heldMatch != nil {
                 Text(conditionExistsCopy(memberName ?? "This person"))
                     .accessibilityAddTraits(.updatesFrequently)
-            }
-            if existing?.catalog_repair_status == "needs_review" || repairNeedsReview {
-                Text("This code may need review")
-            }
-            if existing?.catalog_repair_status == "available", onRepairCatalogCode != nil {
-                Button("Correct catalogue code") { repair() }
-                    .disabled(submit.saving || offlineState.offline || repairDirty)
-                    .focused($repairFocused)
-                if repairDirty { MutedText("Save or discard your changes before correcting the code.") }
-                if repairRequested && submit.saving {
-                    Text("Correcting catalogue code…")
-                        .onAppear { AccessibilityNotification.Announcement("Correcting catalogue code…").post() }
-                }
-                if let repairError { WriteErrorText(message: repairError) }
             }
             ForEach(suggestions, id: \.label) { concept in
                 Button(alreadyHeld(concept) ? "\(concept.label) · \(ALREADY_ADDED_LABEL)" : concept.label) {
@@ -1247,7 +1190,7 @@ struct AddRecordDialog: View {
             ToggleRow(label: "Keep private", checked: keepPrivate == true) { keepPrivate = $0; privacyTouched = true }
             if keepPrivate == nil { MutedText("Uses the family privacy default.") }
             MutedText("Excluded from reports, the caregiver digest, and the assistant.")
-            }.disabled(submit.saving && repairRequested)
+            }
         }
         // New record: seed "Keep private" from the unit's default (LaunchedEffect(familyId) twin).
         // A late answer never overwrites a choice or frozen attempt; unset privacy inherits.
@@ -1269,9 +1212,6 @@ struct AddRecordDialog: View {
             debouncedTitle = title.trimmed
         }
         .formPresentation(isPresented)
-        .onDisappear {
-            if repairRequested { repairTask?.cancel(); submit.clear() }
-        }
         // A person switch hides the attempt (CreateSubmitStore) and reseeds the form from the shown
         // person's own; otherwise the form starts afresh.
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in

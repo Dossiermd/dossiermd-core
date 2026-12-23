@@ -242,9 +242,6 @@ async def _import_rows(
             )
             rec_count += 1
 
-    from app.services.condition_catalog_repair import mark_catalog_repair_pending
-
-    await mark_catalog_repair_pending(session, target_family_id)
     await record_audit(
         session,
         actor_type=principal.actor_type,

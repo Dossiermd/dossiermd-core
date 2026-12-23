@@ -171,8 +171,9 @@ def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]
             if table == "documents" and not v1:
                 permitted.discard("content_ciphertext")
                 permitted.add("content_path")
+            permitted |= set(schema["discard"])
             if table == "integrations":
-                permitted |= set(schema["discard"]) | {"credentials_ciphertext"}
+                permitted.add("credentials_ciphertext")
                 if "credentials_ciphertext" in row:
                     value = row["credentials_ciphertext"]
                     if (

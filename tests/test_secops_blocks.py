@@ -365,7 +365,6 @@ async def test_lift_propagates_on_refresh(client):
         lifted = await lift_block(session, row.id, actor=console_actor(admin), now=now)
         await session.commit()
     assert lifted.lifted_at == now
-    assert lifted.lifted_by_admin_id == admin
     assert (await call()).status_code == 503
 
     assert await refresh_active() == 0
@@ -414,7 +413,7 @@ async def test_reviving_a_lifted_block_is_tamper(client):
     await lift(row)
     await refresh_active()
 
-    await edit(row, lifted_at=None, lifted_by_admin_id=None)
+    await edit(row, lifted_at=None)
 
     assert not is_enforced(await stored_block(row.id))
     assert await tamper_count() == 1
@@ -511,7 +510,7 @@ async def test_create_is_audited_with_fixed_reason(db_session, level, duration, 
     assert audit.action is AuditAction.secops_block_create
     assert (audit.actor_type, audit.actor_id) == (ActorType.admin, str(admin))
     assert (audit.resource, audit.reason) == (str(row.id), reason)
-    assert (row.created_via, row.created_by_admin_id, row.alert_id) == ("console", admin, alert)
+    assert (row.created_by_admin_id, row.alert_id) == (admin, alert)
     assert row.created_at == NOW
 
 
@@ -521,7 +520,7 @@ async def test_the_cli_is_recorded_as_the_worker_actor(db_session):
 
     audit = (await db_session.scalars(select(AuditLog))).one()
     assert (audit.actor_type, audit.actor_id) == (ActorType.worker, "cli")
-    assert (row.created_via, row.created_by_admin_id) == ("cli", None)
+    assert row.created_by_admin_id is None
 
 
 async def test_ids_are_minted_and_a_live_duplicate_is_refused(db_session):

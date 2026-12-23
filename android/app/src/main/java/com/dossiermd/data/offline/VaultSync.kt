@@ -5,6 +5,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.PregnancyOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.episodeHistory
+import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.newbornLogHistory
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.pregnancyLogHistory
@@ -53,6 +54,8 @@ object VaultSync {
     private const val PREGNANCY_LOG_LOOKBACK_DAYS = 90L
     private const val CHECKIN_LOOKBACK_DAYS = 30L
     private const val STAND_TEST_LOOKBACK_DAYS = 30L
+    // Holds the 30 days Trends reads. TWIN: iOS VaultSync.FOOD_LOOKBACK_DAYS.
+    internal const val FOOD_LOOKBACK_DAYS = 30L
 
     /** Datasets whose confirmed change retires every saved measurement summary. */
     private val SUMMARY_DEPENDENCIES = setOf(VaultDatasets.MEASUREMENTS, VaultDatasets.RECORDS, VaultDatasets.MEMBERS)
@@ -117,6 +120,7 @@ object VaultSync {
                 api.newbornLogHistory(fid, start = sinceInstantUtc(NEWBORN_LOOKBACK_DAYS)).completeOrThrow()
             VaultDatasets.EPISODES ->
                 api.episodeHistory(fid, start = sinceInstantUtc(EPISODE_LOOKBACK_DAYS)).completeOrThrow()
+            VaultDatasets.FOOD_ENTRIES -> fetchFoodSnapshot(api, fid)
             else -> null
         }
 
@@ -126,6 +130,16 @@ object VaultSync {
         val rows = api.supplementIntakes(fid, start = start, end = day.toString())
         // Explicitly taken_on: this snapshot never certifies an account-day (zoned) read.
         return IntakeSnapshot(rows, IntakeCoverage(start, day.minusDays(1).toString(), INTAKE_BASIS_TAKEN_ON))
+    }
+
+    // TWIN: iOS VaultSync.fetchFoodSnapshot. Account days, as the diary's own screens count them;
+    // calendar and clock are captured before the request starts.
+    internal suspend fun fetchFoodSnapshot(
+        api: ApiService, fid: String, day: LocalDate = com.dossiermd.ui.todayDate(), now: Long = System.currentTimeMillis(),
+    ): FoodSnapshot {
+        val start = day.minusDays(FOOD_LOOKBACK_DAYS).toString()
+        val end = day.toString()
+        return FoodSnapshot(api.foodEntryHistory(fid, null, start = start, end = end).completeOrThrow(), start, end, now)
     }
 
     /**
@@ -161,7 +175,7 @@ object VaultSync {
 
     /**
      * The vault dataset a successful quick-log has just invalidated, or null when that kind has no
-     * snapshot to keep fresh (intimacy, food, meal presets and workouts are not vaulted) or when
+     * snapshot to keep fresh (intimacy and workouts are not vaulted) or when
      * its dataset is roster-shaped and unwired (see [fetchRosterDataset]).
      *
      * The offline vault design lists "after any successful mutation of a vaulted dataset" as a
@@ -181,6 +195,8 @@ object VaultSync {
         "checkin" -> VaultDatasets.DAILY_CHECKINS
         "stand_test" -> VaultDatasets.STAND_TESTS
         "pregnancy_log" -> VaultDatasets.PREGNANCY_LOGS
+        // Logging a saved meal writes a diary entry.
+        "food_entry", "meal_preset_log" -> VaultDatasets.FOOD_ENTRIES
         else -> null
     }
 
@@ -310,6 +326,11 @@ object VaultSync {
         putFamily(VaultDatasets.CYCLE_LOGS)
         putFamily(VaultDatasets.NEWBORN_LOGS)
         putFamily(VaultDatasets.EPISODES)
+        // The session's own zone: a replay in a cold process has not applied the account's to the app.
+        put(VaultDatasets.FOOD_ENTRIES) {
+            val account = com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.accountFormatPreferences(session.me), com.dossiermd.ui.deviceDisplayRuntime())
+            fetchFoodSnapshot(api, fid, LocalDate.now(com.dossiermd.ui.displayZone(account)))
+        }
         var pregnancies: List<PregnancyOut>? = null
         put(VaultDatasets.PREGNANCIES) { api.pregnancyHistory(fid).completeOrThrow().also { pregnancies = it } }
         put(VaultDatasets.PREGNANCY_LOGS) {
@@ -399,9 +420,9 @@ object VaultSync {
     /** A receipt leaves the queue only once the vault holds its confirmed row. */
     private suspend fun reconcileCaptures(vault: OfflineVault, uid: String, fid: String, dataset: String, json: String) {
         if (vault.activeScope() != (uid to fid)) return
-        val kind = VAULTED_CAPTURE_KINDS.firstOrNull { datasetForQuickLog(it) == dataset } ?: return
+        val kinds = VAULTED_CAPTURE_KINDS.filter { datasetForQuickLog(it) == dataset }.ifEmpty { return }
         // Re-read the written copy: a retired publication guard must never retire receipts.
         val stored = vault.read(uid, fid, dataset)?.first ?: return
-        if (stored == json) vault.queue(uid).reconcileSnapshot(kind, fid, json)
+        if (stored == json) for (kind in kinds) vault.queue(uid).reconcileSnapshot(kind, fid, json)
     }
 }

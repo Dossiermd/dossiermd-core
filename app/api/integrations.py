@@ -323,7 +323,7 @@ async def oauth_complete(
     _require_oauth_provider(provider)
     if not await integration_enabled_for(session, provider, current.user, family_id=family_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
-    # Match rotation/sleep repair: family crypto always precedes member/Integration rows
+    # Match rotation: family crypto always precedes member/Integration rows
     # (already held through lock_profile_families; stated here so the order is explicit).
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await get_member(session, family_id, req.member_id)
