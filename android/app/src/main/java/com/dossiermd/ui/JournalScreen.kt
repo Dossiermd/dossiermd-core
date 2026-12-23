@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -431,7 +432,6 @@ fun JournalScreen(
     val journalMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "journal-today"))
     val journalWrite = rememberCreateFormWrite(repo, fid, "journal-$day", memory = journalMemory)
     val locked = journalWrite.editsLocked
-    val journalLocked = androidx.compose.runtime.rememberUpdatedState(locked)
 
     // Unsaved words from an earlier visit come back first; the editor waits for that read, so
     // nothing typed can overwrite them. [unreadable]: days whose words are there but do not open.
@@ -495,15 +495,25 @@ fun JournalScreen(
         if (!editor.dirty) forgetDraft()
         else { kotlinx.coroutines.delay(500); flushDraft[0]?.invoke() }
     }
+    /** Words that did not open may open now, or be lost for good. Never replaces words on screen. */
+    suspend fun lookAgain() {
+        if (memberId == null || !draftReady || unreadable.all { it.damaged }) return
+        if (!editor.dirty && !locked) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++; return }
+        val now = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
+        // A day that opens by now stays listed, so nothing writes over it before it is shown.
+        unreadable = unreadable.map { old -> now.firstOrNull { it.day == old.day && it.damaged } ?: old }
+    }
+    // On return to the app, and when the queue changes: the shell's notice may have discarded a dead key.
+    var starts by remember { mutableStateOf(0) }
+    val queue = remember(repo) { repo.offlineQueue() }
+    val queueRevision by remember(queue) { queue?.revision ?: kotlinx.coroutines.flow.MutableStateFlow(0L) }.collectAsState()
+    LaunchedEffect(editor, starts, queueRevision) { lookAgain() }
     // Leaving the screen or the app inside that half second still keeps the last words.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke()
-            // Words that did not open may open now: read them again, unless that would replace words on screen.
-            if (event == Lifecycle.Event.ON_START && draftReady && unreadable.any { !it.damaged } && !editor.dirty && !journalLocked.value) {
-                editor.seed(JournalDraft(), null); draftReady = false; draftRound++
-            }
+            if (event == Lifecycle.Event.ON_START) starts++
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); flushDraft[0]?.invoke() }
@@ -580,7 +590,7 @@ fun JournalScreen(
                 androidx.compose.runtime.key(draft.day) {
                     UnreadableJournalDraftNotice(draft, editing = draft.day == day) {
                         val gone = repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
-                        val still = !gone && draft in repo.journalDrafts(session.me.id, fid, memberId).unreadable
+                        val still = !gone && draft in openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
                         if (gone) unreadable = unreadable - draft
                         else if (!still) {
                             // They may open again: read them, unless that would replace words on screen.
