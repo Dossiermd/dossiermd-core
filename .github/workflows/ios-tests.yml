@@ -182,11 +182,14 @@ jobs:
             echo "No test result bundle (the build or the test launch failed)."
             exit 1
           fi
-          # Merged here, so a second run that was stopped at its time limit still counts for what it ran.
-          if [ -d LeftOut.xcresult ] &&
-            xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult; then
-            rm -rf UnitTests.xcresult LeftOut.xcresult
-            mv Merged.xcresult UnitTests.xcresult
+          # A second run stopped at its time limit may leave a bundle that can't be merged.
+          if [ -s left-out.txt ]; then
+            if xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult; then
+              rm -rf UnitTests.xcresult LeftOut.xcresult
+              mv Merged.xcresult UnitTests.xcresult
+            else
+              echo "The second run's results couldn't be merged, so its tests are listed below as never ran. See left-out.log in the artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-test-summary.json
           xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
