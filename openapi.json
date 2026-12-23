@@ -3722,7 +3722,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "description": "ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
             "title": "Change Id"
           },
           "request_id": {
@@ -10205,6 +10205,18 @@
             "$ref": "#/components/schemas/EventType",
             "default": "appointment"
           },
+          "is_reminder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder"
+          },
           "location": {
             "anyOf": [
               {
@@ -10352,6 +10364,19 @@
             ],
             "title": "Scheduled Time"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
+          },
           "title": {
             "title": "Title",
             "type": "string",
@@ -10438,6 +10463,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_reminder": {
+            "default": false,
+            "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+            "title": "Is Reminder",
+            "type": "boolean"
           },
           "location": {
             "anyOf": [
@@ -10558,6 +10589,32 @@
             "title": "Reminder Days Before",
             "type": "integer"
           },
+          "reminder_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due At"
+          },
+          "reminder_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due On"
+          },
           "scheduled_for": {
             "format": "date",
             "title": "Scheduled For",
@@ -10589,6 +10646,18 @@
             ],
             "readOnly": true,
             "title": "Supplement Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "title": "Title",
@@ -10703,6 +10772,18 @@
                 "type": "null"
               }
             ]
+          },
+          "is_reminder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder"
           },
           "location": {
             "anyOf": [
@@ -10856,6 +10937,19 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "anyOf": [
@@ -21545,13 +21639,26 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
           "id",
           "member_id",
           "entry_date",
-          "text"
+          "text",
+          "updated_at"
         ],
         "title": "JournalEntryOut",
         "type": "object"
@@ -21575,6 +21682,18 @@
             "format": "date",
             "title": "Entry Date",
             "type": "string"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
           },
           "member_id": {
             "format": "uuid",
@@ -24540,6 +24659,30 @@
         "title": "MeasurementImportResult",
         "type": "object"
       },
+      "MeasurementIndexOut": {
+        "description": "Which series a person has, from the last 90 days.",
+        "properties": {
+          "complete": {
+            "description": "Whether `readings` holds every reading of the 90 days.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "readings": {
+            "description": "Ascending by time. When not complete: the first and the newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip reading left out of calculations.",
+            "items": {
+              "$ref": "#/components/schemas/MeasurementOut"
+            },
+            "title": "Readings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "readings"
+        ],
+        "title": "MeasurementIndexOut",
+        "type": "object"
+      },
       "MeasurementOut": {
         "properties": {
           "canonical_status": {
@@ -27245,7 +27388,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "description": "ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
             "title": "Change Id"
           },
           "refresh_token": {
@@ -34616,6 +34759,11 @@
               }
             ],
             "title": "Canonical Version"
+          },
+          "counted_in_day_total": {
+            "default": true,
+            "title": "Counted In Day Total",
+            "type": "boolean"
           },
           "custom_metric": {
             "anyOf": [
@@ -44493,6 +44641,19 @@
       "StrictTnoIn": {
         "additionalProperties": false,
         "properties": {
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
+          },
           "cred_version": {
             "anyOf": [
               {
@@ -48000,6 +48161,19 @@
             ],
             "title": "Attempt Grant"
           },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
+          },
           "code": {
             "maxLength": 64,
             "minLength": 4,
@@ -48106,6 +48280,19 @@
               }
             ],
             "title": "Attempt Grant"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
           },
           "code": {
             "maxLength": 64,
@@ -49922,6 +50109,18 @@
               }
             ],
             "title": "Intake Dose"
+          },
+          "journal_expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Expected Updated At"
           },
           "journal_tags": {
             "items": {
@@ -74779,6 +74978,25 @@
             }
           },
           {
+            "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
+            "in": "query",
+            "name": "viewer_tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
+              "title": "Viewer Tz"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -80447,7 +80665,7 @@
         ]
       },
       "put": {
-        "description": "Upsert the entry for (person, day) \u2014 saving again replaces that day's content.",
+        "description": "Upsert the entry for (person, day) \u2014 saving again replaces that day's content, and only\nover the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``).",
         "operationId": "put_entry_families__family_id__journal_entries_put",
         "parameters": [
           {
@@ -83094,6 +83312,78 @@
           }
         },
         "summary": "Commit Measurement Import",
+        "tags": [
+          "measurements"
+        ]
+      }
+    },
+    "/families/{family_id}/measurements/index": {
+      "get": {
+        "description": "One person's series over the last 90 days, without reading a dense series in full.\n\nNames every series, its first and newest readings, and the body measurements, all from one\nanswer. A person with at most 1,000 readings in the window gets all of them (`complete`).",
+        "operationId": "get_measurement_index_families__family_id__measurements_index_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeasurementIndexOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MeasurementWindowErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RawWindowTooLargeOut"
+                    }
+                  ],
+                  "title": "Response 422 Get Measurement Index Families  Family Id  Measurements Index Get"
+                }
+              }
+            },
+            "description": "Invalid measurement dates or time zone, or the window holds more than 100,000 readings (raw_window_too_large): choose a shorter range or the hourly/daily views."
+          }
+        },
+        "summary": "Get Measurement Index",
         "tags": [
           "measurements"
         ]
@@ -101343,6 +101633,18 @@
                 "$ref": "#/components/schemas/EventType",
                 "default": "appointment"
               },
+              "is_reminder": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+                "title": "Is Reminder"
+              },
               "location": {
                 "anyOf": [
                   {
@@ -101490,6 +101792,19 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
+              },
               "title": {
                 "title": "Title",
                 "type": "string",
@@ -101576,6 +101891,12 @@
                 "format": "uuid",
                 "title": "Id",
                 "type": "string"
+              },
+              "is_reminder": {
+                "default": false,
+                "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+                "title": "Is Reminder",
+                "type": "boolean"
               },
               "location": {
                 "anyOf": [
@@ -101696,6 +102017,32 @@
                 "title": "Reminder Days Before",
                 "type": "integer"
               },
+              "reminder_due_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due At"
+              },
+              "reminder_due_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due On"
+              },
               "scheduled_for": {
                 "format": "date",
                 "title": "Scheduled For",
@@ -101727,6 +102074,18 @@
                 ],
                 "readOnly": true,
                 "title": "Supplement Id"
+              },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
               },
               "title": {
                 "title": "Title",

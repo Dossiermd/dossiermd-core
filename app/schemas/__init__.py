@@ -387,6 +387,7 @@ class TwoFACodeRequest(OwnerProofRequest):
     # A 6-digit TOTP, or a recovery code (128-bit → 35 chars incl. dashes; legacy 9-char
     # codes still accepted).
     code: str = Field(min_length=4, max_length=64)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class TwoFAEnableRequest(TwoFACodeRequest):
@@ -1732,8 +1733,12 @@ class VoiceApplyRequest(BaseModel):
     journal_tags: list[ClinicalText] = Field(default_factory=list, max_length=10)
     journal_text: str | None = Field(default=None, max_length=2000)
     # Client-sealed diary prose (same 0x04 form as ``JournalEntryUpsert.encrypted_text``). The
-    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text.
+    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text and,
+    # because that replaces the day's prose, the `updated_at` of the entry it was built on (null:
+    # no entry was saved). A mismatch is 409 `journal_entry_conflict`. Two notes for one day in a
+    # batch both name the version saved before the batch.
     encrypted_text: str | None = Field(default=None, max_length=24_000)
+    journal_expected_updated_at: datetime.datetime | None = None
     symptom_kind: str | None = Field(default=None, max_length=40)
     severity: int | None = Field(default=None, ge=0, le=10)
     ongoing: bool | None = None
@@ -3426,6 +3431,9 @@ class ReportMeasurementItem(BaseModel):
     # report skips those rather than failing to assemble the whole report.
     value: float | None = None
     value2: float | None = None
+    # False: another source supplies that day's steps, calories or other per-day total
+    # (ADR-0076), so a chart that adds the readings up must leave this one out.
+    counted_in_day_total: bool = True
 
 
 # Where a lab result's reference range came from: printed on the report, typed by the person,
@@ -3799,6 +3807,25 @@ _MAX_RECURRENCE_INTERVAL_DAYS = 366
 _MAX_RECURRENCE_INTERVAL_OTHER = 120
 
 
+def _event_timezone(value: str | None) -> str | None:
+    if value is not None and not is_valid_timezone(value):
+        raise ValueError("unknown timezone")
+    return value
+
+
+# The zone an event's ``scheduled_time`` is a wall clock in.
+EventTimezone = Annotated[str | None, AfterValidator(_event_timezone)]
+_EVENT_TIMEZONE_NOTE = (
+    "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a "
+    "reminder is delivered by day, not at its time."
+)
+
+
+_EVENT_IS_REMINDER_NOTE = (
+    "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
+)
+
+
 def _check_recurrence_interval(interval: int | None, unit: RecurrenceUnit | None) -> None:
     if interval is None:
         return
@@ -3818,6 +3845,7 @@ class EventCreate(BaseModel):
     event_type: EventType = EventType.appointment
     scheduled_for: datetime.date
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3832,6 +3860,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
     def _bound_recurrence(self) -> EventCreate:
@@ -3843,6 +3872,7 @@ class EventUpdate(BaseModel):
     event_type: EventType | None = None
     scheduled_for: datetime.date | None = None
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText | None = None
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3856,8 +3886,11 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
-    @field_validator("event_type", "scheduled_for", "title", "reminder_days_before", "status")
+    @field_validator(
+        "event_type", "scheduled_for", "title", "reminder_days_before", "status", "is_reminder"
+    )
     @classmethod
     def _required_fields_not_null(
         cls, value: EventType | EventStatus | datetime.date | str | int | None
@@ -3889,8 +3922,13 @@ class EventOut(BaseModel):
     # surfaces (widgets, watch) show a neutral title when true.
     effective_private: bool = Field(default=False, json_schema_extra={"readOnly": True})
     event_type: EventType
+    is_reminder: bool = Field(
+        default=False,
+        description="A reminder (a self-logging type or a custom one), not an appointment.",
+    )
     scheduled_for: datetime.date
     scheduled_time: str | None
+    timezone: str | None = Field(default=None, description=_EVENT_TIMEZONE_NOTE)
     status: EventStatus
     completed_on: datetime.date | None
     recurrence_interval: int | None
@@ -3908,6 +3946,14 @@ class EventOut(BaseModel):
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None
+    # When this event's reminder is due; null once the event is resolved. The day is civil, in the
+    # event's zone, else the account's, else ``viewer_tz``, else UTC.
+    reminder_due_at: datetime.datetime | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
+    reminder_due_on: datetime.date | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
     created_at: datetime.datetime
 
 
@@ -4701,6 +4747,17 @@ class MeasurementOut(BaseModel):
     )
 
 
+class MeasurementIndexOut(BaseModel):
+    """Which series a person has, from the last 90 days."""
+
+    complete: bool = Field(description="Whether `readings` holds every reading of the 90 days.")
+    readings: list[MeasurementOut] = Field(
+        description="Ascending by time. When not complete: the first and the newest nine readings "
+        "of every series, the newest in each unit, and every weight, height, waist or hip "
+        "reading left out of calculations."
+    )
+
+
 class MetricRangeUpsert(BaseModel):
     """Set (create or replace) one person's reference range for a metric. Omitting all
     of low/high/target is rejected — to revert to the built-in default, DELETE the row."""
@@ -5122,6 +5179,10 @@ class JournalEntryUpsert(BaseModel):
     # join — the association is as sensitive as the entry). Validated against the member's
     # own records on write.
     record_ids: list[uuid.UUID] = Field(default_factory=list)
+    # The `updated_at` of the saved entry this write replaces, as the client read it. Null (or
+    # absent) means no entry was saved: the write may create the day but never replace one. A
+    # mismatch is 409 `journal_entry_conflict`, so a stale save can't erase newer text.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class JournalEntryOut(BaseModel):
@@ -5134,6 +5195,8 @@ class JournalEntryOut(BaseModel):
     mood: int | None = None
     tags: list[str] = []
     record_ids: list[uuid.UUID] = []
+    # The revision a save sends back as `expected_updated_at`. Null only when unknown (an archive).
+    updated_at: datetime.datetime | None
 
 
 class JournalVisibilityUpdate(BaseModel):

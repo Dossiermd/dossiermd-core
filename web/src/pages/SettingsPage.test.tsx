@@ -2,6 +2,7 @@ import { SETTINGS_SECTIONS } from "@/lib/settingsSections";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, clearTokens, sessionEpoch } from "@/lib/api";
+import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
 import { formatDate, getDateStyle } from "@/lib/utils";
 import { renderSettings } from "@/test/settingsHarness";
 import { demoMe, demoUnit } from "../../.storybook/withApp";
@@ -419,6 +420,39 @@ describe("Settings section navigation and explicit forms", () => {
     await renderSettings({}, {width: 390, path: "/settings#security"});
     const link = await screen.findByRole("link", {name: "Third-party licences"});
     expect(link.getAttribute("href")).toBe("/THIRD-PARTY-LICENSES.txt");
+  });
+  it.each([390, 1280])("links this server's privacy policy and terms at the end of Settings (%i)", async width => {
+    const h = await renderSettings({}, {width, replies: {accountPolicy}});
+    const legal = within(await screen.findByRole("region", {name: "Legal"}));
+    expect(legal.getAllByRole("link").map(a => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")])).toEqual([
+      ["Privacy policy", accountPolicy.privacy_url, "noopener noreferrer"],
+      ["Terms", accountPolicy.terms_url, "noopener noreferrer"],
+    ]);
+    if (width === 390) {
+      await h.click("Profile");
+      expect(screen.queryByRole("region", {name: "Legal"})).toBeNull();
+    }
+  });
+  it.each([
+    ["no terms", {terms_url: null}, ["Privacy policy"]],
+    ["a blank policy", {privacy_url: ""}, ["Terms"]],
+    ["an unsafe address", {privacy_url: "javascript:alert(1)"}, ["Terms"]],
+  ])("hides the legal row for %s", async (_, patch, labels) => {
+    await renderSettings({}, {replies: {accountPolicy: {...accountPolicy, ...patch}}});
+    const legal = within(await screen.findByRole("region", {name: "Legal"}));
+    expect(legal.getAllByRole("link").map(a => a.textContent)).toEqual(labels);
+  });
+  it("shows no legal group when the server names no document or the read fails", async () => {
+    const none = await renderSettings({});
+    await waitFor(() => expect(none.qc.getQueryState(["account-policy"])?.status).toBe("success"));
+    expect(screen.queryByText("Legal")).toBeNull();
+    none.close();
+    const failed = await renderSettings({}, {replies: {accountPolicy}});
+    await screen.findByText("Legal");
+    vi.mocked(api.accountPolicy).mockRejectedValue(new Error("offline"));
+    await act(async () => { await failed.qc.resetQueries({queryKey: ["account-policy"]}); });
+    expect(failed.qc.getQueryState(["account-policy"])?.status).toBe("error");
+    await waitFor(() => expect(screen.queryByText("Legal")).toBeNull());
   });
   it.each(["", "#unknown"])("opens the mobile index for an unselected section %s", async hash => {
     const h = await renderSettings({}, {width: 390, path: `/settings${hash}`});

@@ -1780,14 +1780,12 @@ async def _rotate_dek(args: argparse.Namespace) -> None:
                             flush=True,
                         )
                         print(
-                            "Deleting files under the old key. Leave the command running.",
+                            "Deleting files under the old key.",
                             file=sys.stderr,
                         )
                     finally:
-                        # Only now that the new DEK + swapped blob refs are durably committed
-                        # do we delete the superseded old-DEK blobs (fs backend). Before commit
-                        # this would risk data loss. Their refs are only in this session, so a
-                        # closed terminal must not skip it.
+                        # The rotation queued the files under the old key; delete them now, also
+                        # when the terminal is closed. The worker retries what is left.
                         await purge_rotation_blobs(session)
             if refused is None:
                 break

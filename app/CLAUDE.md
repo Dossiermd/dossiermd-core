@@ -40,11 +40,9 @@ capacity (`ocr_burst`, used by `documents.vision_read`), an `ErasureParticipant`
 effects, the two-family bridge sweep and its table names, the login sweep, and handlers for outbox
 side-effect kinds), retention rules merged into `RETENTION_RULES` (a rule may carry `clock_expr`),
 tables left out of the encrypted backup and the portable archive, openers for mailed-link
-capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404)
-and the handlers it mounts under /capabilities (`capability_adapters`, bound to the anonymous global
-gate in `ratelimit._capability_bindings`), and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: limiter definitions
-merged at the end of `ratelimit.limiter_registry` (`limiters`), the security-monitoring database
-decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
+capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404),
+and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: the
+security-monitoring database decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
 ask `extensions.decoys()`; none means no decoy row and no decoy match. Its `table` is the only place
 the decoy table is named: the DB sensors watch it and the regional backup's `pg_dump` leaves its
 rows out, and the core names no decoy table, model or migration) and agent triage
@@ -63,13 +61,17 @@ by name. The stand-in `tests/fixtures/sample_extension/` uses every extension po
 configuration name it in `DM_EXTENSIONS`; run the suite with `DM_EXTENSIONS=` (empty) for the core
 alone. The source-scanning gates (`test_audit_callsites.py`, `test_form_write_inventory.py`,
 `test_security_foundation_workflow.py`, `test_export_recent_auth.py`, `test_mcp_realm_guard.py`)
-read every extension's sources as well as `app/`. An extension route's reviewed policy is
-generated into the extension (`Extension.operation_policies`; the generator writes each row beside
-its handler), and its limiters come from `Extension.limiters`, so no file under `app/` names an
-extension package. Each extension also keeps its own review, sealed baseline, debt ledger and
-snapshot in `route_policy_review/` beside its `route_policy.py`; the generator merges them, and the
-core's files describe only core routes. Run the check with `DM_EXTENSIONS` empty and with the
-hosted extension: both must pass.
+read every extension's sources as well as `app/`. The reviewed route policy lives once, in
+`tests/snapshots/route-policy-review.json`: the types and checks are in `scripts/route_policy.py`,
+the tests load the review through `scripts/generate_route_policy.py`, and none of it ships in the
+server. `route-policy.json` beside it is the generated inventory: how each route is registered
+(order, middleware, dependencies, direct calls, cost evidence). An extension keeps the review,
+sealed baseline, debt ledger and inventory of its own routes in `route_policy_review/` in its
+package, so no file under `app/` names an extension package and the core's files describe only core
+routes. The reviewed limiters are in `scripts/limiter_policy.py`; an extension's own are in its
+`limiter_policy` module (`limiters(settings)`, and `CAPABILITY_ADAPTERS` for the handlers it mounts
+under /capabilities). Run the check with
+`DM_EXTENSIONS` empty and with the hosted extension: both must pass.
 
 **The public demo is in the hosted extension.** The core reaches it through four extension points:
 `demo_enabled()` (the demo-family key check in `app/security/boundary.py`), `demo_user_resolver()`
@@ -160,7 +162,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   every Tier-1/2 field under a fresh DEK via the declarative `ENCRYPTED_MODELS` registry
   (a drift test asserts every `*_ciphertext` column is covered or explicitly special-cased —
   keep it green when you add an encrypted column), mints a new recovery phrase, bumps
-  `key_version` (CLI `rotate-dek`). Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
+  `key_version` (CLI `rotate-dek`). Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
   `open_family_cipher(...)` is an async context manager that unwraps the family
   DEK, writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
@@ -300,7 +302,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
-  left to its worker). A failed import deletes its source; an unopenable source fails with
+  left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
   1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
   the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
@@ -910,7 +912,11 @@ row-deleting loop in an endpoint or CLI.
   unreadable because the key is gone. Plaintext demographics remain readable until
   the sweep deletes them. The worker's `sweep_family` removes bridge
   rows, child rows, all family-owned rows, then the family last, checkpointing
-  counts/heartbeat and committing between table batches. All erasure row deletes
+  counts/heartbeat and committing between table batches. Person and login sweeps do the same
+  (`sweep_person(checkpoint=…)`, `execute_login`), then repeat the whole sweep in the ONE
+  transaction that completes the request: a commit releases the family lock and the member row,
+  so a row can land in a table already swept. Only that last pass removes the person or the
+  login, or shows the placeholder again. All erasure row deletes
   go through the shared helpers in `sweep.py`, including login deletion.
   Before deleting measurements, the same transaction clears `origin_id` on mirrors
   in other families; those independently encrypted copies become ordinary readings
@@ -1118,8 +1124,13 @@ row-deleting loop in an endpoint or CLI.
   A sole-family close hard-deletes both family and login in that wake when the due
   queue drains within the bound; larger queues need another wake or cron.
   A running heartbeat older than
-  **10 minutes** is reclaimed. Both requests and effects retry at **1 minute**,
-  doubling to **60 minutes**, stopping after **12 attempts**. Effects are
+  **10 minutes** is reclaimed. A sweep refreshes its heartbeat at every checkpoint and, for a
+  table that takes long, once a minute from a session of its own, for at most an hour
+  without a checkpoint (a hung sweep is reclaimed after that). The heartbeats a worker wrote
+  name its claim: `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
+  failure write, and a worker whose request was reclaimed rolls back and writes nothing. Both requests and effects retry at **1 minute**,
+  doubling to **60 minutes**, stopping after **12 attempts** (a request: 12 in a row that
+  deleted nothing). Effects are
   `blob_delete` ({backend, ref}, always the recorded backend), `notice` ({user_id, template},
   address read at send time), `ledger_mirror`, and any kind a loaded extension registers
   (`ErasureParticipant.side_effects`). Unknown blob backends retry. Console notices are
@@ -1394,9 +1405,12 @@ manual dismissal. **Snooze:**
 `POST /notifications/{id}/snooze?minutes=` sets `Notification.snoozed_until`; the list
 hides a notification until that time, then it re-surfaces (snooze action in the web bell +
 Android notifications). **Timed delivery:**
-`CalendarEvent.timezone` (Tier-0 IANA zone, copied from a supplement schedule's `tz`) makes the
-event's `scheduled_time` a wall-clock time in that zone; an event without one keeps the old
-day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
+`CalendarEvent.timezone` (Tier-0 IANA zone) makes the event's `scheduled_time` a wall-clock time in
+that zone. It is a supplement schedule's `tz`, a forwarded invitation's zone, or what the client
+sent with the time: every form sends the account zone for a new time and an existing event's own
+zone on edit and reschedule (`eventTimezone`), `EventOut` returns it, and an unknown zone is a 422.
+Clients never convert the time; `eventTimeLabel` adds "Tokyo time" when the zone is not the
+account's. An event without a zone keeps the day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
 (`dose_schedule.local_today`): it rolls forward when `scheduled_for` is before that LOCAL today,
 it is generated when `scheduled_for − reminder_days_before` ≤ local today, and a same-day timed
 reminder gets **`Notification.due_at`** (Tier-0, `ix_notifications_due_at`) = the slot's instant in
@@ -1410,6 +1424,10 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 (`families_with_newly_due_reminders`), so a hidden 08:00 dose appears at ~08:00 on open clients.
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
+**`EventOut.reminder_due_at` / `reminder_due_on`** come from the same resolver (`reminder_due`): the
+clock time on the day itself, else local midnight (untimed, or days before), in the event's zone,
+else the account's, else the client's `viewer_tz`, else UTC; null once the event is resolved. The
+clients' Reminders pages bucket and sort by it and never work a due time out themselves.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
 `due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
 snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
@@ -1420,8 +1438,7 @@ reminder poll finishes
 answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
-wake), and measurement reminders carry no timezone (still day-granular) — both
-tracked as issues. For a **supplement**
+wake; tracked as an issue). For a **supplement**
 reminder, `NotificationOut` carries `supplement_id` so the client shows the exact
 regimen/dose and offers "taken as prescribed" or "taken (adjust)" — the latter logs
 an intake with an overridden `dose` (Tier-1 `SupplementIntake.dose_ciphertext`) and/or `taken_at`. A **`sleep`** event type
@@ -1477,10 +1494,11 @@ with `event_type=measurement` + a `metric_type` (and the `day` recurrence unit f
 daily). Logging a reading **never** completes/advances the reminder; instead a
 measurement reminder's per-day doneness is computed from the readings
 (`satisfied_measurement_days` — any reading of that metric for that member on the
-day), `list_notifications` suppresses it once satisfied (or past), and the recurring
+day, cut in the reminder's own `timezone`, else the UTC day), `list_notifications` suppresses it once satisfied (or past), and the recurring
 row rolls itself forward via `app.services.schedule.advance_due_reminders`
 (`SELF_LOG_REMINDER_TYPES` = measurement + supplement + sleep + cycle + assessment +
-checkin) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
+checkin + journal, plus a custom reminder: an `other` event with `is_reminder`; ask
+`is_reminder_event` / `reminder_event_sql`) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
 is decoupled the same way
 (`satisfied_sleep_days` — a sleep entry whose `night_of` == the reminder day).
 Completing a measurement reminder from the calendar (`_resolve`) just rolls the row
@@ -1572,6 +1590,16 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
+**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+`app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
+tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
+first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
+reading left out of calculations, so the picker, the latest figures, the person card's list and the body
+composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
+`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
+compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
 keeps both extremes of each bucket and throws the middle away, so CV taken from a 90-day CGM
@@ -1662,15 +1690,20 @@ stay; the snapshot is an overview. **Web reads a dense person's tiles without de
 headline, since a bucket has no reading identity, timestamp or systolic/diastolic pair. A daily total's
 headline comes from the one-day policy summary's `daily_totals.total` (the account day, never a UTC bucket):
 it reads "—" until that lands and says the total is unavailable if it fails, while a raw tile keeps its own
-sum only when no summary answers. An unbuilt, rebuilding or truncated cache, mixed units (including a custom
-series on two scales, which `/measurements/daily` splits into ordinary rows), a failed read, or a
-window holding at most `RAW_PROMOTE_MAX_READINGS` keeps the raw 90-day read. A dense tile's line is therefore
+sum only when no summary answers. A window holding at most
+`RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
+rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
+buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
 one daily mean per day. Android and iOS still read raw (tracked as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
 analytics panel: **blood_glucose** renders the richer `GlucoseAnalyticsCard` (Time-in-Range/eA1c); every
 other **preset** gets a bespoke insight block (blood_pressure → paired avg + ACC/AHA category +
-"Below 130/80", the stage-1 share of readings with BOTH values;
+"Below 130/80", the stage-1 share of readings with BOTH values, both adults' cut-points: someone known
+to be under 18 (at death for the deceased) gets the average alone. The server summary withholds them
+(`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
+twin `isKnownMinor` in the viewer and both phone apps), so web, shared reports and the AI connector
+follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
 tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
@@ -1707,6 +1740,13 @@ CLAUDE.md twins.
 between clusters — dots still render. `MeasurementSparklines` (all three clients) is **cumulative-aware**:
 for steps/distance/calories the tile headline + sparkline use **daily totals** (matching the chart's daily
 bars), not the last partial reading.
+
+**One source per day (ADR-0076).** The phone's merged total and a cloud wearable's report the same day,
+so every sum of a cumulative day goes through `day_total_sources.counted_in_day_total` (twins in the root
+CLAUDE.md list): the summary's `daily_totals`, rollup buckets (chosen per UTC day before the hours are
+cut, so hour totals add up to the day), hub tiles, triggers, the doctor report's rows, the archive's
+buckets and the viewer. A bucket whose readings were all left out has `total: null` while its count and
+extremes stay.
 
 **Sparse series (built 2026-09-26).** One mood reading logged 32 days ago rendered as a broken
 dashboard: a "Latest" headline over an empty 14-day plot, a lone dot in a ±12-hour void at 30D,
@@ -2254,6 +2294,14 @@ validated server-side against the member's OWN records on write (put_entry) and 
 to names client-side. `text` is now optional so a **mood-only / tags-only / condition-only**
 quick entry is valid (Daylio-style); a wholly-empty entry is 422'd.
 
+**A save names the version it replaces.** `JournalEntryOut.updated_at` is the entry's revision (opaque
+to clients); `JournalEntryUpsert.expected_updated_at` must match it, and null means "none was saved",
+so a missing base never replaces an entry. A mismatch, or losing the race to create the day, is 409
+`journal_entry_conflict` with nothing stored and no idempotency receipt spent (an earlier receipt still
+answers first). A sealed voice note names it too (`journal_expected_updated_at`). Clients keep the typed
+words, show the saved entry and offer "Keep mine" / "Use the saved one"; phones hold a refused capture
+and never resend it as it stands.
+
 **A journal is PRIVATE TO ITS AUTHOR by default**. `FamilyMember.journal_visibility` (Tier-0, `private`|`family`, `native_enum=False`)
 gates reads: only the login linked to that person may read it — **not the unit owner, not an
 admin** — until the author opts in to `family`, which grants **READ only** (nobody writes in
@@ -2426,11 +2474,16 @@ is LOGICAL accepted bytes, admitted at the canonical writer before any row/blob 
 `_apply_route` (exact UTF-8 of the canonical `{"points": …}`; replacement minus the old
 route; create/PUT/file import/connectors all converge). The four size columns carry `>= 0`
 checks. External blobs go through `app/services/blob_mutation.py`: a
-new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
-landed, so then a background check under the family lock deletes it only when its row is not
-there, and keeps it when that can't be read) and a replaced old ref is
-`defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
-override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
+new ref is `stage_blob`-ed: a `blob_deletes` row due in an hour is committed apart before the
+write and removed in the caller's transaction, so only a commit keeps the file; after a rollback,
+a crash or a commit that never landed the worker deletes it (PostgreSQL only: on SQLite, in
+tests, an abandoned file stays). Never call `store.put` yourself
+(`tests/test_blob_commit_outcome.py` lists the exceptions). The old ref of a replaced or deleted row is `defer_blob_delete`-d: a
+`blob_deletes` row in the caller's transaction, which the minute cron `blob_delete_sweep`
+works off (`run_due_blob_deletes`: file first, then the row, retried up to hourly without end).
+Never call `store.delete` for a committed ref yourself: a store outage would leave the file. The
+table has no `family_id`, so erasing a family keeps its queued deletes; the erasure sweep queues
+its own files as side effects of the request. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
 Aggregate imports are all-or-nothing on what they WRITE: `quota_baseline` freezes the
 family first and `admit_import_growth` admits the created people and stored bytes after the
@@ -3226,6 +3279,14 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
+  ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
+  reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at
+  most) for `RealtimeSubscriber.ready()` before it opens. The heartbeat is a real `event: ping` frame
+  (`data: {}`, no `resource`), sent as the stream opens and then every 20 s, because EventSource
+  hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
+  reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
+  have a read timeout for that and ignore the ping.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
@@ -3463,7 +3524,8 @@ Two complementary mechanisms, each the right tool for its case:
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
-  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
+  a Secret Key change take the same `change_id` (ADR-0079); recovery codes are never sent twice.
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.
@@ -3925,9 +3987,8 @@ you change one of those defaults, change the migration in the same unit of work.
     ↔ Android `HIDEABLE_FEATURES` in `ui/AppRoot.kt` — keys must match the nav `flag` keys; keep them
     in sync when adding a gateable page.
 - **Admin surface**: the `admin/` app's Feature flags page (CRUD + a targeting
-  editor for allow/deny users/families/countries). `admin/src/lib/api.gen.ts` is the
-  same generated contract as web (`Schemas[...]`); regenerate it alongside the web
-  one after any backend change.
+  editor for allow/deny users/families/countries). Its server types
+  (`Schemas[...]`) are the web app's generated file, `web/src/lib/api.gen.ts`.
 
 When you add a new gateable feature: add its key to `KNOWN_FLAGS`, gate the nav +
 route on **both** clients, and (optionally) `require_flag` the backend endpoint.
@@ -4275,7 +4336,10 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
   exit-the-wizard control. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
   setup" button. The record step uses the app's catalogue pickers (condition/allergy: the coded
   `ConditionCodingField` on web / `ConditionCatalogSelection` on mobile, stored with
-  `code_system`/`code`/`code_display`; medication: the medication catalogue typeahead), and the
+  `code_system`/`code`/`code_display`). Its Medication type saves a REAL medication (`POST
+  …/supplements`, never a `medication` record) through the `MedicationStep` the goals use, over the
+  name already typed; a medication counts towards the step's done check and the `hasRealActivity`
+  gate on all three clients, and the type is not offered while the `medications` flag is off. The
   document step's button reads "Upload and continue" on web (Android/iOS use the form's own Save) —
   it uploads the chosen file and moves on only on success; with nothing chosen it is "Skip step".
 - **Goal gate + follow-up steps**. After the five base steps the
@@ -4595,8 +4659,8 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
       publishes `insurance-claims`/`medical-expenses`/`supplements` when it wrote them.
   - `dispatcher.parse_document` is called **before** the commit, because the job row rides the
     transaction.
-  - Raw/summary pointers are cleared inside the transaction, then `purge_inbound_blobs` drains
-    external refs best-effort **after commit**, never before. Private `.ics` parts file as opaque
+  - Raw/summary pointers are cleared inside the transaction, which also queues the external file
+    (`defer_blob_delete`). Private `.ics` parts file as opaque
     documents with `exclude_from_processing`; non-private `.ics` parts become proposals.
   - Password-needed parts accept an optional filing password; missing passwords preserve the
     protected file, while an incorrect password returns 422 `password_incorrect`.

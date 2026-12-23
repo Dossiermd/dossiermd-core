@@ -19,6 +19,9 @@ private let fileTypes: [String: FileSafety] = [
     "webp": FileSafety(contentType: "image/webp", suffix: "webp", previewKind: "image", disposition: "inline"),
     "gif": FileSafety(contentType: "image/gif", suffix: "gif", previewKind: "image", disposition: "inline"),
     "bmp": FileSafety(contentType: "image/bmp", suffix: "bmp", previewKind: "image", disposition: "inline"),
+    // Named, but never inline: only Safari can draw it in a browser.
+    "heic": FileSafety(contentType: "image/heic", suffix: "heic", previewKind: "unsupported", disposition: "attachment"),
+    "heif": FileSafety(contentType: "image/heic", suffix: "heic", previewKind: "unsupported", disposition: "attachment"),
     "pdf": FileSafety(contentType: "application/pdf", suffix: "pdf", previewKind: "pdf", disposition: "inline"),
     "txt": FileSafety(contentType: "text/plain", suffix: "txt", previewKind: "text", disposition: "inline"),
     "csv": FileSafety(contentType: "text/csv", suffix: "txt", previewKind: "text", disposition: "inline"),
@@ -46,6 +49,7 @@ func fileMetadata(filename: String, declaredType: String?) -> FileSafety {
     let mime = (declaredType ?? "").components(separatedBy: ";")[0].trimmingCharacters(in: CharacterSet(charactersIn: " \t")).lowercased()
     var compatible = ["", "application/octet-stream", spec.contentType]
     if spec.previewKind == "text" { compatible.append("text/plain") }
+    if spec.suffix == "heic" { compatible.append("image/heif") }
     if spec.previewKind == "rtf" { compatible.append("text/rtf") }
     if spec.previewKind == "cda" { compatible.append("application/hl7-v3+xml") }
     guard compatible.contains(mime) else { return BINARY_SAFETY }
@@ -93,6 +97,17 @@ private func validFileUtf8(_ b: [UInt8]) -> Bool {
     }
     return true
 }
+/// An ISO file whose `ftyp` box names an HEVC still-image brand (AVIF names none).
+private func heicSignature(_ b: [UInt8]) -> Bool {
+    guard b.count >= 8, Array(b[4..<8]) == Array("ftyp".utf8) else { return false }
+    let box = b[0..<4].reduce(0) { ($0 << 8) | Int($1) }
+    let end = min(b.count, box)
+    let brands = ["heic", "heix", "heim", "heis"].map { Array($0.utf8) }
+    // The major brand, then (past the 4-byte minor version) the compatible brands.
+    return stride(from: 8, through: end - 4, by: 4).contains { i in
+        i != 12 && brands.contains(Array(b[i..<(i + 4)]))
+    }
+}
 private func fileSignature(_ s: FileSafety, _ b: [UInt8]) -> Bool {
     func starts(_ values: [UInt8], _ offset: Int = 0) -> Bool {
         b.count >= offset + values.count && Array(b[offset..<(offset + values.count)]) == values
@@ -135,6 +150,7 @@ private func fileSignature(_ s: FileSafety, _ b: [UInt8]) -> Bool {
     switch s.suffix {
     case "png": return starts([137, 80, 78, 71, 13, 10, 26, 10])
     case "jpg": return starts([255, 216, 255])
+    case "heic": return heicSignature(b)
     case "webp": return starts(Array("RIFF".utf8)) && starts(Array("WEBP".utf8), 8)
     case "gif": return starts(Array("GIF87a".utf8)) || starts(Array("GIF89a".utf8))
     case "bmp": return starts(Array("BM".utf8))
@@ -147,7 +163,7 @@ private func fileSignature(_ s: FileSafety, _ b: [UInt8]) -> Bool {
 func classifyFile(filename: String, declaredType: String?, head: Data) -> FileSafety {
     precondition(head.count <= FILE_SIGNATURE_BYTES, "file_signature_limit")
     let safety = fileMetadata(filename: filename, declaredType: declaredType)
-    return safety.previewKind != "unsupported" && fileSignature(safety, Array(head)) ? safety : BINARY_SAFETY
+    return fileSignature(safety, Array(head)) ? safety : BINARY_SAFETY
 }
 struct UnsafeFileIdError: Error {}
 /// The name becomes a path component (cache, share, exporter title), so only a canonical UUID may

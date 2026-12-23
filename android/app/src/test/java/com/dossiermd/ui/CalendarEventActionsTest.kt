@@ -48,6 +48,11 @@ class CalendarEventActionsTest {
         ), rescheduledEventCreate(ordinary, "2026-12-01"))
     }
 
+    @Test fun aRescheduledCustomReminderStaysAReminder() {
+        val custom = event.copy(event_type = "other", is_reminder = true)
+        assertEquals(true, rescheduledEventCreate(custom, "2026-12-01").is_reminder)
+    }
+
     @Test fun supplementDatesBelongToTheScheduleWhileOtherEventsCanBeRescheduled() {
         assertFalse(canRescheduleEvent(event.copy(event_type = "supplement")))
         assertFalse(canRescheduleEvent(event.copy(event_type = "medication")))
@@ -67,6 +72,52 @@ class CalendarEventActionsTest {
                 assertFalse(body.has("supplement_id"))
             }
         }
+    }
+
+    // Same vectors as web eventActions.test.ts ↔ iOS CalendarChronologyTests.
+    @Test fun aClockTimeNamesItsZoneOnlyWhenItIsNotTheAccounts() {
+        val previous = DateFormatPrefs.context
+        val account = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.apply(AccountFormatPreferences("GB", null, "h24", "Europe/London"), DisplayRuntime("en-GB", "UTC"))
+            fun label(time: String?, zone: String?) = eventTimeLabel(event.copy(scheduled_time = time, timezone = zone))
+            assertEquals("09:00 · Tokyo time", label("09:00", "Asia/Tokyo"))
+            assertEquals("09:00 · New York time", label("09:00", "America/New_York"))
+            assertEquals("09:00", label("09:00", "Europe/London"))
+            assertEquals("09:00", label("09:00", null))
+            assertNull(label(null, "Asia/Tokyo"))
+            assertNull(eventZoneNote(event.copy(scheduled_time = null, timezone = "Asia/Tokyo")))
+
+            assertEquals("Europe/London", eventTimezone("09:00"))
+            assertEquals("Asia/Tokyo", eventTimezone("09:00", event.copy(timezone = "Asia/Tokyo")))
+            assertEquals("Asia/Tokyo", eventTimezone("", event.copy(timezone = "Asia/Tokyo")))
+            assertNull(eventTimezone("09:30", event))
+            assertEquals("Europe/London", eventTimezone("10:00", event))
+            assertEquals("Europe/London", eventTimezone("09:30", event, adopt = true))
+            assertEquals("Asia/Tokyo", eventTimezone("09:30", event.copy(timezone = "Asia/Tokyo"), adopt = true))
+            assertNull(eventTimezone("", event, adopt = true))
+            assertNull(eventTimezone(""))
+            assertNull(eventTimezone(null))
+        } finally {
+            DateFormatPrefs.apply(AccountFormatPreferences(previous.country, previous.dateStyle, previous.timeStyle, account))
+        }
+    }
+
+    @Test fun anEditSendsWhatTheFormClearedAsNull() {
+        val edit = EventCreate(member_id = "person-1", event_type = "measurement", scheduled_for = "2026-10-12", title = "Weight")
+        fun json(clear: Set<String>) = okio.Buffer().also { edit.toUpdateBody(clear).writeTo(it) }.readUtf8()
+            .let { com.google.gson.JsonParser.parseString(it).asJsonObject }
+        for (key in EVENT_FORM_CLEARS) {
+            assertTrue(key, json(EVENT_FORM_CLEARS).get(key).isJsonNull)
+            assertFalse(key, json(emptySet()).has(key))
+        }
+        // A link or zone the form does not own is left alone.
+        for (key in listOf("record_id", "questionnaire_key", "timezone")) assertFalse(key, json(EVENT_FORM_CLEARS).has(key))
+    }
+
+    @Test fun rescheduleStaysInTheEventsOwnZone() {
+        val clone = rescheduledEventCreate(event.copy(timezone = "Asia/Tokyo"), "2026-12-01")
+        assertEquals("09:30" to "Asia/Tokyo", clone.scheduled_time to clone.timezone)
     }
 
     @Test fun absentAndNullTreatmentLinksStillAllowReschedule() {

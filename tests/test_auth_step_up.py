@@ -26,6 +26,7 @@ from app.security import totp
 from app.security.principal import Principal
 from app.security.tokens import create_token, decode_token
 from app.services import passkeys
+from scripts.limiter_policy import limiter_registry
 from tests.test_devices import DEV_A, DEV_B, PASSWORD, _auth, _register
 from tests.test_twofa import _code
 
@@ -983,7 +984,7 @@ async def test_twofa_challenge_has_five_failures_across_ips(
     secret, _ = await _factor(email, "totp")
     challenge = await _login_challenge(client, email)
     wrong = next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}"))
-    policy = ratelimit.limiter_registry(get_settings())["auth.factor.network"]
+    policy = limiter_registry(get_settings())["auth.factor.network"]
     assert (policy.ceiling, policy.window_seconds) == (60, 60)
     for attempt in range(5):
         address = f"203.0.113.{attempt + 1}"

@@ -169,7 +169,7 @@ address already has an account.
 
 Every new login confirms that the person is 18 or over, accepts your terms and privacy policy, and
 consents to processing of health data. The controller defaults to DossierMD and the two links are
-empty, so the form shows no link until you set them. Point them at your own:
+empty, so the sign-up form and Settings show no link until you set them. Point them at your own:
 
 | Setting | Notes |
 | --- | --- |
@@ -215,6 +215,12 @@ ciphertext goes:
 | `db` (default) | In PostgreSQL, so a database dump includes it. | Nothing. |
 | `fs` | Files under a directory. | `DM_BLOB_FS_ROOT`. Under Compose it must be a volume mounted into both `api` and `worker` and writable by the container user (uid 10001), because their root filesystems are read-only. |
 | `s3` | An S3-compatible bucket. | `DM_BLOB_S3_BUCKET`, `DM_BLOB_S3_ENDPOINT_URL`, `DM_BLOB_S3_REGION`, `DM_BLOB_S3_ACCESS_KEY`, `DM_BLOB_S3_SECRET_KEY`. |
+
+A change applies to new files. Existing files stay where they were written, so keep the earlier
+store available and its settings in place. The erasure ledger does move with the setting: stop
+`api` and `worker`, copy the `erasure-ledger/` and `erasure-ledger-index/` folders from the earlier
+store (with `db`, from `DM_ERASURE_LEDGER_DIR`) to the new one, then change the setting. Without
+them the API refuses to start.
 
 `DM_MAX_UPLOAD_MB` (default 25) caps an upload. The parser runner reads at most 25 MB of one
 document whatever this says.

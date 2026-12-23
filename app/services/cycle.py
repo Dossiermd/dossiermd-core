@@ -22,6 +22,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.services.day_revision import same_revision, stamp_revision
 
 # Bounds for the list read. Two years covers every chart range the clients offer (the widest is
 # "All" on the BBT chart) while keeping a decades-long history from being decrypted on each page
@@ -66,31 +67,6 @@ UNCHECKED = _Unchecked.UNCHECKED
 Revision = datetime.datetime | None | _Unchecked
 
 
-def _same_revision(stored: datetime.datetime, expected: datetime.datetime) -> bool:
-    # SQLite hands back a naive UTC value; PostgreSQL an aware one.
-    if stored.tzinfo is None:
-        stored = stored.replace(tzinfo=datetime.UTC)
-    if expected.tzinfo is None:
-        expected = expected.replace(tzinfo=datetime.UTC)
-    return stored == expected
-
-
-def _check_revision(entry: CycleLog | None, expected: datetime.datetime | None) -> None:
-    """``expected`` None means "I saw no saved day": it may create the day, never replace one."""
-    if entry is None:
-        if expected is not None:
-            raise CycleDayConflictError
-        return
-    if expected is None or not _same_revision(entry.updated_at, expected):
-        raise CycleDayConflictError
-
-
-def _stamp_revision(entry: CycleLog) -> None:
-    """Stamp the new revision here, to the microsecond: SQLite's ``now()`` has whole seconds and
-    PostgreSQL's is the transaction's start, so neither tells two quick writes apart."""
-    entry.updated_at = datetime.datetime.now(tz=datetime.UTC)
-
-
 async def _find_day(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -120,8 +96,10 @@ async def _get_or_create_day(
     """The day's row, created when absent. Call under the family crypto lock, so the revision
     check and the write that follows it see the same row."""
     entry = await _find_day(session, family_id, member_id, logged_on)
-    if not isinstance(expected_updated_at, _Unchecked):
-        _check_revision(entry, expected_updated_at)
+    if not isinstance(expected_updated_at, _Unchecked) and not same_revision(
+        entry.updated_at if entry else None, expected_updated_at
+    ):
+        raise CycleDayConflictError
     if entry is None:
         entry = CycleLog(
             family_id=family_id,
@@ -154,7 +132,6 @@ async def log_cycle_day(
     erase a newer day."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
-    _stamp_revision(entry)
     entry.exclude_from_processing = exclude_from_processing
     async with open_family_cipher(session, family_id, principal, reason="record cycle") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
@@ -162,6 +139,7 @@ async def log_cycle_day(
             context=entry.aad_context("payload_ciphertext"),
             private=bool(entry.exclude_from_processing),
         )
+    stamp_revision(entry)
     await record_audit(
         session,
         actor_type=principal.actor_type,
@@ -201,7 +179,6 @@ async def merge_cycle_day(
     ``expected_updated_at``, when given, is checked like ``log_cycle_day``'s."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
-    _stamp_revision(entry)
     if exclude_from_processing is not None:
         entry.exclude_from_processing = exclude_from_processing
     async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
@@ -212,6 +189,7 @@ async def merge_cycle_day(
             context=entry.aad_context("payload_ciphertext"),
             private=bool(entry.exclude_from_processing),
         )
+    stamp_revision(entry)
     await record_audit(
         session,
         actor_type=principal.actor_type,

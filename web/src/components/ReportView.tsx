@@ -600,7 +600,9 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
   forPrint?: boolean;
 }) {
   if (!readings.length) return null;
-  const series = readings.flatMap((m,i) => measurementForComputation(reportReading(m,i)) ?? [])
+  const checked = readings.map((m, i) => ({ m, reading: measurementForComputation(reportReading(m, i)) }));
+  const excluded = checked.filter(({ reading }) => !reading).length;
+  const series = checked.flatMap(({ m, reading }) => reading && m.counted_in_day_total !== false ? [reading] : [])
     .sort((a,b) => a.measured_at.localeCompare(b.measured_at));
   const first = readings[0];
   const unit = series[0]?.unit ?? "";
@@ -620,7 +622,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
       cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
-    {readings.length > series.length && <p>{readings.length - series.length} excluded from calculations in the displayed readings — Unit needs review.</p>}
+    {excluded > 0 && <p>{excluded} excluded from calculations in the displayed readings — Unit needs review.</p>}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;
 }
@@ -750,6 +752,7 @@ function VitalRow({ m, policy }: { m: ReportMeasurement; policy: SummaryState })
     <span>{value}{m.unit ? ` ${m.unit}` : ""}</span>
     {checked && <span>{checked.value}{checked.value2 != null ? `/${checked.value2}` : ""}{checked.unit ? ` ${checked.unit}` : ""}</span>}
     {!checked && <span>{measurementReviewLabel("unconvertible")}</span>}
+    {m.counted_in_day_total === false && <span className="text-xs text-muted-foreground">Not added: another source gives this day's total</span>}
     {status && <Badge variant={status === "normal" ? "secondary" : "warning"}>{rangeVerdictLabel(status)}</Badge>}
   </div>;
 }

@@ -17,7 +17,7 @@ import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { autoFitPreset, measurementFetchBounds, validMeasurementRange, type TimeRangeSel } from "@/lib/timeRange";
-import { listMeasurementIndex, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { WriteGate } from "@/components/WriteGate";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -65,8 +65,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   // Index fetch (recent window, server default): drives the metric picker + defaults + the
   // recent-readings list. Bounded so the picker's options are stable across chart windows.
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, member.id],
-    queryFn: () => listMeasurementIndex(familyId, member.id),
+    ...measurementIndexQuery(familyId, member.id),
     enabled: !!familyId && !!member.id,
   });
 
@@ -90,7 +89,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   // pending read too. The derivations below render only in the known branch.
   const read = readState(measurements);
   const subject = "this person's measurements";
-  const all = measurements.data ?? [];
+  const all = useMemo(() => measurements.data?.readings ?? [], [measurements.data]);
   const present = useMemo(() => {
     const keys: string[] = [];
     for (const m of all) {
@@ -257,7 +256,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
             onRetry={() => void measurements.refetch()}
             checking={false}
           />
-        ) : read.value.length === 0 ? (
+        ) : read.value.readings.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
             No measurements yet.
             <WriteGate> Use “Log measurement” to start tracking weight, blood pressure, and more.</WriteGate>

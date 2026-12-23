@@ -755,7 +755,8 @@ struct MeasurementsScreen: View {
                             // the chart's "n = 4032 (showing 1000)", never the payload's 1000.
                             //Nil off a raw chart. Declared after high2.
                             readingCount: readingCount,
-                            onOpenGrowth: growthOpener
+                            onOpenGrowth: growthOpener,
+                            minor: mayBeMinor(activeMemberDto)
                         )
                         MedicalDisclaimer(
                             "Categories and reference ranges (e.g. blood-pressure or BMI " +
@@ -1498,11 +1499,9 @@ struct MeasurementSparklines: View {
             if isCumulativeMetric(latest.metric_type, latest.custom_metric) {
                 var dayOrder: [String] = []
                 var byDay: [String: Double] = [:]
-                for m in sorted {
-                    let d = isoDate(
-                        Date(timeIntervalSince1970: Double(measuredMillis(m.measured_at)) / 1000.0),
-                        in: .current
-                    )
+                let dayOf = { (m: MeasurementOut) in measuredDay(m, in: .current) }
+                for m in countedInDayTotal(sorted, dayOf) {
+                    let d = dayOf(m)
                     if byDay[d] == nil { dayOrder.append(d) }
                     byDay[d] = (byDay[d] ?? 0.0) + m.value
                 }

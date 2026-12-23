@@ -436,8 +436,7 @@ async def delete_workout(
     if ws is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "workout not found")
     await remember_deleted(session, connector_identity(ws))
-    # Remove the external route blob first (no-op for db-backed rows) so an fs file doesn't orphan.
-    await delete_route_blob(ws)
+    delete_route_blob(session, ws)
     await session.delete(ws)
     await record_audit(
         session,

@@ -666,7 +666,7 @@ def test_full_strict_command_requires_broker_evidence(tmp_path):
 def test_strict_lane_validates_broker_inventory_when_api_is_complete(tmp_path, runtime_absent):
     extra = """
 from parser_runner.main import create_app
-from parser_runner.policy import policy_inputs
+from scripts.parser_runner_policy import policy_inputs
 from tests.parser_runner_helpers import InventoryRefusalRuntime
 from scripts.generate_route_policy import inventory_app
 def both_inputs():

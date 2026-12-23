@@ -80,10 +80,8 @@ class ReminderPublication internal constructor(
     private val polls = mutableSetOf<Job>()
     // One retained operation, independent of the initiating caller's cancellation.
     private val drainScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** One poll's session read, and one feed read, at a time. Each owner has its own, so a retired
-     *  read that is slow to stop never holds up the next owner's. */
-    @Volatile internal var sessionMutex = Mutex()
-        private set
+    /** One feed read at a time. Each owner has its own, so a retired read that is slow to stop
+     *  never holds up the next owner's. */
     @Volatile internal var feedMutex = Mutex()
         private set
     /** When this process last started a feed read that succeeded; 0 for a new owner. */
@@ -126,7 +124,6 @@ class ReminderPublication internal constructor(
         scope = null
         ownerStamp = null
         feedReadAtMs = 0L
-        sessionMutex = Mutex()
         feedMutex = Mutex()
         val handle = ReminderRetirement()
         retirement = handle

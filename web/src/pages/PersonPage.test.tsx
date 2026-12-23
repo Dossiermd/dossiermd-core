@@ -96,6 +96,7 @@ vi.mock("@/lib/api", async (original) => {
       listDocuments: vi.fn(),
       listCollections: vi.fn(),
       listMeasurements: vi.fn(),
+      getMeasurementIndex: vi.fn(),
       listMetricRanges: vi.fn(),
       getMeasurementsDaily: vi.fn(),
       listSupplements: vi.fn(),
@@ -167,6 +168,7 @@ beforeEach(() => {
   vi.mocked(api.listDocuments).mockReset().mockResolvedValue([]);
   vi.mocked(api.listCollections).mockReset().mockResolvedValue([]);
   vi.mocked(api.listMeasurements).mockReset().mockResolvedValue([]);
+  vi.mocked(api.getMeasurementIndex).mockReset().mockResolvedValue({ complete: true, readings: [] });
   vi.mocked(api.listMetricRanges).mockReset().mockResolvedValue([]);
   vi.mocked(api.getMeasurementsDaily).mockReset().mockResolvedValue({
     coverage: { complete: true, rebuilding: false, truncated: false, version: 1 }, days: [],
@@ -196,6 +198,7 @@ describe("person section disclosure", () => {
         value: 120, value2: 80, unit: "mmHg", custom_metric: null, notes: null, source: "manual" },
     ];
     vi.mocked(api.listMeasurements).mockResolvedValue(readings);
+    vi.mocked(api.getMeasurementIndex).mockResolvedValue({ complete: true, readings });
     page();
     const region = await screen.findByRole("region", { name: "Measurements" });
     const picker = await within(region).findByRole("combobox", { name: "Metric to chart" });

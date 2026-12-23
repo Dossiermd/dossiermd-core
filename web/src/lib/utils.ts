@@ -323,13 +323,24 @@ function instant(value: string | number): number | null {
   const result = Date.parse(value);
   return Number.isNaN(result) ? null : result;
 }
+// Building an Intl formatter costs far more than using one, and a page formats hundreds of dates.
+// One per zone; the zone is the only option that varies, so an entry never goes stale.
+const partsFormatters = new Map<string, Intl.DateTimeFormat>();
+function partsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = partsFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", { timeZone,
+      year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23",
+      calendar: "gregory", numberingSystem: "latn" });
+    partsFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
 function displayParts(value: string | number, context: FormatContext, civil = true): DisplayParts | null {
   const dateOnly = civil && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const millis = dateOnly ? civilDay(value as string)?.getTime() ?? null : instant(value);
   if (millis === null) return null;
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: dateOnly ? "UTC" : context.timezone,
-    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23",
-    calendar: "gregory", numberingSystem: "latn" }).formatToParts(millis);
+  const parts = partsFormatter(dateOnly ? "UTC" : context.timezone).formatToParts(millis);
   const get = (key: string) => Number(parts.find(p => p.type === key)?.value);
   const year = get("year"), month = get("month"), day = get("day");
   const weekday = civilDay(`${pad(year, 4)}-${pad(month)}-${pad(day)}`)?.getUTCDay() ?? 0;

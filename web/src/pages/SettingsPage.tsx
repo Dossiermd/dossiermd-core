@@ -1,5 +1,6 @@
 import { useLaunchGettingStarted } from "@/components/GettingStartedWizard";
 import { useSettingsDraft, useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
+import { LegalLinks } from "@/components/AccountAcceptanceFields";
 import { StickySectionNav } from "@/components/StickySectionNav";
 import { SETTINGS_SECTIONS, settingsSectionForArg, type SettingsSectionId } from "@/lib/settingsSections";
 import { useUnitCapabilities } from "@/lib/capabilities";
@@ -1123,5 +1124,6 @@ function SettingsSections() {
       <StickySectionNav items={[...SETTINGS_SECTIONS]} label="Settings sections" onSelect={select} activeId={active} onActiveChange={setActive} />}
     <div className="space-y-9">{SETTINGS_SECTIONS.filter(s => !mobile || s.id === selected).map(s =>
       <SettingsGroup key={s.id} id={s.id} title={s.label}>{sections[s.id]}</SettingsGroup>)}</div>
+    {(!mobile || !selected) && <LegalLinks />}
   </div>;
 }

@@ -192,17 +192,6 @@ async def _sample_detector(session: Any, rule: Any, window: Any, context: Any) -
     return []
 
 
-def _limiters(settings: Settings) -> Mapping[str, Any]:
-    from app.services.ratelimit import EnforcementRef, LimiterDefinition
-
-    ref = EnforcementRef("tests.fixtures.sample_extension.routes.ping", kind="service-call")
-    return {
-        "sample_extension.ping": LimiterDefinition(
-            "sample_extension.ping", "network", 5, 60, None, 1.0, "closed", None, None, (ref,)
-        )
-    }
-
-
 EXTENSION = Extension(
     api_version=EXTENSION_API_VERSION,
     model_modules=("tests.fixtures.sample_extension.models",),
@@ -238,9 +227,7 @@ EXTENSION = Extension(
     ),
     on_authenticated=_on_authenticated,
     capability_openers={"gift": _open_gift, "support": _open_support},
-    capability_adapters=("tests.fixtures.sample_extension.capability_adapter",),
     recovery_policies=_recovery_policies,
-    operation_policies=lambda: {"sample-policy": object()},
     decoys=Decoys(
         table="sample_extension_decoy",
         subject_hashes=lambda: frozenset({DECOY_SUBJECT}),
@@ -255,5 +242,4 @@ EXTENSION = Extension(
         on_login_scrub=_on_login_scrub,
         prune_proposals=_prune_proposals,
     ),
-    limiters=_limiters,
 )

@@ -624,7 +624,7 @@ def test_preview_route_is_reviewed_with_the_closed_report_work_budget():
     from pathlib import Path
 
     from app.config import Settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     key = {"method": "POST", "path": "/families/{family_id}/members/{member_id}/report-preview"}
     review = json.loads(Path("tests/snapshots/route-policy-review.json").read_text())

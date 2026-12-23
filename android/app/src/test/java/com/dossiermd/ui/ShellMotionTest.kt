@@ -62,6 +62,7 @@ class ShellMotionTest {
             .on("$base/shares/overview", """{"items":[]}""")
             .on("$base/health-sources", "[]")
             .on("$base/integrations", "[]")
+            .on("auth/account-policy", """{"signup_enabled":false}""")
         ActivePerson.memberId = "mem-1"
         PendingAdd.target = null
         PendingNav.route = null

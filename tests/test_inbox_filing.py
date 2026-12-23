@@ -709,11 +709,14 @@ async def test_opaque_eml_fallback_can_be_filed(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_filing_external_raw_blob_is_deleted_only_after_commit(client, monkeypatch, tmp_path):
     from app.models.inbound_mail import InboundMessage
+    from app.services import blob_mutation
     from app.services.blobstore import BlobNotFound, FsBlobStore
     from app.services.inbound_mail import storage
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "file-blob@example.com")
     ref = msg.raw_storage_ref
     assert await store.get(ref)
@@ -727,6 +730,8 @@ async def test_filing_external_raw_blob_is_deleted_only_after_commit(client, mon
 
     monkeypatch.setattr(store, "delete", checked_delete)
     assert (await _file(client, ctx, msg, private=True)).status_code == 200
+    assert await store.get(ref)  # queued, not deleted in the request
+    await blob_mutation.run_due_blob_deletes()
     with pytest.raises(BlobNotFound):
         await store.get(ref)
 
@@ -743,6 +748,7 @@ async def test_failed_filing_commit_keeps_raw_blob_and_rolls_back_every_write(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(
         client, monkeypatch, "file-rollback@example.com", ics_request(sender=SENDER, uid=UID)
     )

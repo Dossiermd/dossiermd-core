@@ -1127,6 +1127,8 @@ interface ApiService {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
+        // The zone a reminder's time is read in when neither it nor the account names one.
+        @Query("viewer_tz") viewerTz: String? = com.dossiermd.ui.displayZone().id,
     ): List<EventOut>
 
     @GET("families/{familyId}/notifications")
@@ -1838,11 +1840,12 @@ interface ApiService {
         @Path("recordId") recordId: String,
     )
 
+    // Built by ui/CalendarScreen.kt EventCreate.toUpdateBody, so a cleared field reaches the server.
     @PATCH("families/{familyId}/events/{eventId}")
     suspend fun updateEvent(
         @Path("familyId") familyId: String,
         @Path("eventId") eventId: String,
-        @Body body: EventCreate,
+        @Body body: RequestBody,
     ): EventOut
 
     @DELETE("families/{familyId}/events/{eventId}")

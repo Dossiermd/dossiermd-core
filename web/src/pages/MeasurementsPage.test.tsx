@@ -181,7 +181,7 @@ function renderPage(
   // first-run "Track your first measurement" setup (which hides the weight-goal branch).
   qc.setQueryData(
     ["measurements", "fam_demo", memberId],
-    demoMeasurements.map((m) => serverReading({ ...m, member_id: memberId })),
+    { complete: true, readings: demoMeasurements.map((m) => serverReading({ ...m, member_id: memberId })) },
   );
   qc.setQueryData(["metric-ranges", "fam_demo", memberId], []);
   qc.setQueryData(["measurement-annotations", "fam_demo", memberId], []);
@@ -309,7 +309,7 @@ describe("MeasurementsPage follows a changed ?metric=", () => {
   ];
 
   function seedSelf(qc: QueryClient) {
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], readingsFor("mem_self"));
+    qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: readingsFor("mem_self") });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["weight-goal", "fam_demo", "mem_self"], null);
@@ -412,7 +412,7 @@ function serve(
         ? url.pathname.endsWith("/measurements") && url.searchParams.has("limit") &&
           !url.searchParams.has("start")
         : failure === "index"
-        ? url.pathname.endsWith("/measurements") && !url.searchParams.has("metric_type")
+        ? url.pathname.endsWith("/measurements/index")
         : url.pathname.endsWith(failure === "raw" ? "/measurements" : "/measurements/summary"))
     ) {
       return {
@@ -479,6 +479,7 @@ function serve(
         },
       ]);
     }
+    if (url.pathname.endsWith("/measurements/index")) return json({ complete: true, readings });
     if (url.pathname.endsWith("/measurements")) {
       if (q.get("limit")) {
         return json(
@@ -513,7 +514,7 @@ function renderSeries(
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   qc.setQueryData(["members", "fam_demo"], demoMembers);
-  qc.setQueryData(["measurements", "fam_demo", "mem_self"], index);
+  qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: index });
   qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
   qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], annotations);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -550,7 +551,68 @@ it("does not show no readings when the index failed but the selected series is e
   mount(qc, "/measurements/mem_self?metric=weight");
   expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
   expect(screen.queryByText("No readings for this metric")).toBeNull();
+
+  // Nor while the index is being asked again.
+  vi.spyOn(api, "getMeasurementIndex").mockReturnValueOnce(new Promise(() => {}));
+  act(() => { void qc.refetchQueries({ queryKey: ["measurements", "fam_demo", "mem_self"], exact: true }); });
+  await waitFor(() => expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("pending"));
+  expect(screen.getByText("Could not load measurement history")).toBeTruthy();
 });
+
+it("shows the selected series' own readings when the index is refused", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 + i }));
+  serve(rows, { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=weight");
+  expect(await screen.findByRole("img", { name: /^Weight over time\. \d+ points?/ })).toBeTruthy();
+  expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("error");
+  expect(screen.queryByText("Could not load measurement history")).toBeNull();
+  // The rest of the record is missing, which the page says and can ask for again.
+  expect(screen.getByText(/Other measurements could not be loaded/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+it("fits the window to the asked-for series without waiting for a refused index", async () => {
+  serve([reading(1, 32, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 })], { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=weight");
+  expect(await screen.findByText(/Other measurements could not be loaded/)).toBeTruthy();
+  await selected("90D");
+});
+
+it("does not chart another series in place of one a refused index could not name", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 + i }));
+  serve(rows, { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=other%3AMood");
+  expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Weight over time/ })).toBeNull();
+  // Nor offers to write to it: the late answer would change what the form is about.
+  expect(screen.queryByRole("button", { name: "Enter several readings" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
+  act(() => { qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [reading(1, 1)] }); });
+  expect(await screen.findByRole("tabpanel", { name: "Mood details" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Enter several readings" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+});
+
+it("keeps the chart on screen when a refresh of the index is refused", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1));
+  serve(rows, { failure: "index" });
+  const qc = renderSeries(rows);
+  await chartLabel();
+  await act(async () => { await qc.refetchQueries({ queryKey: ["measurements", "fam_demo", "mem_self"], exact: true }); });
+  expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("error");
+  expect(await chartLabel()).toBeTruthy();
+  expect(screen.queryByText("Could not load measurement history")).toBeNull();
+});
+
 const DISCLAIMER = /Categories and reference ranges/;
 
 describe("MeasurementsPage sparse series", () => {
@@ -930,7 +992,7 @@ describe("MeasurementsPage prototype-name custom series", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], [ctor]);
+    qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [ctor] });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -986,6 +1048,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       const q = url.searchParams;
       if (url.pathname.endsWith("/measurements/daily")) return json({ coverage: COMPLETE, days: [] });
       if (url.pathname.endsWith("/measurements/summary")) return json([]);
+      if (url.pathname.endsWith("/measurements/index")) return json({ complete: true, readings: data });
       if (url.pathname.endsWith("/measurements")) {
         const metricType = q.get("metric_type");
         let rows = metricType ? data.filter((m) => m.metric_type === metricType) : data;
@@ -1006,7 +1069,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], [bpNew, bpOld, weight]);
+    qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [bpNew, bpOld, weight] });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1035,7 +1098,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], index);
+    qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: index });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1064,7 +1127,7 @@ describe("MeasurementsPage metric latch on delete", () => {
     act(() => {
       qc.setQueryData(
         ["measurements", "fam_demo", "mem_self"],
-        [bpEarlier, { ...weightNew, measured_at: new Date(Date.now() - 10_800_000).toISOString() }],
+        { complete: true, readings: [bpEarlier, { ...weightNew, measured_at: new Date(Date.now() - 10_800_000).toISOString() }] },
       );
     });
     await waitFor(() =>
@@ -1131,6 +1194,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         const q = url.searchParams;
         if (url.pathname.endsWith("/measurements/daily")) return json({ coverage: COMPLETE, days: [] });
         if (url.pathname.endsWith("/measurements/summary")) return json([]);
+        if (url.pathname.endsWith("/measurements/index")) return json({ complete: true, readings: initial });
         if (url.pathname.endsWith("/measurements")) {
           const metricType = q.get("metric_type");
           let rows = metricType ? initial.filter((m) => m.metric_type === metricType) : initial;
@@ -1162,18 +1226,9 @@ describe("MeasurementsPage metric latch on delete", () => {
     }
     const refetchedTwice = (counts: Map<string, number>) =>
       Object.fromEntries([...counts].filter(([, n]) => n > 1));
-    // The page's index read: the person's recent window, every metric.
+    // The page's index read.
     const indexCount = (counts: Map<string, number>) =>
-      [...counts]
-        .filter(([u]) => {
-          const url = new URL(u, "http://x");
-          return (
-            url.pathname.endsWith("/measurements") &&
-            url.searchParams.get("member_id") === "mem_self" &&
-            url.searchParams.get("max_points") === "1000" &&
-            !url.searchParams.has("metric_type")
-          );
-        })
+      [...counts].filter(([u]) => u.includes("/measurements/index"))
         .reduce((n, [, c]) => n + c, 0);
 
     // Mount on blood pressure, let every read land, then delete the newest reading. Returns the
@@ -1183,7 +1238,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
       });
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["measurements", "fam_demo", "mem_self"], [bpNew, bpOld, weight]);
+      qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [bpNew, bpOld, weight] });
       qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
       qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
       qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1497,6 +1552,7 @@ describe("MeasurementsPage raw window refused", () => {
         });
       }
       if (url.pathname.endsWith("/measurements/summary")) return json([]);
+      if (url.pathname.endsWith("/measurements/index")) return json({ complete: false, readings: rows });
       if (url.pathname.endsWith("/measurements")) {
         if (q.get("limit")) return json([...rows].reverse());
         return {
@@ -1524,6 +1580,8 @@ describe("MeasurementsPage raw window refused", () => {
     expect(screen.queryByText("Could not load measurement history")).toBeNull();
     expect(urls.filter((u) => u.pathname.endsWith("/measurements/daily")).map((u) => u.searchParams.get("grain")))
       .toContain("hour");
+    // Every raw read names the charted metric: none asks for 90 days of everything.
+    expect(urls.filter((u) => u.pathname.endsWith("/measurements") && !u.searchParams.has("metric_type"))).toEqual([]);
   });
 });
 

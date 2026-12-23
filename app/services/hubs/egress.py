@@ -25,7 +25,7 @@ from app.services.hubs.glance import public_event_filters
 from app.services.hubs.labs import analyte_label
 from app.services.hubs.screening import EVENT_TYPES, matches
 from app.services.private_egress import EgressPurpose, source_predicate
-from app.services.schedule import SELF_LOG_REMINDER_TYPES
+from app.services.schedule import reminder_event_sql
 from app.services.supplement import decrypt_payload as decrypt_supplement
 
 JOURNAL_LABEL = "Mood"
@@ -163,7 +163,7 @@ async def _private_facts(
                 select(CalendarEvent).where(
                     CalendarEvent.family_id == family_id,
                     CalendarEvent.member_id == member_id,
-                    CalendarEvent.event_type.not_in(SELF_LOG_REMINDER_TYPES),
+                    ~reminder_event_sql(),
                     ~and_(*public_event_filters()),
                 )
             )

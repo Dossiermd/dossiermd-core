@@ -5566,7 +5566,8 @@ export interface paths {
         get: operations["get_entries_families__family_id__journal_entries_get"];
         /**
          * Put Entry
-         * @description Upsert the entry for (person, day) — saving again replaces that day's content.
+         * @description Upsert the entry for (person, day) — saving again replaces that day's content, and only
+         *     over the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``).
          */
         put: operations["put_entry_families__family_id__journal_entries_put"];
         post?: never;
@@ -6019,6 +6020,29 @@ export interface paths {
          *     completed row still satisfies rows == created + duplicates + rejected_count.
          */
         post: operations["commit_measurement_import_families__family_id__measurements_import__run_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/measurements/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Measurement Index
+         * @description One person's series over the last 90 days, without reading a dense series in full.
+         *
+         *     Names every series, its first and newest readings, and the body measurements, all from one
+         *     answer. A person with at most 1,000 readings in the window gets all of them (`complete`).
+         */
+        get: operations["get_measurement_index_families__family_id__measurements_index_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11373,7 +11397,7 @@ export interface components {
         BrowserRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -13976,6 +14000,11 @@ export interface components {
             custom_metric?: string | null;
             /** @default appointment */
             event_type: components["schemas"]["EventType"];
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             */
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             /**
@@ -14011,6 +14040,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
         };
@@ -14045,6 +14079,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Reminder
+             * @description A reminder (a self-logging type or a custom one), not an appointment.
+             * @default false
+             */
+            is_reminder: boolean;
             /** Location */
             location: string | null;
             /**
@@ -14070,6 +14110,10 @@ export interface components {
             recurrence_weekdays?: string | null;
             /** Reminder Days Before */
             reminder_days_before: number;
+            /** Reminder Due At */
+            readonly reminder_due_at?: string | null;
+            /** Reminder Due On */
+            readonly reminder_due_on?: string | null;
             /**
              * Scheduled For
              * Format: date
@@ -14080,6 +14124,11 @@ export interface components {
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
             /** Treatment Cycle Id */
@@ -14112,6 +14161,11 @@ export interface components {
             /** Custom Metric */
             custom_metric?: string | null;
             event_type?: components["schemas"]["EventType"] | null;
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             */
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             metric_type?: components["schemas"]["MetricType"] | null;
@@ -14135,6 +14189,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title?: string | null;
         };
@@ -18023,6 +18082,8 @@ export interface components {
             tags: string[];
             /** Text */
             text: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * JournalEntryUpsert
@@ -18037,6 +18098,8 @@ export interface components {
              * Format: date
              */
             entry_date: string;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /**
              * Member Id
              * Format: uuid
@@ -19152,6 +19215,22 @@ export interface components {
             /** Skipped */
             skipped: number;
         };
+        /**
+         * MeasurementIndexOut
+         * @description Which series a person has, from the last 90 days.
+         */
+        MeasurementIndexOut: {
+            /**
+             * Complete
+             * @description Whether `readings` holds every reading of the 90 days.
+             */
+            complete: boolean;
+            /**
+             * Readings
+             * @description Ascending by time. When not complete: the first and the newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip reading left out of calculations.
+             */
+            readings: components["schemas"]["MeasurementOut"][];
+        };
         /** MeasurementOut */
         MeasurementOut: {
             /**
@@ -20161,7 +20240,7 @@ export interface components {
         NativeRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -23132,6 +23211,11 @@ export interface components {
             canonical_value2?: number | null;
             /** Canonical Version */
             canonical_version?: number | null;
+            /**
+             * Counted In Day Total
+             * @default true
+             */
+            counted_in_day_total: boolean;
             /** Custom Metric */
             custom_metric?: string | null;
             /**
@@ -26815,6 +26899,11 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version?: number | null;
             /**
@@ -27909,6 +27998,11 @@ export interface components {
         TwoFACodeRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -27932,6 +28026,11 @@ export interface components {
         TwoFAEnableRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -28493,6 +28592,8 @@ export interface components {
             food_items?: components["schemas"]["VoiceFoodItemIn"][];
             /** Intake Dose */
             intake_dose?: string | null;
+            /** Journal Expected Updated At */
+            journal_expected_updated_at?: string | null;
             /** Journal Tags */
             journal_tags?: string[];
             /** Journal Text */
@@ -43354,6 +43455,8 @@ export interface operations {
                 end?: string | null;
                 /** @description Most recent N events. */
                 limit?: number | null;
+                /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored. */
+                viewer_tz?: string | null;
             };
             header?: {
                 authorization?: string;
@@ -47468,6 +47571,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeasurementSchemaValidationResponse"] | components["schemas"]["ImportDedupWindowTooLargeOut"];
+                };
+            };
+        };
+    };
+    get_measurement_index_families__family_id__measurements_index_get: {
+        parameters: {
+            query: {
+                member_id: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementIndexOut"];
+                };
+            };
+            /** @description Invalid measurement dates or time zone, or the window holds more than 100,000 readings (raw_window_too_large): choose a shorter range or the hourly/daily views. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementWindowErrorResponse"] | components["schemas"]["RawWindowTooLargeOut"];
                 };
             };
         };
