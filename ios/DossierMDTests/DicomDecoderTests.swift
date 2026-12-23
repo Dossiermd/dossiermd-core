@@ -27,6 +27,12 @@ final class DicomDecoderTests: XCTestCase {
         XCTAssertNotNil(DicomDecoder.decode(bytes))
     }
 
+    func testSurvivesABrightnessWindowNoIntegerCanHold() {
+        for width in ["1e-30 ", "nan "] {
+            XCTAssertNotNil(DicomDecoder.decode(dicom(rows: 2, columns: 2, pixels: Data([0, 1, 2, 255]), window: width)), width)
+        }
+    }
+
     // Shared with web/src/lib/dicom.test.ts and Android DicomDecoderTest.kt: an encapsulated JPEG
     // states its own size, which must equal the (capped) DICOM Rows × Columns.
     func testRejectsAnEncapsulatedJpegLargerThanItsHeader() {
@@ -126,7 +132,7 @@ final class DicomDecoderTests: XCTestCase {
         return Data(bytes)
     }
 
-    private func dicom(rows: Int, columns: Int, pixels: Data) -> Data {
+    private func dicom(rows: Int, columns: Int, pixels: Data, window: String? = nil) -> Data {
         var bytes = [UInt8](repeating: 0, count: 132)
         bytes.replaceSubrange(128..<132, with: Array("DICM".utf8))
         bytes.append(contentsOf: element(group: 0x0002, number: 0x0010, vr: "UI", value: padded(Array("1.2.840.10008.1.2.1".utf8), pad: 0)))
@@ -135,6 +141,10 @@ final class DicomDecoderTests: XCTestCase {
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0010, vr: "US", value: u16(rows)))
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0011, vr: "US", value: u16(columns)))
         bytes.append(contentsOf: element(group: 0x0028, number: 0x0100, vr: "US", value: u16(8)))
+        if let window {
+            bytes.append(contentsOf: element(group: 0x0028, number: 0x1050, vr: "DS", value: Array("0 ".utf8)))
+            bytes.append(contentsOf: element(group: 0x0028, number: 0x1051, vr: "DS", value: padded(Array(window.utf8), pad: 0x20)))
+        }
         bytes.append(contentsOf: element(group: 0x7fe0, number: 0x0010, vr: "OB", value: Array(pixels)))
         return Data(bytes)
     }

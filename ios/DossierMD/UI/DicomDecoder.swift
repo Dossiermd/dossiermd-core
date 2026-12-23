@@ -184,8 +184,9 @@ enum DicomDecoder {
             let low = wc! - ww! / 2.0
             let invert = h.photometric == "MONOCHROME1"
             for i in 0 ..< n {
-                var g = Int(((raw[i] - low) / ww!) * 255.0)
-                if g < 0 { g = 0 } else if g > 255 { g = 255 }
+                // Clamped before the cast: Int() of a huge value or NaN, which a file can cause, crashes.
+                let shade = ((raw[i] - low) / ww!) * 255.0
+                var g = shade.isNaN ? 0 : Int(min(max(shade, 0), 255))
                 if invert { g = 255 - g }
                 let gv = UInt32(g)
                 pixels[i] = (0xFF << 24) | (gv << 16) | (gv << 8) | gv
