@@ -1677,9 +1677,9 @@ async def test_transport_size_refuses_before_any_json_or_photo_read(monkeypatch)
 async def test_success_records_actual_size_and_admission_decisions(
     client, mail, invite_case, monkeypatch
 ):
-    from app.route_policy import OperationKey
     from app.services import ratelimit
     from app.services.cost_admission import admit_anonymous
+    from scripts.route_policy import OperationKey
 
     monkeypatch.setattr(ratelimit, "_admit_global", admit_anonymous)
     from tests.route_policy_evidence import AdmissionEvidence, regression_node

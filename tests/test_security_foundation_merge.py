@@ -349,8 +349,8 @@ def test_merge_deselect_drops_that_nodes_evidence(lane):
 
 def broker_inputs():
     from parser_runner.main import create_app
-    from parser_runner.policy import policy_inputs
     from scripts.generate_route_policy import inventory_app
+    from scripts.parser_runner_policy import policy_inputs
     from tests.parser_runner_helpers import InventoryRefusalRuntime
 
     policies, budgets = policy_inputs()

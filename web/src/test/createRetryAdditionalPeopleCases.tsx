@@ -22,12 +22,12 @@ export const createRetryAdditionalPeopleCases = [
     view: () => <GettingStartedWizard open onOpenChange={() => {}} />,
     fill: async () => { await click("Get started"); await click("Next"); await click("Next"); input(/^(What is it\?|Condition|Allergy|Medication)$/, "Fictional condition"); }, submit: () => click("Save"),
   }),
-  ...["resolveEventKeyed:resolveEvent", "EventDetailBody:resolveEventKeyed"].map((edge) => createRenderedCase({
+  ...["resolveEventKeyed:resolveEvent", "EventDetailContent:resolveEventKeyed"].map((edge) => createRenderedCase({
     id: `web:web/src/components/EventDetail.tsx:${edge}:1`, group: "people", path: `${familyPath}/events/e1/resolve`, status: 200,
     view: () => <EventDetailBody familyId="f1" event={event} memberName={person.display_name} onDone={() => {}} />,
     fill: async () => { await screen.findByRole("button", { name: "Mark done" }); }, submit: () => click("Mark done"), result: () => ({ ...event, status: "completed" }),
   })),
-  createRenderedCase({ id: cid("EventDetail", "EventDetailBody", "createEvent"), group: "people", path: `${familyPath}/events`,
+  createRenderedCase({ id: cid("EventDetail", "EventDetailContent", "createEvent"), group: "people", path: `${familyPath}/events`,
     view: () => <EventDetailBody familyId="f1" event={{ ...event, status: "missed" }} memberName={person.display_name} onDone={() => {}} />,
     fill: async () => { await click("Reschedule"); input("New date", "2026-11-02"); }, submit: () => click("Reschedule"),
   }),

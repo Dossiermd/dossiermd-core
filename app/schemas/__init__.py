@@ -387,6 +387,7 @@ class TwoFACodeRequest(OwnerProofRequest):
     # A 6-digit TOTP, or a recovery code (128-bit → 35 chars incl. dashes; legacy 9-char
     # codes still accepted).
     code: str = Field(min_length=4, max_length=64)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class TwoFAEnableRequest(TwoFACodeRequest):
@@ -4743,6 +4744,17 @@ class MeasurementOut(BaseModel):
     canonical_version: int | None = Field(
         default=None,
         description="Unit registry version used for canonical data; null if not supplied.",
+    )
+
+
+class MeasurementIndexOut(BaseModel):
+    """Which series a person has, from the last 90 days."""
+
+    complete: bool = Field(description="Whether `readings` holds every reading of the 90 days.")
+    readings: list[MeasurementOut] = Field(
+        description="Ascending by time. When not complete: the first and the newest nine readings "
+        "of every series, the newest in each unit, and every weight, height, waist or hip "
+        "reading left out of calculations."
     )
 
 

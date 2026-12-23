@@ -14,6 +14,7 @@ const document = { id: "document-1", member_id: "m1", filename: "fictional-readi
   document_type: "letter", scan_status: "clean", exclude_from_processing: false };
 const measurementReads = {
   [`${familyPath}/measurements`]: [reading],
+  [`${familyPath}/measurements/index`]: { complete: true, readings: [reading] },
   [`${familyPath}/measurements/summary`]: [],
   [`${familyPath}/measurements/daily`]: { days: [], coverage: { complete: true, rebuilding: false } },
   [`${familyPath}/measurements/latest`]: [reading],
