@@ -539,7 +539,8 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/admin_secops.py": "Security console: operator read and response admission gates",
     "app/api/observability.py": "operator privileged admission on the Email-in health read",
     "app/api/documents.py": "record-document link admission",
-    "app/api/measurement.py": "Home tiles: closed per-family admission on /measurements/latest",
+    "app/api/measurement.py": "closed per-family admission on /measurements/latest and /measurements/index",
+    "app/services/measurement_index.py": "opens and decrypts readings off the event loop, cancellation-safe",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",
     "app/api/public.py": "capability_work, share-password KDF and cancellation-safe work",
     "app/api/capabilities.py": "capability content routes map FamilyBusy to the work lease's 503 (work_busy)",
@@ -614,11 +615,11 @@ def _adopts_primitives(tree: ast.AST) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in (
             "app.services.cost_admission",
-            "app.route_policy",
+            "scripts.route_policy",
         ):
             return True
         if isinstance(node, ast.Import) and any(
-            alias.name == "app.route_policy" for alias in node.names
+            alias.name == "scripts.route_policy" for alias in node.names
         ):
             return True
         if isinstance(node, ast.Call):

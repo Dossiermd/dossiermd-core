@@ -1,319 +1,53 @@
 {
+  "middleware": [
+    []
+  ],
   "operations": [
     {
-      "observation": {
-        "cost_evidence": [],
-        "credential_response": false,
-        "dependencies": [
-          {
-            "marker": {
-              "arguments": [],
-              "callable": "parser_runner.main.authenticate"
-            },
-            "order": 0,
-            "parent": {
-              "arguments": [],
-              "callable": "parser_runner.main.cancel"
-            }
-          }
-        ],
-        "direct_calls": [
-          "parser_runner.main.cancel_binding"
-        ],
-        "endpoint": "parser_runner.main.cancel",
-        "key": {
-          "method": "DELETE",
-          "path": "/parser/v1/jobs/{job_id}"
-        },
-        "methods": [
-          "DELETE"
-        ],
-        "middleware": [],
-        "mounts": [],
-        "registration_order": 2,
-        "route_kind": "api"
-      },
-      "policy": {
-        "absence_reasons": [
-          [
-            "capability",
-            "Job UUID is not an authentication capability."
-          ],
-          [
-            "feature",
-            "Private service has no patient feature flag."
-          ]
-        ],
-        "authentication": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "parser_runner.main.authenticate",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": ""
-          }
-        ],
-        "authority": {
-          "enforcement": [],
-          "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
-          "role": null,
-          "scope": null,
-          "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
-        },
-        "capability": null,
-        "cost": [
-          "cheap"
-        ],
-        "exposure": "private-service",
-        "family_source": "stored-binding",
-        "feature_actions": [],
-        "key": {
-          "method": "DELETE",
-          "path": "/parser/v1/jobs/{job_id}"
-        },
-        "legacy_cost_debt": null,
-        "limiter_ids": [
-          "parser.cancel"
-        ],
-        "overlap_reasons": [],
-        "payload_bounds": [],
-        "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
-      }
+      "dependencies": [
+        "parser_runner.main.reserve > parser_runner.main.authenticate"
+      ],
+      "direct_calls": [
+        "parser_runner.contract.ParserFailure",
+        "parser_runner.contract.decode_header",
+        "parser_runner.main.Binding",
+        "parser_runner.main.bounded_metadata",
+        "parser_runner.main.expire_binding",
+        "parser_runner.main.reserve_capacity"
+      ],
+      "endpoint": "parser_runner.main.reserve",
+      "middleware": 0,
+      "operation": "POST /parser/v1/reservations"
     },
     {
-      "observation": {
-        "cost_evidence": [],
-        "credential_response": false,
-        "dependencies": [
-          {
-            "marker": {
-              "arguments": [],
-              "callable": "parser_runner.main.authenticate"
-            },
-            "order": 0,
-            "parent": {
-              "arguments": [],
-              "callable": "parser_runner.main.execute"
-            }
-          }
-        ],
-        "direct_calls": [
-          "parser_runner.contract.FrameReader",
-          "parser_runner.contract.ParserFailure",
-          "parser_runner.contract.decode_header",
-          "parser_runner.contract.request_wire_limit",
-          "parser_runner.main.close_binding",
-          "parser_runner.main.collect_result",
-          "parser_runner.main.read_payload"
-        ],
-        "endpoint": "parser_runner.main.execute",
-        "key": {
-          "method": "POST",
-          "path": "/parser/v1/jobs/{job_id}"
-        },
-        "methods": [
-          "POST"
-        ],
-        "middleware": [],
-        "mounts": [],
-        "registration_order": 1,
-        "route_kind": "api"
-      },
-      "policy": {
-        "absence_reasons": [
-          [
-            "capability",
-            "Job UUID is not an authentication capability."
-          ],
-          [
-            "feature",
-            "Private service has no patient feature flag."
-          ]
-        ],
-        "authentication": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "parser_runner.main.authenticate",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": ""
-          }
-        ],
-        "authority": {
-          "enforcement": [],
-          "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
-          "role": null,
-          "scope": null,
-          "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
-        },
-        "capability": null,
-        "cost": [
-          "parser"
-        ],
-        "exposure": "private-service",
-        "family_source": "stored-binding",
-        "feature_actions": [],
-        "key": {
-          "method": "POST",
-          "path": "/parser/v1/jobs/{job_id}"
-        },
-        "legacy_cost_debt": null,
-        "limiter_ids": [
-          "parser.execute"
-        ],
-        "overlap_reasons": [],
-        "payload_bounds": [
-          {
-            "enforcement": {
-              "arguments": [],
-              "call_chain": [
-                "parser_runner.main.execute",
-                "parser_runner.main.read_payload"
-              ],
-              "callable": "parser_runner.main.read_payload",
-              "kind": "service-call",
-              "phase": "post-proof",
-              "regression_node": "tests/test_parser_runner.py::test_broker_execute_admission_evidence[upload_prepare]"
-            },
-            "maximum": 105056208,
-            "requirement": "body-limit",
-            "unit": "bytes"
-          },
-          {
-            "enforcement": {
-              "arguments": [],
-              "call_chain": [
-                "parser_runner.main.execute",
-                "parser_runner.main.collect_result"
-              ],
-              "callable": "parser_runner.main.collect_result",
-              "kind": "service-call",
-              "phase": "post-proof",
-              "regression_node": "tests/test_parser_runner.py::test_broker_execute_admission_evidence[upload_prepare]"
-            },
-            "maximum": 118489088,
-            "requirement": "decoded-limit",
-            "unit": "bytes"
-          }
-        ],
-        "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
-      }
+      "dependencies": [
+        "parser_runner.main.execute > parser_runner.main.authenticate"
+      ],
+      "direct_calls": [
+        "parser_runner.contract.FrameReader",
+        "parser_runner.contract.ParserFailure",
+        "parser_runner.contract.decode_header",
+        "parser_runner.contract.request_wire_limit",
+        "parser_runner.main.close_binding",
+        "parser_runner.main.collect_result",
+        "parser_runner.main.read_payload"
+      ],
+      "endpoint": "parser_runner.main.execute",
+      "middleware": 0,
+      "operation": "POST /parser/v1/jobs/{job_id}"
     },
     {
-      "observation": {
-        "cost_evidence": [],
-        "credential_response": false,
-        "dependencies": [
-          {
-            "marker": {
-              "arguments": [],
-              "callable": "parser_runner.main.authenticate"
-            },
-            "order": 0,
-            "parent": {
-              "arguments": [],
-              "callable": "parser_runner.main.reserve"
-            }
-          }
-        ],
-        "direct_calls": [
-          "parser_runner.contract.ParserFailure",
-          "parser_runner.contract.decode_header",
-          "parser_runner.main.Binding",
-          "parser_runner.main.bounded_metadata",
-          "parser_runner.main.expire_binding",
-          "parser_runner.main.reserve_capacity"
-        ],
-        "endpoint": "parser_runner.main.reserve",
-        "key": {
-          "method": "POST",
-          "path": "/parser/v1/reservations"
-        },
-        "methods": [
-          "POST"
-        ],
-        "middleware": [],
-        "mounts": [],
-        "registration_order": 0,
-        "route_kind": "api"
-      },
-      "policy": {
-        "absence_reasons": [
-          [
-            "capability",
-            "Job UUID is not an authentication capability."
-          ],
-          [
-            "feature",
-            "Private service has no patient feature flag."
-          ]
-        ],
-        "authentication": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "parser_runner.main.authenticate",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": ""
-          }
-        ],
-        "authority": {
-          "enforcement": [],
-          "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
-          "role": null,
-          "scope": null,
-          "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
-        },
-        "capability": null,
-        "cost": [
-          "parser"
-        ],
-        "exposure": "private-service",
-        "family_source": "stored-binding",
-        "feature_actions": [],
-        "key": {
-          "method": "POST",
-          "path": "/parser/v1/reservations"
-        },
-        "legacy_cost_debt": null,
-        "limiter_ids": [
-          "parser.runner",
-          "parser.family",
-          "parser.pending",
-          "parser.family_pending"
-        ],
-        "overlap_reasons": [],
-        "payload_bounds": [
-          {
-            "enforcement": {
-              "arguments": [],
-              "call_chain": [
-                "parser_runner.main.reserve",
-                "parser_runner.main.bounded_metadata"
-              ],
-              "callable": "parser_runner.main.bounded_metadata",
-              "kind": "service-call",
-              "phase": "post-proof",
-              "regression_node": "tests/test_parser_runner.py::test_broker_reservation_admission_evidence"
-            },
-            "maximum": 65536,
-            "requirement": "body-limit",
-            "unit": "bytes"
-          }
-        ],
-        "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
-      }
+      "dependencies": [
+        "parser_runner.main.cancel > parser_runner.main.authenticate"
+      ],
+      "direct_calls": [
+        "parser_runner.main.cancel_binding"
+      ],
+      "endpoint": "parser_runner.main.cancel",
+      "middleware": 0,
+      "operation": "DELETE /parser/v1/jobs/{job_id}"
     }
   ],
-  "schema_version": 1,
+  "schema_version": 2,
   "service": "parser-runner"
 }

@@ -572,6 +572,7 @@ class StrictTnoIn(BaseModel):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -582,6 +583,14 @@ class StrictTnoIn(BaseModel):
             and len(json.dumps(self.passkey_assertion).encode()) > 65536
         ):
             raise ValueError("Passkey proof is too large.")
+        return self
+
+    @model_validator(mode="after")
+    def change_id_needs_a_new_session(self) -> Self:
+        # Any other request keeps the session, so a refresh that asked about it would call a
+        # change that was saved "not changed".
+        if self.change_id is not None and self.opaque_record is None:
+            raise ValueError("change_id goes only with a new opaque_record")
         return self
 
 
@@ -1568,6 +1577,12 @@ async def configure_strict_tno(
         locked_user = await lock_credential_user(
             session, current.user_id, token_version=current.token_version
         )
+        if changing_cred and auth_api._enforced():
+            async with auth_api._session_refusals(session):
+                await recheck_current_session(session, current)
+                await session_core.refuse_abandoned_change(
+                    session, session_id=current.session_id, change_id=req.change_id
+                )
         prior_epoch = auth_links.auth_credential_epoch(locked_user)
         now = datetime.now(UTC)
         needs_proof_now = (
@@ -1761,7 +1776,14 @@ async def configure_strict_tno(
             # Commits the change with the replacement session, once.
             async with auth_api._session_refusals(session):
                 fresh_tokens, _ = await auth_api._issue_session(
-                    session, request, response, user=locked_user, context=context, device=device
+                    session,
+                    request,
+                    response,
+                    user=locked_user,
+                    context=context,
+                    device=device,
+                    replaces=current.session_id,
+                    change_id=req.change_id,
                 )
         else:
             await session.commit()
