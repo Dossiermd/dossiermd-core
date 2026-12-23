@@ -67,11 +67,8 @@ class DossierMDApp : Application() {
     suspend fun switchEnvironment(env: ApiEnv, customBaseUrl: String? = null) {
         require((env == ApiEnv.CUSTOM) == (customBaseUrl != null))
         if (ApiEnvironment.current == env && ApiEnvironment.customBaseUrl == customBaseUrl) return
-        try {
-            repository.tokens.clear() // safety: no cross-environment token reuse
-        } finally {
-            repository.wipeOfflineVault() // ditto: no cross-environment snapshot/queue reuse
-        }
+        repository.tokens.clear() // safety: no cross-environment token reuse
+        repository.wipeOfflineVault() // ditto: no cross-environment snapshot/queue reuse
         repository.tokens.setApiServer(env.id, customBaseUrl)
         if (customBaseUrl != null) ApiEnvironment.setCustom(customBaseUrl) else ApiEnvironment.set(env)
         val clients = Network.build(repository.tokens)
