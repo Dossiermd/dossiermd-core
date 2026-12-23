@@ -43,7 +43,7 @@ function startTimer(job: Job) {
     drawing = null;
     job.reject(new Error("Drawing the scan took too long"));
     worker = startWorker();
-    if (worker) drawNext();
+    if (worker) setTimeout(drawNext); // after the caller has dropped a second try of this file
     else drawRestInPage();
   }, DRAW_TIMEOUT_MS);
 }

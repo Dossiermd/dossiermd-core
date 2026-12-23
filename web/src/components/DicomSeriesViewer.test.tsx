@@ -121,6 +121,23 @@ describe("DicomSeriesViewer loading a long study", () => {
     expect(await screen.findByRole("img", { name: "s2.dcm" })).toBeTruthy();
   });
 
+  it("drops a second try of a slice whose first drawing gets stuck", async () => {
+    const held = heldDownloads();
+    let stick!: () => void;
+    vi.mocked(renderDicomToPng).mockImplementationOnce(() => new Promise((_, reject) => { stick = () => reject(new Error("too long")); }));
+    renderViewer();
+    await waitFor(() => expect(held.has("s2")).toBe(true));
+    await held.get("s2")!.land();
+    await waitFor(() => expect(renderDicomToPng).toHaveBeenCalledTimes(1));
+    scrollTo(100);
+    held.clear();
+    scrollTo(1);
+    await waitFor(() => expect(held.has("s2")).toBe(true));
+    await act(async () => stick());
+    expect(held.get("s2")!.signal.aborted).toBe(true);
+    expect(screen.getByText(UNSUPPORTED_PREVIEW_COPY, { exact: false })).toBeTruthy();
+  });
+
   it("never draws a stuck slice again, even one scrolled past", async () => {
     const held = heldDownloads();
     let stick!: () => void;

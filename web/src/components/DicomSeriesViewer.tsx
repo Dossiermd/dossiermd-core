@@ -148,7 +148,10 @@ export function DicomSeriesViewer({
             if (generation.current === gen) {
               cache.current.set(doc.id, "");
               reasons.current.set(doc.id, UNSUPPORTED_PREVIEW_COPY);
-              force((n) => n + 1); // the person may have come back to it meanwhile
+              // The person may have come back to it meanwhile, which loads it a second time.
+              inflight.current.get(doc.id)?.abort();
+              inflight.current.delete(doc.id);
+              force((n) => n + 1);
             }
             return;
           }

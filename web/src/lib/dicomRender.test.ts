@@ -69,12 +69,32 @@ it("gives up on a stuck file and draws the next in a new worker", async () => {
     first.onmessage({ data: "ready" });
     await vi.advanceTimersByTimeAsync(30_000);
     await stuck;
+    await vi.advanceTimersByTimeAsync(1);
     const fresh = FakeWorker.made[1];
     expect(first.terminate).toHaveBeenCalled();
     expect(fresh.sent).toEqual([next]);
     fresh.onmessage({ data: next });
     expect(await second).toBe(next);
     expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never draws a file whose second try is cancelled when the first gets stuck", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const { renderDicom } = await import("./dicomRender");
+    const again = new AbortController();
+    const first = renderDicom(new Blob(["a"])).catch(() => again.abort());
+    const second = renderDicom(new Blob(["a"]), again.signal);
+    FakeWorker.made[0].onmessage({ data: "ready" });
+    await vi.advanceTimersByTimeAsync(30_001);
+    await first;
+    expect(await second).toBeNull();
+    expect(FakeWorker.made[1].sent).toEqual([]);
   } finally {
     vi.useRealTimers();
   }
