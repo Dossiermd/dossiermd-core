@@ -60,15 +60,22 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     func setHubPublication(_ publication: @escaping @Sendable () -> VaultRefreshGuard?) { hubPublication = publication }
     func setChanged(_ changed: @escaping @Sendable (String) -> Void) { self.changed = changed }
 
+    /// The saved copy, or nil when there is none that covers this read. One that is there and cannot be
+    /// opened throws `SavedCopyUnreadableError`: it is never reported as nothing saved.
     private func cached<T>(
         _ familyId: String?,
         _ dataset: String,
-        decode: (String) -> T?
-    ) -> (value: T, syncedAt: Int64, json: String)? {
+        decode: (String) throws -> T?
+    ) throws -> (value: T, syncedAt: Int64, json: String)? {
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
-        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset),
-              let value = decode(stored.json) else {
+        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset) else {
+            if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
+            return nil
+        }
+        let decoded: T?
+        do { decoded = try decode(stored.json) } catch { throw SavedCopyUnreadableError() }
+        guard let value = decoded else {
             return nil
         }
         return (value, stored.syncedAt, stored.json)
@@ -84,17 +91,17 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         _ call: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         try await fallback(familyId, dataset, decode: { json in
-            guard let data = try? (dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(json) : Data(json.utf8)),
-                  let value = try? self.offlineDecoder.decode(T.self, from: data) else { return nil }
-            return filter(value)
+            let data = try dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(json) : Data(json.utf8)
+            return filter(try self.offlineDecoder.decode(T.self, from: data))
         }, onCached: onCached, allowCached: allowCached, call)
     }
 
-    /// `decode` is nil when the stored copy cannot answer this read.
+    /// `decode` answers nil when the stored copy does not cover this read, and throws when it can't
+    /// be read at all.
     private func fallback<T: Sendable>(
         _ familyId: String?,
         _ dataset: String,
-        decode: (String) -> T?,
+        decode: (String) throws -> T?,
         onCached: ((Int64, String) -> Void)? = nil,
         allowCached: Bool = true,
         _ call: @escaping @Sendable () async throws -> T
@@ -104,7 +111,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         // reaches the network and can only repeat the answer it was tapped on.
         let shortCircuit = await MainActor.run { OfflineState.shared.shortCircuit }
         if allowCached && shortCircuit {
-            guard let saved = cached(familyId, dataset, decode: decode) else {
+            guard let saved = try cached(familyId, dataset, decode: decode) else {
                 throw URLError(.notConnectedToInternet)
             }
             await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
@@ -148,7 +155,13 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         //
         // The caller may have left while the attempt was failing: no snapshot, no offline flag.
         try Task.checkCancellation()
-        guard allowCached, let saved = cached(familyId, dataset, decode: decode) else { throw failure }
+        guard allowCached else { throw failure }
+        let copy: (value: T, syncedAt: Int64, json: String)?
+        do { copy = try cached(familyId, dataset, decode: decode) } catch {
+            // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
+            throw readFailure(failure).kind == .server ? failure : error
+        }
+        guard let saved = copy else { throw failure }
         await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
         onCached?(saved.syncedAt, saved.json)
         ReadObservation.current?.record(failure: readFailure(failure), syncedAt: saved.syncedAt)
@@ -359,8 +372,15 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     // The stored diary answers only for days it holds: any other day is "not saved", never empty.
     // A read with an open start or end asks for days no copy holds.
-    private func foodCovering(_ json: String, _ start: String?, _ end: String?) -> FoodSnapshot? {
-        guard let start, let end, let copy = foodSnapshot(json), start >= copy.start, end <= copy.end else { return nil }
+    private func readableFood(_ json: String) throws -> FoodSnapshot {
+        guard let copy = foodSnapshot(json) else { throw SavedCopyUnreadableError() }
+        return copy
+    }
+
+
+    private func foodCovering(_ json: String, _ start: String?, _ end: String?) throws -> FoodSnapshot? {
+        let copy = try readableFood(json)
+        guard let start, let end, start >= copy.start, end <= copy.end else { return nil }
         return copy
     }
 
@@ -375,7 +395,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         try await fallback(
             familyId, VaultDatasets.FOOD_ENTRIES,
             decode: { json in
-                self.foodCovering(json, start, end).map { copy in
+                try self.foodCovering(json, start, end).map { copy in
                     HistoryPage(items: copy.rows.filter {
                         (memberId == nil || $0.member_id == memberId) && self.inWindow($0.logged_on, start, end)
                     })
@@ -399,7 +419,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let first: FoodFirstPage = try await fallback(
             familyId, VaultDatasets.FOOD_ENTRIES,
             decode: { json in
-                (partial ? foodSnapshot(json) : self.foodCovering(json, end, end)).map { copy -> FoodFirstPage in
+                try (partial ? self.readableFood(json) : self.foodCovering(json, end, end)).map { copy -> FoodFirstPage in
                     func mine(_ rows: [FoodEntryOut]) -> [FoodEntryOut] {
                         rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) }
                     }

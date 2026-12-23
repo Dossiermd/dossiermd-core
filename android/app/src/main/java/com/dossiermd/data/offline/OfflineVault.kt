@@ -51,6 +51,10 @@ object VaultDatasets {
 
 }
 
+/** DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
+ *  Still "unreachable" to [OfflinePolicy.isTransportFailure]. TWIN: iOS `SavedCopyUnreadableError`. */
+class SavedCopyUnreadableException : java.io.IOException("The copy saved on this device can't be opened")
+
 /** Ids are server-issued UUIDs, but never trust them as path segments — anything outside
  *  the safe set is replaced so a hostile value can't traverse out of the vault dir. */
 internal fun safeSegment(s: String): String = s.map { c ->
@@ -321,8 +325,14 @@ class OfflineVault(
      *  that later fails its auth check still reads as "no snapshot" ([read]). */
     fun hasActiveSnapshot(dataset: String): Boolean {
         val (userId, familyId) = activeScope() ?: return false
-        return File(familyDir(userId, familyId), "$dataset.bin").isFile
+        return hasSnapshot(userId, familyId, dataset)
     }
+
+    /** Whether a [dataset] file is on disk for exactly this (user, family). When it is and [read]
+     *  answers null, the saved copy cannot be opened: [SavedCopyUnreadableException], never "nothing
+     *  saved". */
+    fun hasSnapshot(userId: String, familyId: String, dataset: String): Boolean =
+        File(familyDir(userId, familyId), "$dataset.bin").isFile
 
     /** The stored JSON + its `synced_at` (epoch ms), or null when absent/unopenable —
      *  a blob that fails its AAD/auth check reads as "no snapshot", never as garbage.

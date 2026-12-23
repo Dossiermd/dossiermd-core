@@ -246,6 +246,13 @@ whole day, only new entries are queued. A journal save names the version of the 
 over ([`put_entry`](gh:app/services/journal.py)). If the day changed on another device meanwhile,
 DossierMD stores nothing and the phone holds the entry until the person chooses which one to keep.
 
+A queue the phone cannot read is never shown as empty. The phone says that the entries are kept, and
+signing out still warns that it deletes them. When the file or some entries are damaged for good, the
+phone offers to discard them after a confirmation, and every entry it can still read stays queued
+([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
+offers nothing while the phone is locked, while its key store does not answer, or when a newer
+version of the app wrote the file.
+
 ## Only DossierMD can end a session
 
 A phone on hospital Wi-Fi that associates but does not route, or behind a captive portal, sees

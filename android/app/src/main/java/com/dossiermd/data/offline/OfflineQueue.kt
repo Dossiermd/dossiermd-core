@@ -19,18 +19,43 @@ const val QUEUE_CANNOT_OPEN_MESSAGE = "Entries waiting to be sent can't be opene
  * cannot be had right now). TWIN: iOS Data/Offline/OfflineQueue.swift `QueueOpen`.
  */
 sealed interface QueueOpen {
-    data class Entries(val entries: List<OfflineQueue.PendingWrite>) : QueueOpen
+    /** [unreadable] are the entries of the file this build cannot read. They are waiting too, so a
+     *  file holding only those is still [Entries], with no [entries]. */
+    data class Entries(
+        val entries: List<OfflineQueue.PendingWrite>,
+        val unreadable: List<UnreadableEntry> = emptyList(),
+    ) : QueueOpen
     data object Empty : QueueOpen
-    data object CannotOpen : QueueOpen
+    /** [damage] is null when the file may open later: the key cannot be had right now, or a newer
+     *  build wrote it. Nothing may offer to discard it then. */
+    data class CannotOpen(val damage: QueueDamage? = null) : QueueOpen
 }
+
+/** What can never be read again, and so what [OfflineQueue.discardUnreadable] may delete.
+ *  TWIN: iOS `QueueDamage`, which has no [KEY]: there the Keychain item is the vault key itself. */
+enum class QueueDamage {
+    /** Some entries of a file that opens. */
+    ENTRIES,
+
+    /** The whole file: it fails its check under the right key, or is not a queue. */
+    FILE,
+
+    /** `vault.key` does not open under this device's key, and the file is sealed under it. */
+    KEY,
+}
+
+/** What an entry this build cannot read still says about itself; null for what it does not.
+ *  TWIN: iOS `UnreadableEntry`. */
+data class UnreadableEntry(val kind: String?, val capturedAtEpochMs: Long?)
 
 /** The sign-out confirm's line for the same state: there "They are kept." would be false. TWIN: iOS. */
 const val QUEUE_CANNOT_OPEN_SIGN_OUT = "Entries waiting to be sent can't be opened on this device right now. Signing out deletes them."
 
 /** `queue.bin` is present and cannot be read. The file stays byte-for-byte where it is and
  *  nothing is written over it: every queue operation throws this, and each access reads again. Not a
- *  transport failure ([OfflinePolicy.isTransportFailure] is false), so nothing reads it as offline. */
-class QueueCannotOpenException(cause: Throwable? = null) : IOException(QUEUE_CANNOT_OPEN_MESSAGE, cause)
+ *  transport failure ([OfflinePolicy.isTransportFailure] is false), so nothing reads it as offline.
+ *  [damage]: see [QueueOpen.CannotOpen]. */
+class QueueCannotOpenException(cause: Throwable? = null, val damage: QueueDamage? = null) : IOException(QUEUE_CANNOT_OPEN_MESSAGE, cause)
 
 /**
  * Durable FIFO of quick-log writes captured offline, stored as ONE
@@ -103,6 +128,9 @@ class OfflineQueue(
     }
 
     companion object {
+        /** The year 10000: a later stamp is not a time anyone captured something. TWIN: iOS UnreadableEntry. */
+        private const val LATEST_SHOWN_MS = 253_402_300_800_000L
+
         /** The persisted shape `{"schema_version": 1, "entries": [...]}`. A bare array is the unversioned shape
          *  written before this existed and still reads. A version above this one is a newer
          *  build's queue: cannot open, never rewritten. Bump it when the shape changes and migrate
@@ -143,7 +171,7 @@ class OfflineQueue(
     //    check, JSON that is not a queue, a schema newer than this build), or a key that cannot be
     //    had (a `vault.key` that does not open, a device key that cannot be read):
     //    [QueueCannotOpenException]. The file is kept as it is; nothing here writes or deletes it,
-    //    and the NEXT call reads again.
+    //    and the NEXT call reads again. It names the damage only when no later read can succeed.
     //  - any other Keystore, cipher or read error propagates as itself; the next call reads again.
     // One bad ENTRY does not fail the file: see [undecodable].
     private fun ensureLoaded() {
@@ -156,14 +184,21 @@ class OfflineQueue(
         val plain = try {
             VaultCodec.open(blob, aad(), key) { dataKey.get(mintIfAbsent = false) }
         } catch (error: VaultKeyCannotOpenException) {
-            throw QueueCannotOpenException(error)
+            throw QueueCannotOpenException(error, if (error.newer) null else QueueDamage.KEY)
+        } catch (error: VaultKeyAbsentException) {
+            throw QueueCannotOpenException(error, QueueDamage.FILE)
         } catch (error: DeviceKeyUnavailableException) {
             throw QueueCannotOpenException(error)
         }
+        if (plain == null) {
+            throw QueueCannotOpenException(damage = if (VaultCodec.isNewer(blob, VaultCodec.VERSION)) null else QueueDamage.FILE)
+        }
         val (read, raw) = try {
-            decode(String(plain ?: throw IllegalStateException("queue.bin failed its check"), Charsets.UTF_8))
+            decode(String(plain, Charsets.UTF_8))
+        } catch (newer: NewerQueueSchemaException) {
+            throw QueueCannotOpenException(newer)
         } catch (error: Exception) {
-            throw QueueCannotOpenException(error)
+            throw QueueCannotOpenException(error, QueueDamage.FILE)
         }
         loaded = true
         entries.addAll(read)
@@ -178,8 +213,9 @@ class OfflineQueue(
     private fun decode(text: String): Pair<List<PendingWrite>, List<com.google.gson.JsonElement>> {
         val root = JsonParser.parseString(text)
         val array = if (root.isJsonArray) root.asJsonArray else {
-            val version = root.asJsonObject["schema_version"].asJsonPrimitive.takeIf { it.isNumber }?.asInt
-            check(version != null && version in 1..QUEUE_SCHEMA_VERSION) { "queue schema $version" }
+            val version = root.asJsonObject["schema_version"].asJsonPrimitive.takeIf { it.isNumber }?.asDouble
+            if (version != null && version > QUEUE_SCHEMA_VERSION) throw NewerQueueSchemaException()
+            check(version != null && version >= 1) { "queue schema $version" }
             root.asJsonObject.getAsJsonArray("entries")
         }
         val read = mutableListOf<PendingWrite>()
@@ -205,6 +241,17 @@ class OfflineQueue(
             if (entry != null) read += entry else raw += element
         }
         return read to raw
+    }
+
+    private class NewerQueueSchemaException : IllegalStateException("a newer build wrote this queue")
+
+    private fun describe(element: com.google.gson.JsonElement): UnreadableEntry {
+        val obj = element as? com.google.gson.JsonObject ?: return UnreadableEntry(null, null)
+        fun primitive(name: String) = obj[name] as? com.google.gson.JsonPrimitive
+        return UnreadableEntry(
+            kind = primitive("kind")?.takeIf { it.isString }?.asString?.takeIf { it.isNotBlank() },
+            capturedAtEpochMs = primitive("capturedAtEpochMs")?.takeIf { it.isNumber }?.asString?.toLongOrNull()?.takeIf { it in 1 until LATEST_SHOWN_MS },
+        )
     }
 
     private fun persist(next: List<PendingWrite>) {
@@ -444,18 +491,55 @@ class OfflineQueue(
         parked
     }
 
-    /** What the persisted queue holds, without throwing: entries still to resolve, provably
-     *  nothing, or [QueueOpen.CannotOpen] for every way it could not be read (kept, never "empty").
-     *  A queue holding only entries it cannot decode is "cannot open" too: something is waiting. */
+    /** What the persisted queue holds, without throwing: entries still to resolve (the ones this
+     *  build cannot read among them), provably nothing, or [QueueOpen.CannotOpen] for every way it
+     *  could not be read (kept, never "empty"). */
     fun open(): QueueOpen = synchronized(lock) {
         try {
             ensureLoaded()
             val live = entries.filter { it.confirmedId == null }
-            if (live.isNotEmpty()) QueueOpen.Entries(live)
-            else if (undecodable.isNotEmpty()) QueueOpen.CannotOpen
+            if (live.isNotEmpty() || undecodable.isNotEmpty()) QueueOpen.Entries(live, undecodable.map(::describe))
             else QueueOpen.Empty
+        } catch (error: QueueCannotOpenException) {
+            QueueOpen.CannotOpen(error.damage)
         } catch (_: Exception) {
-            QueueOpen.CannotOpen
+            QueueOpen.CannotOpen()
+        }
+    }
+
+    /**
+     * Delete what can never be read, after the person confirmed it for [shown], the damage they were
+     * told about. Looks again first, under the lock: when that exact damage is no longer what is
+     * there (the key reads again, the queue was wiped or handed over), it changes nothing and answers
+     * false. Every entry that can be read stays queued as it is. Nothing calls this on its own.
+     *
+     * For [QueueDamage.KEY] the dead `vault.key` goes first: interrupted after it, the file is
+     * [QueueDamage.FILE] and can still be discarded. Blocking, like [enqueue]: wrap the call site.
+     * TWIN: iOS OfflineQueue.discardUnreadable.
+     */
+    fun discardUnreadable(shown: QueueDamage): Boolean = synchronized(lock) {
+        if (!valid) return false
+        try {
+            // The unwrapped key goes too, so the check below is made afresh.
+            if (!loaded) dataKey.drop()
+            val found = try {
+                ensureLoaded()
+                if (undecodable.isEmpty()) null else QueueDamage.ENTRIES
+            } catch (error: QueueCannotOpenException) {
+                error.damage
+            }
+            if (found != shown) return false
+            if (shown == QueueDamage.ENTRIES) {
+                val raw = undecodable.toList()
+                undecodable.clear()
+                try { publish(entries.toList()) } catch (error: Exception) { undecodable.addAll(raw); throw error }
+                return true
+            }
+            if (shown == QueueDamage.KEY && !dataKey.deleteIfUnreadable()) return false
+            if (!file.delete()) throw IOException("Could not remove the unreadable queue")
+            true
+        } finally {
+            changes.value++ // Whatever happened, the screen reads again: part of the damage may have changed.
         }
     }
 

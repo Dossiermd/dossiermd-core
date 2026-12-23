@@ -41,6 +41,7 @@ import com.dossiermd.ui.ReadObservation
 import com.dossiermd.ui.ReadFailure
 import com.dossiermd.ui.ReadFailureKind
 import com.dossiermd.ui.readFailure
+import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
 import com.google.gson.Gson
@@ -102,6 +103,8 @@ class OfflineFallbackApi(
 
     private val gson = Gson()
 
+    /** The saved copy, or null when there is none. One that is there and cannot be opened throws
+     *  [SavedCopyUnreadableException]: it is never reported as nothing saved. */
     private suspend fun <T : Any> cached(
         familyId: String?,
         dataset: String,
@@ -116,9 +119,12 @@ class OfflineFallbackApi(
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
             val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
-                ?: return@withContext null
-            val parsed = runCatching { if (decode != null) decode(stored.first) else gson.fromJson<T>(stored.first, type.type) }.getOrNull()
-                ?: return@withContext null
+                ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
+                else return@withContext null
+            val parsed = runCatching {
+                if (decode != null) decode(stored.first)
+                else gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) ?: throw SavedCopyUnreadableException()
+            }.getOrElse { throw SavedCopyUnreadableException() } ?: return@withContext null
             if (vault.activeScope() != scope) return@withContext null
             Triple(filter(parsed), stored.second, stored.first)
         }
@@ -132,7 +138,8 @@ class OfflineFallbackApi(
         filter: (T) -> T = { it },
         onCached: ((Long, String) -> Unit)? = null,
         allowCached: Boolean = true,
-        // Answers null when the stored copy cannot answer this read. Runs off the main thread.
+        // Answers null when the stored copy does not cover this read, and throws when it can't be
+        // read at all. Runs off the main thread.
         decode: ((String) -> T?)? = null,
         call: suspend () -> T,
     ): T {
@@ -179,7 +186,11 @@ class OfflineFallbackApi(
             e
         }
         if (!allowCached) throw failure
-        val saved = cached(familyId, dataset, type, filter, decode) ?: throw failure
+        val saved = try {
+            cached(familyId, dataset, type, filter, decode)
+        } catch (unreadable: SavedCopyUnreadableException) {
+            throw savedCopyFailure(failure, unreadable)
+        } ?: throw failure
         OfflineState.markOffline(saved.second)
         onCached?.invoke(saved.second, saved.third)
         currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), saved.second)
@@ -281,7 +292,6 @@ class OfflineFallbackApi(
             val saved = savedIntakeCoverage(json, stamp)
             coverage = if (dayTimezone == null || saved.certifies(dayTimezone)) saved else null
         },
-        decode = { gson.fromJson(intakeRowsJson(it), object : TypeToken<List<SupplementIntakeOut>>() {}.type) },
         filter = { list ->
             list.filter {
                 (supplementId == null || it.supplement_id == supplementId) &&
@@ -693,8 +703,11 @@ class OfflineFallbackApi(
 
     // The stored diary answers only for days it holds: any other day is "not saved", never empty.
     // A read with an open start or end asks for days no copy holds.
+    private fun readableFood(json: String): FoodSnapshot = foodSnapshot(json) ?: throw SavedCopyUnreadableException()
+
+
     private fun foodCovering(json: String, start: String?, end: String?): FoodSnapshot? =
-        foodSnapshot(json)?.takeIf { start != null && end != null && start >= it.start && end <= it.end }
+        readableFood(json).takeIf { start != null && end != null && start >= it.start && end <= it.end }
 
     override suspend fun foodEntries(
         familyId: String,
@@ -727,7 +740,7 @@ class OfflineFallbackApi(
             familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {},
             filter = { list -> list.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) } },
             onCached = { stamp, _ -> savedAt = stamp },
-            decode = { json -> (if (partial) foodSnapshot(json) else foodCovering(json, end, end))?.also { stored = it }?.rows },
+            decode = { json -> (if (partial) readableFood(json) else foodCovering(json, end, end))?.also { stored = it }?.rows },
         ) {
             delegate.foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, null).historyPage()
                 .also { first = it }.items

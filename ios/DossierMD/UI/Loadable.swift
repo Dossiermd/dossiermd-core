@@ -131,7 +131,7 @@ func friendlyError(_ error: Error) -> String {
     if let budget = readBudgetMessage(error) { return budget }
     if let api = error as? ApiError, let detail = api.detail { return detail }
     // No answer at all reads as Android's connection line, never URLSession's own sentence.
-    if OfflinePolicy.isTransportFailure(error) { return readFailureMessage(ReadFailure(kind: .connection)) }
+    if OfflinePolicy.isTransportFailure(error) { return readFailureMessage(readFailure(error)) }
     return (error as NSError).localizedDescription
 }
 

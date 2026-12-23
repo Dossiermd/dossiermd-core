@@ -36,9 +36,9 @@ import XCTest
         OfflineFallbackApi(tokens: TokenStore(), session: RepoStubURLProtocol.session(), vault: vault)
     }
 
-    private func assertRefused<T>(_ read: () async throws -> T, _ message: String = "", line: UInt = #line) async {
+    private func assertRefused<T>(_ read: () async throws -> T, unreadable message: String = "", line: UInt = #line) async {
         do { _ = try await read(); XCTFail("answered from a copy that does not hold the day \(message)", line: line) }
-        catch { XCTAssertTrue(error is URLError, "\(error)", line: line) }
+        catch { XCTAssertTrue(message.isEmpty ? error is URLError : error is SavedCopyUnreadableError, "\(message) \(error)", line: line) }
     }
 
     func testTheSavedFoodDiaryAnswersOnlyForTheDaysItHolds() async throws {
@@ -66,8 +66,8 @@ import XCTest
 
         for unreadable in ["[]", "{}", "not json", #"{"rows":[]}"#, #"{"rows":[],"start":"2026-08-08","end":"2026-09-07"}"#] {
             XCTAssertTrue(vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, unreadable))
-            await assertRefused({ try await api.foodHistory("f", memberId: "m1", start: "2026-09-01", end: "2026-09-06") }, unreadable)
-            await assertRefused({ try await ids("2026-09-06", "2026-09-06") }, unreadable)
+            await assertRefused({ try await api.foodHistory("f", memberId: "m1", start: "2026-09-01", end: "2026-09-06") }, unreadable: unreadable)
+            await assertRefused({ try await ids("2026-09-06", "2026-09-06") }, unreadable: unreadable)
         }
         XCTAssertTrue(RepoStubURLProtocol.requests.isEmpty)
     }

@@ -14,6 +14,7 @@ import com.dossiermd.data.offline.FoodSnapshot
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.foodSnapshot
 import com.dossiermd.ui.OfflineState
@@ -175,8 +176,8 @@ class OfflineVaultDomainReadTest {
 
         for (unreadable in listOf("[]", "{}", "not json", """{"rows":[]}""", """{"rows":[],"start":"2026-08-08","end":"2026-09-07"}""")) {
             seed(VaultDatasets.FOOD_ENTRIES, unreadable)
-            refused { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }
-            refused { ids("2026-09-06", "2026-09-06") }
+            assertTrue(runCatching { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }.exceptionOrNull() is SavedCopyUnreadableException)
+            assertTrue(runCatching { ids("2026-09-06", "2026-09-06") }.exceptionOrNull() is SavedCopyUnreadableException)
         }
     }
 

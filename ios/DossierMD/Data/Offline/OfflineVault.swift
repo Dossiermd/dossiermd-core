@@ -276,7 +276,13 @@ final class OfflineVault: @unchecked Sendable {
     // TWIN: Android OfflineVault.hasActiveSnapshot; unreadable authorization state fails closed.
     func hasActiveSnapshot(_ dataset: String) -> Bool {
         guard let scope = activeScope() else { return false }
-        return FileManager.default.fileExists(atPath: familyDir(scope.user, scope.family).appendingPathComponent("\(dataset).bin").path)
+        return hasSnapshot(scope.user, scope.family, dataset)
+    }
+
+    /// Whether a [dataset] file is on disk for exactly this (user, family). When it is and [read]
+    /// answers nil, the saved copy cannot be opened (`SavedCopyUnreadableError`), never "nothing saved".
+    func hasSnapshot(_ userId: String, _ familyId: String, _ dataset: String) -> Bool {
+        FileManager.default.fileExists(atPath: familyDir(userId, familyId).appendingPathComponent("\(dataset).bin").path)
     }
 
     /// The stored JSON + its `synced_at` (epoch ms), or nil when absent/unopenable —
