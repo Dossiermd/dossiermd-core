@@ -465,6 +465,21 @@ describe("Keep private while the family's default loads", () => {
     expect(isOn()).toBe(false);
     await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
     await waitFor(() => expect(isOn()).toBe(true));
+    // It never goes off again by itself.
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: false }); });
+    expect(isOn()).toBe(true);
+  });
+
+  it("a slow answer never undoes a newer private one", async () => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    const qc = newClient();
+    open(qc);
+    await settle();
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    await act(async () => answer({ default_private: false }));
+    expect([isOn(), toggle().disabled]).toEqual([true, false]);
+    expect(qc.getQueryData(["usage", "family-1"])).toEqual({ default_private: true });
   });
 
   it("leaves an untouched off to the server", async () => {

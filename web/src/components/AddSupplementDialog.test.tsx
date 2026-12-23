@@ -1047,6 +1047,25 @@ describe("Keep private while the family's default loads", () => {
     },
   );
 
+  it.each([
+    ["Custom", fillCustom, 0, undefined], ["Search", pickFromCatalogue, 0, undefined],
+    ["Custom", fillCustom, 2, false], ["Search", pickFromCatalogue, 2, false],
+  ] as const)(
+    "%s tab: an untouched off is left to the server, a chosen one is sent",
+    async (_tab, fill, presses, sent) => {
+      state.unitUsage.mockResolvedValue({ default_private: false });
+      const user = userEvent.setup();
+      openAdd("medication");
+      await fill(user);
+      await waitFor(() => expect(add().disabled).toBe(false));
+      for (let i = 0; i < presses; i++) await user.click(toggle());
+      expect(isOn()).toBe(false);
+      await user.click(add());
+      await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+      expect(createBody().exclude_from_processing).toBe(sent);
+    },
+  );
+
   it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
     "%s tab: a failed default leaves the medication private",
     async (_tab, fill) => {
@@ -1335,7 +1354,8 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
 
     expect(onSubmitDraft).toHaveBeenCalledTimes(1);
     const body = onSubmitDraft.mock.calls[0][0];
-    expect(body).toEqual(sent);
+    // The Inbox's own Keep private decides, so a collected body always says.
+    expect(body).toEqual({ ...sent, exclude_from_processing: false });
     expect(body).toMatchObject({
       member_id: "person-1",
       kind: "medication",

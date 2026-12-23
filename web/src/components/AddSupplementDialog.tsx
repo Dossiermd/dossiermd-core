@@ -69,7 +69,7 @@ type DefaultsOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 /** A create body exactly as this dialog sends it: `POST …/supplements`, or a draft host's request. */
 export type SupplementCreateBody = DefaultsOptional<
   Schemas["SupplementCreate"],
-  "frequency" | "reminder_days_before" | "confirm_duplicate"
+  "frequency" | "reminder_days_before" | "confirm_duplicate" | "exclude_from_processing"
 >;
 /** An update body exactly as this dialog sends it: `PATCH …/supplements/{id}`, or a draft host's
  *  request. */
@@ -603,7 +603,7 @@ type RegimenBodyFields = {
   is_course: boolean;
   ended_on: string | null;
   storage: string | null;
-  exclude_from_processing: boolean;
+  exclude_from_processing?: boolean;
   supply?: Schemas["SupplyIn"] | null;
 };
 
@@ -648,7 +648,8 @@ function regimenBody(
     is_course: regimen.isCourse,
     ended_on: endedOn,
     storage: regimen.storage.trim() || null,
-    exclude_from_processing: regimen.keepPrivate ?? true,
+    // Unchosen: the server applies the family's setting as it is when the item is stored.
+    exclude_from_processing: regimen.keepPrivate ?? undefined,
     ...(supply === undefined ? {} : { supply }),
   };
 }
@@ -781,7 +782,9 @@ function SearchTab({
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<SupplementCatalogItem | null>(null);
   const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
-  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
+  // A shown "on" is sent; "off" that nobody chose is left out, for the server to decide. The Inbox has
+  // its own Keep private, so a collected body always says.
+  const keepPrivate = regimen.keepPrivate ?? (defaultPrivate || (onSubmitDraft ? false : null));
   // Seeded from the catalogue's suggestion on each pick; the person can change it.
   const [dose, setDose] = useState(doseDraft());
   const parsedDose = doseOf(dose);
@@ -854,7 +857,7 @@ function SearchTab({
       return;
     }
     const captured: { payload: Parameters<typeof api.addSupplement>[1] } = { payload: body() };
-    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   }
@@ -1024,7 +1027,9 @@ function CustomTab({
     fromNutrients(draft?.nutrients),
   );
   const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
-  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
+  // A shown "on" is sent; "off" that nobody chose is left out, for the server to decide. The Inbox has
+  // its own Keep private, so a collected body always says.
+  const keepPrivate = regimen.keepPrivate ?? (defaultPrivate || (onSubmitDraft ? false : null));
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   // An explicit class wins; supplements otherwise follow the name, medications default to Other.
   // A draft's class that its own name gives anyway was never chosen, so it follows a rename (as on
@@ -1151,7 +1156,7 @@ function CustomTab({
     // A kept key keeps its parent (and its confirmed/refused state); a new key is a new parent.
     catalogParent.current = parent ? (prior && prior.key === parent.key ? prior : { ...parent, scope: parentScope }) : prior;
     const captured = { payload: body, catalog: parent };
-    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   };
