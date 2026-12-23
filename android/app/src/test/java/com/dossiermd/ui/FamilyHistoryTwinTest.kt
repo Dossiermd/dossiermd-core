@@ -44,7 +44,7 @@ class FamilyHistoryTwinTest {
             },
             people.map { MemberDto(it.text("relative_id")!!, it.text("relative_name")!!) },
             TreeResponse("subject", people.map {
-                TreeNode(it.text("relative_id")!!, it.text("relative_name")!!, degree = it.int("degree"), relation = it.text("relation"))
+                TreeNode(it.text("relative_id")!!, it.text("relative_name")!!, degree = it.int("degree"), relation = it.text("relation"), relationship_label = "Stored label")
             }),
         )
     }

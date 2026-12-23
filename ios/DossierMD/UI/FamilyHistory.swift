@@ -45,8 +45,9 @@ func hereditaryRows(history: [FamilyHistoryEntry], records: [RecordOut], members
     let local = records.compactMap { r -> HereditaryRow? in
         guard r.is_hereditary, let node = nodes[r.member_id], let degree = node.degree, degree >= 1 else { return nil }
         let name = names[r.member_id] ?? node.display_name
-        // Whose SIDE a condition runs on matters here, so the kinship comes first.
-        let who = (node.relation ?? node.relationship_label).map { "\($0) · \(name)" } ?? name
+        // Whose SIDE a condition runs on matters here, so the kinship to the subject comes first.
+        // Never the stored relationship_label: that is to whoever recorded it, not to this subject.
+        let who = node.relation.map { "\($0) · \(name)" } ?? name
         return recordHereditaryRow(r, who: who, degree: degree)
     }
     // The order the server lists them in, so the same record gives a merged row its title everywhere.
@@ -138,13 +139,15 @@ private func mergeRows(_ rows: [HereditaryRow]) -> HereditaryRow {
     let lead = rows[0]
     // The earliest onset the first row's own family recorded, with that record's date: the earliest
     // age is the one that matters for heredity. Another family's age is never spliced into a local
-    // unknown.
+    // unknown, and a date never comes from a record that gives another age.
     let onset = rows.filter { $0.family == lead.family && $0.onsetYears != nil }
         .min { ($0.onsetYears ?? 0) < ($1.onsetYears ?? 0) } ?? lead
     row.onsetYears = onset.onsetYears
     row.onsetPrecision = onset.onsetPrecision
     row.degree = rows.compactMap(\.degree).min()
-    row.dateLabel = onset.dateLabel ?? rows.lazy.compactMap(\.dateLabel).first
+    row.dateLabel = onset.dateLabel ?? rows.first {
+        $0.dateLabel != nil && (onset.onsetYears == nil || $0.onsetYears == nil || $0.onsetYears == onset.onsetYears)
+    }?.dateLabel
     row.inheritancePattern = rows.lazy.compactMap(\.inheritancePattern).first
     let bodies = distinct(rows.compactMap(\.body).filter { !$0.trimmed.isEmpty }) { $0 }
     row.body = bodies.isEmpty ? nil : bodies.joined(separator: "\n\n")

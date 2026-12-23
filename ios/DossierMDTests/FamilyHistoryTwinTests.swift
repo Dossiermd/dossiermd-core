@@ -39,7 +39,7 @@ final class FamilyHistoryTwinTests: XCTestCase {
             history: shared.map(entry), records: records,
             members: people.map { try decode(MemberDto.self, ["id": $0.key, "display_name": $0.value["relative_name"] ?? "", "journal_visibility": "private"]) },
             tree: decode(TreeResponse.self, ["root_member_id": "subject", "edges": [Json](), "nodes": people.map { id, row -> Json in
-                ["id": id, "display_name": row["relative_name"] ?? "", "degree": row["degree"] ?? NSNull(), "relation": row["relation"] ?? NSNull()]
+                ["id": id, "display_name": row["relative_name"] ?? "", "degree": row["degree"] ?? NSNull(), "relation": row["relation"] ?? NSNull(), "relationship_label": "Stored label"]
             }])
         )
     }

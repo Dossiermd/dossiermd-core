@@ -49,8 +49,9 @@ internal fun hereditaryRows(
         val degree = node?.degree ?: 0
         if (!r.is_hereditary || degree < 1) return@mapNotNull null
         val name = names[r.member_id] ?: node?.display_name ?: "A relative"
-        // Whose SIDE a condition runs on matters here, so the kinship comes first.
-        recordHereditaryRow(r, (node?.relation ?: node?.relationship_label)?.let { "$it · $name" } ?: name, degree)
+        // Whose SIDE a condition runs on matters here, so the kinship to the subject comes first.
+        // Never the stored relationship_label: that is to whoever recorded it, not to this subject.
+        recordHereditaryRow(r, node?.relation?.let { "$it · $name" } ?: name, degree)
     }
     // The order the server lists them in, so the same record gives a merged row its title everywhere.
     return mergeHereditaryExposures(local.sortedWith(compareBy({ it.degree }, { it.title })), history)
@@ -119,11 +120,13 @@ private fun mergeRows(rows: List<HereditaryRow>): HereditaryRow {
     val lead = rows.first()
     // The earliest onset the first row's own family recorded, with that record's date: the earliest
     // age is the one that matters for heredity. Another family's age is never spliced into a local
-    // unknown.
+    // unknown, and a date never comes from a record that gives another age.
     val onset = rows.filter { it.family == lead.family && it.onsetYears != null }.minByOrNull { it.onsetYears!! } ?: lead
     return lead.copy(
         degree = rows.mapNotNull { it.degree }.minOrNull(),
-        date = onset.date ?: rows.firstNotNullOfOrNull { it.date },
+        date = onset.date ?: rows.firstOrNull {
+            it.date != null && (onset.onsetYears == null || it.onsetYears == null || it.onsetYears == onset.onsetYears)
+        }?.date,
         inheritancePattern = rows.firstNotNullOfOrNull { it.inheritancePattern },
         body = rows.mapNotNull { r -> r.body?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifEmpty { null },
         onsetYears = onset.onsetYears, onsetPrecision = onset.onsetPrecision,

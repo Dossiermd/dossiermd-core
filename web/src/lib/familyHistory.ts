@@ -79,25 +79,24 @@ export function groupExposures(inputs: readonly ExposureInput[]): Exposure[] {
   });
 }
 
-function takeDate(to: HereditaryItem, from: ExposureInput) {
-  to.date = from.date;
-  to.dateApproximate = from.dateApproximate;
-  to.datePrecision = from.datePrecision;
-  to.dateYear = from.dateYear;
-}
-
 function mergeExposure({ person, condition, family, source, ...lead }: ExposureInput, others: readonly ExposureInput[]): Exposure {
   const it: HereditaryItem = { key: `hx:${person}|${condition.codeSystem}|${condition.code}|${condition.name}`, ...lead };
   // The earliest onset the first row's own family recorded, with that record's date: the earliest
   // age is the one that matters for heredity. Another family's age is never spliced into a local
-  // unknown.
+  // unknown, and a date never comes from a record that gives another age.
+  let onset: Omit<HereditaryItem, "key"> = lead;
   for (const next of others) {
-    if (next.family !== family || next.onsetAgeYears == null) continue;
-    if (it.onsetAgeYears != null && it.onsetAgeYears <= next.onsetAgeYears) continue;
-    it.onsetAgeYears = next.onsetAgeYears;
-    it.onsetAgePrecision = next.onsetAgePrecision;
-    if (dated(next)) takeDate(it, next);
+    if (next.family === family && next.onsetAgeYears != null && next.onsetAgeYears < (onset.onsetAgeYears ?? Infinity)) onset = next;
   }
+  it.onsetAgeYears = onset.onsetAgeYears;
+  it.onsetAgePrecision = onset.onsetAgePrecision;
+  const agrees = (r: Omit<HereditaryItem, "key">) =>
+    onset.onsetAgeYears == null || r.onsetAgeYears == null || r.onsetAgeYears === onset.onsetAgeYears;
+  const from = [onset, lead, ...others].find((r) => dated(r) && agrees(r)) ?? onset;
+  it.date = from.date;
+  it.dateApproximate = from.dateApproximate;
+  it.datePrecision = from.datePrecision;
+  it.dateYear = from.dateYear;
   const sources = [source];
   const titles = [lead.title];
   const bodies = lead.body?.trim() ? [lead.body] : [];
@@ -109,8 +108,6 @@ function mergeExposure({ person, condition, family, source, ...lead }: ExposureI
     if (next.body?.trim() && !bodies.includes(next.body)) bodies.push(next.body);
     it.href ??= next.href;
     it.pattern ??= next.pattern;
-    // Local rows come first, so the first date seen is a local one when any local row has one.
-    if (!dated(it) && dated(next)) takeDate(it, next);
   }
   if (bodies.length > 0) it.body = bodies.join("\n\n");
   if (titles.length > 1) it.alsoRecordedAs = titles.slice(1);

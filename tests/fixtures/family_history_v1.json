@@ -99,6 +99,18 @@
       ]
     },
     {
+      "name": "an undated earliest onset never borrows the date of a record that gives another age",
+      "local": [
+        { "title": "A", "code_system": "icd10", "code": "C50", "relative_id": "mum", "relative_name": "Ana", "degree": 1, "occurred_on": "2019-01-02", "onset_age_years": 60, "onset_age_precision": "years" },
+        { "title": "B", "code_system": "icd10", "code": "C50", "relative_id": "mum", "relative_name": "Ana", "degree": 1, "occurred_on": "2009-01-02", "onset_age_years": 50, "onset_age_precision": "years" },
+        { "title": "C", "code_system": "icd10", "code": "C50", "relative_id": "mum", "relative_name": "Ana", "degree": 1, "onset_age_years": 42, "onset_age_precision": "years" }
+      ],
+      "shared": [],
+      "rows": [
+        { "title": "A", "also": ["B", "C"], "who": "Ana", "degree": 1, "source": "Recorded here", "onset_age_years": 42 }
+      ]
+    },
+    {
       "name": "two families with one name never lend each other an onset",
       "local": [],
       "shared": [
