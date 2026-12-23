@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
@@ -33,7 +33,7 @@ afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanu
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
 import { loadWorkoutDraft, setLiveWorkoutOpen } from "./LiveWorkoutShell";
-import { emptySet } from "@/lib/workouts";
+import { emptySet, sessionDurationSeconds } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
 const oversized = ["35791394.2", "35791394,2", "2147483647:00", "596523:14:08", "9223372036854775807:00", "0:9223372036854775807", "9".repeat(308) + ".5", "9".repeat(308) + ",5", "9".repeat(308) + ":00"];
@@ -295,12 +295,92 @@ it("edits a workout whose only duration is its recorded start and end", async ()
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(update.mock.calls[0][2]).toMatchObject(span);
-  cleanup();
-  // A stored zero is the duration: saving would drop it and let the span take over.
-  editor({ session: { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], duration_min: 0, ...span } as never });
-  expect(button("Save changes").disabled).toBe(true);
+});
+
+it("a duration typed on an edit replaces the recorded clock, and an untouched one changes nothing", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const session = { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], source: "manual", duration_min: null,
+    started_at: "2026-10-01T18:00:00Z", ended_at: "2026-10-02T17:00:00Z" };
+  const saved = async () => {
+    fireEvent.click(button("Save changes"));
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    const body = update.mock.calls[0][2] as typeof session;
+    cleanup(); update.mockClear();
+    return body;
+  };
+  editor({ session: session as never });
+  expect((screen.getByLabelText("Duration (mm:ss or minutes, optional)") as HTMLInputElement).value).toBe("1380:00");
+  replace("Class name", "Flow");
+  expect(await saved()).toMatchObject({ title: "Flow", started_at: session.started_at, ended_at: session.ended_at, duration_min: null });
+
+  editor({ session: session as never });
+  replace("Duration (mm:ss or minutes, optional)", "45");
+  const body = await saved();
+  expect(body).toMatchObject({ started_at: session.started_at, ended_at: "2026-10-01T18:45:00.000Z", duration_min: 45 });
+  expect(sessionDurationSeconds({ ...session, ...body } as never)).toBe(45 * 60);
+  // A cleared field is no correction: the recorded clock stays.
+  editor({ session: session as never });
   replace("Duration (mm:ss or minutes, optional)", "");
-  expect(button("Save changes").disabled).toBe(false);
+  expect(await saved()).toMatchObject({ ended_at: session.ended_at });
+  // A route's moving time always wins, so no duration is offered beside it.
+  for (const moving_seconds of [1800, 0]) {
+    editor({ session: { ...session, moving_seconds } as never });
+    expect(screen.queryByLabelText("Duration (mm:ss or minutes, optional)")).toBeNull();
+    expect(button("Save changes").disabled).toBe(false);
+    cleanup();
+  }
+});
+
+it("keeps a length corrected elsewhere while the edit was open", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const session = { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], source: "manual", duration_min: null as number | null,
+    started_at: "2026-10-01T18:00:00Z", ended_at: "2026-10-02T17:00:00Z" };
+  const corrected: typeof session = { ...session, ended_at: "2026-10-01T18:45:00Z", duration_min: 45 };
+  let refetched!: () => void;
+  function Host() {
+    const [current, setCurrent] = useState(session);
+    refetched = () => setCurrent(corrected);
+    return <AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open session={current as never} />;
+  }
+  mount(<Host />);
+  act(refetched);
+  replace("Class name", "Flow");
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).toMatchObject({ title: "Flow", ended_at: corrected.ended_at, duration_min: 45 });
+});
+
+it("asks for the real length when a live clock ran on overnight", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + 23 * 3600_000);
+  editor({ live: true, draft });
+  fireEvent.click(button("Finish workout"));
+  expect(screen.getByText("The clock ran for 23h 0m. How long was the workout?")).toBeTruthy();
+  expect(button("Done").disabled).toBe(true);
+  replace("Workout length (h:mm or minutes)", "24:00:00");
+  expect(screen.getByRole("alert").textContent).toBe("Enter a time no longer than the clock ran, such as 45 or 1:15.");
+  expect(button("Done").disabled).toBe(true);
+  replace("Workout length (h:mm or minutes)", "40");
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ started_at: "2026-10-19T08:05:00.000Z", ended_at: "2026-10-19T08:45:00.000Z" });
+});
+
+it("does not save the clock when the computer slept with the summary open", () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  editor({ live: true, draft });
+  fireEvent.click(button("Finish workout"));
+  vi.setSystemTime(Date.now() + 9 * 3600_000);
+  fireEvent.click(button("Done"));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText("The clock ran for 9h 40m. How long was the workout?")).toBeTruthy();
 });
 
 it("protects a live workout that only has its clock, and resumes it", () => {

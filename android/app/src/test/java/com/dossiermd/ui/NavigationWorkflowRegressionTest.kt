@@ -102,6 +102,7 @@ class NavigationWorkflowRegressionTest {
         val repo = api.repository()
         compose.renderScreen { CalendarScreen(repo, testSession(), {}, preselectMemberId = "mem-2") }
         compose.awaitText("Calendar options")
+        compose.settleFakeApi() // the roster, which names the person in the form
         compose.onNodeWithText("Add an event", substring = false).performClick()
         compose.onNode(hasText("Maya Ellison") and hasAnyAncestor(isDialog())).assertExists()
     }
