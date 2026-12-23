@@ -1158,10 +1158,11 @@ internal fun MainShell(
     foregroundServices: Boolean = true,
     initialDestination: String? = null,
     homeToday: () -> LocalDate = { LocalDate.now(displayZone()) },
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     ProvideFocusHandoff(owner = listOf(vm.repo, state.session.me.id, state.session.activeFamilyId,
         vm.repo.tokens.sessionOwnerGeneration())) {
-        MainShellContent(vm, state, foregroundServices, initialDestination, homeToday)
+        MainShellContent(vm, state, foregroundServices, initialDestination, homeToday, nowMillis)
     }
 }
 
@@ -1173,6 +1174,7 @@ private fun MainShellContent(
     foregroundServices: Boolean = true,
     initialDestination: String? = null,
     homeToday: () -> LocalDate = { LocalDate.now(displayZone()) },
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     LeaveFamilyResultHost(vm)
     if (foregroundServices) {
@@ -1770,6 +1772,8 @@ private fun MainShellContent(
                 MeScreen(
                     vm,
                     state.session,
+                    today = homeToday(),
+                    hour = java.time.Instant.ofEpochMilli(nowMillis()).atZone(displayZone()).hour,
                     onOpenPerson = { nav.navigate("person/$it") },
                     onOpenSleep = { nav.navigate(memberDestinationFor(MemberSection.SLEEP, it)) },
                     onOpenMedications = { nav.navigate(memberDestinationFor(MemberSection.MEDICATIONS, it)) },
@@ -1797,7 +1801,7 @@ private fun MainShellContent(
             appComposable(TRENDS_ROUTE) {
                 val memberId = ActivePerson.memberId ?: selfId
                 TrendsScreen(vm.repo, state.session, memberId, shellMemberList.firstOrNull { it.id == memberId }, soloPeople,
-                    homeToday(), System::currentTimeMillis,
+                    homeToday(), nowMillis,
                     onOpen = { nav.navigate(it) }, onOpenCatalog = { nav.navigate(TRENDS_CATALOG_ROUTE) },
                     snapshot = trendsSnapshot,
                     onManageFeatures = { goTopWithArgs(settingsPanelRoute("features")) })
@@ -1806,7 +1810,7 @@ private fun MainShellContent(
                 val memberId = ActivePerson.memberId ?: selfId
                 TrendsCatalogScreen(vm.repo, state.session, memberId, homeToday(),
                     onOpen = { nav.navigate(it) }, onManageFeatures = { goTopWithArgs(settingsPanelRoute("features")) },
-                    member = shellMemberList.firstOrNull { it.id == memberId }, nowMillis = System::currentTimeMillis)
+                    member = shellMemberList.firstOrNull { it.id == memberId }, nowMillis = nowMillis)
             }
             appComposable(RECORDS_ROUTE) {
                 val memberId = ActivePerson.memberId ?: selfId
@@ -2092,6 +2096,7 @@ private fun MainShellContent(
                     vm,
                     state.session,
                     preselectMetric = entry.arguments?.getString("metric"),
+                    currentDay = homeToday(), currentTimeMillis = nowMillis(), readClock = nowMillis,
                     onOpenData = { nav.navigate(Dest.MeasurementData.route) },
                     onOpenDevices = { nav.navigate(Dest.Integrations.route) },
                     onLogReading = { member, metric, unit -> nav.navigate(readingRoute(member, metric, MeasurementEntryMode.SINGLE, unit)) },
@@ -2123,6 +2128,7 @@ private fun MainShellContent(
                     preselectMemberId = entry.arguments?.getString("memberId"),
                     preselectMetric = entry.arguments?.getString("metric"),
                     preselectCustomUnit = entry.arguments?.getString("unit"),
+                    currentDay = homeToday(), currentTimeMillis = nowMillis(), readClock = nowMillis,
                     onOpenData = { nav.navigate(Dest.MeasurementData.route) },
                     onOpenDevices = { nav.navigate(Dest.Integrations.route) },
                     onLogReading = { member, metric, unit -> nav.navigate(readingRoute(member, metric, MeasurementEntryMode.SINGLE, unit)) },

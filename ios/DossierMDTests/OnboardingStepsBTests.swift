@@ -165,6 +165,15 @@ final class OnboardingStepsBTests: XCTestCase {
         return try String(contentsOf: file, encoding: .utf8)
     }
 
+    /// A target whose page is switched off is not offered. TWIN: web/Android TargetsStep tests.
+    func testTargetsFollowTheirPagesFlags() throws {
+        XCTAssertEqual(TargetField.allCases.map(\.flag), ["nutrition", nil, "exercise", nil, "sleep"])
+        let step = try Self.read("DossierMD/Screens/Onboarding/TargetsStep.swift")
+        for field in ["calories", "workouts", "sleep"] {
+            XCTAssertTrue(step.contains("if shows(.\(field)) {"), "\(field) ignores its flag")
+        }
+    }
+
     /// The sleep PATCH sends the hand-built single-field body, never the shared member DTO.
     func testTheSleepPatchSendsOnlyItsOwnField() throws {
         let step = try Self.read("DossierMD/Screens/Onboarding/TargetsStep.swift")
