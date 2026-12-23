@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
 import java.io.IOException
@@ -9,7 +10,8 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 // Twins: web/src/lib/readFailure.ts ↔ ios/DossierMD/UI/ReadFailure.swift.
-internal enum class ReadFailureKind { CONNECTION, SERVER, UNAVAILABLE, DENIED, REMOVED }
+// SAVED_COPY is phones only: web keeps no offline copy.
+internal enum class ReadFailureKind { CONNECTION, SERVER, UNAVAILABLE, DENIED, REMOVED, SAVED_COPY }
 internal data class ReadFailure(val kind: ReadFailureKind, val requestId: String? = null)
 
 private val REQUEST_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -23,6 +25,7 @@ internal fun readFailure(error: Throwable?): ReadFailure {
     // Find an HTTP answer before a wrapping IOException can classify it as unreachable.
     repeat(8) {
         val cause = current ?: return@repeat
+        if (cause is SavedCopyUnreadableException) return ReadFailure(ReadFailureKind.SAVED_COPY)
         if (cause is HttpException) {
             val response = cause.response()
             val contentType = response?.raw()?.header("Content-Type")
@@ -78,4 +81,5 @@ internal fun readFailureMessage(failure: ReadFailure): String = when (failure.ki
     ReadFailureKind.UNAVAILABLE -> "This information couldn't be loaded. Try again."
     ReadFailureKind.DENIED -> "You don't have access to this information."
     ReadFailureKind.REMOVED -> "This information is no longer available."
+    ReadFailureKind.SAVED_COPY -> "Couldn't reach DossierMD, and the copy saved on this device can't be opened. Try again when you're online."
 }

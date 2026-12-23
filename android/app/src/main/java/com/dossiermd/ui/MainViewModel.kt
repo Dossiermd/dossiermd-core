@@ -2302,6 +2302,8 @@ class MainViewModel(
         private set
     var ownServerError by mutableStateOf<String?>(null)
         private set
+    /** The check of a typed address; a test points it at its own server. */
+    internal var probe: (String) -> Boolean = { probeServer(it) }
 
     /** The own server's host, shown plainly on the sign-in screen; null on a preset. */
     var ownServerHost by mutableStateOf(currentOwnServerHost())
@@ -2325,7 +2327,7 @@ class MainViewModel(
                 ownServerError = null
                 ownServerChecking = true
                 viewModelScope.launch {
-                    val answered = withContext(Dispatchers.IO) { probeServer(address.baseUrl) }
+                    val answered = withContext(Dispatchers.IO) { probe(address.baseUrl) }
                     if (answered) {
                         leavePreviousServer()
                         switchServer(ApiEnv.CUSTOM, address.baseUrl)

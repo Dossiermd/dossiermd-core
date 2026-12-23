@@ -90,6 +90,8 @@ class OfflineFallbackApi(
 
     private val gson = Gson()
 
+    /** The saved copy, or null when there is none. One that is there and cannot be opened throws
+     *  [SavedCopyUnreadableException]: it is never reported as nothing saved. */
     private suspend fun <T : Any> cached(
         familyId: String?,
         dataset: String,
@@ -103,9 +105,10 @@ class OfflineFallbackApi(
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
             val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
-                ?: return@withContext null
+                ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
+                else return@withContext null
             val parsed = runCatching { gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) }.getOrNull()
-                ?: return@withContext null
+                ?: throw SavedCopyUnreadableException()
             if (vault.activeScope() != scope) return@withContext null
             Triple(filter(parsed), stored.second, stored.first)
         }

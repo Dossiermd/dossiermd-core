@@ -235,7 +235,7 @@ class ReplayPoisonedHeadTest {
         assertEquals(0, refused)
         assertTrue(sent.isEmpty())
         assertTrue(java.util.Arrays.equals(corrupt, file.readBytes()))
-        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen, repo.offlineQueue()!!.open())
+        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen(com.dossiermd.data.offline.QueueDamage.FILE), repo.offlineQueue()!!.open())
         assertTrue(repo.hasSession())
     }
 

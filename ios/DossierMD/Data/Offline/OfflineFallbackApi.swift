@@ -57,16 +57,19 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     // Installed once during repository initialization, before the client starts any reads.
     func setHubPublication(_ publication: @escaping @Sendable () -> VaultRefreshGuard?) { hubPublication = publication }
 
+    /// The saved copy, or nil when there is none. One that is there and cannot be opened throws
+    /// `SavedCopyUnreadableError`: it is never reported as nothing saved.
     private func cached<T: Decodable>(
         _ familyId: String?,
         _ dataset: String,
         filter: (T) -> T
-    ) -> (value: T, syncedAt: Int64, json: String)? {
+    ) throws -> (value: T, syncedAt: Int64, json: String)? {
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
         guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset),
               let data = try? (dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(stored.json) : Data(stored.json.utf8)),
               let value = try? offlineDecoder.decode(T.self, from: data) else {
+            if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
             return nil
         }
         return (filter(value), stored.syncedAt, stored.json)
@@ -86,7 +89,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         // reaches the network and can only repeat the answer it was tapped on.
         let shortCircuit = await MainActor.run { OfflineState.shared.shortCircuit }
         if allowCached && shortCircuit {
-            guard let saved = cached(familyId, dataset, filter: filter) else {
+            guard let saved = try cached(familyId, dataset, filter: filter) else {
                 throw URLError(.notConnectedToInternet)
             }
             await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
@@ -130,7 +133,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         //
         // The caller may have left while the attempt was failing: no snapshot, no offline flag.
         try Task.checkCancellation()
-        guard allowCached, let saved = cached(familyId, dataset, filter: filter) else { throw failure }
+        guard allowCached, let saved = try cached(familyId, dataset, filter: filter) else { throw failure }
         await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
         onCached?(saved.syncedAt, saved.json)
         ReadObservation.current?.record(failure: readFailure(failure), syncedAt: saved.syncedAt)

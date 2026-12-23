@@ -131,6 +131,88 @@ class OfflineBannerTest {
         compose.onNodeWithText(com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_SIGN_OUT).assertExists()
     }
 
+    /** Seal [json] as the person's queue file. */
+    private fun sealQueue(json: String) {
+        val dir = java.io.File(tmp.root, "user-1").apply { mkdirs() }
+        val dataKey = com.dossiermd.data.offline.VaultDataKey(tmp.root) { key }.get()
+        java.io.File(dir, "queue.bin").writeBytes(
+            com.dossiermd.data.offline.VaultCodec.seal(dataKey, json.toByteArray(), com.dossiermd.data.offline.VaultCodec.aad("user-1", "", "queue")),
+        )
+    }
+
+    /** Entries this build cannot read are counted, listed and discarded only after a confirmation;
+     *  the readable one stays queued. TWIN: iOS UnreadableQueueNoticeTests. */
+    @Test fun unreadableEntriesAreCountedListedAndDiscardedOnlyAfterAConfirmation() {
+        sealQueue("""{"schema_version":1,"entries":[${com.google.gson.Gson().toJson(entry(1))},{"kind":"dose_log","capturedAtEpochMs":${savedAt}},42]}""")
+        val file = java.io.File(tmp.root, "user-1/queue.bin")
+        val bytes = file.readBytes()
+        val queue = queue()
+        compose.renderScreen {
+            androidx.compose.foundation.layout.Column {
+                ShellOfflineBanner(queue, retrying = false, onRetry = {})
+                val queued = rememberQueuedWriteCount(queue)
+                if (queued.read) androidx.compose.material3.Text("sign out deletes:${queued.count}")
+            }
+        }
+        compose.awaitText("2 entries waiting to be sent can't be read by this app. They are kept.")
+        compose.awaitText("sign out deletes:3")
+
+        compose.onNodeWithText(DISCARD_UNREADABLE).performClick()
+        compose.awaitText(discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.ENTRIES))
+        compose.onNodeWithText("Dose log · ${fmtInstant(savedAt)}").assertExists()
+        compose.onNodeWithText("Entry").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertArrayEquals("cancelling changes nothing", bytes, file.readBytes())
+        compose.onNodeWithText("2 entries waiting to be sent can't be read by this app. They are kept.").assertExists()
+
+        compose.onNodeWithText(DISCARD_UNREADABLE).performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.awaitText("sign out deletes:1")
+        compose.onNodeWithText(DISCARD_UNREADABLE).assertDoesNotExist()
+        assertEquals(listOf(entry(1)), runBlocking { queue().snapshot() })
+    }
+
+    @Test fun anUnreadableFileIsDiscardedAfterAConfirmation() {
+        sealQueue("not json")
+        compose.renderScreen { ShellOfflineBanner(queue(), retrying = false, onRetry = {}) }
+        compose.awaitText(com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE)
+        compose.onNodeWithText(DISCARD_UNREADABLE).performClick()
+        compose.awaitText(discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.FILE))
+        assertTrue(java.io.File(tmp.root, "user-1/queue.bin").exists())
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitUntil(5_000) { !java.io.File(tmp.root, "user-1/queue.bin").exists() }
+        compose.waitUntil(5_000) { compose.countOf(com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE) == 0 }
+    }
+
+    /** A key store that does not answer right now is not damage: the line, and no way to delete. */
+    @Test fun aQueueThatMayOpenLaterOffersNoDiscard() {
+        runBlocking { queue().enqueue(entry(1)) }
+        val unavailable = OfflineQueue(tmp.root, { throw java.security.ProviderException("key store busy") }, "user-1")
+        unavailable.dataKey.drop()
+        compose.renderScreen { ShellOfflineBanner(unavailable, retrying = false, onRetry = {}) }
+        compose.awaitText(com.dossiermd.data.offline.QUEUE_CANNOT_OPEN_MESSAGE)
+        compose.onNodeWithText(DISCARD_UNREADABLE).assertDoesNotExist()
+    }
+
+    /** Byte-identical with iOS UnreadableQueueNotice.swift. */
+    @Test fun theDiscardCopy() {
+        assertEquals("Discard unreadable entries", DISCARD_UNREADABLE)
+        assertEquals("Discard unreadable entries?", DISCARD_UNREADABLE_TITLE)
+        assertEquals("Couldn't discard the unreadable entries. Try again.", DISCARD_UNREADABLE_FAILED)
+        assertEquals("1 entry waiting to be sent can't be read by this app. It is kept.", unreadableEntriesLine(1))
+        assertEquals("2 entries waiting to be sent can't be read by this app. They are kept.", unreadableEntriesLine(2))
+        assertEquals(
+            "These entries were never sent to DossierMD. Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay.",
+            discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.ENTRIES),
+        )
+        assertEquals(
+            "The entries waiting on this device were never sent to DossierMD. Discarding deletes all of them from this device, and they can't be recovered.",
+            discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.FILE),
+        )
+        assertEquals("Entry", unreadableEntryLabel(com.dossiermd.data.offline.UnreadableEntry(null, null)))
+    }
+
     @Test fun onlyRefusedEntriesNeverPromiseToSendThemselves() {
         OfflineState.markOffline(savedAt)
         val queue = queue()
