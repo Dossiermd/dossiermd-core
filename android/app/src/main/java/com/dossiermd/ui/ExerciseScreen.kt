@@ -2383,13 +2383,14 @@ internal fun WorkoutEditorDialog(
     // Attended-class metadata — shown only when the activity is a class.
     var studio by rememberSaveable { mutableStateOf(initialDraft?.studio ?: existing?.studio ?: "") }
     var instructor by rememberSaveable { mutableStateOf(initialDraft?.instructor ?: existing?.instructor ?: "") }
-    // Retrospective session duration — "27:35" (mm:ss) or plain minutes.
-    // Editing an existing session prefills it (web AddWorkoutDialog parity) so a mistyped
-    // duration_min can be corrected — or cleared — on Android too.
+    // Session duration — "27:35" (mm:ss) or plain minutes; live, the real length of a clock that
+    // ran on. Editing an existing session prefills the length its card shows (web
+    // AddWorkoutDialog parity) so it can be corrected on Android too.
+    val existingDuration = existing?.let { sessionDurationInputW(it.started_at, it.ended_at, it.duration_min, it.source) } ?: ""
     var durationInput by rememberSaveable {
         mutableStateOf(
             initialDraft?.durationInput
-                ?: sessionDurationInputW(existing?.duration_min),
+                ?: existingDuration,
         )
     }
     val isClass = activityView(activity) == "classes"
@@ -2609,6 +2610,9 @@ internal fun WorkoutEditorDialog(
 
     fun buildBody(): WorkoutSessionCreate {
         val durSecs = parseDurationToSecondsW(durationInput)
+        val durationTyped = durationInput != existingDuration
+        val now = System.currentTimeMillis()
+        val clockSeconds = ((now - startedAtMs) / 1000).coerceAtLeast(0)
         val performedOn = existing?.performed_on ?: day
         return WorkoutSessionCreate(
             member_id = memberId,
@@ -2620,15 +2624,22 @@ internal fun WorkoutEditorDialog(
                 else -> null
             },
             ended_at = when {
-                live -> java.time.Instant.now().toString()
-                existing != null -> existing.ended_at
+                live -> java.time.Instant.ofEpochMilli(
+                    if (clockSeconds > LIVE_CLOCK_CHECK_SECONDS) {
+                        startedAtMs + (liveWorkoutSeconds(clockSeconds, durationInput) ?: clockSeconds) * 1000
+                    } else now,
+                ).toString()
+                existing != null -> correctedEndedAt(existing.started_at, existing.ended_at, existing.source,
+                    durSecs.takeIf { durationTyped })
                 else -> null
             },
             // Retrospective logs carry an explicit duration (Tier-1 payload key); the
-            // duration twin prefers started/ended, so live sessions ignore this. The field
-            // is AUTHORITATIVE whenever shown (edits included — clearing it clears the
-            // stored duration); preserve seconds through the unrounded minutes conversion.
-            duration_min = if (!live && durSecs != null && durSecs > 0) {
+            // duration twin prefers started/ended, so live sessions ignore this. An edit
+            // that leaves the field alone keeps the stored value; clearing it clears that;
+            // preserve seconds through the unrounded minutes conversion.
+            duration_min = if (existing != null && !durationTyped) {
+                existing.duration_min
+            } else if (!live && durSecs != null && durSecs > 0) {
                 durSecs / 60.0
             } else {
                 null
@@ -2662,9 +2673,21 @@ internal fun WorkoutEditorDialog(
     val replaceWrite = rememberFormWrite("routine-replace")
     val editorLocked = sessionWrite.editsLocked || routineWrite.editsLocked || replaceWrite.editsLocked
 
+    /** A live clock that ran on is not the workout's length, so the summary asks for the real one —
+     *  unless the workout was captured before the clock ran on, when Retry resends exactly that. */
+    fun askRealLength(atMs: Long): Boolean =
+        live && (atMs - startedAtMs) / 1000 > LIVE_CLOCK_CHECK_SECONDS && (submissionBody == null || durationInput.isNotBlank())
+
     fun saveSession() {
         if (invalidNumbers()) return
         if (busy || sessionWrite.busy) return
+        // Read the clock afresh: the summary may have stayed open while the phone slept.
+        val atMs = System.currentTimeMillis()
+        if (askRealLength(atMs) && liveWorkoutSeconds((atMs - startedAtMs) / 1000, durationInput) == null) {
+            nowMs = atMs
+            summaryOpen = true
+            return
+        }
         if (existing != null) {
             busy = true
             val body = buildBody()
@@ -2867,7 +2890,12 @@ internal fun WorkoutEditorDialog(
 
     val saveRequirement = if (invalidNumbers()) "Correct the highlighted numbers before saving." else workoutSaveRequirement(
         activity,
-        if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt() else parseDurationToSecondsW(durationInput),
+        when {
+            live -> ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt()
+            existing?.moving_seconds != null -> existing.moving_seconds
+            existing != null && durationInput.isBlank() -> recordedSpanSeconds(existing.started_at, existing.ended_at).toInt()
+            else -> parseDurationToSecondsW(durationInput)
+        },
         exercises.map { it.sets.size },
         routine = routineEdit != null,
     )
@@ -3053,8 +3081,9 @@ internal fun WorkoutEditorDialog(
                     // Session duration for a retrospective log OR edit — counts
                     // toward the weekly ring even with no timed sets. Text keyboard: Decimal
                     // keypads have no ':' so mm:ss would be untypeable; the filter keeps the
-                    // full raw draft intact until validation.
-                    if (!live && routineEdit == null) {
+                    // full raw draft intact until validation. A route's moving time is always the
+                    // length shown, so no duration is offered beside it.
+                    if (!live && routineEdit == null && existing?.moving_seconds == null) {
                         OutlinedTextField(
                             value = durationInput,
                             onValueChange = { durationInput = filterDurationInput(it) },
@@ -3267,6 +3296,8 @@ internal fun WorkoutEditorDialog(
             live = live,
             elapsedSec = if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0) else null,
             durationInput = durationInput,
+            onRealLengthChange = if (askRealLength(nowMs)) { text -> durationInput = filterDurationInput(text) } else null,
+            captured = submissionBody != null,
             exercises = exercises,
             system = system,
             priorPRsFor = ::priorPRsFor,
@@ -3776,6 +3807,10 @@ private fun WorkoutFinishSummary(
     live: Boolean,
     elapsedSec: Long?,
     durationInput: String,
+    // Set when a live clock ran on: the real length must be entered before Done.
+    onRealLengthChange: ((String) -> Unit)?,
+    // Already captured: Retry resends exactly that, so the length can't change any more.
+    captured: Boolean,
     exercises: List<EditExercise>,
     system: String,
     priorPRsFor: (String) -> ExercisePRsK,
@@ -3804,7 +3839,10 @@ private fun WorkoutFinishSummary(
     }
     val distanceM = dtos.sumOf { (_, sets) -> sets.sumOf { if (it.completed) (it.distance_m ?: 0.0) else 0.0 } }
     val setSeconds = dtos.sumOf { (_, sets) -> sets.sumOf { if (it.completed) (it.duration_seconds ?: 0) else 0 } }
-    val durationSeconds = workoutFinishSecondsW(elapsedSec, durationInput, setSeconds)
+    val realLength = if (onRealLengthChange != null && elapsedSec != null) liveWorkoutSeconds(elapsedSec, durationInput) else null
+    val lengthMissing = onRealLengthChange != null && realLength == null
+    val durationSeconds = if (onRealLengthChange != null) (realLength ?: 0L).toDouble()
+        else workoutFinishSecondsW(elapsedSec, durationInput, setSeconds)
     val durationMin = durationSeconds / 60.0
     val prLines = dtos.flatMap { (name, sets) ->
         val prior = priorPRsFor(name)
@@ -3812,22 +3850,38 @@ private fun WorkoutFinishSummary(
             .flatMap { st -> setPrBadges(st, prior).map { "$name — $it" } }
             .distinct()
     }
-    AlertDialog(
+    // FormDialog: a text field in a wrap-content AlertDialog remeasures without end.
+    FormDialog(
         onDismissRequest = { if (!busy) onBack() },
         confirmButton = {
-            TextButton(enabled = !busy && !write.editsLocked, onClick = onDone) {
+            TextButton(enabled = !busy && !write.editsLocked && !lengthMissing, onClick = onDone) {
                 Text(if (busy || write.busy) "Saving…" else if (error != null) "Retry save" else "Done")
             }
         },
         dismissButton = { TextButton(enabled = !busy && !write.busy, onClick = onBack) { Text("Keep editing") } },
         title = { Text(if (live) "Workout complete" else "Ready to log") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.barSides)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.barSides)) {
                 error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
+                if (onRealLengthChange != null && elapsedSec != null) {
+                    val invalid = lengthMissing && durationInput.isNotBlank()
+                    Text(realLengthPrompt(elapsedSec))
+                    OutlinedTextField(
+                        value = durationInput,
+                        onValueChange = onRealLengthChange,
+                        enabled = !busy && !write.editsLocked && !captured,
+                        label = { Text("Workout length (mm:ss or minutes)") },
+                        isError = invalid,
+                        supportingText = { if (invalid) Text(REAL_LENGTH_ERROR) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (durationMin > 0) StatRow("Duration", formatDurationW(durationSeconds))
                 StatRow("Exercises", "${exercises.size}")
                 StatRow("Completed sets", "$completed")
@@ -4254,10 +4308,6 @@ fun formatMmSsW(seconds: Int): String {
     if (seconds <= 0) return ""
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
-
-// TWIN: web AddWorkoutDialog prefill / iOS WorkoutEditor.swift sessionDurationInputW.
-internal fun sessionDurationInputW(durationMin: Double?): String =
-    durationMin?.let { if (it == 0.0) "0:00" else formatMmSsW(Math.round(it * 60).toInt()) } ?: ""
 
 /** Duration edits retain raw text; validation belongs to the parser, never a key filter. */
 internal fun filterDurationInput(raw: String): String = raw

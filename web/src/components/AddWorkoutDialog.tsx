@@ -83,11 +83,14 @@ import {
   formatWeight,
   isStrength,
   kgToDisplay,
+  LIVE_CLOCK_CHECK_SECONDS,
+  liveWorkoutSeconds,
   MUSCLE_LANDMARKS,
   parseMinSec,
   plateBreakdown,
   progressionHint,
   recentExercises,
+  sessionDurationInput,
   sessionElapsedSeconds,
   sessionSpanForSave,
   SET_FIELDS,
@@ -146,11 +149,6 @@ function defaultActivity(items: WorkoutExercise[]): string {
   return items.length && cardio && items.every((e) => e.measurement_type !== "weight_reps")
     ? "cardio"
     : "strength_training";
-}
-
-// TWIN: Android ExerciseScreen.kt / iOS WorkoutEditor.swift sessionDurationInputW.
-function sessionDurationInputW(durationMin: number | null | undefined): string {
-  return durationMin != null ? (durationMin === 0 ? "0:00" : formatMinSec(Math.round(durationMin * 60))) : "";
 }
 
 /** Full workout-session editor — add exercises from the catalog, log sets per exercise
@@ -268,9 +266,9 @@ export function AddWorkoutDialog({
   const [instructor, setInstructor] = useState(draft?.instructor ?? session?.instructor ?? "");
   const isClass = activityView(activity) === "classes";
   const [exercises, setExercises] = useState<WorkoutDraftExercise[]>(seedExercises);
-  // Retrospective session duration ("27:35" mm:ss or plain minutes).
+  // Session duration ("27:35" mm:ss or plain minutes); live, the real length of a clock that ran on.
   const [durationText, setDurationText] = useState(
-    sessionDurationInputW(session?.duration_min),
+    sessionDurationInput(session),
   );
   const [query, setQuery] = useState("");
   // Custom-exercise config: shown after "Add …" — measurement type + muscle + save.
@@ -381,7 +379,7 @@ export function AddWorkoutDialog({
     setStudio(draft?.studio ?? session?.studio ?? "");
     setInstructor(draft?.instructor ?? session?.instructor ?? "");
     setExercises(seedExercises());
-    setDurationText(sessionDurationInputW(session?.duration_min));
+    setDurationText(sessionDurationInput(session));
     setQuery("");
     setCustomDraft(null);
     setRest(null);
@@ -621,18 +619,24 @@ export function AddWorkoutDialog({
   const invalidDraft = invalidDuration || exercises.some((ex) => ex.sets.some((s) =>
     Object.entries(s.inputs ?? {}).some(([field, text]) => invalidSetInput(field as WorkoutInputField, text)),
   ));
-  const durationMin =
-    !liveMode && durationSeconds != null && durationSeconds > 0
+  const durationTyped = durationText !== sessionDurationInput(session);
+  const durationMin = session && !durationTyped
+    ? (session.duration_min ?? null)
+    : !liveMode && durationSeconds != null && durationSeconds > 0
       ? durationSeconds / 60
       : null;
+  const clockSeconds = (atMs: number) => (startedAtMs !== null ? Math.max(0, (atMs - startedAtMs) / 1000) : 0);
 
-  const buildSessionBody = () => ({
+  const buildSessionBody = (atMs = Date.now()) => ({
     member_id: memberId,
     performed_on: session?.performed_on ?? loggedOn,
     activity_type: activity,
     // Live session → record how long it ran; editing carries the recorded span
-    // through (the PUT is a full replace — an absent key would wipe it).
-    ...sessionSpanForSave(liveMode, startedAtMs, session),
+    // through, ended where a typed duration puts it (the PUT is a full replace — an absent
+    // key would wipe it).
+    ...sessionSpanForSave(liveMode, startedAtMs, session, liveMode
+      ? liveWorkoutSeconds(clockSeconds(atMs), durationText)
+      : durationTyped ? durationSeconds : null),
     title: title.trim() || null,
     notes: notes.trim() || null,
     // Retrospective logs can state how long the workout took (Tier-1 payload key).
@@ -696,7 +700,13 @@ export function AddWorkoutDialog({
   /** The summary's Done: freeze the body once. A live workout's attempt carries its draft key. */
   function logWorkout() {
     if (invalidDraft) return;
-    const body = buildSessionBody();
+    // Read the clock afresh: the summary may have stayed open while the computer slept.
+    const atMs = Date.now();
+    if (liveMode && liveWorkoutSeconds(clockSeconds(atMs), durationText) === null) {
+      setNowMs(atMs);
+      return;
+    }
+    const body = buildSessionBody(atMs);
     const live = liveWorkoutKey();
     const owner = ownerFor("workout-sessions");
     void logWrite.submit(body, live ? { owner, body, key: live, capturedAtMs: Date.now(), capturedMonoMs: performance.now() } : undefined);
@@ -796,7 +806,8 @@ export function AddWorkoutDialog({
     : workoutSaveRequirement(
         activity,
         // An edit carries a recorded span through, which is the duration when the field is empty.
-        liveMode ? elapsed : session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds,
+        liveMode ? elapsed : session?.moving_seconds
+          ?? (session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds),
         setCounts,
         !!routineEdit,
       );
@@ -889,6 +900,11 @@ export function AddWorkoutDialog({
                 live={liveMode}
                 startedAtMs={startedAtMs}
                 durationMin={durationMin}
+                realLength={liveMode && elapsed > LIVE_CLOCK_CHECK_SECONDS ? {
+                  clockSeconds: elapsed,
+                  text: durationText,
+                  onChange: setDurationText,
+                } : undefined}
                 unitSystem={unitSystem}
                 priorSessions={priorSessions}
                 weekMinutesBefore={weekMinutes}
@@ -974,8 +990,8 @@ export function AddWorkoutDialog({
                     </Field>
                   </div>
 
-                  {/* Retrospective duration — live mode times itself instead. */}
-                  {!liveMode && !routineEdit && (
+                  {/* Live mode times itself, and a route's moving time is always the one shown. */}
+                  {!liveMode && !routineEdit && session?.moving_seconds == null && (
                     <Field label="Duration (mm:ss or minutes, optional)" htmlFor="wk-duration">
                       <Input
                         id="wk-duration"

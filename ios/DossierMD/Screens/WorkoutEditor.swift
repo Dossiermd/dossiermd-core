@@ -208,11 +208,6 @@ private struct WorkoutCaptureIdentity: @unchecked Sendable {
 
 // MARK: - the dialog
 
-// TWIN: web AddWorkoutDialog prefill / Android ExerciseScreen.kt sessionDurationInputW.
-func sessionDurationInputW(_ durationMin: Double?) -> String {
-    durationMin.map { $0 == 0 ? "0:00" : formatMmSsW(Int(($0 * 60).rounded())) } ?? ""
-}
-
 struct AddWorkoutDialog: View {
     @State private var phiGeneration = LocalPHI.generation
     let repo: DossierMDRepository
@@ -368,11 +363,10 @@ struct AddWorkoutDialog: View {
         _notes = State(initialValue: initialDraft?.notes ?? existing?.notes ?? "")
         _studio = State(initialValue: initialDraft?.studio ?? existing?.studio ?? "")
         _instructor = State(initialValue: initialDraft?.instructor ?? existing?.instructor ?? "")
-        // Editing an existing session prefills the duration so a mistyped duration_min can be
-        // corrected — or cleared.
+        // Editing an existing session prefills the length its card shows, so it can be corrected.
         _durationInput = State(initialValue:
             initialDraft?.durationInput
-                ?? sessionDurationInputW(existing?.duration_min)
+                ?? Self.existingDuration(existing)
         )
         if let d = initialDraft, !d.exercises.isEmpty {
             // Resuming a persisted draft — restore exactly as typed.
@@ -411,6 +405,27 @@ struct AddWorkoutDialog: View {
         recents = order.prefix(8).compactMap { seen[$0] }
     }
 
+    private static func existingDuration(_ s: WorkoutSessionOut?) -> String {
+        s.map { sessionDurationInputW($0.started_at, $0.ended_at, $0.duration_min, $0.source) } ?? ""
+    }
+    private func clockSeconds(_ atMs: Int64) -> Int64 { max((atMs - startedAtMs) / 1000, 0) }
+    /// A live clock that ran on is not the workout's length, so the summary asks for the real one —
+    /// unless the workout was captured before the clock ran on, when Retry resends exactly that.
+    private func askRealLength(_ atMs: Int64) -> Bool {
+        live && clockSeconds(atMs) > liveClockCheckSeconds && (submissionBody == nil || !durationInput.isBlank)
+    }
+    private func openSummary() {
+        focusHost?.open(summarySheet, from: finishAnchor.target, route: focusRoute, parent: editorPresentation)
+        summaryOpen = true
+    }
+    private var requirementSeconds: Int? {
+        if live { return Int(clockSeconds(nowMs)) }
+        if let existing {
+            if let moving = existing.moving_seconds { return moving }
+            if durationInput.isBlank { return Int(recordedSpanSeconds(existing.started_at, existing.ended_at)) }
+        }
+        return parseDurationToSecondsW(durationInput)
+    }
     private var isClass: Bool { activityView(activity) == "classes" }
     private var isDraftable: Bool { existing == nil && routineEdit == nil }
     private var invalidNumbers: Bool {
@@ -425,7 +440,7 @@ struct AddWorkoutDialog: View {
     private var saveRequirement: String? {
         if invalidNumbers { return "Correct the highlighted numbers before saving." }
         return workoutSaveRequirement(activity: activity,
-            durationSeconds: live ? Int(max((nowMs - startedAtMs) / 1000, 0)) : parseDurationToSecondsW(durationInput),
+            durationSeconds: requirementSeconds,
             setCounts: exercises.map { $0.sets.count }, routine: routineEdit != nil)
     }
     private var networkReason: String? {
@@ -573,8 +588,7 @@ struct AddWorkoutDialog: View {
                         } else if offlineState.offline || !historyAvailable {
                             saveSession()
                         } else {
-                            focusHost?.open(summarySheet, from: finishAnchor.target, route: focusRoute, parent: editorPresentation)
-                            summaryOpen = true
+                            openSummary()
                         }
                     }
                     .fontWeight(.semibold)
@@ -689,6 +703,11 @@ struct AddWorkoutDialog: View {
                 live: live,
                 elapsedSec: live ? max((nowMs - startedAtMs) / 1000, 0) : nil,
                 durationInput: durationInput,
+                realLength: askRealLength(nowMs) ? Binding(
+                    get: { durationInput },
+                    set: { durationInput = filterDurationInput($0) }
+                ) : nil,
+                captured: submissionBody != nil,
                 exercises: exercises,
                 system: system,
                 priorPRsFor: { exercisePRs(priorSessions, $0) },
@@ -836,8 +855,9 @@ struct AddWorkoutDialog: View {
         }
 
         // Session duration for a retrospective log OR edit — counts toward
-        // the weekly ring even with no timed sets.
-        if !live && routineEdit == nil {
+        // the weekly ring even with no timed sets. A route's moving time is always the length
+        // shown, so no duration is offered beside it.
+        if !live && routineEdit == nil && existing?.moving_seconds == nil {
             Field("Duration (mm:ss or minutes, optional)", text: Binding(
                 get: { durationInput },
                 set: { durationInput = filterDurationInput($0) }
@@ -1008,6 +1028,12 @@ struct AddWorkoutDialog: View {
     // --- shared save / routine plumbing ---------------------------------------------
 
     private func buildBody() -> WorkoutSessionCreate {
+        let durationTyped = durationInput != Self.existingDuration(existing)
+        let now = currentMillisW()
+        var liveEnd = now
+        if clockSeconds(now) > liveClockCheckSeconds, let seconds = liveWorkoutSeconds(clockSeconds(now), durationInput) {
+            liveEnd = startedAtMs + seconds * 1000
+        }
         return WorkoutSessionCreate(
             member_id: memberId,
             performed_on: existing?.performed_on ?? day,
@@ -1016,7 +1042,9 @@ struct AddWorkoutDialog: View {
             // recorded span through (the backend PUT is a full replace — web
             // `sessionSpanForSave` twin); a fresh retrospective log sends neither.
             started_at: live ? isoInstantW(startedAtMs) : existing?.started_at,
-            ended_at: live ? isoInstantW(currentMillisW()) : existing?.ended_at,
+            ended_at: live ? isoInstantW(liveEnd) : existing.flatMap {
+                correctedEndedAt($0.started_at, $0.ended_at, $0.source, durationTyped ? parseDurationToSecondsW(durationInput) : nil)
+            },
             title: trimToNil(title),
             notes: trimToNil(notes),
             // For a class, the name IS the class name; carry studio/instructor too.
@@ -1024,10 +1052,11 @@ struct AddWorkoutDialog: View {
             studio: isClass ? trimToNil(studio) : nil,
             instructor: isClass ? trimToNil(instructor) : nil,
             // Retrospective logs carry an explicit duration (Tier-1 payload key); the
-            // duration twin prefers started/ended, so live sessions ignore this. The field
-            // is AUTHORITATIVE whenever shown (edits included — clearing it clears the
-            // stored duration); preserve seconds through the unrounded minutes conversion.
-            duration_min: workoutDurationMinutesForSaveW(durationInput, live),
+            // duration twin prefers started/ended, so live sessions ignore this. An edit
+            // that leaves the field alone keeps the stored value; clearing it clears that;
+            // preserve seconds through the unrounded minutes conversion.
+            duration_min: existing != nil && !durationTyped
+                ? existing?.duration_min : workoutDurationMinutesForSaveW(durationInput, live),
             exercises: exercises.map { $0.toDto(system) }
         )
     }
@@ -1054,6 +1083,13 @@ struct AddWorkoutDialog: View {
 
     private func saveSession() {
         guard canSave, !busy, !sessionSubmit.saving else { return }
+        // Read the clock afresh: the summary may have stayed open while the phone slept.
+        let atMs = currentMillisW()
+        if askRealLength(atMs) && liveWorkoutSeconds(clockSeconds(atMs), durationInput) == nil {
+            nowMs = atMs
+            if !summaryOpen { openSummary() }
+            return
+        }
         if let existing {
             let body = buildBody()
             busy = true
@@ -1599,6 +1635,10 @@ private struct WorkoutFinishSummary: View {
     let live: Bool
     let elapsedSec: Int64?
     let durationInput: String
+    // Set when a live clock ran on: the real length must be entered before Done.
+    let realLength: Binding<String>?
+    // Already captured: Retry resends exactly that, so the length can't change any more.
+    let captured: Bool
     let exercises: [EditExercise]
     let system: String
     let priorPRsFor: (String) -> ExercisePRsK
@@ -1611,6 +1651,9 @@ private struct WorkoutFinishSummary: View {
     let error: String?
     let onDone: () -> Void
     let onBack: () -> Void
+
+    private var realLengthSeconds: Int64? { elapsedSec.flatMap { liveWorkoutSeconds($0, durationInput) } }
+    private var lengthMissing: Bool { realLength != nil && realLengthSeconds == nil }
 
     var body: some View {
         let dtos: [(String, [WorkoutSetDto])] = exercises.map { ex in (ex.name, ex.sets.map { $0.toDto(system) }) }
@@ -1627,7 +1670,8 @@ private struct WorkoutFinishSummary: View {
         let setSeconds = dtos.reduce(0) { acc, pair in
             acc + pair.1.reduce(0) { $0 + ($1.completed ? ($1.duration_seconds ?? 0) : 0) }
         }
-        let durationSeconds = workoutFinishSecondsW(elapsedSec, durationInput, setSeconds)
+        let durationSeconds = realLength == nil
+            ? workoutFinishSecondsW(elapsedSec, durationInput, setSeconds) : Double(realLengthSeconds ?? 0)
         let durationMin = durationSeconds / 60.0
         let prLines: [String] = dtos.flatMap { name, sets -> [String] in
             let prior = priorPRsFor(name)
@@ -1647,6 +1691,13 @@ private struct WorkoutFinishSummary: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if let error {
                             Text(error).font(.caption).foregroundStyle(Color.brandDestructive)
+                        }
+                        if let realLength, let elapsedSec {
+                            Text(realLengthPrompt(elapsedSec))
+                            Field("Workout length (mm:ss or minutes)", text: realLength, keyboard: .numbersAndPunctuation)
+                                .accessibilityHint(lengthMissing && !durationInput.isBlank ? realLengthError : "")
+                                .disabled(busy || captured)
+                            if lengthMissing && !durationInput.isBlank { Text(realLengthError).foregroundStyle(Color.brandDestructive) }
                         }
                         if durationMin > 0 { SummaryRow("Duration", formatDurationW(durationSeconds)) }
                         SummaryRow("Exercises", "\(exercises.count)")
@@ -1674,7 +1725,7 @@ private struct WorkoutFinishSummary: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(busy ? "Saving…" : (error != nil ? "Retry save" : "Done"), action: onDone)
                         .fontWeight(.semibold)
-                        .disabled(busy)
+                        .disabled(busy || lengthMissing)
                 }
             }
         }
