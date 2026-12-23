@@ -74,7 +74,8 @@ import XCTest
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: ["cycle"])
         defer { h.close() }
         h.vm.onAppBackgrounded()
-        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle"])), .init(body: try profile([])))
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle"])))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile([])))
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true}"#), .init(status: 503, body: "{}"))
         do { _ = try await h.vm.setFeatureVisibility("cycle", visible: true); XCTFail("Unconfirmed policy reported saved") }
         catch {}
@@ -120,9 +121,8 @@ import XCTest
         h.vm.onAppBackgrounded()
         let gate = RecoveryResponseGate()
         defer { gate.release() }
-        RecoveryURLProtocol.route("/me",
-            .init(body: try profile(["cycle", "journal", "future_key"])),
-            .init(body: try profile(["journal", "future_key"]), gate: gate))
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"])))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["journal", "future_key"]), gate: gate))
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true,"journal":true}"#))
         let first = Task { try await h.vm.setFeatureVisibility("cycle", visible: true) }
         try await waitUntil { gate.isPending && h.recordedMethods.contains("PATCH") }
@@ -130,9 +130,8 @@ import XCTest
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"], family: "family-B")))
         try await h.vm.adoptErasedFamilySession()
         let requestsBefore = h.requests.filter { $0.url?.path.hasSuffix("/me") == true }.count
-        RecoveryURLProtocol.route("/me",
-            .init(body: try profile(["journal", "future_key"], family: "family-B")),
-            .init(body: try profile(["future_key"], family: "family-B")))
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["journal", "future_key"], family: "family-B")))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["future_key"], family: "family-B")))
         var queued = false
         let second = Task { queued = true; return try await h.vm.setFeatureVisibility("journal", visible: true) }
         try await waitUntil { queued }

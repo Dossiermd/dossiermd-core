@@ -245,6 +245,15 @@ enum CreateRetryFixtures {
             return result
         }
 
+        /// A tap made while a sheet was still coming up can be dropped by SwiftUI. When the
+        /// screen is exactly as it was before the last tap, that tap did nothing: tap it again.
+        private func repeatDroppedTap(unless found: () -> Bool) async throws {
+            if !found(), let opener = lastTapped, let before = beforeLastTap {
+                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
+            }
+        }
+
         func tap(_ label: String, _ index: Int = 0) async throws {
             func controls() -> [NSObject] {
                 elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
@@ -269,12 +278,7 @@ enum CreateRetryFixtures {
                     try await tap(opener)
                 }
             }
-            // A tap made while a sheet was still coming up can be dropped by SwiftUI. When the
-            // screen is exactly as it was before the last tap, that tap did nothing: tap it again.
-            if !found(), let opener = lastTapped, let before = beforeLastTap {
-                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
-                if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
-            }
+            try await repeatDroppedTap(unless: found)
             try await wait("enabled button \(label) [\(index)]") { found() }
             beforeLastTap = shownLabels()
             lastTapped = label
@@ -383,7 +387,10 @@ enum CreateRetryFixtures {
                 switch action {
                 case let .tap(label, index):
                     try await tap(label, index)
-                case let .see(label): try await wait("text \(label)") { self.elements().contains { $0.accessibilityLabel == label } }
+                case let .see(label):
+                    func shown() -> Bool { elements().contains { $0.accessibilityLabel == label } }
+                    try await repeatDroppedTap(unless: shown)
+                    try await wait("text \(label)", shown)
                 case let .text(label, value): try await enter(label, value)
                 case let .search(label, value):
                     try await enter(label, value)
