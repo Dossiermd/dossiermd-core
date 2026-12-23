@@ -33,8 +33,8 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   deletes an archive job for its requester only (anyone else: 404 `export job not found`;
   deleting still needs owner/admin, so a non-admin gets the 403 role gate first);
   a job past `expires_at` 409s on download. Ordering an archive or an import answers
-  428 until the device has sent the private key and, while entries stored without keys wait, the
-  ingest seed (`_require_private_keys`), so a job never starts without the keys it needs. Schema 4 adds fixed `dataset_omissions`: intake answers require current
+  428 until the device has sent the private key and the ingest seed, which opens entries stored
+  without keys (`_require_private_keys`), so a job never starts without the keys it needs. Schema 4 adds fixed `dataset_omissions`: intake answers require current
   member+ access before query/decrypt, even for one's own person. Workers use the
   actual requester; only explicit internal operator and exact member-scoped transport
   modes bypass patient roles. Ready archive metadata binds the version-2 authorization

@@ -62,7 +62,7 @@ from app.export.portable import (
     prepare_portable_import,
 )
 from app.models.export_job import ExportJob
-from app.models.family_key import FamilyKey, VaultBatch
+from app.models.family_key import FamilyKey
 from app.schemas import ArchiveImportResult, ExportJobOut, ExportRequest
 from app.schemas.foreground import (
     FOREGROUND_ARCHIVE_RESPONSES,
@@ -72,7 +72,7 @@ from app.schemas.foreground import (
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import BULK_RESPONSES
 from app.security.boundary import CUSTODY_TNO_V3
-from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+from app.security.envelope import SLOT_STANDARD
 from app.security.grant_context import (
     peek_vault_bundle_for_family,
     vault_locked_exception,
@@ -612,10 +612,10 @@ async def _require_private_keys(
     session: AsyncSession, family_id: uuid.UUID, *, reads_entries: bool = True
 ) -> None:
     """An archive or import job reads, writes and stores private entries, so its keys must
-    include the private one, and the ingest seed while entries stored without keys wait to be
-    merged (a finished archive opens without it: ``reads_entries=False``). A device first
-    sends the standard key only: each 428 makes it re-send with one more, where the worker could
-    only fail the job. A family whose keys the server holds sends none."""
+    include the private one, and the ingest seed: entries stored without keys may wait now or
+    arrive before the job runs. A finished archive opens without it (``reads_entries=False``).
+    A device first sends the standard key only: each 428 makes it re-send with one more, where
+    the worker could only fail the job. A family whose keys the server holds sends none."""
     bundle = peek_vault_bundle_for_family(family_id)
     if bundle is None:
         custody = await session.scalar(
@@ -625,20 +625,12 @@ async def _require_private_keys(
             raise vault_locked_exception(family_id=family_id)
         return
     has_private = bundle.dk_private is not None
-    seeds = {SLOT_STANDARD: bundle.priv_vault_seed, SLOT_PRIVATE: bundle.priv_vault_private_seed}
-    missing = [slot for slot, seed in seeds.items() if seed is None]
+    has_seed = bundle.priv_vault_seed is not None
     bundle.zeroize()
     if not has_private:
         raise vault_private_key_required_exception(family_id=family_id)
-    if not reads_entries or not missing:
-        return
-    waiting = await session.scalar(
-        select(VaultBatch.slot)
-        .where(VaultBatch.family_id == family_id, VaultBatch.slot.in_(missing))
-        .limit(1)
-    )
-    if waiting is not None:
-        raise vault_pending_batches_exception(family_id=family_id, slot=waiting)
+    if reads_entries and not has_seed:
+        raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
 
 
 @router.post(

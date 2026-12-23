@@ -160,10 +160,10 @@ async def test_a_worker_without_a_grant_epoch_still_reports_a_locked_vault(monke
 
 
 @pytest.mark.parametrize("path", ["exports", "exports/import", "exports/{job}/download"])
-async def test_a_background_archive_asks_for_the_private_key_up_front(client, path):
+async def test_a_background_archive_asks_for_its_keys_up_front(client, path):
     """Ordering, importing and downloading: a 428 the device answers, never a failed job or a
     server error."""
-    uid, fid, mid, _tv, dk_std, dk_priv, vkp, _vpkp = await _seed_tno_family(
+    uid, fid, _mid, _tv, dk_std, dk_priv, vkp, _vpkp = await _seed_tno_family(
         email=f"handover-{uuid.uuid4().hex}@example.com"
     )
     await _allow_archive_import(fid)
@@ -202,24 +202,12 @@ async def test_a_background_archive_asks_for_the_private_key_up_front(client, pa
 
     assert await send(standard=False, private=False) == (428, "vault_locked")
     assert await send(standard=True, private=False) == (428, "vault_private_key_required")
-    # With both keys it goes on to the route's next check.
-    status, code = await send(standard=True, private=True)
+    # A job that reads entries also needs the seed: readings stored without keys may arrive
+    # before it runs. With every key it goes on to the route's next check.
+    if not path.endswith("download"):
+        assert await send(standard=True, private=True) == (428, "vault_pending_batches")
+    status, code = await send(standard=True, private=True, seed=not path.endswith("download"))
     assert not code.startswith("vault_") and status < 500, (status, code)
-
-    # A reading stored without keys waits: a job that reads entries needs the seed that opens it.
-    stored = await client.post(
-        f"/families/{fid}/measurements",
-        headers={"Authorization": f"Bearer {token}", **MARKER},
-        json=_reading(mid, "2026-06-01T10:00:00Z"),
-    )
-    assert stored.status_code == 201, stored.text
-    status, code = await send(standard=True, private=True)
-    if path.endswith("download"):
-        assert not code.startswith("vault_") and status < 500, (status, code)
-    else:
-        assert (status, code) == (428, "vault_pending_batches")
-        status, code = await send(standard=True, private=True, seed=True)
-        assert not code.startswith("vault_") and status < 500, (status, code)
     async with _appdb.SessionLocal() as session:
         jobs = await session.scalars(select(ExportJob.id).where(ExportJob.family_id == fid))
         assert len(jobs.all()) == 1
