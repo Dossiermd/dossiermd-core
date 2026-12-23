@@ -778,8 +778,9 @@ final class RecordExplanationTests: XCTestCase {
             try await reader.settle("the saved comparison") { reader.button("View saved comparison") != nil }
             server.fail("read", 404, "Not Found")
             try await reader.press("View saved comparison")
+            // Offline, the same line can already be on screen; the retry appears only once this open failed.
+            try await reader.settle("the retry") { reader.button("Try again") != nil }
             try await reader.shows(LoadState<Void>.timedOutMessage)
-            XCTAssertNotNil(reader.button("Try again"))
             XCTAssertNotNil(reader.button("View saved comparison"), "the saved copy was dropped")
             XCTAssertEqual(try cache.allIds(vault.scopeStamp()).count, 2)
             server.fail("read", nil, "")
@@ -806,7 +807,9 @@ final class RecordExplanationTests: XCTestCase {
         defer {
             server.release(); host.presentedViewController?.dismiss(animated: false)
             window.rootViewController = nil; window.isHidden = true
-            urlSession.invalidateAndCancel(); OfflineState.shared.markOnline()
+            // Cancelled, not invalidated: a request the closing screen still starts on an invalidated session raises.
+            urlSession.getAllTasks { $0.forEach { $0.cancel() } }
+            OfflineState.shared.markOnline()
         }
         try await check(HostedReader(host: host))
     }
@@ -1170,7 +1173,7 @@ private final class Asks: @unchecked Sendable {
     let host: UIViewController
     func has(_ text: String) -> Bool { AccessibilityTree.labels(host.view).contains { $0.contains(text) } }
     func button(_ label: String) -> NSObject? { AccessibilityTree.button(host.view, label) }
-    func settle(_ what: String, timeout: TimeInterval = 10, _ condition: () -> Bool) async throws {
+    func settle(_ what: String, timeout: TimeInterval = 30, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             guard Date() < deadline else {

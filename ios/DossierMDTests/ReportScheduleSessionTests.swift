@@ -7,6 +7,8 @@ import XCTest
 final class ReportScheduleSessionTests: XCTestCase {
     private var fixture: VMFixture!
     private var vm: MainViewModel!
+    /// Holds a late create's reply until the test lets it go, however slow the simulator is.
+    private var lateReply = RecoveryResponseGate()
     private let created = #"{"id":"s1","template_id":"t1","member_id":"member-1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":"one-time-password"}"#
 
     @MainActor
@@ -23,6 +25,7 @@ final class ReportScheduleSessionTests: XCTestCase {
 
     override func tearDown() async throws {
         await MainActor.run {
+            lateReply.release()
             vm?.onAppBackgrounded()
             vm?.cancelSignIn()
             fixture?.tearDown()
@@ -37,7 +40,8 @@ final class ReportScheduleSessionTests: XCTestCase {
         state.open(ReportTemplateOut(id: "t1", member_id: "member-1", name: "Report", created_at: "2026-10-01"))
         state.email = "recipient@example.test"
         let before = RecoveryURLProtocol.count("/report-schedules")
-        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created, delay: held ? 0 : 5))
+        lateReply = RecoveryResponseGate()
+        RecoveryURLProtocol.route("/report-schedules", .init(status: 201, body: created, gate: held ? nil : lateReply))
         state.create(fixture.repository, session.activeFamilyId)
         try await waitUntil { RecoveryURLProtocol.count("/report-schedules") > before }
         if held { try await waitUntil { state.password != nil } }
@@ -59,6 +63,7 @@ final class ReportScheduleSessionTests: XCTestCase {
         XCTAssertNil(current.password)
         if let late {
             let refresh = old.refresh
+            lateReply.release()
             await late.value
             XCTAssertNil(old.password, "an old write reopened the password dialog after sign-in")
             XCTAssertEqual(old.refresh, refresh, "an old write affected the new session")
@@ -116,6 +121,7 @@ final class ReportScheduleSessionTests: XCTestCase {
             XCTAssertFalse(currentKey === keyState)
             let beforeCallbacks = callbacks
             let beforeRefresh = reports.refresh
+            lateReply.release()
             await keyTask.value
             await reportTask.value
             XCTAssertEqual(callbacks, beforeCallbacks)

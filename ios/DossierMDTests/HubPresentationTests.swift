@@ -8,6 +8,8 @@ import CryptoKit
 final class HubPresentationTests: XCTestCase {
     private let tokens = TokenStore()
     private var api: ApiService!
+    // Each test has its own port, so a late request from an earlier test's screen isn't taken for its own.
+    private static var port = 40_000
     override func setUp() async throws {
         try await super.setUp()
         await MainActor.run { OfflineState.shared.markOnline(); ActivePerson.shared.clear() }
@@ -16,7 +18,9 @@ final class HubPresentationTests: XCTestCase {
         try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
-        api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
+        Self.port += 1
+        let port = Self.port
+        api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost:\(port)/")! })
         respond()
     }
 
@@ -88,7 +92,10 @@ final class HubPresentationTests: XCTestCase {
             XCTAssertEqual(labels.contains { $0.contains("build your own dashboard") }, builds)
             XCTAssertTrue(labels.contains { $0 == "All hubs" })
         }
-        XCTAssertFalse(AuthStubURLProtocol.requests.contains { $0.url!.path.contains("hub-templates") || $0.httpMethod == "POST" })
+        let unexpected = AuthStubURLProtocol.requests.filter {
+            $0.url!.port == Self.port && ($0.url!.path.contains("hub-templates") || $0.httpMethod == "POST")
+        }
+        XCTAssertEqual(unexpected.map { "\($0.httpMethod ?? "") \($0.url!.path)" }, [])
     }
     @MainActor func testIndexUsesPublishedCapabilityIncludingMissingFlagAndViewer() async throws {
         let repo = DossierMDRepository(api: api, tokens: tokens)
