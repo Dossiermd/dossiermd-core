@@ -3,7 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.ui.theme.ThemeMode
@@ -92,7 +92,7 @@ class DisclaimerRedesignTest {
     @Test fun busyGuardAndReceiptPreserveCurrentFamilyAndPreferences() {
         successfulResponse(delay = 1000)
         render(); agree(); compose.onNodeWithText(button).performClick()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         val newer = original.copy(activeFamilyId = "family-new", role = "viewer",
             featureFlags = mapOf("exercise" to false), me = original.me.copy(display_name = "Updated name"))
         compose.runOnIdle { setAuth(AuthState.LoggedIn(newer)) }

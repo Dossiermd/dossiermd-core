@@ -734,11 +734,11 @@ fun ComposeContentTestRule.countOf(text: String) =
 /** Compose throws this IllegalArgumentException when a measure pass starts while another is in flight; the
  *  pump below (`idleMainLooper` + the idle wait inside `fetchSemanticsNodes`) can provoke it (CI, 2026-11-05,
  *  MeasurementsReadStateTest). It is transient re-entrancy, not a state of the screen: poll again. */
-private inline fun transientLayoutAsFalse(condition: () -> Boolean): Boolean =
+internal inline fun <T> transientLayoutAs(fallback: T, read: () -> T): T =
     try {
-        condition()
+        read()
     } catch (e: IllegalArgumentException) {
-        if (e.message?.contains("performMeasureAndLayout called during measure layout") == true) false else throw e
+        if (e.message?.contains("performMeasureAndLayout called during measure layout") == true) fallback else throw e
     }
 
 fun ComposeContentTestRule.awaitText(text: String) {
@@ -750,7 +750,7 @@ fun ComposeContentTestRule.awaitText(text: String) {
         waitUntilAnswered(timeoutMillis = 20_000) {
             ShadowLooper.idleMainLooper()
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-            transientLayoutAsFalse { countOf(text) > 0 }
+            transientLayoutAs(false) { countOf(text) > 0 }
         }
     } catch (timeout: ComposeTimeoutException) {
         // Say what the screen showed instead: a bare "condition not satisfied" cannot tell a stale
@@ -774,7 +774,7 @@ fun ComposeContentTestRule.waitUntilShowing(timeoutMillis: Long = 1_000, conditi
         waitUntilAnswered(timeoutMillis) {
             ShadowLooper.idleMainLooper()
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-            transientLayoutAsFalse(condition)
+            transientLayoutAs(false, condition)
         }
     } catch (timeout: ComposeTimeoutException) {
         throw ComposeTimeoutException("Condition not satisfied after $timeoutMillis ms. On screen: ${visibleTexts()} || Requests: ${FakeApi.recentRequests()}")

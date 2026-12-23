@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
 import org.junit.*
@@ -102,7 +102,7 @@ class RegimenDoseChangeRetryTest {
         api.onMethod("$base/episodes", "POST", """{"id":"e1","member_id":"mem-1","kind":"dose_change","started_at":"2026-09-07T09:00:00Z"}""", 200, 1200)
         compose.retryUnknownWrite()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.onNode(hasText("Medication") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
         compose.waitUntil(10000) { compose.onAllNodesWithText("Log a dose change", substring = false).fetchSemanticsNodes().isEmpty() }

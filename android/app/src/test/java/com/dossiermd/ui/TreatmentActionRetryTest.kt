@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.TreatmentCycleOut
 import com.dossiermd.data.UsageOut
 import com.dossiermd.ui.theme.ThemeMode
@@ -87,7 +87,7 @@ class TreatmentActionRetryTest {
         api.onMethod("$base/c1", "PATCH", gson.toJson(cycle), 200, 1200)
         compose.onNodeWithText("Save changes").performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.onNode(hasText("Regimen") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
         awaitClosed("Edit treatment")
@@ -180,7 +180,7 @@ class TreatmentActionRetryTest {
         api.onMethod(base, "POST", gson.toJson(cycle), 200, 1200)
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         awaitClosed("Add a treatment")
         assertSame("POST", base)
@@ -205,7 +205,7 @@ class TreatmentActionRetryTest {
         holdDelete.set(true)
         compose.onNodeWithText("Remove", substring = false).performClick()
         compose.awaitText("Removing…")
-        compose.onNodeWithText("Removing…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Removing…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         deleteRelease.complete(Unit)
         awaitClosed("Remove this treatment?")

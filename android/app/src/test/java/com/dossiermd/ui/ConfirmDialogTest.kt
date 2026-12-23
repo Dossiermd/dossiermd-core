@@ -102,7 +102,7 @@ class ConfirmDialogTest {
 
     @Test fun aRunningConfirmationDisablesBothButtons() {
         dialog(typeToConfirm = null, busy = true)
-        compose.onNodeWithText("Delete everything…", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Delete everything…", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         assertEquals("a busy dialog must not fire again", 0, confirmed)
     }

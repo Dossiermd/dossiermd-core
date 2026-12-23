@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.runtime.mutableStateOf
 import com.dossiermd.data.*
@@ -147,7 +147,8 @@ class WorkoutDurationEntryTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Resume later", substring = false).performClick()
         compose.mainClock.advanceTimeByFrame()
-        compose.waitUntil(5_000) { !open.value }
+        // The save answers on another thread; run what it queues without moving the frozen clock.
+        compose.waitUntil(5_000) { compose.mainClock.scheduler.runCurrent(); !open.value }
         val latest = runBlocking { WorkoutDraftStore.load(context) }!!
         Assert.assertEquals("Latest walk", latest.title)
         Assert.assertEquals("12:30", latest.durationInput)

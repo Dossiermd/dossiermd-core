@@ -9,8 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.data.ClientUpgradeState
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.UPDATE_REQUIRED_BODY_ANDROID

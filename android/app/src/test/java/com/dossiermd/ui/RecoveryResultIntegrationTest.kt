@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
@@ -34,8 +34,8 @@ class RecoveryResultIntegrationTest {
         }
         compose.onNodeWithText("Current password").performTextInput("fixture-password")
         compose.onNodeWithText("Reissue",substring=false).performClick()
-        compose.onNodeWithText("Working…").assertIsNotEnabled().performClick()
-        compose.onNodeWithText("Cancel").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Working…").assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled().tapEvenIfDisabled()
         Assert.assertEquals(0,dismissed)
         compose.awaitText("Save your recovery phrase")
         compose.onNodeWithText("Current password").assertDoesNotExist()
@@ -95,7 +95,7 @@ class RecoveryResultIntegrationTest {
         compose.renderScreen { MoveOutDialog(repo,FAMILY_ID,"mem-2","Robert Wilson",{dismissed++},{moved++}) }
         compose.onNodeWithText("Your password").performTextInput("correct horse") // the re-auth password
         compose.onNodeWithText("Move out",substring=false).performClick()
-        compose.onNodeWithText("Cancel").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("Save their recovery phrase")
         Assert.assertEquals(0,dismissed); Assert.assertEquals(0,moved)
         compose.captureDialog("move-out-recovery-result")

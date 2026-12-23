@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -184,7 +183,7 @@ class IntakeReviewTest {
         try {
             openDetail(api) { reviewed++ }
             compose.onNodeWithText("Approve").performClick()
-            compose.onNodeWithText("Approve").performClick()
+            compose.onNodeWithText("Approve").tapEvenIfDisabled()
             compose.awaitUiWithFrames { reviewed == 1 }
             assertEquals(1, api.requests.count { it == "POST $list/sub-1/apply" })
         } finally { api.stop() }
