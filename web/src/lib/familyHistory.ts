@@ -59,6 +59,8 @@ export type ExposureInput = Omit<HereditaryItem, "key" | "source" | "alsoRecorde
   /** The person: two inputs merge only when this is equal. */
   person: string;
   condition: ConditionKey;
+  /** The family that recorded it. Names repeat, so `source` cannot stand in for it. */
+  family: string;
   source: string;
 };
 
@@ -77,7 +79,7 @@ export function groupExposures(inputs: readonly ExposureInput[]): Exposure[] {
   });
 }
 
-function mergeExposure({ person, condition, source, ...lead }: ExposureInput, others: readonly ExposureInput[]): Exposure {
+function mergeExposure({ person, condition, family, source, ...lead }: ExposureInput, others: readonly ExposureInput[]): Exposure {
   const it: HereditaryItem = { key: `hx:${person}|${condition.codeSystem}|${condition.code}|${condition.name}`, ...lead };
   const sources = [source];
   const titles = [lead.title];
@@ -93,7 +95,7 @@ function mergeExposure({ person, condition, source, ...lead }: ExposureInput, ot
     // The first row's onset stands (local first), an explicit unknown included: a connected
     // family's age is never spliced into a local unknown. Only another record from the SAME
     // family fills it.
-    if (next.source === source && it.onsetAgeYears == null && next.onsetAgeYears != null) {
+    if (next.family === family && it.onsetAgeYears == null && next.onsetAgeYears != null) {
       it.onsetAgeYears = next.onsetAgeYears;
       it.onsetAgePrecision = next.onsetAgePrecision;
     }
@@ -141,6 +143,7 @@ export function mergeHereditaryExposures(
       dateYear: r.occurred_year,
       onsetAgeYears: r.onset_age_years ?? null,
       onsetAgePrecision: r.onset_age_precision ?? "unknown",
+      family: "here",
       source: "Recorded here",
       href: hrefFor(r.relative_id),
     };
@@ -161,6 +164,7 @@ export function mergeHereditaryExposures(
       dateYear: e.occurred_year,
       onsetAgeYears: e.onset_age_years ?? null,
       onsetAgePrecision: e.onset_age_precision ?? "unknown",
+      family: e.owner_family_id,
       source: `Shared by ${e.owner_family_name ?? "a connected family"}`,
       href: e.linked_member_id ? hrefFor(e.linked_member_id) : null,
     });

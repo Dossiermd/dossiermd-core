@@ -42,20 +42,27 @@ func sameCondition(_ a: ConditionKey, _ b: ConditionKey) -> Bool {
 }
 
 /// Groups ONE person's condition records: for each key, the index of the first key that is the same
-/// condition. Coded records are placed first, so an uncoded title joins the coded group that holds
-/// it whatever the order, and two different codes in one system never share a group.
+/// condition. Records with the same code are placed together first, then uncoded ones, so a title
+/// never pulls one code apart whatever the order, and two different codes in one system never share a group.
 /// TWIN: web lib/conditionIdentity.ts <-> Android ui/ConditionIdentity.kt, pinned on
 /// `condition_groups` in tests/fixtures/family_history_v1.json.
 func conditionGroups(_ keys: [ConditionKey]) -> [Int] {
     func conflicts(_ a: ConditionKey, _ b: ConditionKey) -> Bool {
         a.code != nil && b.code != nil && a.codeSystem == b.codeSystem && a.code != b.code
     }
+    var parts: [[Int]] = []
+    for i in keys.indices where keys[i].code != nil {
+        let same = parts.firstIndex { keys[$0[0]].codeSystem == keys[i].codeSystem && keys[$0[0]].code == keys[i].code }
+        if let same { parts[same].append(i) } else { parts.append([i]) }
+    }
+    parts += keys.indices.filter { keys[$0].code == nil }.map { [$0] }
     var groups: [[Int]] = []
-    for i in keys.indices.filter({ keys[$0].code != nil }) + keys.indices.filter({ keys[$0].code == nil }) {
+    for part in parts {
         let home = groups.firstIndex { group in
-            group.contains { sameCondition(keys[i], keys[$0]) } && !group.contains { conflicts(keys[i], keys[$0]) }
+            part.contains { i in group.contains { sameCondition(keys[i], keys[$0]) } }
+                && !part.contains { i in group.contains { conflicts(keys[i], keys[$0]) } }
         }
-        if let home { groups[home].append(i) } else { groups.append([i]) }
+        if let home { groups[home] += part } else { groups.append(part) }
     }
     var first = Array(keys.indices)
     for group in groups { for i in group { first[i] = group.min() ?? i } }

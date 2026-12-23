@@ -118,18 +118,33 @@ class FamilyHistoryRedesignTest {
         compose.awaitText("Also recorded as Breast cancer (BRCA2 positive)")
         compose.onNodeWithText("Tested 2020.").assertExists()
     }
+    /** Two codes under one title are two cards, and each opens its own relative's records. */
+    @Test fun twoCodesUnderOneTitleOpenTheirOwnRelatives() {
+        api.on("families/$FAMILY_ID/records", """[
+            {"id":"r1","member_id":"mem-2","record_type":"condition","title":"Diabetes","is_hereditary":true,"body":"Alex the first."},
+            {"id":"r2","member_id":"mem-2","record_type":"condition","title":"Diabetes","code_system":"icd10","code":"E10","is_hereditary":true},
+            {"id":"r3","member_id":"mem-3","record_type":"condition","title":"Diabetes","is_hereditary":true,"body":"Alex the second."},
+            {"id":"r4","member_id":"mem-3","record_type":"condition","title":"Diabetes","code_system":"icd10","code":"E11","is_hereditary":true}]""")
+        open()
+        compose.awaitText("Diabetes")
+        settle()
+        compose.shows("2 hereditary conditions in recorded history")
+        compose.onAllNodesWithText("Diabetes").onFirst().performClick()
+        compose.awaitText("Alex the first.")
+        compose.onNodeWithText("Alex the second.").assertDoesNotExist()
+    }
     /** Each failed read says so in its own section and never reads as an empty history. */
     @Test fun aFailedTreeIsItsOwnUnavailableSection() {
         api.on("families/$FAMILY_ID/tree", "{}", statusCode = 503)
         open()
-        compose.shows("We can't tell you about the hereditary conditions in this family yet")
+        compose.awaitText("We can't tell you about the hereditary conditions in this family yet")
         compose.shows("We can't tell you about the family tree yet")
         compose.onNodeWithText("No conditions in the available records.").assertDoesNotExist()
     }
     @Test fun partialSourcesOfferRetryWithoutClaimingCompleteHistory() {
         api.on("families/$FAMILY_ID/records", "{}", statusCode = 503)
         open()
-        compose.shows("We can't tell you about the hereditary conditions in this family yet")
+        compose.awaitText("We can't tell you about the hereditary conditions in this family yet")
         compose.onNodeWithText("No conditions in the available records.").assertDoesNotExist()
         api.on("families/$FAMILY_ID/records", "[]")
         compose.onNodeWithText("Try again").performClick()

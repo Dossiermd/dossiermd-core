@@ -178,6 +178,7 @@ function hereditaryItems(
         // The typed onset, absent on older archives (unknown). Never from a DOB.
         onsetAgeYears: r.onset_age_years ?? null,
         onsetAgePrecision: r.onset_age_precision ?? "unknown",
+        family: "here",
         source:
           r.member_id === root.id
             ? "Recorded for you"
@@ -185,7 +186,9 @@ function hereditaryItems(
         // Opening a relative keeps whose history this is.
         href: `/person/${encodeURIComponent(r.member_id)}?historySubject=${encodeURIComponent(root.id)}`,
       };
-    });
+    })
+    // The archive's rows have no order: the server's gives a merged row the title it has in the app.
+    .sort((a, b) => (a.degree ?? 99) - (b.degree ?? 99) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
   // One row per person and condition, as in the app.
   return groupExposures(inputs)
     .map(({ item, sources }) => ({ ...item, source: sources.join(" · ") }))

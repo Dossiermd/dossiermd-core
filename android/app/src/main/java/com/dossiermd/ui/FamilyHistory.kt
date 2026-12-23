@@ -25,6 +25,8 @@ internal data class HereditaryRow(
     // Typed age at onset, independent of the date (never derived from it or from a DOB).
     val onsetYears: Int? = null, val onsetPrecision: String? = null,
     val source: String? = null,
+    /** The family that recorded it. Names repeat, so [source] cannot stand in for it. */
+    val family: String? = null,
     /** Every condition merged into this row, its own first (ui/ConditionIdentity.kt). */
     val conditions: List<ConditionKey> = emptyList(),
     /** Other titles the same condition was recorded under for this person. */
@@ -61,6 +63,7 @@ internal fun recordHereditaryRow(r: RecordOut, who: String, degree: Int?) = Here
     r.inheritance_pattern, r.body, "m:${r.member_id}", r.id,
     r.onset_age_years, r.onset_age_precision,
     source = RECORDED_HERE,
+    family = "here",
     conditions = listOf(conditionKey(r.title, r.code_system, r.code)),
 )
 
@@ -79,6 +82,7 @@ internal fun FamilyHistoryEntry.toHereditaryRow() = HereditaryRow(
     shared_id,
     onset_age_years, onset_age_precision,
     source = "Shared by ${owner_family_name ?: "a connected family"}",
+    family = owner_family_id ?: shared_id,
     conditions = listOf(conditionKey(title, null, null)),
 )
 
@@ -116,7 +120,7 @@ private fun mergeRows(rows: List<HereditaryRow>): HereditaryRow {
     // The first row's onset stands (local first), an explicit unknown included: a connected family's
     // age is never spliced into a local unknown. Only another record from the SAME family fills it.
     val onset = if (lead.onsetYears != null) lead
-        else rows.firstOrNull { it.source == lead.source && it.onsetYears != null } ?: lead
+        else rows.firstOrNull { it.family == lead.family && it.onsetYears != null } ?: lead
     return lead.copy(
         degree = rows.mapNotNull { it.degree }.minOrNull(),
         date = rows.firstNotNullOfOrNull { it.date },

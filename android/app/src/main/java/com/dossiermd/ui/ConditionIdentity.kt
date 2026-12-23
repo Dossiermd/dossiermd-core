@@ -42,8 +42,8 @@ internal fun sameCondition(a: ConditionKey, b: ConditionKey): Boolean {
 
 /**
  * Groups condition records: for each item, the index of the first item that is the same condition.
- * Coded items are placed first, so an uncoded title joins the coded group that holds it whatever
- * the order, and two different codes in one system never share a group. An item is the keys of one
+ * Items with the same code are placed together first, then uncoded ones, so a title never pulls one
+ * code apart whatever the order, and two different codes in one system never share a group. An item is the keys of one
  * record, or of records already merged. TWIN: web `lib/conditionIdentity.ts` <-> iOS
  * `UI/ConditionIdentity.swift`, pinned on `condition_groups` in `tests/fixtures/family_history_v1.json`.
  */
@@ -51,13 +51,15 @@ internal fun conditionGroups(items: List<List<ConditionKey>>): List<Int> {
     fun conflicts(a: ConditionKey, b: ConditionKey) =
         a.code != null && b.code != null && a.codeSystem == b.codeSystem && a.code != b.code
     val (coded, uncoded) = items.indices.partition { i -> items[i].any { it.code != null } }
+    val byCode = coded.groupBy { i -> items[i].first { it.code != null }.let { it.codeSystem to it.code } }
     val groups = mutableListOf<MutableList<Int>>()
-    for (i in coded + uncoded) {
+    for (part in byCode.values + uncoded.map { listOf(it) }) {
+        val keys = part.flatMap { items[it] }
         val group = groups.find { g ->
             val held = g.flatMap { items[it] }
-            items[i].any { key -> held.any { sameCondition(key, it) } } && items[i].none { key -> held.any { conflicts(key, it) } }
+            keys.any { key -> held.any { sameCondition(key, it) } } && keys.none { key -> held.any { conflicts(key, it) } }
         }
-        if (group != null) group += i else groups += mutableListOf(i)
+        if (group != null) group += part else groups += part.toMutableList()
     }
     return items.indices.map { i -> groups.first { i in it }.min() }
 }

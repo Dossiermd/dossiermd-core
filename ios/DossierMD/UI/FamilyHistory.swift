@@ -24,6 +24,8 @@ struct HereditaryRow: Hashable, Identifiable {
     var onsetYears: Int? = nil
     var onsetPrecision: String? = nil
     var source: String? = nil
+    /// The family that recorded it. Names repeat, so `source` cannot stand in for it.
+    var family: String? = nil
     /// The first record's condition, which with the person is the row's identity.
     var condition: ConditionKey
     /// Other titles the same condition was recorded under for this person.
@@ -62,6 +64,7 @@ func recordHereditaryRow(_ record: RecordOut, who: String, degree: Int?) -> Here
         memberIdentity: "m:\(record.member_id)", recordIdentity: record.id,
         onsetYears: record.onset_age_years, onsetPrecision: record.onset_age_precision,
         source: "Recorded here",
+        family: "here",
         condition: conditionKey(record.title, codeSystem: record.code_system, code: record.code)
     )
 }
@@ -81,6 +84,7 @@ extension FamilyHistoryEntry {
             memberIdentity: linked_member_id.map { "m:\($0)" } ?? unlinked, recordIdentity: shared_id,
             onsetYears: onset_age_years, onsetPrecision: onset_age_precision,
             source: "Shared by \(owner_family_name ?? "a connected family")",
+            family: owner_family_id ?? shared_id,
             condition: conditionKey(title, codeSystem: nil, code: nil)
         )
     }
@@ -134,7 +138,7 @@ private func mergeRows(_ rows: [HereditaryRow]) -> HereditaryRow {
     let lead = rows[0]
     // The first row's onset stands (local first), an explicit unknown included: a connected family's
     // age is never spliced into a local unknown. Only another record from the SAME family fills it.
-    if lead.onsetYears == nil, let known = rows.first(where: { $0.source == lead.source && $0.onsetYears != nil }) {
+    if lead.onsetYears == nil, let known = rows.first(where: { $0.family == lead.family && $0.onsetYears != nil }) {
         row.onsetYears = known.onsetYears
         row.onsetPrecision = known.onsetPrecision
     }

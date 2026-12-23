@@ -80,7 +80,7 @@ describe("family history", () => {
   it("lists one condition recorded under two titles once, and names both", () => {
     const coded = { ...FIXTURES.records[0], code_system: "icd10" as const, code: "J45", title: "Asthma" };
     const again = { ...coded, id: "0a0b0106-0000-4000-8000-000000000106", title: "Childhood asthma" };
-    deliverWithPartner([coded, again]);
+    deliverWithPartner([again, coded]); // the title order decides, not the archive's
     show();
     expect(screen.getAllByText("Asthma")).toHaveLength(1);
     expect(screen.queryByText("Childhood asthma")).toBeNull();

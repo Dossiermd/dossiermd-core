@@ -7,6 +7,7 @@
     { "name": "an uncoded title joins the coded group that holds it, whatever the order", "keys": [["Heart attack", null, null], ["Myocardial infarction", "icd10", "I21"], ["Heart attack", "icd10", "I21"]], "first": [0, 0, 0] },
     { "name": "a shared title never bridges two codes", "keys": [["Diabetes", null, null], ["Diabetes", "icd10", "E10"], ["Diabetes", "icd10", "E11"]], "first": [0, 0, 2] },
     { "name": "codes in different systems fall back to the title", "keys": [["Asthma", "icd10", "J45"], ["Asthma", "snomed", "195967001"], ["Wheeze", "snomed", "J45"]], "first": [0, 0, 2] },
+    { "name": "one code is never split by a title in another system", "keys": [["Asthma", "snomed", "195967001"], ["Bronchial asthma", "icd10", "J45"], ["Asthma", "icd10", "J45"]], "first": [0, 0, 0] },
     { "name": "blank titles never match", "keys": [["", null, null], ["", null, null]], "first": [0, 1] }
   ],
   "merge": [
@@ -84,6 +85,17 @@
       ],
       "rows": [
         { "title": "Glaucoma", "who": "Nora", "degree": 1, "source": "Shared by the Smiths", "body": "Left eye.\n\nRight eye." }
+      ]
+    },
+    {
+      "name": "two families with one name never lend each other an onset",
+      "local": [],
+      "shared": [
+        { "shared_id": "s1", "owner_family_id": "smith-a", "owner_family_name": "Smith", "source_member_id": "a", "source_member_name": "Nora", "linked_member_id": "nora", "degree": 1, "record_type": "condition", "title": "Glaucoma" },
+        { "shared_id": "s2", "owner_family_id": "smith-b", "owner_family_name": "Smith", "source_member_id": "b", "source_member_name": "Nora", "linked_member_id": "nora", "degree": 1, "record_type": "condition", "title": "Glaucoma", "onset_age_years": 50, "onset_age_precision": "years" }
+      ],
+      "rows": [
+        { "title": "Glaucoma", "who": "Nora", "degree": 1, "source": "Shared by Smith" }
       ]
     }
   ],

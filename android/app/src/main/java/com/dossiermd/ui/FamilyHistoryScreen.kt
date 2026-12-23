@@ -342,9 +342,12 @@ private fun FamilyHistoryContent(
     }
 }
 
-/** One card's identity: its first row's own condition, so two codes under one title stay apart. */
-private fun conditionGroupKey(rows: List<HereditaryRow>) =
-    rows.first().conditions.first().let { "${it.codeSystem}|${it.code}|${it.name}" }
+/** One card's identity: its condition's code when any row has one, else its title. It outlives the
+ *  relatives on the card, and two codes under one title stay apart. */
+private fun conditionGroupKey(rows: List<HereditaryRow>): String {
+    val conditions = rows.flatMap { it.conditions }
+    return conditions.firstOrNull { it.code != null }?.let { "${it.codeSystem}|${it.code}" } ?: conditions.first().name
+}
 
 private const val TIMELINE_KEY = "share:"
 

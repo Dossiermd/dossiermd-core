@@ -38,8 +38,8 @@ export function sameCondition(a: ConditionKey, b: ConditionKey): boolean {
 
 /**
  * Groups ONE person's condition records: for each key, the index of the first key that is the same
- * condition. Coded records are placed first, so an uncoded title joins the coded group that holds
- * it whatever the order, and two different codes in one system never share a group.
+ * condition. Records with the same code are placed together first, then uncoded ones, so a title never
+ * pulls one code apart whatever the order, and two different codes in one system never share a group.
  * TWIN: Android `ui/ConditionIdentity.kt` <-> iOS `UI/ConditionIdentity.swift`, pinned on
  * `condition_groups` in `tests/fixtures/family_history_v1.json`.
  */
@@ -47,13 +47,21 @@ export function conditionGroups(keys: readonly ConditionKey[]): number[] {
   const conflicts = (a: ConditionKey, b: ConditionKey) =>
     a.code !== null && b.code !== null && a.codeSystem === b.codeSystem && a.code !== b.code;
   const all = keys.map((_, i) => i);
+  const byCode = new Map<string, number[]>();
+  for (const i of all) {
+    if (keys[i].code === null) continue;
+    const code = `${keys[i].codeSystem}|${keys[i].code}`;
+    byCode.set(code, [...(byCode.get(code) ?? []), i]);
+  }
   const groups: number[][] = [];
-  for (const i of [...all.filter((n) => keys[n].code !== null), ...all.filter((n) => keys[n].code === null)]) {
+  for (const part of [...byCode.values(), ...all.filter((i) => keys[i].code === null).map((i) => [i])]) {
     const group = groups.find(
-      (g) => g.some((j) => sameCondition(keys[i], keys[j])) && !g.some((j) => conflicts(keys[i], keys[j])),
+      (g) =>
+        part.some((i) => g.some((j) => sameCondition(keys[i], keys[j]))) &&
+        !part.some((i) => g.some((j) => conflicts(keys[i], keys[j]))),
     );
-    if (group) group.push(i);
-    else groups.push([i]);
+    if (group) group.push(...part);
+    else groups.push(part);
   }
   const first = [...all];
   for (const g of groups) for (const i of g) first[i] = Math.min(...g);
