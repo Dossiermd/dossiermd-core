@@ -127,6 +127,9 @@ internal fun GettingStartedCard(
         soloMembers = soloMembers(session.usage),
         soloUsers = soloUsers(session.usage),
         emailInEnabled = session.flag("email_in"),
+        // An unconfirmed save keeps its step, so its Retry stays reachable if the page is switched off.
+        medicationsEnabled = session.flag("medications") || followUpWrites.getValue(FollowUpKey.MEDICATION).snapshot != null,
+        labsEnabled = session.flag("labs") || followUpWrites.getValue(FollowUpKey.LAB).snapshot != null,
     )
     // Replay setup pre-ticks the stored goals.
     var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }

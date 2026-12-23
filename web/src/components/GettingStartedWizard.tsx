@@ -1073,8 +1073,13 @@ export function GettingStartedWizard({
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
   const flag = useFeatureFlags();
+  // The follow-up step on screen, by key (see below).
+  const [pin, setPin] = useState<FollowUpKey | "recap" | null>(null);
   const goalCtx: GoalContext = {
     canManage, soloMembers: solo, soloUsers: caps.soloUsers, emailInEnabled: flag("email_in"),
+    // An unconfirmed save keeps its step, so its Retry stays reachable if the page is switched off.
+    medicationsEnabled: flag("medications") || (pending && pin === "medication"),
+    labsEnabled: flag("labs") || (pending && pin === "lab"),
   };
   const offered = availableGoals(goalCtx);
   const [goals, setGoals] = useState<GoalId[]>(() => normalizeGoals(user?.goals));
@@ -1090,7 +1095,6 @@ export function GettingStartedWizard({
   // after the screen was reached (a feature flag or the role resolving late), and an index would
   // then land on a different step. A key no longer on offer falls to the recap.
   const [baseScreen, setBaseScreen] = useState(0);
-  const [pin, setPin] = useState<FollowUpKey | "recap" | null>(null);
   const pinIndex = pin !== null && pin !== "recap" ? followKeys.indexOf(pin) : -1;
   const screen = pin === null ? baseScreen : pinIndex >= 0 ? followBase + pinIndex : recapScreen;
   const screenRef = useRef(screen);

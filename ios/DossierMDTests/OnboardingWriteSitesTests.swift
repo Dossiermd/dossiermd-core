@@ -335,4 +335,12 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(host.contains("medications: session.flag(\"medications\") ? medications.value : []"), "the wizard waits for a read that is switched off")
         XCTAssertTrue(host.contains("repo.api.supplements(fid, includeInactive: true, kind: \"medication\")"), "the wizard no longer reads the medications")
     }
+
+    /// A switched-off page leaves out its goal step, unless an unconfirmed save still needs it.
+    /// TWIN: web GettingStartedWizard.test.tsx / Android OnboardingShellTest.
+    func testTheGoalStepsFollowTheirPagesFlags() throws {
+        let source = try Self.source()
+        XCTAssertTrue(source.contains("medicationsEnabled: session.flag(\"medications\") || medicationWrite.submit.snapshot != nil"), "the medication step ignores its flag")
+        XCTAssertTrue(source.contains("labsEnabled: session.flag(\"labs\") || labWrite.submit.snapshot != nil"), "the lab step ignores its flag")
+    }
 }

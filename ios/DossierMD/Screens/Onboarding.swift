@@ -106,7 +106,10 @@ struct GettingStartedCard: View {
             canManage: session.canManage,
             soloMembers: soloMembers(session.usage),
             soloUsers: soloUsers(session.usage),
-            emailInEnabled: session.flag("email_in")
+            emailInEnabled: session.flag("email_in"),
+            // An unconfirmed save keeps its step, so its Retry stays reachable if the page is switched off.
+            medicationsEnabled: session.flag("medications") || medicationWrite.submit.snapshot != nil,
+            labsEnabled: session.flag("labs") || labWrite.submit.snapshot != nil
         )
     }
     private var effectiveGoals: [String] {
