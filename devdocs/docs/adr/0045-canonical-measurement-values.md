@@ -59,7 +59,7 @@ We store a canonical value beside every original, produced by one versioned regi
   unit, the allowed units and their aliases, affine coefficients (scale and offset, so
   temperature converts exactly), and hard and soft plausibility bounds. Glucose uses 18.0182
   everywhere. `GET /measurement-reference` publishes it to clients.
-- Conversion is checked. [`to_canonical`](gh:app/services/measurement_units.py#L437-L442)
+- Conversion is checked. [`to_canonical`](gh:app/services/measurement_units.py#to_canonical)
   returns no canonical value when a unit can't be converted; it never passes an unconverted
   number through.
 - Writers refuse a known metric in an unsupported unit (`422 measurement_unit_unsupported`) or
@@ -89,7 +89,7 @@ We store a canonical value beside every original, produced by one versioned regi
 
 ## Where it lives
 
-- [`app/services/measurement_units.py`](gh:app/services/measurement_units.py): the registry, [`prepare_measurement_value`](gh:app/services/measurement_units.py#L510)
+- [`app/services/measurement_units.py`](gh:app/services/measurement_units.py): the registry, [`prepare_measurement_value`](gh:app/services/measurement_units.py#prepare_measurement_value)
 - [`app/models/measurement.py`](gh:app/models/measurement.py): the canonical columns
 - [`migrations/versions/0001_core_baseline.py`](gh:migrations/versions/0001_core_baseline.py): the canonical columns (migration 0180 is squashed into the core baseline)
 - `app/services/measurement_canonical_repair.py`: the backfill (removed by ADR-0077)

@@ -16,8 +16,8 @@ described in [Families, people and logins](../design/family-model.md).
 
 A family is the unit of tenancy and of encryption ([ADR-0003](/adr/0003-family-as-the-tenancy-boundary)).
 Every login that belongs to a family shares that family's data key on the server, and its role
-decides what it may do ([`app/deps.py`](gh:app/deps.py#L136-L142),
-[`can_manage_membership`](gh:app/services/units.py#L53-L56)).
+decides what it may do ([`app/deps.py`](gh:app/deps.py#_ROLE_RANK),
+[`can_manage_membership`](gh:app/services/units.py#can_manage_membership)).
 
 | Role | Can |
 | --- | --- |
@@ -29,7 +29,7 @@ decides what it may do ([`app/deps.py`](gh:app/deps.py#L136-L142),
 Roles are an authorisation layer over one key. They decide what the server will do for a login;
 they do not put one person's data under a different key. The daily journal is the clearest case:
 it is private to its author by default and only the author can share it
-([`JournalVisibility`](gh:app/models/family.py#L57-L71)), but in a family with a server-held key
+([`JournalVisibility`](gh:app/models/family.py#JournalVisibility)), but in a family with a server-held key
 anyone who has an encrypted backup of the family and its recovery phrase can restore that backup
 and read every entry. The journal's sharing setting says so on the web, Android and iOS. The same
 phrase, together with the email address of the owner recorded as holding it, can also reset that
@@ -37,7 +37,7 @@ owner's password in such a family (see [account recovery](authentication-and-ses
 
 In a zero-standing-key family the server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#L158-L165)), and an OPAQUE account recovers as
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an OPAQUE account recovers as
 described in [recovery under OPAQUE](authentication-and-sessions.md#recovery-under-opaque). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
@@ -49,22 +49,22 @@ cannot read another's rows by guessing identifiers.
 ## Invitations
 
 An owner or admin invites a new login by email ([`app/services/invitations.py`](gh:app/services/invitations.py),
-[`app/api/units.py`](gh:app/api/units.py#L623-L633)).
+[`app/api/units.py`](gh:app/api/units.py#invite_member)).
 
 - The invitation token is random, returned once to the inviter, and stored only as a hash. The
   mailed link carries it in the URL fragment (`/accept-invite#token=…`), so it never appears in a
-  server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#L459-L462)).
+  server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#capability_link)).
 - An invitation lasts seven days. Resending issues a new token. The old link stops
   working once the mail server accepts the new email. If that email fails, the old link keeps
   working until its own expiry. At most two links work at once. On a server that sends no email,
   the old link stops at once. Cancelling the invitation stops every link.
 - An invitation to the `owner` or `admin` role joins as a `viewer`
-  ([`apply_acceptance`](gh:app/services/invitations.py#L222-L230)). The higher role waits as a
+  ([`apply_acceptance`](gh:app/services/invitations.py#apply_acceptance)). The higher role waits as a
   pending role (`pending_role`) until an owner confirms it, and an owner can confirm it only once
   the new login's email address is verified. On a server with email verification turned off,
   every address counts as verified. A leaked invitation therefore cannot hand a stranger control
   of the family. An admin who raises an existing login to `admin` also only creates a pending
-  role ([`update_membership`](gh:app/api/units.py#L1001-L1069)).
+  role ([`update_membership`](gh:app/api/units.py#update_membership)).
 - An admin can manage invitations for any role except `owner`; only an owner can invite or revoke
   an owner.
 - Accepting an invitation as a new account needs a separate code or link mailed to the invited
@@ -92,15 +92,15 @@ link**: whoever holds the token can do the one thing it names, until it expires 
 Link and invitation tokens are 32 random bytes (256 bits). The server stores only their SHA-256
 digest and shows the raw token to the creator once. A connection code is shorter so a person can
 type it: 20 symbols from a 32-character alphabet (100 bits), stored as a domain-separated SHA-256
-digest ([`hash_token`](gh:app/services/share_link.py#L165-L168),
-[`connection_codes.py`](gh:app/services/connection_codes.py#L50-L55),
+digest ([`hash_token`](gh:app/services/share_link.py#hash_token),
+[`connection_codes.py`](gh:app/services/connection_codes.py#connection_code_hash),
 [ADR-0009](/adr/0009-capability-tokens-stored-hashed)). A copy of the database therefore yields no
 working links. A plain digest is enough for a uniformly random value of that size; there is no
 small space of candidates to search.
 
 A link can also carry a password: nine characters from an alphabet without look-alike letters and
 digits, about 44 bits, shown once (a sealed copy in a zero-standing-key family uses twelve, made on
-the device; see [below](#sealed-copies-in-a-zero-standing-key-family)) ([`generate_share_password`](gh:app/services/share_link.py#L181-L194)).
+the device; see [below](#sealed-copies-in-a-zero-standing-key-family)) ([`generate_share_password`](gh:app/services/share_link.py#generate_share_password)).
 A password is on by default for document, report and intake links; an emergency release never has
 one. Because the password is human-typed and much weaker than the token, it is stored with
 Argon2id, not a plain digest. The recipient types it into the page, and it travels in a request
@@ -113,7 +113,7 @@ fragment to a server, so the token stays out of access logs, proxies and `Refere
 app reads it before anything else loads, replaces the history entry with the tokenless address,
 and exchanges it for a short-lived handle
 ([`bootstrap/capability.ts`](gh:web/src/bootstrap/capability.ts),
-[`open_capability`](gh:app/services/capabilities.py#L521-L574)).
+[`open_capability`](gh:app/services/capabilities.py#open_capability)).
 
 ```mermaid
 sequenceDiagram
@@ -152,7 +152,7 @@ holds a handle. Handles are never written to a backup or archive.
   is still being scanned.
 - Opening links is rate limited per network before any lookup, and each known link has its own
   budget of reads and password attempts (12 password guesses a minute), which bounds guessing at a
-  link's password ([`_share_password_gate`](gh:app/api/public.py#L85-L111)).
+  link's password ([`_share_password_gate`](gh:app/api/public.py#_share_password_gate)).
 
 ### What a link holder sees
 
@@ -171,7 +171,7 @@ Decryption for a link runs as a named worker principal (`share-link` or `report-
 access writes an audit row. The creator gets a notification when someone reads the report or the
 document behind the link. Each link has at most one unread notification; further reads add a new
 one only after that one is read, or once it is a week old
-([`notify_share_used`](gh:app/services/security_alerts.py#L411-L436)).
+([`notify_share_used`](gh:app/services/security_alerts.py#notify_share_used)).
 
 ### Shared photos carry no location or device metadata
 
@@ -215,15 +215,15 @@ included. Metadata inside other files, such as a photo embedded in a PDF, is not
 An item marked "Keep private" (`exclude_from_processing`, Tier 2) is filtered out of every
 ordinary report in the database query, before decryption, and a private document cannot be given
 a link at all ([`app/services/private_egress.py`](gh:app/services/private_egress.py),
-[`create_link`](gh:app/services/share_link.py#L428-L489)). Calendar reminders for a private
+[`create_link`](gh:app/services/share_link.py#create_link)). Calendar reminders for a private
 medication or supplement are titled "Medication reminder" or "Supplement reminder", never by name
-([`reminder_title`](gh:app/services/supplement.py#L109-L116)).
+([`reminder_title`](gh:app/services/supplement.py#reminder_title)).
 
 The single exception is an emergency release. In a family with a server-held key it is an ordinary report link, minted without a
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
-([`resolve_request`](gh:app/services/breakglass.py#L521-L531),
-[`report_share.py`](gh:app/services/report_share.py#L924-L934)). Each grant defaults to leaving
+([`resolve_request`](gh:app/services/breakglass.py#resolve_request),
+[`report_share.py`](gh:app/services/report_share.py#assemble_report)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
 grant's veto window ends. The window is set per grant, from 0 to 168 hours (24 by default); a
@@ -232,8 +232,8 @@ grant with no window releases on the grantee's next check
 than its grant now allows: editing a grant to take out a section, or to turn `include_private`
 off, revokes a live link that went beyond the new terms, and a lost link is reissued only when
 its scope still fits them, with the original expiry
-([`link_exceeds`](gh:app/services/breakglass.py#L583-L591),
-[`end_links_beyond_terms`](gh:app/services/breakglass.py#L616-L650)). Adding sections or changing
+([`link_exceeds`](gh:app/services/breakglass.py#link_exceeds),
+[`end_links_beyond_terms`](gh:app/services/breakglass.py#end_links_beyond_terms)). Adding sections or changing
 the veto window leaves a live link alone. Which egress paths honour Tier 2 is
 listed in full in the [data tier reference](../../reference/data-tiers.md).
 
@@ -380,8 +380,8 @@ read the other family's data. In a family with a server-held key, the server hol
 does the wrapping, and writes an audit row for each family key it opens. When the receiving
 family is a zero-standing-key family whose key is not present on the request, the server wraps the
 item's key to that family's public vault key instead: it can write the wrapped copy but cannot
-open it ([`app/services/sharing.py`](gh:app/services/sharing.py#L366-L387)). Reading the source item still opens the sharing family's key
-([`app/services/sharing.py`](gh:app/services/sharing.py#L349-L351)), so when the sharing family is a
+open it ([`app/services/sharing.py`](gh:app/services/sharing.py#_encrypt_shared_record)). Reading the source item still opens the sharing family's key
+([`app/services/sharing.py`](gh:app/services/sharing.py#_encrypt_shared_record)), so when the sharing family is a
 zero-standing-key family the request has to carry that key, and the server sees the shared item
 while it builds the copy.
 

@@ -73,12 +73,12 @@ seems to need that, stop and ask the person you are working for.
 4. Public, unauthenticated responses send `cache-control: no-store`, serve inline only a
    safe list of types, and never trust an uploaded file's declared type for active content.
 5. Server-side fetches of a user's or operator's URL go through
-   [`validate_public_url`](gh:app/services/net_guard.py#L85) with redirects turned off.
+   [`validate_public_url`](gh:app/services/net_guard.py#validate_public_url) with redirects turned off.
 6. Changes to authentication state increment `User.token_version`.
 7. Never log secrets or health data.
 
 Plaintext of encrypted fields comes only from
-[`open_family_cipher`](gh:app/security/boundary.py#L1345). Never unwrap a family key directly. The
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher). Never unwrap a family key directly. The
 reasoning is in [Security and privacy design](../../explanation/security/index.md).
 
 ### Tests for every fix

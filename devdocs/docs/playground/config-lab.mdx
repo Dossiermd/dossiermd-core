@@ -104,29 +104,29 @@ it is, as it does when you run `uvicorn` yourself.
 The checker runs the checks a self-hoster can hit, in the order the server runs them, and
 stops each part at its first failing round, as the server does:
 
-- **Loading the settings** ([`Settings`](gh:app/config.py#L112), every environment). Values the
+- **Loading the settings** ([`Settings`](gh:app/config.py#Settings), every environment). Values the
   server cannot read: yes/no values, numbers, the deployment epoch's UUID, the fixed word lists
   such as `DM_SESSION_MODE`, and JSON lists such as `DM_BROWSER_USER_ORIGINS`. Then the rules on
   values: origins must be exact, the web app and the console need different origins, loopback
   cookies only in development on `localhost`, the client address profile and its trusted proxies,
   the compaction floor of 7 days, and the length of the terms versions.
-- **The secrets check** ([`validate_startup_secrets`](gh:app/config.py#L1211-L1241), in every
+- **The secrets check** ([`validate_startup_secrets`](gh:app/config.py#validate_startup_secrets), in every
   other environment, development included). An empty, published or weak (under 32 bytes of entropy)
   `DM_JWT_SECRET`, and a degenerate `DM_MASTER_KEY` (fewer than 8 different byte values, such as all zeros).
-- **The production check** ([`validate_for_production`](gh:app/config.py#L1243), in `staging`
+- **The production check** ([`validate_for_production`](gh:app/config.py#validate_for_production), in `staging`
   and `production`). Every rule in it that applies to a self-hosted installation: the JWT secret,
   the master key, the key backend and its tokens, the sign-in token settings (the two issuers and
   the two audiences must differ), the session lifetimes, the schema,
   SQL logging, the web address, email and email verification, file storage, the Email in clean-up
   setting, and the passkey host and origins.
-- **The readiness token and the master key** ([the API's start-up](gh:app/main.py#L221-L231), every
+- **The readiness token and the master key** ([the API's start-up](gh:app/main.py#lifespan), every
   environment). `DM_KMS_PROBE_TOKEN` with the key service, and `DM_MASTER_KEY` with the `local`
   backend.
-- **The key service** ([`kms/main.py`](gh:kms/main.py#L154-L251), every environment). The master
+- **The key service** ([`kms/main.py`](gh:kms/main.py#_master_key), every environment). The master
   key, the three tokens, the alert settings, the canary list and the rate limit.
 - **Operator sign-in.** The API starts with a mismatched console address, but the console cannot
   sign anyone in. The checker applies the same rules as
-  [`operator_console`](gh:app/config.py#L1057-L1107).
+  [`operator_console`](gh:app/config.py#operator_console).
 
 It also notes things that do not stop the start-up but are worth knowing: `prepare` sessions, a
 `DM_ENVIRONMENT` value the server does not recognise (none of the production checks run then), terms
@@ -134,7 +134,7 @@ that still name the hosted service, a server whose web app is not on a private a
 
 ## What it leaves to the server
 
-[`validate_for_production`](gh:app/config.py#L1243) and the start-up code are the authority. The
+[`validate_for_production`](gh:app/config.py#validate_for_production) and the start-up code are the authority. The
 lab does not check:
 
 - settings for the project's hosted service (`DM_DEPLOYMENT_KIND=hosted`, billing, the inbound mail

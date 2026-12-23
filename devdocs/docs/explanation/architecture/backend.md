@@ -206,7 +206,7 @@ guessing IDs.
 
 Medical content is stored as AES-256-GCM ciphertext under the family's keys. The one
 sanctioned way to read or write it is
-[`open_family_cipher`](gh:app/security/boundary.py#L1345):
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher):
 
 ```python
 async with open_family_cipher(

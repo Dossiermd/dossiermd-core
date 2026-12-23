@@ -15,8 +15,8 @@ authenticator-app secret, each Email-in address token and the key of each connec
 sign-in for a zero-standing-key family. The `rewrap-master` command unwraps
 each of these with the old key and wraps it again with the new key. The records themselves stay
 as they are, so the command touches only these small wrapped keys. The code is
-[`rewrap_all`](gh:app/security/rotation.py#L1972) and the command is
-[`_rewrap_master`](gh:app/cli.py#L1561).
+[`rewrap_all`](gh:app/security/rotation.py#rewrap_all) and the command is
+[`_rewrap_master`](gh:app/cli.py#_rewrap_master).
 
 :::danger[Pin the sign-in key seed first]
 The key service derives the OPAQUE sign-in keys, the server's signing key and the key that

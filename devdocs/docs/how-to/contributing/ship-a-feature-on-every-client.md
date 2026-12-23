@@ -38,7 +38,7 @@ The parity rule covers patient features. Operator features belong only in the op
       See [app/security/tiers.py](gh:app/security/tiers.py) and
       [Data tiers](../../explanation/security/data-tiers.md).
 - [ ] Read and write encrypted fields only through
-      [`open_family_cipher`](gh:app/security/boundary.py#L1345). Never unwrap a family key directly.
+      [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher). Never unwrap a family key directly.
 - [ ] Scope every member-level query by the `family_id` in the path, never by a caller-supplied
       member or resource id alone.
 - [ ] If the feature adds a new way for data to leave the server (export, share, report, an AI
@@ -113,7 +113,7 @@ See [ADR-0015](/adr/0015-operator-feature-flags) and [ADR-0034](/adr/0034-new-fe
       [app/backup/archive.py](gh:app/backup/archive.py)) or into `BACKUP_EXCLUDED_TABLES` with a
       reason.
 - [ ] Every new family-scoped table goes into the portable archive (`ARCHIVE_TABLES` in
-      [app/export/portable.py](gh:app/export/portable.py#L2558), which maps each table to its
+      [app/export/portable.py](gh:app/export/portable.py#build_portable_archive), which maps each table to its
       `_DATA_KEYS` file) or into `ARCHIVE_EXCLUDED_TABLES` with a reason.
 - [ ] The drift tests pass. They walk every model with a `family_id` column and fail on a table
       that is in neither list:
