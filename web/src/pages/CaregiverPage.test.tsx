@@ -131,7 +131,7 @@ describe("CaregiverPage status", () => {
       ["Sam", "/people/p-2"],
     ]);
     expect(group.getByText(/^Last lab result .*2025/)).not.toBeNull();
-    expect(screen.getByText("No appointments, recent lab results or regimen on record yet.")).not.toBeNull();
+    expect(screen.getByText("No appointments, recent lab results or scheduled regimen on record yet.")).not.toBeNull();
     // One grid, Alex's; the group comes after it.
     expect(screen.getAllByText("Overdue")).toHaveLength(1);
     expect(screen.getByText("Alex").compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -145,6 +145,14 @@ describe("CaregiverPage status", () => {
     // No labs is not "0 abnormal": the tile says nothing was there to check.
     expect(labTile().textContent).toContain("—");
     expect(labTile().textContent).toContain("none in last 90 days");
+  });
+
+  it("never hides a flagged count behind a missing total", async () => {
+    overviewOf(row({ abnormal_labs_recent: 4, critical_labs_recent: 1 }));
+    renderPage();
+    await screen.findByText("Needs attention");
+    expect(labTile().textContent).toContain("4");
+    expect(labTile().textContent).not.toContain("none in last 90 days");
   });
 
   it("says what the adherence figure covers", async () => {
@@ -187,7 +195,7 @@ describe("CaregiverPage status", () => {
     expect(within(labTile()).getByText("0")).not.toBeNull();
     expect(labTile().textContent).not.toContain("—");
     expect(labTile().textContent).toContain("3 results · last 90 days");
-    expect(screen.queryByText("No appointments, recent lab results or regimen on record yet.")).toBeNull();
+    expect(screen.queryByText("No appointments, recent lab results or scheduled regimen on record yet.")).toBeNull();
   });
 
   it("counts a single result in the singular", async () => {
@@ -328,6 +336,8 @@ describe("CaregiverPage with nobody else to look after", () => {
     expect(
       await screen.findByText("Caregiver overview brings together the people you help care for."),
     ).not.toBeNull();
+    // The missed-dose notification opens this page, so their own figures stay.
+    expect(screen.getByText("No flagged issues")).not.toBeNull();
     expect(screen.getByRole("link", { name: "View my health" }).getAttribute("href")).toBe("/people/me");
     await waitFor(() => expect(add()?.getAttribute("href")).toBe("/people?do=add-person"));
   });

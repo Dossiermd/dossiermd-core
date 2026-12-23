@@ -27,7 +27,7 @@ fun caregiverStatusLabel(status: String): String = when (status) {
 const val caregiverPercentCaption = "Lowest assessed item"
 
 const val caregiverUntrackedTitle = "No tracking data yet"
-const val caregiverUntrackedNote = "No appointments, recent lab results or regimen on record yet."
+const val caregiverUntrackedNote = "No appointments, recent lab results or scheduled regimen on record yet."
 const val caregiverSoloNote = "Caregiver overview brings together the people you help care for."
 
 // Nobody but the signed-in person in the overview. Decided from the overview alone: the family's
@@ -43,7 +43,7 @@ fun caregiverLastRecorded(lab: String?, appointment: String?): String? =
 fun caregiverCoverageLine(m: CaregiverMemberRow): String {
     val tracked = m.supplements_tracked
     val items = if (tracked == 1) "item" else "items"
-    if (tracked == 0) return "No regimen recorded"
+    if (tracked == 0) return "No scheduled regimen to assess"
     if (m.supplements_assessed == null || m.supplements_unassessed == null) {
         return "$tracked $items tracked; assessment coverage unavailable"
     }

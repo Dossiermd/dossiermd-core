@@ -67,7 +67,8 @@ struct CaregiverOverviewBody: View {
 
     var body: some View {
         ListState(state: overview, empty: caregiverSoloNote, onRetry: onRetry) { data in
-            if caregiverIsSolo(data.members) {
+            let solo = caregiverIsSolo(data.members)
+            if solo {
                 SectionCard {
                     MutedText(caregiverSoloNote)
                     if let me = data.members.first {
@@ -77,24 +78,24 @@ struct CaregiverOverviewBody: View {
                         Button("Add a person", action: onAddPerson).buttonStyle(.borderedProminent)
                     }
                 }
-            } else {
-                // Two groups, each in the server's order.
-                ForEach(data.members.filter { caregiverStatus($0) != "untracked" }) { m in
-                    CaregiverMemberCard(
-                        m: m, windowDays: data.adherence_window_days, onOpenPerson: onOpenPerson,
-                        onOpenCalendar: onOpenCalendar, onOpenMedications: onOpenMedications
-                    )
-                }
-                let untracked = data.members.filter { caregiverStatus($0) == "untracked" }
-                // Names only, never a grid of zeros that reads as "all fine".
-                if !untracked.isEmpty {
-                    SectionCard(caregiverUntrackedTitle) {
-                        MutedText(caregiverUntrackedNote)
-                        ForEach(untracked) { m in
-                            Button { onOpenPerson(m.member_id) } label: { CaregiverPersonHeading(m: m) }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 8)
-                        }
+            }
+            // Two groups, each in the server's order. Someone on their own still gets their row:
+            // the missed-dose notification opens this page.
+            ForEach(data.members.filter { caregiverStatus($0) != "untracked" }) { m in
+                CaregiverMemberCard(
+                    m: m, windowDays: data.adherence_window_days, onOpenPerson: onOpenPerson,
+                    onOpenCalendar: onOpenCalendar, onOpenMedications: onOpenMedications
+                )
+            }
+            let untracked = data.members.filter { caregiverStatus($0) == "untracked" }
+            // Names only, never a grid of zeros that reads as "all fine".
+            if !solo && !untracked.isEmpty {
+                SectionCard(caregiverUntrackedTitle) {
+                    MutedText(caregiverUntrackedNote)
+                    ForEach(untracked) { m in
+                        Button { onOpenPerson(m.member_id) } label: { CaregiverPersonHeading(m: m) }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, 8)
                     }
                 }
             }
@@ -145,7 +146,7 @@ private struct CaregiverMemberCard: View {
 
     // None in the window is "—", not 0: zero abnormal out of nothing checked says nothing.
     private var labValue: String {
-        if m.labs_recent == 0 { return "—" }
+        if m.labs_recent == 0 && m.abnormal_labs_recent == 0 { return "—" }
         if m.critical_labs_recent > 0 { return "\(m.abnormal_labs_recent) (\(m.critical_labs_recent) crit)" }
         return String(m.abnormal_labs_recent)
     }
@@ -156,7 +157,7 @@ private struct CaregiverMemberCard: View {
     }
 
     private var adherenceHint: String {
-        if m.supplements_tracked == 0 { return "no regimen" }
+        if m.supplements_tracked == 0 { return "no scheduled regimen" }
         return [caregiverPercentCaption, (m.supplement_adherence_window_days ?? windowDays).map(caregiverWindowLabel)]
             .compactMap { $0 }.joined(separator: "\n")
     }
@@ -195,7 +196,7 @@ private struct CaregiverMemberCard: View {
                     label: "Abnormal labs", value: labValue,
                     icon: m.critical_labs_recent > 0 ? "exclamationmark.triangle" : "testtube.2",
                     onClick: { onOpenPerson(m.member_id) },
-                    hint: m.labs_recent == 0 ? "none in last 90 days" : "last 90 days",
+                    hint: m.labs_recent == 0 && m.abnormal_labs_recent == 0 ? "none in last 90 days" : "last 90 days",
                     tone: labTone
                 )
                 StatCard(

@@ -27,7 +27,7 @@ func caregiverStatusLabel(_ status: String) -> String {
 let caregiverPercentCaption = "Lowest assessed item"
 
 let caregiverUntrackedTitle = "No tracking data yet"
-let caregiverUntrackedNote = "No appointments, recent lab results or regimen on record yet."
+let caregiverUntrackedNote = "No appointments, recent lab results or scheduled regimen on record yet."
 let caregiverSoloNote = "Caregiver overview brings together the people you help care for."
 
 // Nobody but the signed-in person in the overview. Decided from the overview alone: the family's
@@ -44,7 +44,7 @@ func caregiverLastRecorded(_ lab: String?, _ appointment: String?) -> String? {
 func caregiverCoverageLine(_ m: CaregiverMemberRow) -> String {
     let tracked = m.supplements_tracked
     let items = tracked == 1 ? "item" : "items"
-    if tracked == 0 { return "No regimen recorded" }
+    if tracked == 0 { return "No scheduled regimen to assess" }
     guard let assessed = m.supplements_assessed, let unassessed = m.supplements_unassessed else {
         return "\(tracked) \(items) tracked; assessment coverage unavailable"
     }

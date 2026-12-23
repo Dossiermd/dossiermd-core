@@ -105,7 +105,8 @@ internal fun CaregiverOverviewBody(
     avatar: @Composable (CaregiverMemberRow) -> Unit,
 ) {
     ListState(overview, empty = caregiverSoloNote, onRetry = onRetry) { data ->
-        if (caregiverIsSolo(data.members)) {
+        val solo = caregiverIsSolo(data.members)
+        if (solo) {
             SectionCard {
                 MutedText(caregiverSoloNote)
                 data.members.firstOrNull()?.let { self ->
@@ -113,15 +114,15 @@ internal fun CaregiverOverviewBody(
                 }
                 if (canAddPerson && onAddPerson != null) Button(onClick = onAddPerson) { Text("Add a person") }
             }
-            return@ListState
         }
-        // Two groups, each in the server's order.
+        // Two groups, each in the server's order. Someone on their own still gets their row: the
+        // missed-dose notification opens this page.
         val (untracked, tracked) = data.members.partition { caregiverStatus(it) == "untracked" }
         tracked.forEach { m ->
             CaregiverMemberCard(m, data.adherence_window_days, avatar, onOpenPerson, onOpenCalendar, onOpenMedications)
         }
         // Names only, never a grid of zeros that reads as "all fine".
-        if (untracked.isNotEmpty()) {
+        if (!solo && untracked.isNotEmpty()) {
             SectionCard(caregiverUntrackedTitle) {
                 MutedText(caregiverUntrackedNote)
                 untracked.forEachIndexed { index, m ->
@@ -181,7 +182,7 @@ private fun CaregiverMemberCard(
         lastRecorded(m)?.let { MutedText(it) }
         val labValue = when {
             // None in the window is "—", not 0: zero abnormal out of nothing checked says nothing.
-            m.labs_recent == 0 -> "—"
+            m.labs_recent == 0 && m.abnormal_labs_recent == 0 -> "—"
             m.critical_labs_recent > 0 -> "${m.abnormal_labs_recent} (${m.critical_labs_recent} crit)"
             else -> m.abnormal_labs_recent.toString()
         }
@@ -208,7 +209,7 @@ private fun CaregiverMemberCard(
             CaregiverStat(
                 "Abnormal labs", labValue,
                 if (m.critical_labs_recent > 0) Icons.Outlined.Warning else Icons.Outlined.Biotech,
-                modifier = Modifier.weight(1f), hint = if (m.labs_recent == 0) "none in last 90 days" else "last 90 days",
+                modifier = Modifier.weight(1f), hint = if (m.labs_recent == 0 && m.abnormal_labs_recent == 0) "none in last 90 days" else "last 90 days",
                 tone = when {
                     m.critical_labs_recent > 0 -> Tone.CLAY
                     m.abnormal_labs_recent > 0 -> Tone.OCHRE
@@ -224,7 +225,7 @@ private fun CaregiverMemberCard(
                         (m.supplement_adherence_window_days ?: windowDays)?.let(::caregiverWindowLabel),
                     ).joinToString("\n")
                 } else {
-                    "no regimen"
+                    "no scheduled regimen"
                 },
                 tone = when {
                     m.supplement_adherence == null -> Tone.MUTED

@@ -34,7 +34,7 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.schemas import CaregiverMemberRow, CaregiverOverviewOut, DoseSchedule
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services.digest import APPOINTMENT_TYPES, overdue_appointments
+from app.services.digest import appointment_sql, overdue_appointments
 from app.services.dose_schedule import effective_schedule
 from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
@@ -216,8 +216,8 @@ async def caregiver_overview(
     member_ids = [m.id for m in members]
 
     # --- Tier-0 event counts (no key) ---
-    # Only appointments count (APPOINTMENT_TYPES): a logging nudge rolls itself forward, and a
-    # missed fitness class or an unspecified "other" event is not a missed visit.
+    # Only appointments count: a logging nudge rolls itself forward, and a missed fitness class
+    # is not a missed visit.
     overdue_rows = (
         await session.execute(
             select(CalendarEvent.member_id, func.count())
@@ -241,7 +241,7 @@ async def caregiver_overview(
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.scheduled_for >= today,
                 CalendarEvent.scheduled_for <= today + datetime.timedelta(days=upcoming_days),
-                CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
+                appointment_sql(),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
@@ -251,15 +251,14 @@ async def caregiver_overview(
 
     # Coverage: any real appointment on record (scheduled or completed, any date) — so a
     # client can tell "nothing on record" from "nothing overdue". The last one attended rides
-    # along; a scheduled date that passed is overdue, not attended.
+    # along; a scheduled date that passed is overdue, not attended. A visit moved up counts on
+    # the day it was marked attended, one marked late on the day it was for.
+    visit_on = case(
+        (CalendarEvent.completed_on < CalendarEvent.scheduled_for, CalendarEvent.completed_on),
+        else_=CalendarEvent.scheduled_for,
+    )
     attended_on = case(
-        (
-            and_(
-                CalendarEvent.status == EventStatus.completed,
-                CalendarEvent.scheduled_for <= today,
-            ),
-            CalendarEvent.scheduled_for,
-        )
+        (and_(CalendarEvent.status == EventStatus.completed, visit_on <= today), visit_on)
     )
     tracked_rows = (
         await session.execute(
@@ -268,7 +267,7 @@ async def caregiver_overview(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.member_id.in_(member_ids),
                 CalendarEvent.status.in_((EventStatus.scheduled, EventStatus.completed)),
-                CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
+                appointment_sql(),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)

@@ -95,7 +95,8 @@ import XCTest
     func testNobodyElseExplainsThePageAndOffersToAddSomeone() async throws {
         let host = host([row("me", "Robin") { $0.is_self = true; $0.labs_recent = 1 }])
         defer { host.close() }
-        try await host.waitFor { self.has(host, caregiverSoloNote) }
+        // The missed-dose notification opens this page, so their own figures stay.
+        try await host.waitFor { self.has(host, caregiverSoloNote) && self.has(host, "No flagged issues") }
         try await host.activate("View my health")
         try await host.activate("Add a person")
         XCTAssertEqual(opened, ["me", "add"])
@@ -107,6 +108,13 @@ import XCTest
         try await host.waitFor { self.has(host, caregiverSoloNote) }
         XCTAssertFalse(has(host, "View my health"))
         XCTAssertFalse(has(host, "Add a person"))
+    }
+
+    func testAFlaggedCountIsNeverHiddenByAMissingTotal() async throws {
+        let host = host([row("p", "Robin") { $0.abnormal_labs_recent = 4; $0.critical_labs_recent = 1 }])
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "4 (1 crit)") }
+        XCTAssertFalse(has(host, "none in last 90 days"))
     }
 
     func testAFailedOverviewIsAnErrorWithRetry() async throws {
@@ -132,7 +140,7 @@ import XCTest
         XCTAssertEqual(caregiverLastRecorded(nil, "1 Apr"), "Last appointment 1 Apr")
         XCTAssertNil(caregiverLastRecorded(nil, nil))
         XCTAssertEqual(caregiverUntrackedTitle, "No tracking data yet")
-        XCTAssertEqual(caregiverUntrackedNote, "No appointments, recent lab results or regimen on record yet.")
+        XCTAssertEqual(caregiverUntrackedNote, "No appointments, recent lab results or scheduled regimen on record yet.")
         XCTAssertEqual(caregiverSoloNote, "Caregiver overview brings together the people you help care for.")
         XCTAssertTrue(caregiverIsSolo([]))
         XCTAssertFalse(caregiverIsSolo([row("p", "Alex")]))

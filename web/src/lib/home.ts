@@ -3,7 +3,7 @@ import { isDueToday, scheduleOf } from "@/lib/doseSchedule";
 import { AHEAD_DAYS, type Lookback } from "@/lib/homeTimeline";
 import { regimenItemPath } from "@/lib/linkedItem";
 import { eventTypeLabel, occurrencesInRange } from "@/lib/schedule";
-import { APPOINTMENT_TYPES, coverageSummary, shiftDate, type CoverageSource } from "@/lib/signals";
+import { isAppointment, coverageSummary, shiftDate, type CoverageSource } from "@/lib/signals";
 import { runningLow, runningLowRowLabel } from "@/lib/supply";
 import type { CalendarEvent, Supplement } from "@/lib/types";
 import { startOfWeek } from "@/lib/workouts";
@@ -99,7 +99,7 @@ export function comingUp(a: {
 
   for (const e of a.events) {
     if (e.status !== "scheduled") continue;
-    const appointment = APPOINTMENT_TYPES.includes(e.event_type);
+    const appointment = isAppointment(e);
     if (appointment ? e.scheduled_for < today || e.scheduled_for > horizon : occurrencesInRange(e, today, today).length === 0) {
       continue;
     }

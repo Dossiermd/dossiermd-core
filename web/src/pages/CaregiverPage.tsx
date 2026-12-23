@@ -46,7 +46,9 @@ export function CaregiverPage() {
 
   if (!activeUnit) return <LoadingScreen />;
   const rows = overview.data?.members ?? [];
-  // Two groups, each in the server's order.
+  const solo = caregiverIsSolo(rows);
+  // Two groups, each in the server's order. Someone on their own still gets their row: the
+  // missed-dose notification opens this page.
   const tracked = rows.filter((m) => caregiverStatus(m) !== "untracked");
   const untracked = rows.filter((m) => caregiverStatus(m) === "untracked");
 
@@ -68,14 +70,13 @@ export function CaregiverPage() {
           onRetry={() => void overview.refetch()}
           retrying={overview.isFetching}
         />
-      ) : caregiverIsSolo(rows) ? (
-        <CaregiverSolo familyId={activeUnit.id} selfId={rows[0]?.member_id} />
       ) : (
         <div className="space-y-4">
+          {solo && <CaregiverSolo familyId={activeUnit.id} selfId={rows[0]?.member_id} />}
           {tracked.map((m) => (
             <CaregiverRow key={m.member_id} m={m} windowDays={overview.data!.adherence_window_days} />
           ))}
-          {untracked.length > 0 && <CaregiverUntracked rows={untracked} />}
+          {!solo && untracked.length > 0 && <CaregiverUntracked rows={untracked} />}
         </div>
       )}
     </div>
@@ -171,7 +172,7 @@ export function CaregiverRow({
   const last = lastRecorded(m);
   // No results in the window is "—", not 0: zero abnormal out of nothing checked says nothing.
   const labValue =
-    m.labs_recent === 0 ? "—"
+    m.labs_recent === 0 && m.abnormal_labs_recent === 0 ? "—"
     : m.critical_labs_recent > 0 ? `${m.abnormal_labs_recent} (${m.critical_labs_recent} critical)`
     : m.abnormal_labs_recent > 0 ? m.abnormal_labs_recent
     : 0;
@@ -216,7 +217,7 @@ export function CaregiverRow({
           icon={m.critical_labs_recent > 0 ? <AlertTriangle /> : <FlaskConical />}
           tone={m.critical_labs_recent > 0 ? "clay" : m.abnormal_labs_recent > 0 ? "ochre" : "muted"}
           hint={
-            m.labs_recent === 0 ? "none in last 90 days"
+            m.labs_recent === 0 && m.abnormal_labs_recent === 0 ? "none in last 90 days"
             : `${m.labs_recent} ${m.labs_recent === 1 ? "result" : "results"} · last 90 days`
           }
           to={interactive ? `/people/${m.member_id}` : undefined}
@@ -240,7 +241,7 @@ export function CaregiverRow({
                   {caregiverWindowLabel(m.supplement_adherence_window_days ?? windowDays)}
                 </>
               )
-              : "no regimen"
+              : "no scheduled regimen"
           }
           to={interactive ? `/medications/${m.member_id}` : undefined}
         />

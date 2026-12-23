@@ -49,7 +49,7 @@ def test_caregiver_twin_vectors_are_identical():
   ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
   ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
   ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-  ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+  ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
   ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
   ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
   ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -57,8 +57,8 @@ def test_caregiver_twin_vectors_are_identical():
   ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
   ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
   ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
   ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
 ]
 """
@@ -725,21 +725,22 @@ async def test_overview_order_follows_the_status_shown(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "event_type, counted",
+    "event_type, custom_reminder, counted",
     [
-        ("appointment", 1),
-        ("test", 1),
-        ("screening", 1),
-        ("vaccination", 1),
-        ("treatment", 1),
-        ("review", 1),
-        ("class", 0),
-        ("medication", 0),
-        ("other", 0),
-        ("measurement", 0),
+        ("appointment", False, 1),
+        ("test", False, 1),
+        ("screening", False, 1),
+        ("vaccination", False, 1),
+        ("treatment", False, 1),
+        ("review", False, 1),
+        ("class", False, 0),
+        ("medication", False, 0),
+        ("other", False, 1),
+        ("other", True, 0),
+        ("measurement", False, 0),
     ],
 )
-async def test_only_appointments_are_overdue(db_session, event_type, counted):
+async def test_only_appointments_are_overdue(db_session, event_type, custom_reminder, counted):
     """The overview, its weekly email and the web Home signals share one definition; the web
     half is pinned in web/src/lib/signals.test.ts."""
     family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
@@ -748,6 +749,7 @@ async def test_only_appointments_are_overdue(db_session, event_type, counted):
             family_id=family.id,
             member_id=member.id,
             event_type=EventType(event_type),
+            is_reminder=custom_reminder,
             scheduled_for=TODAY + datetime.timedelta(days=offset),
             status=EventStatus.scheduled,
             title_ciphertext=b"",
@@ -799,3 +801,12 @@ async def test_last_recorded_dates(client):
     row = await _row(client, token, unit, me)
     assert row["labs_recent"] == 0
     assert (row["last_lab_on"], row["last_appointment_on"]) == (_date(-200), _date(-40))
+
+    # Moved up and attended today, before the day it was booked for.
+    early = await _event(client, token, unit, me, "appointment", 5)
+    await _resolve(client, token, unit, early, "completed")
+    async with SessionLocal() as session:
+        # The resolve route uses the real clock, not this file's.
+        (await session.get(CalendarEvent, uuid.UUID(early))).completed_on = TODAY
+        await session.commit()
+    assert (await _row(client, token, unit, me))["last_appointment_on"] == _date(0)

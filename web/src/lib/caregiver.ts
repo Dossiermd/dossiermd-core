@@ -50,7 +50,7 @@ export const CAREGIVER_STATUS_LABEL: Readonly<Record<CaregiverStatus, string>> =
 export const caregiverPercentCaption = "Lowest assessed item";
 
 export const caregiverUntrackedTitle = "No tracking data yet";
-export const caregiverUntrackedNote = "No appointments, recent lab results or regimen on record yet.";
+export const caregiverUntrackedNote = "No appointments, recent lab results or scheduled regimen on record yet.";
 export const caregiverSoloNote = "Caregiver overview brings together the people you help care for.";
 
 // Nobody but the signed-in person in the overview. Decided from the overview alone: the family's
@@ -69,7 +69,7 @@ export function caregiverLastRecorded(lab: string | null, appointment: string | 
 export function caregiverCoverageLine(m: CaregiverCoverage): string {
   const tracked = m.supplements_tracked;
   const items = tracked === 1 ? "item" : "items";
-  if (tracked === 0) return "No regimen recorded";
+  if (tracked === 0) return "No scheduled regimen to assess";
   if (m.supplements_assessed == null || m.supplements_unassessed == null) {
     return `${tracked} ${items} tracked; assessment coverage unavailable`;
   }

@@ -106,6 +106,9 @@ class CaregiverScreenTest {
     @Test fun nobodyElseExplainsThePageAndOffersToAddSomeone() {
         body(row("me", "Robin").copy(is_self = true, labs_recent = 1))
         compose.shows("Caregiver overview brings together the people you help care for.")
+        // The missed-dose notification opens this page, so their own figures stay.
+        compose.shows("No flagged issues")
+        compose.onNodeWithText("View my health").performScrollTo()
         compose.onNodeWithText("View my health").performClick()
         compose.onNodeWithText("Add a person").performClick()
         assertEquals(listOf("me", "add"), opened)
@@ -123,6 +126,12 @@ class CaregiverScreenTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { CaregiverScreen(vm, testSession(role = role, usage = usage), onAddPerson = {}) {} }
         compose.awaitText("View my health")
+    }
+
+    @Test fun aFlaggedCountIsNeverHiddenByAMissingTotal() {
+        body(row("p", "Robin").copy(abnormal_labs_recent = 4, critical_labs_recent = 1))
+        compose.shows("4 (1 crit)")
+        absent("none in last 90 days")
     }
 
     @Test fun addIsOfferedWithRoomToAdd() { screen(); compose.shows("Add a person") }
@@ -166,7 +175,7 @@ class CaregiverScreenTest {
         assertEquals("Last appointment 1 Apr", caregiverLastRecorded(null, "1 Apr"))
         assertNull(caregiverLastRecorded(null, null))
         assertEquals("No tracking data yet", caregiverUntrackedTitle)
-        assertEquals("No appointments, recent lab results or regimen on record yet.", caregiverUntrackedNote)
+        assertEquals("No appointments, recent lab results or scheduled regimen on record yet.", caregiverUntrackedNote)
         assertEquals("Caregiver overview brings together the people you help care for.", caregiverSoloNote)
         assertTrue(caregiverIsSolo(emptyList()))
         assertFalse(caregiverIsSolo(listOf(row("p", "Alex"))))

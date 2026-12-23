@@ -92,7 +92,7 @@ const CAREGIVER_COVERAGE_V1 = `
   ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
   ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
   ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-  ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+  ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
   ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
   ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
   ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -100,8 +100,8 @@ const CAREGIVER_COVERAGE_V1 = `
   ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
   ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
   ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+  ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+  ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
   ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
 ]
 `;
@@ -161,7 +161,7 @@ describe("caregiver coverage twins", () => {
 describe("caregiver overview copy", () => {
   it("is the same on every client", () => {
     expect(caregiverUntrackedTitle).toBe("No tracking data yet");
-    expect(caregiverUntrackedNote).toBe("No appointments, recent lab results or regimen on record yet.");
+    expect(caregiverUntrackedNote).toBe("No appointments, recent lab results or scheduled regimen on record yet.");
     expect(caregiverSoloNote).toBe("Caregiver overview brings together the people you help care for.");
     expect(caregiverLastRecorded("3 May", "1 Apr")).toBe("Last lab result 3 May · Last appointment 1 Apr");
     expect(caregiverLastRecorded("3 May", null)).toBe("Last lab result 3 May");
