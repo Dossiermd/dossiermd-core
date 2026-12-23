@@ -51,6 +51,7 @@ from app.security.boundary import open_family_cipher
 from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.tokens import JWT_ALGORITHM
 from app.services.bounded_http import (
     DATA_MAX_BYTES,
     BoundedBodyError,
@@ -289,7 +290,7 @@ def sign_state(provider: str, family_id, member_id, native: bool = False) -> str
         "n": native,  # native (custom-scheme) flow — keeps exchange's redirect_uri consistent
         "exp": _now() + datetime.timedelta(minutes=30),
     }
-    return jwt.encode(payload, s.jwt_secret.get_secret_value(), algorithm=s.jwt_algorithm)
+    return jwt.encode(payload, s.jwt_secret.get_secret_value(), algorithm=JWT_ALGORITHM)
 
 
 def verify_state(state: str, provider: str, family_id) -> tuple[str, bool]:
@@ -301,7 +302,7 @@ def verify_state(state: str, provider: str, family_id) -> tuple[str, bool]:
         payload = jwt.decode(
             state,
             s.jwt_secret.get_secret_value(),
-            algorithms=[s.jwt_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={"verify_exp": False},
         )
     except jwt.InvalidTokenError as exc:

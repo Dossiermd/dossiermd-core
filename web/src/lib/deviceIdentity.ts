@@ -2,7 +2,6 @@
 // Exact copy vectors: deviceIdentity.test.ts ↔ DeviceIdentityTest.kt ↔ DeviceIdentityTests.swift.
 export function deviceIpLine(ip: string | null | undefined, source: string | null | undefined): string {
   if (!ip) return "IP unavailable";
-  if (source === "tailnet") return `Tailnet IP ${ip}`;
   if (source === "direct" || source === "caddy" || source === "app_platform") return `IP ${ip}`;
   return "IP unavailable";
 }

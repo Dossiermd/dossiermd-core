@@ -693,7 +693,7 @@ async def test_old_native_builds_without_request_ids(client, enforced_mode, monk
     legacy = pyjwt.encode(
         {"sub": str(uuid.uuid4()), "type": "refresh", "tv": 0, "iat": 1, "exp": 2},
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
     refused = await _refresh(client, legacy, None)
     # A configuration gap keeps native offline data.
@@ -971,7 +971,7 @@ async def test_a_dead_refresh_cannot_sign_out_a_newer_session(
         stale = pyjwt.encode(
             {k: claims[k] for k in ("sub", "type", "tv", "iat", "exp", "did")},
             settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
+            algorithm="HS256",
         )
     if after == "relogin":
         newer = (await _login(client, email, "logout-dead-a")).json()
@@ -1019,7 +1019,7 @@ def _device_less_jwt(settings, user_id, *, days_ago=1) -> str:
             "exp": int((now + timedelta(days=3)).timestamp()),
         },
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
 
 
@@ -1059,7 +1059,7 @@ async def test_an_eligible_legacy_token_signs_out_its_install(
         token = pyjwt.encode(
             {k: claims[k] for k in ("sub", "type", "tv", "iat", "exp", "did")},
             settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
+            algorithm="HS256",
         )
     user = await _user(email)
     [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
@@ -1103,7 +1103,7 @@ async def test_an_unexchangeable_legacy_token_signs_nothing_out(
             "exp": int(expires.timestamp()),
         },
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
     newer = (await _login(client, email, "legacy-dead-b")).json()
     user = await _user(email)
