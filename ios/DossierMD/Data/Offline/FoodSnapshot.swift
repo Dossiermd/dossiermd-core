@@ -98,7 +98,8 @@ final class FoodProjection {
             read = nil
         } else if !awaitingIdentity, let incoming {
             take(incoming)
-            if let saved, saved.scope == incoming.scope { take(saved) }
+            // A saved copy that reaches less far back never cuts a longer answer short.
+            if let saved, saved.scope == incoming.scope { take(saved, whole: saved.start <= incoming.start) }
         }
         guard var answer = read else { return nil }
         answer.rows = foodRows(answer.rows, with: edits.filter { $0.at > answer.asOf })
@@ -106,10 +107,9 @@ final class FoodProjection {
         return answer
     }
 
-    /// A later answer that reaches less far back, as a saved copy can, never cuts a longer one short.
-    private func take(_ answer: FoodHistoryRead) {
-        if let current = read, answer.asOf < current.asOf || answer.start > current.start,
-           current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
+    private func take(_ answer: FoodHistoryRead, whole: Bool = true) {
+        if let current = read,
+           !whole || (answer.asOf < current.asOf && current.asOf <= Int64(Date().timeIntervalSince1970 * 1000)) {
             if !answer.edits.isEmpty { edits = answer.edits }
         } else {
             read = answer

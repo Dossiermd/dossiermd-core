@@ -82,17 +82,17 @@ internal class FoodProjection {
         if (failed) read = null
         else if (!awaitingIdentity && incoming != null) {
             take(incoming)
-            saved?.let(::take)
+            // A saved copy that reaches less far back never cuts a longer answer short.
+            saved?.let { take(it, whole = it.start <= incoming.start) }
         }
         return read?.let { answer ->
             answer.copy(rows = answer.rows.with(edits.filter { it.at > answer.asOf }).filterNot { it.id in removed })
         }
     }
 
-    /** A later answer that reaches less far back, as a saved copy can, never cuts a longer one short. */
-    private fun take(answer: FoodHistoryRead) {
+    private fun take(answer: FoodHistoryRead, whole: Boolean = true) {
         val current = read
-        if (current == null || current.asOf > System.currentTimeMillis() || (answer.asOf >= current.asOf && answer.start <= current.start)) read = answer
+        if (current == null || (whole && (answer.asOf >= current.asOf || current.asOf > System.currentTimeMillis()))) read = answer
         else if (answer.edits.isNotEmpty()) edits = answer.edits
     }
 

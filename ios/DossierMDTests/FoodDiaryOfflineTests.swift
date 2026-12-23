@@ -299,6 +299,10 @@ import XCTest
         shorter.savedAt = 4600
         screen.offer(shorter)
         XCTAssertEqual(shown(read(4000, "f5")), ["f5"])
+        // The screen's own window moves on at midnight.
+        var nextDay = read(5000, "f7")
+        nextDay.start = "2026-08-09"
+        XCTAssertEqual(shown(nextDay), ["f7"])
     }
 
     func testAWindowTheSavedDiaryDoesNotReachIsAFailedRead() throws {
