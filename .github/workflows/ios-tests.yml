@@ -6,7 +6,7 @@ name: iOS tests
 # NOT REQUIRED YET: `CI passed` does not need this lane while the failures listed in
 # ios/known-test-failures.txt are fixed. The run still fails on any failing test; its summary
 # (scripts/ios_test_report.py) names failures that are not on the list apart from the known ones,
-# and asks for a listed test that passes to be taken off. When the list is empty, add the lane to
+# asks for a listed test that passes to be taken off, and names any test that never ran. When the list is empty, add the lane to
 # `CI passed` (tests/test_workflow_scope_checks.py ADVISORY_LANES) and delete the list.
 #
 # The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
