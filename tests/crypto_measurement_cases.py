@@ -708,6 +708,8 @@ async def prepare_share(session, seed):
     cells = await writers.write_record(session, seed)
     seed.rows["share_record"] = cells[0].row_id
     seed.controls.extend(cells)
+    # Sharing refuses to start over a caller's unwritten rows; the worker shares a stored record.
+    await session.flush()
 
 
 async def write_share(session, seed):
