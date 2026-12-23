@@ -3875,6 +3875,13 @@ export const api = {
     });
     return readBlob(res, signal);
   },
+  /** The bytes a share link may carry: a photo without its location and camera details. */
+  downloadDocumentForSharing: async (familyId: string, documentId: string): Promise<Blob> => {
+    const res = await request<Response>(
+      `/families/${seg(familyId)}/documents/${seg(documentId)}/content?for_sharing=true`, { raw: true },
+    );
+    return readBlob(res);
+  },
   deleteDocument: (familyId: string, documentId: string) =>
     request<void>(`/families/${seg(familyId)}/documents/${seg(documentId)}`, { method: "DELETE" }),
   extractDocument: (familyId: string, documentId: string, dateFormat?: string, signal?: AbortSignal) =>

@@ -615,7 +615,8 @@ def merge_measurements(
 
 
 def _lab_key(c: LabCandidate) -> tuple[str, float]:
-    return (c.analyte, _num_key(c.value))
+    # The second reader gives numbers only, so a limit ("< 0.5") matches none of them.
+    return (c.analyte, math.nan if c.value is None else _num_key(c.value))
 
 
 def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandidate, str | None]:
@@ -632,10 +633,11 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     vague = other.report_flag == "abnormal" and other.range_unread
     new_flag = other.report_flag not in same_flags or (vague and r.report_flag in ("high", "low"))
     no_range = r.ref_low is None and r.ref_high is None
+    value = r.value or 0
     if new_range or new_flag or (other.range_unread and (no_range or r.report_flag is None)):
         r = _replace(r, range_unread=True)
-        below = r.ref_low is not None and r.value < r.ref_low
-        above = r.ref_high is not None and r.value > r.ref_high
+        below = r.ref_low is not None and value < r.ref_low
+        above = r.ref_high is not None and value > r.ref_high
         if r.report_flag is None and not below and not above:
             r = _replace(r, ref_low=None, ref_high=None)
     if not new_range and not new_flag:
@@ -669,6 +671,9 @@ def merge_labs(
 
     matched: set[tuple[str, float]] = set()
     for r in regex:
+        if r.value is None:
+            _append_candidate(out, r, maximum=maximum)
+            continue
         key = _lab_key(r)
         if key in llm_by_key:
             matched.add(key)
@@ -686,7 +691,7 @@ def merge_labs(
         if others:
             other = others[0]
             matched.add(_lab_key(other))
-            note = f"second reader read {_fmt(other.value, other.unit)}"
+            note = f"second reader read {_fmt(other.value or 0, other.unit)}"
             # Its range and marker belong to its own value. They only show that this row's missing
             # range may be printed after all.
             if r.ref_low is None and r.ref_high is None:
@@ -739,10 +744,16 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
         else {"metric_type", "value", "value2", "unit", "label"}
     )
     value = fields(value, set(cls.__dataclass_fields__), required)
+    # A lab result is a number or, printed only as a limit, text: always exactly one of them.
+    limit_only = lab and value["value"] is None
+    if lab and limit_only != bool(value.get("value_text")):
+        raise invalid()
     numbers = (
         {"value", "ref_low", "ref_high", "confidence"} if lab else {"value", "value2", "confidence"}
     )
     for key, item in value.items():
+        if item is None and limit_only and key == "value":
+            continue
         if item is None and key not in {
             "value",
             "unit",

@@ -338,6 +338,28 @@ async def test_lab_extract_dates_undated_results_with_the_documents_own_date(
     assert ex.json()["collected_on"] == expected
 
 
+@pytest.mark.asyncio
+async def test_lab_extract_gives_a_printed_limit_as_text(client):
+    token, unit, me = await _ctx(client, "lablimit@example.com")
+    r = await client.post(
+        f"/families/{unit}/documents",
+        files={"file": ("report.txt", b"CRP < 0.5 mg/L (<5)\n", "text/plain")},
+        data={"member_id": me},
+        headers=_auth(token),
+    )
+    assert r.status_code in (200, 201), r.text
+    doc_id = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    ex = await client.post(f"/families/{unit}/documents/{doc_id}/lab-extract", headers=_auth(token))
+    (row,) = ex.json()["candidates"]
+    assert (row["value"], row["value_text"], row["unit"], row["ref_text"], row["report_flag"]) == (
+        None,
+        "< 0.5",
+        "mg/L",
+        "< 5",
+        None,
+    )
+
+
 def test_compute_adherence_window():
     today = datetime.date(2026, 7, 11)
     supp = Supplement(

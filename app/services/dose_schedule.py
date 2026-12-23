@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, TypeGuard
+from typing import Any, Literal, TypeGuard
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -514,6 +514,24 @@ def effective_schedule(
             pass
     anchor = first_event_day if (supp.frequency == "weekly" and first_event_day) else fallback
     return legacy_schedule(supp.frequency, anchor, reminder_times)
+
+
+def archived_schedule(
+    raw: Any, frequency: str, anchor: datetime.date
+) -> tuple[DoseSchedule, Literal["zone_dropped", "unreadable"] | None]:
+    """An archived item's schedule and what importing it lost. A zone this server doesn't know
+    is dropped alone, since two installs can hold different tzdata. A schedule that still can't
+    be read becomes what ``frequency`` means, or as needed when that says nothing (``custom``)."""
+    if raw:
+        for tz in ({}, {"tz": None}):
+            try:
+                schedule = DoseSchedule.model_validate({**raw, **tz})
+            except (ValidationError, TypeError):
+                continue
+            return with_anchor(schedule, anchor), "zone_dropped" if tz else None
+    if frequency == "custom":
+        return DoseSchedule(pattern="as_needed", anchor_date=anchor), "unreadable"
+    return legacy_schedule(frequency, anchor), "unreadable" if raw else None
 
 
 # --- bounded account-day planned count ------------------------------------

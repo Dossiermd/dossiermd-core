@@ -53,7 +53,18 @@ private class Targeting(defaultEnabled: Boolean, rules: FeatureFlagRules) {
     val rules get() = FeatureFlagRules(allow.targets, deny.targets)
 
     fun changedDefault(from: Boolean) = defaultEnabled.takeIf { it != from }
-    fun changedRules(from: FeatureFlagRules) = rules.takeIf { it != from }
+}
+
+/** The server replaces the rules as a whole. So each list that was edited here goes over [now], what the
+ *  server has at this moment, and another operator's change to the other lists stays. */
+internal fun editedRules(opened: FeatureFlagRules, typed: FeatureFlagRules, now: FeatureFlagRules): FeatureFlagRules {
+    fun pick(opened: List<String>, typed: List<String>, now: List<String>) = if (typed == opened) now else typed
+    fun pick(opened: FlagTargets, typed: FlagTargets, now: FlagTargets) = FlagTargets(
+        pick(opened.users, typed.users, now.users),
+        pick(opened.families, typed.families, now.families),
+        pick(opened.countries, typed.countries, now.countries),
+    )
+    return FeatureFlagRules(pick(opened.allow, typed.allow, now.allow), pick(opened.deny, typed.deny, now.deny))
 }
 
 @Stable
@@ -173,16 +184,21 @@ private fun FlagDialog(page: PageScope, flag: FeatureFlagOut?, onDismiss: () -> 
                 ({ page.stepUp.confirm("destructive", "instance", "create the flag ${body.key}") { page.api.createFlag(body, it) } })
             } else {
                 // Only what was changed here, so another operator's change since is not undone.
+                val typed = targeting.rules
                 val body = FeatureFlagUpdate(
                     description.takeIf { it != flag.description },
                     targeting.changedDefault(flag.default_enabled),
-                    targeting.changedRules(flag.rules),
+                    typed.takeIf { it != flag.rules },
                 )
                 // Who gets the flag changes access for everyone; its description does not.
                 if (body.default_enabled == null && body.rules == null) {
                     ({ page.api.updateFlag(flag.id, body, null) })
                 } else {
-                    ({ page.stepUp.confirm("destructive", flag.id, "change who gets ${flag.key}") { page.api.updateFlag(flag.id, body, it) } })
+                    ({
+                        val now = if (body.rules == null) null else page.api.flags().firstOrNull { it.id == flag.id }?.rules
+                        val merged = body.copy(rules = body.rules?.let { editedRules(flag.rules, it, now ?: flag.rules) })
+                        page.stepUp.confirm("destructive", flag.id, "change who gets ${flag.key}") { page.api.updateFlag(flag.id, merged, it) }
+                    })
                 }
             }
             page.act("Save failed.", { error = it }) {
@@ -262,15 +278,20 @@ internal fun integrationTags(integration: IntegrationAdminOut) = with(integratio
 private fun IntegrationDialog(page: PageScope, integration: IntegrationAdminOut, onDismiss: () -> Unit, onDone: () -> Unit) {
     val targeting = remember { Targeting(integration.default_enabled, integration.rules) }
     // Only what was changed here, so another operator's change since is not undone.
-    val body = IntegrationAdminUpdate(targeting.changedDefault(integration.default_enabled), targeting.changedRules(integration.rules))
+    val body = IntegrationAdminUpdate(
+        targeting.changedDefault(integration.default_enabled),
+        targeting.rules.takeIf { it != integration.rules },
+    )
     var error by remember { mutableStateOf<String?>(null) }
     ActionDialog(
         page, "Who gets ${integration.label}", "Save", onDismiss, error = error, enabled = body != IntegrationAdminUpdate(),
         onConfirm = {
             error = null
             page.act("Save failed.", { error = it }) {
+                val now = if (body.rules == null) null else page.api.integrations().firstOrNull { it.key == integration.key }?.rules
+                val merged = body.copy(rules = body.rules?.let { editedRules(integration.rules, it, now ?: integration.rules) })
                 page.stepUp.confirm("destructive", "instance", "change who gets ${integration.label}") {
-                    page.api.updateIntegration(integration.key, body, it)
+                    page.api.updateIntegration(integration.key, merged, it)
                 } ?: return@act
                 page.say("Saved ${integration.label}")
                 onDone()

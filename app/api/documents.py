@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from fastapi import (
@@ -1174,10 +1174,27 @@ async def update_document(
     return _to_out(document, links.get(document.id, []))
 
 
-@router.get("/documents/{document_id}/content")
+@router.get(
+    "/documents/{document_id}/content",
+    responses={
+        409: {
+            "description": (
+                "image_metadata_unremovable: with for_sharing, a photo whose location and "
+                "camera details could not be removed."
+            )
+        }
+    },
+)
 async def download_document(
     family_id: uuid.UUID,
     document_id: uuid.UUID,
+    for_sharing: bool = Query(
+        default=False,
+        description=(
+            "The bytes a sealed share link may carry: a photo without its location and camera "
+            "details. The device asks for these before it seals a file for someone else."
+        ),
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
@@ -1192,6 +1209,34 @@ async def download_document(
     )
     served = await decrypt_file_snapshot(session, snapshot, current.principal)
     await commit_and_run_followups(session)
+    if for_sharing:
+        from app.services.image_sanitize import (
+            IMAGE_METADATA_UNREMOVABLE,
+            ImageNotCleanable,
+            clean_image_for_egress,
+        )
+
+        # After the commit, so the sandbox never decodes under a lock. A photo that cannot be
+        # cleaned is refused, never handed over with its metadata. A device reads a collection
+        # file by file, so one busy moment waits instead of failing the whole link.
+        try:
+            served = replace(
+                served,
+                data=await clean_image_for_egress(served.data, family_id=family_id, wait=True),
+            )
+        except ImageNotCleanable as exc:
+            if exc.failure is not None:
+                raise exc.failure from None
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                {
+                    "code": IMAGE_METADATA_UNREMOVABLE,
+                    "message": (
+                        "This photo can't be shared by link, because its location and camera "
+                        "details couldn't be removed."
+                    ),
+                },
+            ) from None
     return Response(
         content=served.data,
         media_type=served.safety.content_type,
@@ -1450,9 +1495,11 @@ async def lab_extract_document(
             analyte=c.analyte,
             analyte_label=c.analyte_label,
             value=c.value,
+            value_text=c.value_text,
             unit=c.unit,
             ref_low=c.ref_low,
             ref_high=c.ref_high,
+            ref_text=c.ref_text,
             report_flag=ResultFlag(c.report_flag) if c.report_flag else None,
             range_unread=c.range_unread,
             label=c.label,

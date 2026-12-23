@@ -4042,10 +4042,13 @@ data class DocumentExtract(
 data class ExtractedLabResult(
     val analyte: String,
     val analyte_label: String,
-    val value: Double,
+    // Null when the report prints only a limit: [value_text] ("< 0.5") and [ref_text] hold it.
+    val value: Double? = null,
     val unit: String? = null,
     val ref_low: Double? = null,
     val ref_high: Double? = null,
+    val value_text: String? = null,
+    val ref_text: String? = null,
     val label: String = "",
     val context: String = "",
     // Same two-reader provenance as ExtractedMeasurement.

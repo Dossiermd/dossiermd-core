@@ -733,10 +733,13 @@ struct DocumentExtract: Codable, Hashable {
 struct ExtractedLabResult: Codable, Hashable {
     var analyte: String
     var analyte_label: String
-    var value: Double
+    /// Nil when the report prints only a limit: `value_text` ("< 0.5") and `ref_text` hold it.
+    var value: Double?
     var unit: String?
     var ref_low: Double?
     var ref_high: Double?
+    var value_text: String?
+    var ref_text: String?
     /// The report's own marker (nil when none could be read).
     var report_flag: String?
     /// The report prints a range or marker the parser couldn't read: suggest no range.

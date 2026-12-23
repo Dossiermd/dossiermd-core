@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request, type Route } from "@playwright/test";
 import { addPerson, asUser, registerFreshUser, signIn, type FreshUser } from "./helpers";
 
 // Measurement back-entry against the BUILT SPA and a real API — keep-open
@@ -14,6 +14,16 @@ const YESTERDAY = isoDay(-1);
 
 const isCreate = (r: Request, u: FreshUser) =>
   r.method() === "POST" && new URL(r.url()).pathname === `/families/${u.familyId}/measurements`;
+
+/** Sends a create to the server and gives its answer. A 428 only asks this device for its family
+ *  keys: the page seals them and sends the same request again, so that answer goes straight back and
+ *  is null here. Which request is asked first depends on what the page has read, so no test counts it. */
+async function answeredCreate(route: Route) {
+  const res = await route.fetch();
+  if (res.status() !== 428) return res;
+  await route.fulfill({ response: res });
+  return null;
+}
 
 /** "Skip for now" on the Measurements first-run card, as the app saves it: until then a person with
  *  no readings gets that card in place of the chart and its "Enter several readings" button. */
@@ -45,14 +55,16 @@ test("a reminder's keep-open save stays on the route; ordinary Save returns to t
   await page.route("**/families/*/measurements", async (route) => {
     const req = route.request();
     if (!isCreate(req, user)) { await route.continue(); return; }
+    const res = await answeredCreate(route);
+    if (!res) return;
     posts.push({ key: req.headers()["idempotency-key"], body: req.postData()! });
     if (!lost) { // the first keep-open save commits, but its reply never arrives
       lost = true;
-      expect((await route.fetch()).status()).toBe(201);
+      expect(res.status()).toBe(201);
       await route.abort("failed");
       return;
     }
-    await route.continue();
+    await route.fulfill({ response: res });
   });
   await page.goto(`/log/${eventId}`);
   const dialog = page.getByRole("dialog", { name: "Record a measurement" });
@@ -85,13 +97,15 @@ test("the day sheet recovers a lost fourth reply without resending the first thr
   await page.route("**/families/*/measurements", async (route) => {
     const req = route.request();
     if (!isCreate(req, user)) { await route.continue(); return; }
+    const res = await answeredCreate(route);
+    if (!res) return;
     posts.push({ key: req.headers()["idempotency-key"], body: req.postData()! });
     if (posts.length === 4) {
-      expect((await route.fetch()).status()).toBe(201); // committed…
+      expect(res.status()).toBe(201); // committed…
       await route.abort("failed"); // …and the reply is lost
       return;
     }
-    await route.continue();
+    await route.fulfill({ response: res });
   });
   await page.goto(`/measurements/${user.selfMemberId}?metric=heart_rate`);
   await page.getByRole("button", { name: "Enter several readings", exact: true }).click();

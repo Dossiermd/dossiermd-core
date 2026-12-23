@@ -42,7 +42,7 @@ import UIKit
     func testDocumentPreviewUsesLabDisplayWithoutFeedingRoundedTextIntoReview() throws {
         let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"hba1c","analyte_label":"HbA1c","value":6.24,"unit":"%","ref_low":4.05,"ref_high":6.15}"#.utf8))
         let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: nil, documentId: "doc", results: [candidate])
-        XCTAssertEqual(formatLabValue(candidate.analyte, candidate.value, candidate.unit, locale: "en-GB"), "6.2")
+        XCTAssertEqual(formatLabValue(candidate.analyte, try XCTUnwrap(candidate.value), candidate.unit, locale: "en-GB"), "6.2")
         XCTAssertEqual(seed.results[0].value, 6.24)
         XCTAssertEqual(seed.results[0].ref_low, 4.05)
         XCTAssertEqual(seed.results[0].ref_high, 6.15)
@@ -118,6 +118,28 @@ import UIKit
             host.view.layoutIfNeeded()
             XCTAssertEqual(labels(host.view).contains(COLLECTION_DATE_NEEDED), asked)
         }
+    }
+
+    func testAResultPrintedOnlyAsALimitStaysText() async throws {
+        let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"crp","analyte_label":"CRP","value":null,"value_text":"< 0.5","ref_text":"< 5","unit":"mg/L"}"#.utf8))
+        XCTAssertNil(candidate.value)
+        let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: "2026-08-14", documentId: "doc", results: [candidate])
+        let host = UIHostingController(rootView: AddLabPanelDialog(memberId: "mem-1", catalog: nil,
+            onDismiss: {}, onSave: { _, _ in }, seed: seed))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        host.view.layoutIfNeeded()
+        func fields(_ view: UIView) -> [String] {
+            let own = (view as? UITextField).flatMap { $0.text }.map { [$0] } ?? []
+            return own + view.subviews.flatMap(fields)
+        }
+        let values = fields(host.view)
+        XCTAssertTrue(values.contains("< 0.5 mg/L"))
+        XCTAssertTrue(values.contains("< 5"))
+        XCTAssertEqual(computeQualitativeFlag("< 0.5 mg/L", "< 5"), "indeterminate")
     }
 
     // TWIN: web ParseDocumentPage `toRow`/`byNeedsAttention` ↔ Android ParseDocumentScreen.

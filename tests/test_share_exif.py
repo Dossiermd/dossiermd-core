@@ -377,6 +377,64 @@ async def test_api_v1_photo_download_has_no_gps_exif(client, local_admission_evi
     assert pdf.status_code == 200 and pdf.content == PDF
 
 
+# --- the copy a device seals for a link --------------------------------------------------------
+
+
+async def _for_sharing(client, case: dict):
+    """What a device downloads before it seals the file for a link (ADR-0061)."""
+    return await client.get(
+        f"/families/{case['unit']}/documents/{case['doc']}/content",
+        params={"for_sharing": "true"},
+        headers=auth(case["token"]),
+    )
+
+
+async def _stored(client, name: str, data: bytes, mime: str) -> dict:
+    token, unit, me = await register(client, f"exifs-{uuid.uuid4().hex[:8]}@example.com")
+    doc = await _upload(client, token, unit, me, name, data, mime)
+    return {"token": token, "unit": unit, "doc": doc}
+
+
+@pytest.mark.security_foundation
+async def test_the_bytes_a_device_seals_have_no_gps_exif(client, local_admission_evidence, request):
+    """The server cannot clean a copy it cannot open, so the device asks for clean bytes."""
+    path = "/families/{family_id}/documents/{document_id}/content"
+    for name, original, mime, fmt in (
+        ("photo.jpg", gps_jpeg(), "image/jpeg", "jpeg"),
+        ("screen.png", xmp_png(), "image/png", "png"),
+    ):
+        response = await _for_sharing(client, await _stored(client, name, original, mime))
+        assert response.status_code == 200, response.text
+        assert_metadata_free(response.content, original, fmt)
+    assert_strip_admitted(local_admission_evidence, request, "GET", path)
+    heic = await _for_sharing(client, await _stored(client, "p.heic", PHONE_HEIC, "image/heic"))
+    assert heic.status_code == 200, heic.text
+    assert_heic_metadata_free(heic.content)
+    pdf = await _for_sharing(client, await _stored(client, "a.pdf", PDF, "application/pdf"))
+    assert pdf.status_code == 200 and pdf.content == PDF
+
+
+async def test_a_device_is_never_handed_a_photo_that_could_not_be_cleaned(
+    client, store, monkeypatch
+):
+    from app.services import image_sanitize
+    from parser_runner.contract import ParserCode, ParserFailure
+
+    broken = await _stored(client, "photo.heic", BROKEN_HEIC, "application/octet-stream")
+    refused = await _for_sharing(client, broken)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "image_metadata_unremovable"
+    assert b"GPS-in-here" not in refused.content
+
+    def busy(*args, **kwargs):
+        raise ParserFailure(ParserCode.parser_busy)
+
+    monkeypatch.setattr(image_sanitize, "strip_header", busy)
+    later = await _for_sharing(client, await _stored(client, "a.jpg", gps_jpeg(), "image/jpeg"))
+    assert later.status_code == 503 and later.headers["retry-after"] == "1"
+    assert MAKE.encode() not in later.content
+
+
 # --- fail closed -----------------------------------------------------------------------------
 
 

@@ -120,6 +120,21 @@ class AdminPagesTest : ConsolePageHarness() {
         assertNull(console.confirmed)
     }
 
+    @Test fun anotherOperatorsChangeToTheOtherListsStays() {
+        openPage("Feature flags", "GET admin/feature-flags" to "[$flag]", "PATCH admin/feature-flags/f" to flag)
+        awaitText("Workouts")
+        tapNamed("Edit exercise")
+        console.answers["GET admin/feature-flags"] =
+            "[${flag.replace("\"deny\":{\"users\":[],\"families\":[]", "\"deny\":{\"users\":[],\"families\":[\"fam\"]")}]"
+        compose.onNode(hasText("Allow: countries, such as DE, FR") and hasSetTextAction()).performScrollTo().performTextInput("fr ")
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Updated exercise")
+        assertEquals(
+            """{"allow":{"users":[],"families":[],"countries":["FR","DE"]},"deny":{"users":[],"families":["fam"],"countries":[]}}""",
+            console.sent["admin/feature-flags/f"]!!["rules"].toString(),
+        )
+    }
+
     @Test fun aRefusedConnectorChangeStaysInTheForm() {
         openPage("Integrations", "GET admin/integrations" to "[$withings]")
         awaitText("Withings")
@@ -173,6 +188,8 @@ class AdminPagesTest : ConsolePageHarness() {
         compose.onNode(hasText("Password") and hasSetTextAction()).performTextInput("short")
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNode(hasText("Password") and hasSetTextAction()).performTextInput(" but now long enough")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Display name").performTextInput("Sam")
         compose.onNodeWithText("Save").performClick()
         awaitText("Created operator sam@example.com")
         assertEquals("""{"purpose":"operator_manage","target":"instance"}""", console.confirmed.toString())
