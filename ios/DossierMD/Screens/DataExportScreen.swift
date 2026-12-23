@@ -474,7 +474,7 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:scene())}
+            try LocalPHI.withGeneration(generation){_ = presentShareSheet([out],over:scene()){try? FileManager.default.removeItem(at:out)}}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
@@ -486,17 +486,19 @@ func activeScene() -> UIWindowScene? {
         .first { $0.activationState == .foregroundActive }
 }
 
-/// Present the system share sheet for a file URL (the Intent.createChooser substitution).
+/// Present the system share sheet (the Intent.createChooser substitution). `onDone` runs when the sheet closes, and
+/// at once when there is no screen to present over.
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-private func presentShareSheet(url: URL, over scene: UIWindowScene?) {
+@discardableResult
+func presentShareSheet(_ items: [Any], over scene: UIWindowScene?,
+                       excluding: [UIActivity.ActivityType] = [], onDone: @escaping () -> Void = {}) -> UIViewController? {
     guard
         let root = scene?.keyWindow?.rootViewController
-    else { try? FileManager.default.removeItem(at: url); return }
-    let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    controller.completionWithItemsHandler = { _, _, _, _ in
-        try? FileManager.default.removeItem(at: url)
-    }
+    else { onDone(); return nil }
+    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    controller.excludedActivityTypes = excluding
+    controller.completionWithItemsHandler = { _, _, _, _ in onDone() }
     if let popover = controller.popoverPresentationController {
         popover.sourceView = root.view
         popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
@@ -505,6 +507,7 @@ private func presentShareSheet(url: URL, over scene: UIWindowScene?) {
     var top = root
     while let presented = top.presentedViewController { top = presented }
     top.present(controller, animated: true)
+    return controller
 }
 
 /// What an archive import left out as impossible, or nil when nothing was: dates (a future

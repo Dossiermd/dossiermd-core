@@ -175,7 +175,13 @@ class FsBlobStore(BlobStore):
 
     async def delete(self, ref: str) -> None:
         path = self._resolve(ref)
-        await asyncio.to_thread(lambda: path.unlink(missing_ok=True))
+
+        def _unlink() -> None:
+            path.unlink(missing_ok=True)
+            # What a process killed during ``put`` left behind.
+            path.with_suffix(path.suffix + ".tmp").unlink(missing_ok=True)
+
+        await asyncio.to_thread(_unlink)
 
     async def list_refs(self, prefix: str) -> list[str]:
         directory = self._resolve(prefix)

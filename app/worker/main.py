@@ -2286,15 +2286,6 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
-    try:
-        from app.services.blob_mutation import drain_scheduled_settlements
-
-        # Background deletes of abandoned blob refs scheduled after rollbacks.
-        await drain_scheduled_settlements()
-    except Exception as exc:  # noqa: BLE001 - class-only log; shutdown carries on
-        logging.getLogger("mm.worker").warning(
-            "blob settlement drain failed (%s)", type(exc).__name__
-        )
     if heartbeat:
         try:
             await ctx["redis"].delete(_heartbeat_key())

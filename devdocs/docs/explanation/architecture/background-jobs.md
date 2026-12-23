@@ -114,7 +114,7 @@ enqueues nothing. It ends a job whose process has stopped, and the person starts
 | Malware scanning | the file's `scan_status = pending` | `scan_file_job` | `scan_sweep`, every 2 minutes |
 | Exports, backups and archive imports | `export_jobs` row | `build_export_job` | `end_stale_exports_job`, every 5 minutes: a running job that has given no sign of life for 15 minutes fails, and an import's uploaded file is deleted |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
-| Deleting the stored file of a deleted or replaced row | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
+| Deleting the stored file of a deleted or replaced row, or of an upload that was never saved | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
 `FOR UPDATE SKIP LOCKED`, ordered by priority and age, so several workers can drain it without

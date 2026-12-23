@@ -411,20 +411,15 @@ async def _override_session():
     with its compiled-SQL and type caches, about 1 MB a test. That was gigabytes over the suite
     and per pytest-xdist worker."""
     import app.db as _appdb
-    from app.services.blob_mutation import mark_settle_owner, settle_blob_writes
 
     async with _appdb.SessionLocal() as session:
         ordinary_session(session)
-        mark_settle_owner(session)
         try:
             yield session
             assert_followups_owned(session)
             await session.commit()
-            # Mirrors app.db.get_session: released old / abandoned new blob refs.
-            await settle_blob_writes(session)
         except Exception:
             await session.rollback()
-            await settle_blob_writes(session)
             raise
 
 
