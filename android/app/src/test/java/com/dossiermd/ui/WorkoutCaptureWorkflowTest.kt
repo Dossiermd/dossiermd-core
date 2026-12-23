@@ -156,6 +156,28 @@ class WorkoutCaptureWorkflowTest {
         compose.waitUntil(10_000) { runBlocking { WorkoutDraftStore.load(context) }?.title == "Corrected strength" }
         Assert.assertNull(runBlocking { WorkoutDraftStore.load(context) }?.submissionBody)
     }
+    @Test fun aCorrectedWorkoutIsHeldInTheDraftWhileItIsSent() {
+        OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)
+        var saved = 0; render { saved++ }
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.awaitText("Done")
+        compose.onNodeWithText("Done", substring = false).performClick()
+        compose.awaitText("Workout was not accepted (422). Your draft is still here.")
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        // A lost answer or a crash from here on must replay these bytes, never mint others.
+        var sent: String? = null
+        var held: String? = null
+        api.onMethodResponse(path, "POST") { request ->
+            sent = request.body.readUtf8()
+            held = runBlocking { WorkoutDraftStore.load(context) }?.submissionBody
+            okhttp3.mockwebserver.MockResponse().setResponseCode(201).setHeader("Content-Type", "application/json")
+                .setBody("""{"id":"workout-1"}""")
+        }
+        compose.onNodeWithText("Done", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        Assert.assertTrue(sent!!.contains("Corrected strength"))
+        Assert.assertEquals(sent, held)
+    }
     @Test fun aLiveWorkoutCorrectedAfterARefusalKeepsWhenItWasFinished() {
         OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)
         var saved = 0

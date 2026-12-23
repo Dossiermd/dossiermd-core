@@ -2728,7 +2728,7 @@ internal fun WorkoutEditorDialog(
                 val frozenBody = heldBody() ?: com.google.gson.Gson().toJson(buildBody())
                 submissionBody = frozenBody
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
-                WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
+                WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData().copy(submissionBody = frozenBody)))
                 val (_, generation, userId) = captureIdentity.await()
                 WriteOwner(generation, userId.orEmpty(), familyId, memberId, "workout-sessions")
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

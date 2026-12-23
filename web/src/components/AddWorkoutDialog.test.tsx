@@ -462,11 +462,22 @@ it("a live workout corrected after a refusal keeps when it was first finished", 
   vi.setSystemTime(Date.now() + 9 * 3600_000);
   editor({ live: true, draft });
   replace("Class name", "Flow");
-  save.mockResolvedValue({} as never);
+  // A lost answer to the corrected save does not move the end either.
+  save.mockRejectedValueOnce(new NetworkError()).mockResolvedValue({} as never);
   fireEvent.click(button("Finish workout"));
   fireEvent.click(button("Done"));
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  await screen.findByRole("button", { name: "Retry" });
+  expect(loadWorkoutDraft()?.finishedAtMs).toBe(Date.parse(finished));
   expect(save.mock.calls[1][1]).toMatchObject({ title: "Flow", ended_at: finished });
+});
+
+it("a live workout refused for now keeps when it was first finished", async () => {
+  vi.spyOn(api, "logWorkout").mockRejectedValue(new ApiError(429, "Too many requests", undefined, true));
+  resumeYogaAfter(40);
+  const finished = Date.now();
+  fireEvent.click(button("Finish workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(loadWorkoutDraft()?.finishedAtMs).toBe(finished));
 });
 
 it("a live workout whose first save got no answer ends when it is finished again", async () => {

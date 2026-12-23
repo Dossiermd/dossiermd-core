@@ -714,11 +714,11 @@ export function AddWorkoutDialog({
       afterSaved();
     },
   });
-  // Only a refusal that stored nothing: after a lost answer the draft may be trained on, and ends later.
-  const { snapshot: loggedAttempt, editsLocked: logLocked } = logWrite;
+  // Only a refusal: after a lost first answer the draft may be trained on, and ends later.
+  const logRefused = logWrite.phase === "failed";
   useEffect(() => {
-    if (liveMode && loggedAttempt) setFinishedAtMs(logLocked ? null : finishRef.current);
-  }, [liveMode, loggedAttempt, logLocked]);
+    if (liveMode && logRefused) setFinishedAtMs(finishRef.current);
+  }, [liveMode, logRefused]);
   /** The summary's Done: freeze the body once. A live workout's attempt carries its draft key. */
   function logWorkout() {
     if (invalidDraft) return;
