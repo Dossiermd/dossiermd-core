@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.UsageOut
 import com.google.gson.JsonParser
@@ -46,7 +46,7 @@ class CyclePrivacyReadinessTest {
     }
     @Test fun newDayCannotSaveBeforePrivateDefaultArrives() {
         open()
-        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled().tapEvenIfDisabled()
         Assert.assertFalse(api.requests.any { it == "POST $base/cycle-logs" })
         release.complete(Unit)
         compose.waitUntil(5000) { compose.onAllNodes(hasText("Save day") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }

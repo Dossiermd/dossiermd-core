@@ -147,8 +147,8 @@ class ConfirmHierarchyParityTest {
         api.onMethod("$base/voice-intent/apply-batch","POST",gson.toJson(VoiceApplyBatchOut(listOf(VoiceApplyOut(kind,"Saved","resource","new")))), bodyDelayMs=1500)
         compose.onNodeWithTag("voice-confirm-save").performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithTag("voice-confirm-save").assertIsNotEnabled().performClick()
-        candidate?.let { compose.onNode(hasText(it, substring=false) and hasClickAction()).assertIsNotEnabled().performClick() }
+        compose.onNodeWithTag("voice-confirm-save").assertIsNotEnabled().tapEvenIfDisabled()
+        candidate?.let { compose.onNode(hasText(it, substring=false) and hasClickAction()).assertIsNotEnabled().tapEvenIfDisabled() }
         compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag("voice-review-card"))).assertCountEquals(0)
         compose.onNodeWithText("Start over").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Cancel").assertIsNotEnabled()

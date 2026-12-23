@@ -17,8 +17,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -303,6 +301,27 @@ class MainViewModelOfflineUnlockTest {
         assertEquals("user-1", vault.heldUser())
     }
 
+
+    /** A workout or route that cannot be kept is said first, and lost only when the person goes on.
+     *  TWIN: UnlockTests.testSigningInAgainWarnsBeforeItLeavesAWorkoutBehind. */
+    @Test fun signingInAgainWarnsBeforeItLeavesWorkBehind() {
+        seedVault(); seedQueue(1)
+        compose.runSessionIo {
+            repo.tokens.save(TokenPair("fixture-access", "fixture-refresh"))
+            repo.tokens.markRefreshSuperseded(requireNotNull(repo.tokens.refreshOwner()))
+        }
+        val model = testViewModel(repo).also { vm = it }
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.refreshSignInRequired }
+        vault.unsentWork = { mapOf("pending_track" to Result.failure(java.io.IOException("fixture"))) }
+
+        model.reauthenticate()
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.restoreError == UNSENT_WORK_NOT_KEPT }
+        assertNotNull(compose.runSessionIo { repo.tokens.refreshToken() })
+
+        model.reauthenticate()
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.auth is AuthState.LoggedOut }
+        assertEquals("user-1", vault.heldUser())
+    }
 
     @Test fun supersededRecoveryActionIsAccessibleAtLargeText() {
         var actions = 0

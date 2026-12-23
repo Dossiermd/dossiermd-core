@@ -33,7 +33,7 @@ from app.services.checkin import decrypt_checkin
 from app.services.hubs.context import DecryptBudget, TileError
 from app.services.hubs.metrics import is_cumulative_metric, metric_label
 from app.services.hubs.series import nutrient_unit
-from app.services.measurement import _chunks_available
+from app.services.measurement import chunks_available
 from app.services.supplement import decrypt_payload as decrypt_supplement
 
 MACRO_KEYS = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg")
@@ -100,7 +100,7 @@ async def _measurements(session: Any, family_id: Any, member_id: Any) -> list[Hu
     )
     for metric, custom, n, first, last, unit in rows.all():
         merge(metric, custom, n, first, last, unit)
-    if await _chunks_available(session):
+    if await chunks_available(session):
         crows = await session.execute(
             select(
                 MeasurementChunk.metric_type,

@@ -3,7 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.SeriesSummaryOut
 import com.google.gson.Gson
 import okhttp3.mockwebserver.MockResponse

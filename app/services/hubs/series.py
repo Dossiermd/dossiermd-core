@@ -51,9 +51,9 @@ from app.services.hubs.windows import Win, clamp_days
 from app.services.journal import decrypt_journal
 from app.services.measurement import (
     MeasurementReadTooLarge,
-    _chunks_available,
     _minmax_decimate,
     _rollup_payload_usable,
+    chunks_available,
     measurement_computation,
     read_series,
     rollup_coverage,
@@ -204,7 +204,7 @@ async def count_raw(
     if custom is not None:
         stmt = stmt.where(Measurement.custom_metric == custom)
     n = int((await ctx.session.execute(stmt)).scalar_one())
-    if await _chunks_available(ctx.session):
+    if await chunks_available(ctx.session):
         cstmt = select(func.coalesce(func.sum(MeasurementChunk.count), 0)).where(
             MeasurementChunk.family_id == ctx.family_id,
             MeasurementChunk.member_id == ctx.member_id,

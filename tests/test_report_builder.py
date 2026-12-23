@@ -963,7 +963,7 @@ def test_report_duration_seconds_shared_vectors(vector):
         except ValueError:
             return None
 
-    actual = report_share._session_duration_seconds(
+    actual = report_share.session_duration_seconds(
         moving_seconds=vector["moving_seconds"],
         source=vector["source"],
         started_at=instant(vector["started_at"]),
@@ -1001,7 +1001,7 @@ def test_workout_seconds_vectors_match_all_four_suites():
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), "bad", -0.000001])
 def test_report_duration_skips_invalid_numbers(invalid):
     assert (
-        report_share._session_duration_seconds(
+        report_share.session_duration_seconds(
             moving_seconds=invalid,
             source="strava",
             started_at=None,
@@ -1012,7 +1012,7 @@ def test_report_duration_skips_invalid_numbers(invalid):
         == 1950
     )
     assert (
-        report_share._session_duration_seconds(
+        report_share.session_duration_seconds(
             moving_seconds=None,
             source="manual",
             started_at=None,

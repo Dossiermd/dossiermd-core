@@ -97,6 +97,7 @@ final class SignInDeadlineTests: XCTestCase {
         for (status, detail) in [(429, throttle), (401, "challenge already used, sign in again"),
                                  (401, "challenge expired, sign in again"), (401, "invalid challenge"), (401, "invalid code")] {
             RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: status, body: #"{"detail":"\#(detail)"}"#))
+            VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
             vm.twofaChallenge = "fixture-challenge"
             vm.verifyTwofa("123456")
             try await waitUntil { !self.vm.loggingIn }
@@ -117,6 +118,7 @@ final class SignInDeadlineTests: XCTestCase {
     @MainActor func testAnAppliance401DoesNotDiscardTheTwofaChallenge() async throws {
         try await signedOut()
         RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: 401, contentType: "text/html", body: #"{"detail":"invalid challenge"}"#))
+        VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
         vm.twofaChallenge = "fixture-challenge"
         vm.verifyTwofa("123456")
         try await waitUntil { !self.vm.loggingIn }
@@ -492,6 +494,38 @@ final class SignInDeadlineTests: XCTestCase {
         XCTAssertEqual(MainViewModel.vaultUnlockFailedCopy, "Couldn't unlock your encryption keys on this device. Sign in again.")
         XCTAssertFalse(fixture.repository.hasSession(), "a session with a locked vault was kept")
         guard case .LoggedOut = vm.auth else { return XCTFail("a locked vault opened the app: \(vm.auth)") }
+    }
+
+    /// The sign-in answered, and the read of its keys ran out of time: a session without its keys opens
+    /// only locked records, so it is given up and the form says why, as on Android.
+    @MainActor func testASignInThatTimesOutFetchingItsKeysGivesTheSessionUp() async throws {
+        try await signedOut()
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(delay: 30))
+        vm.deadlines.signIn = 5
+        vm.loginStubbed()
+        try await waitUntil(timeout: 30) { !self.vm.loggingIn }
+
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), 1, "the round never reached its keys")
+        XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+        XCTAssertFalse(fixture.repository.hasSession())
+        guard case .LoggedOut = vm.auth else { return XCTFail("a session without its keys opened: \(vm.auth)") }
+    }
+
+    /// The same with a code: it is spent, so the round starts again from the password.
+    @MainActor func testASecondStepThatTimesOutFetchingItsKeysStartsAgain() async throws {
+        try await signedOut()
+        RecoveryURLProtocol.route("/auth/2fa/verify", .init(body: #"{"access_token":"a","refresh_token":"r","token_type":"bearer"}"#))
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(delay: 30))
+        vm.deadlines.signIn = 5
+        VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
+        vm.twofaChallenge = "fixture-challenge"
+        vm.verifyTwofa("123456")
+        try await waitUntil(timeout: 30) { !self.vm.loggingIn }
+
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), 1, "the round never reached its keys")
+        XCTAssertNil(vm.twofaChallenge)
+        XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+        XCTAssertFalse(fixture.repository.hasSession())
     }
 
     /// A wrong password is caught on the device (the server's OPAQUE answer does not verify) and

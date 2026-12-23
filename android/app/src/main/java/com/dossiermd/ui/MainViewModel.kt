@@ -741,6 +741,7 @@ class MainViewModel(
     var refreshSignInRequired by mutableStateOf(false)
         private set
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private fun showRefreshSignIn() {
         // TWIN: iOS showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -749,6 +750,7 @@ class MainViewModel(
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: iOS showRefreshSignIn; copy fixture
         auth = AuthState.Loading
         locked = false
@@ -761,14 +763,16 @@ class MainViewModel(
         val generation = repo.tokens.sessionOwnerGeneration()
         viewModelScope.launch {
             try {
-                if (repo.beginReauthentication()) {
+                if (repo.beginReauthentication(leaveUnkept = warnedOfUnkeptWork)) {
                     finishLoggedOutState(expectedEndedGeneration = generation + 1)
                     if (auth is AuthState.LoggedOut) loginError = "Sign in again to continue."
                 } else if (repo.tokens.sessionOwnerGeneration() == generation) {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
+            catch (_: com.dossiermd.data.offline.UnsentWorkNotKeptException) {
+                if (repo.tokens.sessionOwnerGeneration() == generation) { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
+            } catch (_: Exception) {
                 if (repo.tokens.sessionOwnerGeneration() == generation) restoreError = "Couldn't keep your saved entries. Try again."
             } finally { reauthenticating = false }
         }
@@ -2713,6 +2717,11 @@ class MainViewModel(
     private suspend fun signInSaved(heldBefore: String?): Boolean =
         repo.tokens.accessToken().let { it != null && it != heldBefore }
 
+    /** The second step was answered and its session given up: its code and key are gone, so the round
+     *  starts again from the password. TWIN: iOS `vaultUnlockFailed` and `signInTimedOut`. */
+    private fun secondStepSpent(): Boolean = (twofaChallenge ?: passkeyChallenge)
+        ?.let { !com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(it) } == true
+
     /**
      * A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
      * and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
@@ -2732,7 +2741,7 @@ class MainViewModel(
             passkeyChallenge = null
             openWithoutLiveSession(error)
         } else {
-            if (restartTwofa) { twofaChallenge = null; passkeyChallenge = null }
+            if (restartTwofa || secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = authRetryMessage(error) ?: if (OfflinePolicy.isUnreachable(error)) CANNOT_REACH else refused
         }
     }
@@ -2749,6 +2758,7 @@ class MainViewModel(
      */
     private suspend fun signInTimedOut(heldBefore: String?) {
         if (!signInSaved(heldBefore)) {
+            if (secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = CANNOT_REACH
             return
         }

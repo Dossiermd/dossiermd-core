@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
 import com.google.gson.JsonParser
@@ -141,7 +141,7 @@ class PregnancyOfflineCaptureTest {
             compose.onNodeWithContentDescription("$label picker").assert(
                 SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "No time"),
             )
-            compose.onNodeWithText("Save session").assertIsNotEnabled().performClick()
+            compose.onNodeWithText("Save session").assertIsNotEnabled().tapEvenIfDisabled()
             compose.runOnIdle {
                 assertEquals(1, api.requestBodies.count { it.first == "POST" })
                 assertEquals(original, runBlocking { repo.offlineQueue()!!.snapshot() }.single())

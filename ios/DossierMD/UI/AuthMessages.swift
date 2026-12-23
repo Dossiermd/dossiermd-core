@@ -22,6 +22,8 @@ let TWOFA_REISSUE_TITLE = "New recovery codes created"
 let TWOFA_RECOVERY_REISSUE = "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices."
 // 409 refresh_superseded: a newer owner replaced this session; queued work is kept.
 let REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records are safe."
+// TWIN: Android, which also names a recorded route.
+let UNSENT_WORK_NOT_KEPT = "Couldn't keep your unfinished workout. Sign in again to continue without it."
 // The passkey step after a correct password.
 let PASSKEY_FACTOR_UNAVAILABLE = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app."
 let PASSKEY_FACTOR_CANCELLED = "Passkey check was cancelled. Try again."

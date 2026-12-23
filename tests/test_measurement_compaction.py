@@ -604,7 +604,7 @@ async def test_rollup_discovery_keeps_raw_fallback_when_chunks_table_is_unavaila
     async def no_chunks(_session):
         return False
 
-    monkeypatch.setattr(measurement_service, "_chunks_available", no_chunks)
+    monkeypatch.setattr(measurement_service, "chunks_available", no_chunks)
     async with _db.SessionLocal() as session:
         pending = await measurement_service.families_needing_rollups(session)
     assert pending.count(family_id) == 1

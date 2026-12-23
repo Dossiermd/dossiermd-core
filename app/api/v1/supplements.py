@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.supplement import _get_supplement
+from app.api.supplement import get_supplement
 from app.api.v1.state import get_v1_redis
 from app.db import get_session
 from app.deps import ApiCaller, refresh_api_caller, require_scope
@@ -152,7 +152,7 @@ async def log_supplement_v1(
         return await _replayed_intake(
             session, caller.family_id, supplement_id, reservation.resource_id
         )
-    supp = await _get_supplement(session, caller.family_id, supplement_id)
+    supp = await get_supplement(session, caller.family_id, supplement_id)
     # No `taken_on`: dated like the app's log.
     taken_on = req.taken_on or intake_day(
         supp, req.taken_at, now=_now(), account_tz=caller.user.timezone

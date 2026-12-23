@@ -47,6 +47,9 @@ data class AccountDisplaySnapshot(val userId: String, val country: String?, val 
 /** The login some work began under is over ([TokenStore.duringLogin]): stop, and say nothing. */
 class LoginEndedException : CancellationException("The login this began under has ended")
 
+/** [TokenStore] could not read the credential it must still remove: whatever is stored goes. */
+private const val ANY_CREDENTIAL = "any"
+
 /** One atomic credential journal. Lock mode seals the complete record and keeps only its
  *  unlocked value and generation-bound sealer in this process. TWIN: iOS TokenStore.swift. */
 class TokenStore(
@@ -152,7 +155,8 @@ class TokenStore(
             else {
                 if (refusal == null) ending()
                 bumpGeneration()
-                clearValue()
+                // Ended even when its credential is still to be removed: the person must reach the sign-in form.
+                try { clearValue() } catch (error: Exception) { if (condemned == null) throw error }
                 onReservedSessionFinalized()
                 if (refusal != null) {
                     rejectedGeneration = sessionGeneration
@@ -243,7 +247,7 @@ class TokenStore(
 
     /** One store made only while [login] is current, and never split by a sign-out: for what is kept
      *  outside [editPrefs]. TWIN: iOS withLogin. */
-    suspend fun <T> whileLogin(login: Int, block: () -> T): T = mutateSession {
+    suspend fun <T> whileLogin(login: Int, block: suspend () -> T): T = mutateSession {
         if (login != logins.value) throw LoginEndedException()
         block()
     }
@@ -825,6 +829,24 @@ class TokenStore(
     private var credentialsLoaded = false
     private var credentialsUnavailable = false
     private var credentialDeviceLocked = false
+    // A session that ended while its stored credential could not be removed: that credential's
+    // fingerprint, or [ANY_CREDENTIAL] when it could not be read. Every read of the store tries the
+    // removal again first ([credentialPrefs]), so it is never opened again, and a session stored
+    // since is left alone. A file, so that it outlives the process and does not depend on the store
+    // that failed; the field covers a phone that cannot write the file either. TWIN: iOS `condemned`.
+    private val condemnedFile = java.io.File(context.noBackupFilesDir, "session_removal_pending")
+    private var condemned: String? = null
+        get() = field ?: runCatching { condemnedFile.readText().ifEmpty { ANY_CREDENTIAL } }.getOrNull()
+        set(value) {
+            val stored = runCatching {
+                // A note that will not go names no session instead: left as it was, it could end the next one.
+                if (value != null || (!condemnedFile.delete() && condemnedFile.exists())) condemnedFile.writeText(value ?: "none")
+            }.isSuccess
+            field = value.takeUnless { stored }
+        }
+
+    /** Tests only: a removal that fails. Above the constructor's own load, which calls it. */
+    internal var beforeCredentialRemoval: () -> Unit = {}
 
     init {
         val left = runBlocking(Dispatchers.IO) { loadFlags(); clearLeftNotices() }
@@ -859,6 +881,7 @@ class TokenStore(
     private suspend fun credentialPrefs(): Preferences {
         try {
             beforeCredentialRead()
+            finishRemoval()
             return credentialPreferences?.invoke() ?: context.dataStore.data.first()
         } catch (error: Exception) {
             noteCredentialFailure(error)
@@ -936,7 +959,7 @@ class TokenStore(
             if (raw == null) return@lockedSession loadCredentialsValue()
             val live = currentRecord()
             when {
-                credentialsUnavailable -> CredentialLoadState.Unavailable
+                credentialsUnavailable -> failedLoad()
                 live != null -> ownerOf(live).let {
                     if (live.access_token == null) CredentialLoadState.RefreshOnly(it) else CredentialLoadState.Present(it)
                 }
@@ -945,7 +968,7 @@ class TokenStore(
         } catch (error: Exception) {
             noteCredentialFailure(error)
             credentialsUnavailable = true
-            CredentialLoadState.Unavailable
+            failedLoad()
         }
     }
 
@@ -980,7 +1003,7 @@ class TokenStore(
         } catch (error: Exception) {
             noteCredentialFailure(error)
             credentialsLoaded = true; credentialsUnavailable = true
-            CredentialLoadState.Unavailable
+            failedLoad()
         }
     }
 
@@ -1204,6 +1227,9 @@ class TokenStore(
     suspend fun save(tokens: TokenPair, login: Int = loginGeneration()): Int = mutateSession {
         if (login != logins.value) throw LoginEndedException()
         val next = CredentialRecord.fromPair(tokens, apiBase())
+        // "Any" must not come to mean the session about to be stored.
+        if (condemned == ANY_CREDENTIAL)
+            condemned = context.dataStore.data.first()[credentialKey]?.let(::refreshFingerprint)
         val mine = loginEnded()
         // Before the credential: a stop in between leaves the old login with less, never the new one
         // with something of the old.
@@ -1212,6 +1238,7 @@ class TokenStore(
         val raw = try {
             writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
                 written = true
+                condemned = null
                 runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
                 runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
                 reminderPublication.retire()
@@ -1221,8 +1248,7 @@ class TokenStore(
                 noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
         } catch (error: Exception) {
             // Written but not confirmed: a sign-in that failed must leave no session behind.
-            // One the clean-up could not remove is not a session this process may use.
-            if (written) runCatching { clearValue() }.onFailure { credentialsUnavailable = true }
+            if (written) runCatching { clearValue() }
             throw error
         }
         record = next; installedItem = raw
@@ -1272,13 +1298,41 @@ class TokenStore(
         reminderPublication.retire()
         wipeLoginFiles()
         record = null; installedItem = null
-        credentialsLoaded = true; credentialsUnavailable = false
+        credentialsLoaded = true; credentialsUnavailable = true
         heldPin = null
         dropHeldKey()
         biometricMode = false
         pinMode = false
         AppLock.deleteKey()
-        editPrefs(::wipeLoginPrefs)
+        try {
+            beforeCredentialRemoval()
+            editPrefs(::wipeLoginPrefs)
+        } catch (error: Exception) {
+            condemned = runCatching { context.dataStore.data.first()[credentialKey] }.getOrNull()?.let(::refreshFingerprint) ?: ANY_CREDENTIAL
+            throw error
+        }
+        condemned = null
+        credentialsUnavailable = false
+    }
+
+    /** The store failed. When what it holds is an ended session still to be removed, nobody is signed in. */
+    private suspend fun failedLoad(): CredentialLoadState {
+        val ended = condemned ?: return CredentialLoadState.Unavailable
+        val stored = runCatching { context.dataStore.data.first()[credentialKey] }.getOrElse { return CredentialLoadState.Unavailable }
+        return if (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended) CredentialLoadState.Absent
+        else CredentialLoadState.Unavailable
+    }
+
+    private suspend fun finishRemoval() {
+        val ended = condemned ?: return
+        beforeCredentialRemoval()
+        // Decided inside the edit: a sign-in may have been stored, and the note settled, since.
+        editPrefs {
+            val stored = it[credentialKey]
+            if (condemned == ended && (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended))
+                wipeLoginPrefs(it)
+        }
+        if (condemned == ended) condemned = null
     }
 
     /** Everything in `mm_session` that belongs to a login, leaving what belongs to the device. */

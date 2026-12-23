@@ -36,7 +36,7 @@ from app.services.measurement import (
     MeasurementDraft,
     MeasurementValue,
     RollupKey,
-    _chunks_available,
+    chunks_available,
     create_measurements_bulk,
     decrypt_measurement,
     explode_chunk,
@@ -211,7 +211,7 @@ async def _strict_existing(
         raise IncompleteDedupRead
 
     chunks: list[MeasurementChunk] = []
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunk_predicate = _series_predicate(MeasurementChunk, samples, cipher)
         chunks = list(
             (

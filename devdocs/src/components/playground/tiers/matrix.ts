@@ -137,7 +137,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
       { path: "app/export/portable.py", from: 1199, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/services/records.py", from: 694, to: 695, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/records.py", from: 771, to: 772, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   {
@@ -170,7 +170,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/services/moveout.py", from: 238, to: 242, contains: "build_portable_archive(" },
-      { path: "app/services/records.py", from: 693, to: 694, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/records.py", from: 770, to: 771, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   // ---------------------------------------------------------------- outward
@@ -239,7 +239,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/services/sharing.py", from: 86, to: 87, contains: "if record.exclude_from_processing:" },
       { path: "app/services/sharing.py", from: 150, to: 168, contains: '"record_type": record.record_type.value' },
-      { path: "app/services/records.py", from: 492, to: 498, contains: "retire_source_egress(" },
+      { path: "app/services/records.py", from: 493, to: 499, contains: "retire_source_egress(" },
       { path: "app/services/private_egress.py", from: 941, to: 948, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
     ],
   },
@@ -273,7 +273,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out. The app itself still shows a person their own private records; the API does not."),
     },
     cites: [
-      { path: "app/api/v1/records.py", from: 43, to: 46, contains: 'source_predicate("medical_records", family_id=caller.family_id),' },
+      { path: "app/api/v1/records.py", from: 36, contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", from: 97, contains: '"public_api"' },
     ],
   },
@@ -289,7 +290,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out in the same query."),
     },
     cites: [
-      { path: "app/mcp_patient/reads.py", from: 912, to: 915, contains: 'source_predicate("medical_records", family_id=fid),' },
+      { path: "app/mcp_patient/reads.py", from: 908, contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", from: 100, contains: '"mcp_connector"' },
     ],
   },
@@ -308,7 +310,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/rag/indexer.py", from: 163, to: 172, contains: "source_predicate(model.__tablename__, family_id=family_id)" },
       { path: "app/rag/indexer.py", from: 152, to: 155, contains: 'type_label = record.record_type.value.replace("_", " ")' },
-      { path: "app/services/records.py", from: 507, to: 511, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
+      { path: "app/services/records.py", from: 508, to: 512, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
       { path: "app/rag/indexer.py", from: 300, to: 313, contains: "Purge chunks whose parent is now Tier-2" },
     ],
   },

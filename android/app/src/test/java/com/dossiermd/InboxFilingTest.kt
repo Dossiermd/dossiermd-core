@@ -1,6 +1,8 @@
 package com.dossiermd
 
 import com.dossiermd.data.AppGson
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.ApiService
 import com.dossiermd.ui.clickRegimenAdd
 import com.dossiermd.ui.settleFakeApi

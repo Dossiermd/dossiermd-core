@@ -2,8 +2,13 @@ package com.dossiermd.data
 
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.UnsentWorkNotKeptException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.ui.AuthState
+import com.dossiermd.ui.PendingTrackData
+import com.dossiermd.ui.PendingTrackStore
+import com.dossiermd.ui.WorkoutDraftData
+import com.dossiermd.ui.WorkoutDraftStore
 import com.dossiermd.ui.ControlledResponse
 import com.dossiermd.ui.FAMILY_ID
 import com.dossiermd.ui.FakeApi
@@ -24,6 +29,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Protocol
@@ -33,6 +39,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -103,6 +110,8 @@ class HeldVaultTest {
         try { sessionHarnessCleanup.close() } finally {
             OfflineState.markOnline()
             resetOpaqueSignIn()
+            runBlocking { com.dossiermd.ui.LocalPhi.clearAll(app) }
+            PendingTrackStore.key = TrackKey::get
             if (::api.isInitialized) api.stop()
         }
     }
@@ -138,6 +147,310 @@ class HeldVaultTest {
         assertTrue(runBlocking { OfflineQueue(tmp.root, { key }, "user-1").snapshot() }.isEmpty())
         assertNull(vault.heldUser())
         assertEquals("nothing of user-1 is replayed for user-2", 0, replays)
+    }
+
+    private val draft = WorkoutDraftData(familyId = FAMILY_ID, memberId = "mem-1", day = "2026-12-20",
+        title = "Leg day", ownerUserId = "user-1")
+    private val route = PendingTrackData(points = listOf(RoutePoint(lat = 47.0, lng = 8.0), RoutePoint(lat = 47.1, lng = 8.1)),
+        startMs = 1_788_851_100_000L, endedAt = "2026-09-08T09:00:00Z", memberId = "mem-1")
+    private val app get() = org.robolectric.RuntimeEnvironment.getApplication()
+
+    private fun leaveWorkUnsaved() = runBlocking {
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(draft))
+        PendingTrackStore.save(app, route)
+    }
+
+    /** A workout being typed in and a recorded route are entries the person has not sent either: the
+     *  sign-in form says those are kept. TWIN: iOS testAnExpiredRefreshKeepsTheWorkoutDraftForTheSameUser. */
+    @Test fun anExpiredRefreshKeepsTheWorkoutDraftAndTheRouteForTheSameUser() {
+        leaveWorkUnsaved()
+        refreshRefusedAs("refresh_expired")
+
+        assertNull("the signed-out phone still held the draft", runBlocking { WorkoutDraftStore.load(app) })
+        assertNull(runBlocking { PendingTrackStore.load(app) })
+
+        api.on("me", Gson().toJson(me))
+        runSessionIo { repo.login("robert@example.com", "fixture-password") }
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+        assertEquals(route, runBlocking { PendingTrackStore.load(app) })
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
+    }
+
+    /** The other way a session expires in the app, and a round given up after it took them back. */
+    @Test fun anAbandonedSignInHoldsTheDraftAgain() {
+        leaveWorkUnsaved()
+        runBlocking { repo.endExpiredSession() }
+        runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        assertEquals(DossierMDRepository.HeldVault.RESUMED, runBlocking { repo.reconcileHeldVault("user-1") })
+        runBlocking { repo.abandonSignIn() }
+        assertNull(runBlocking { WorkoutDraftStore.load(app) })
+
+        runBlocking { repo.tokens.save(TokenPair("access-3", "refresh-3")) }
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+        assertEquals(route, runBlocking { PendingTrackStore.load(app) })
+    }
+
+    /** Giving the route back failed once: it is still there, and the next start of the app brings it back. */
+    @Test fun aRouteThatCouldNotBeGivenBackIsTriedAgain() {
+        leaveWorkUnsaved()
+        runBlocking { repo.endExpiredSession() }
+        runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+        assertEquals(DossierMDRepository.HeldVault.RESUMED, runBlocking { repo.reconcileHeldVault("user-1") })
+        assertNull(runBlocking { PendingTrackStore.load(app) })
+
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
+        assertNull("given back while a screen may hold work of its own", runBlocking { PendingTrackStore.load(app) })
+        repo.unsentWorkReturnedTo = null // the app was started again
+        assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
+
+        assertEquals(route, runBlocking { PendingTrackStore.load(app) })
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
+    }
+
+    /** The route could not be opened to be kept: the sign-in form must not say it was. */
+    @Test fun aRouteThatCouldNotBeKeptIsNotPromised() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+        runBlocking { repo.endExpiredSession() }
+
+        assertEquals("user-1", vault.heldUser())
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** Holding failed and the session stays open: no copy is left to come back once the work is saved. */
+    @Test fun aHoldThatFailsLeavesNoCopyBehind() {
+        leaveWorkUnsaved()
+        vault.beforeRetentionActiveRemoval = { throw java.io.IOException("fixture") }
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.isFailure)
+
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** "Sign in again" must not delete what it could not keep: the session stays, with the work. */
+    @Test fun aRouteThatCannotBeKeptStopsSigningInAgain() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.isFailure)
+
+        assertEquals("user-1" to FAMILY_ID, vault.activeScope())
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** A route whose key is gone can never be opened: once the person was told, they go on without it. */
+    @Test fun aRouteWhoseKeyIsGoneDoesNotStopSigningInAgain() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 9 }, "AES") }
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.exceptionOrNull() is UnsentWorkNotKeptException)
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp(), leaveUnkept = true))
+
+        assertEquals("user-1", vault.heldUser())
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+    }
+
+    /** Signed in before anything was saved offline: nobody to keep the work for yet. */
+    @Test fun workWithNoPersonToKeepItForStopsSigningInAgain() {
+        leaveWorkUnsaved()
+        vault.wipeAll()
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.exceptionOrNull() is UnsentWorkNotKeptException)
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp(), leaveUnkept = true))
+    }
+
+    /** The newest seconds could not be written: the checkpoint before them is kept, and not all is promised. */
+    @Test fun aFailedLastCheckpointKeepsTheOneBeforeIt() {
+        leaveWorkUnsaved()
+        val good = PendingTrackStore.key
+        var asked = 0
+        PendingTrackStore.key = { if (asked++ == 0) throw java.io.IOException("fixture") else good() }
+        com.dossiermd.notify.RouteRecorder.begin("mem-1")
+        com.dossiermd.notify.RouteRecorder.points.addAll(route.points)
+        try {
+            vault.hold()
+        } finally {
+            com.dossiermd.notify.RouteRecorder.discard()
+        }
+
+        assertTrue(vault.unsentWorkLost)
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
+    }
+
+    /** Still recording when the session expires: the points since the last checkpoint are kept too. */
+    @Test fun aRouteStillBeingRecordedIsKeptUpToNow() {
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        com.dossiermd.notify.RouteRecorder.begin("mem-1")
+        com.dossiermd.notify.RouteRecorder.points.addAll(route.points)
+        try {
+            runBlocking { repo.endExpiredSession() }
+        } finally {
+            com.dossiermd.notify.RouteRecorder.discard()
+        }
+
+        val kept = vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK)?.first
+        assertEquals(route.points, kept?.let(PendingTrackStore::fromJson)?.points)
+    }
+
+    /** An older workout is still waiting to go back: the one typed since must not replace it. */
+    @Test fun anotherWorkoutAlreadyKeptIsNotReplaced() {
+        leaveWorkUnsaved()
+        val older = WorkoutDraftStore.toJson(draft.copy(title = "Pull day"))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, older)
+
+        runBlocking { repo.endExpiredSession() }
+
+        assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** The older workout does not open just now: that is not "nothing kept". */
+    @Test fun aKeptWorkoutThatDoesNotOpenJustNowIsNotReplaced() {
+        leaveWorkUnsaved()
+        val older = WorkoutDraftStore.toJson(draft.copy(title = "Pull day"))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, older)
+        var failures = 0
+        vault.dataKey.onUse = { if (failures++ < 2) throw java.io.IOException("fixture") }
+
+        runBlocking { repo.endExpiredSession() }
+
+        assertTrue(failures > 0)
+        assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** One failed read is tried again: the newer version of the same workout is kept. */
+    @Test fun aKeptWorkoutThatOpensAtTheSecondTryTakesTheNewerVersion() {
+        leaveWorkUnsaved()
+        val mine = draft.copy(submissionKey = "key-1")
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
+        val continued = WorkoutDraftStore.toJson(mine.copy(title = "Pull day"))
+        runBlocking { WorkoutDraftStore.save(app, continued) }
+        var failures = 0
+        vault.dataKey.onUse = { if (failures++ == 0) throw java.io.IOException("fixture") }
+
+        vault.hold()
+
+        assertFalse(vault.unsentWorkLost)
+        assertEquals(continued, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
+    }
+
+    /** A start cut short while the work goes back: it still goes back, since it is tried only once. */
+    @Test fun aCancelledStartStillGivesTheWorkBack() {
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        repo.unsentWorkReturnedTo = null
+        runBlocking {
+            lateinit var start: Job
+            vault.dataKey.onUse = { if (repo.unsentWorkReturnedTo != null) start.cancel() }
+            start = launch(kotlinx.coroutines.Dispatchers.IO, kotlinx.coroutines.CoroutineStart.LAZY) { repo.loadSessionOffline() }
+            start.start(); start.join()
+            assertTrue(start.isCancelled)
+        }
+        vault.dataKey.onUse = null
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** The kept work is the person's: opening another family first does not hide it. */
+    @Test fun keptWorkComesBackInAnotherFamily() {
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        vault.setActiveScope("user-1", "another-family")
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** The app stopped after the vault was held and before the sign-out: what was typed since is kept too. */
+    @Test fun signingInAgainAfterAStopKeepsTheWork() {
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+        leaveWorkUnsaved()
+
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
+    }
+
+    /** Given back, continued, and the kept copy still there: it goes, or it would return once this is saved. */
+    @Test fun aKeptCopyOfTheSameWorkoutIsDropped() {
+        leaveWorkUnsaved()
+        val mine = draft.copy(submissionKey = "key-1")
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
+        val continued = mine.copy(title = "Pull day")
+        runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(continued)) }
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(continued, runBlocking { WorkoutDraftStore.load(app) })
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+    }
+
+    /** A refused session whose credential cannot be removed has still ended, and says so. */
+    @Test fun aRefusedSessionThatCannotBeRemovedStillReachesTheSignInForm() {
+        repo.tokens.beforeCredentialRemoval = { throw java.io.IOException("fixture") }
+        refreshRefusedAs("revoked")
+
+        assertEquals(CredentialLoadState.Absent, runBlocking { repo.tokens.credentialState() })
+        assertTrue(repo.tokens.isCurrentRejection())
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { repo.tokens.sessionRejections.first() } }
+        repo.tokens.beforeCredentialRemoval = {}
+    }
+
+    @Test fun aKeptDraftNeverReplacesANewerOne() {
+        leaveWorkUnsaved()
+        val newer = draft.copy(title = "Pull day")
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(newer)) }
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(newer, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** Signing out while the stored session cannot be removed still deletes the offline copy. */
+    @Test fun aSignOutThatCannotRemoveTheSessionStillWipesTheVault() {
+        repo.tokens.beforeCredentialRemoval = { throw java.io.IOException("fixture") }
+
+        assertTrue(runBlocking { runCatching { repo.clearLocalSession() } }.isFailure)
+
+        assertFalse(File(tmp.root, "user-1").exists())
+        repo.tokens.beforeCredentialRemoval = {}
+    }
+
+    @Test fun aDifferentUserSigningInNeverSeesTheDraft() {
+        leaveWorkUnsaved()
+        refreshRefusedAs("refresh_expired")
+
+        api.on("me", Gson().toJson(me.copy(id = "user-2", email = "maya@example.com")))
+        runSessionIo { repo.login("maya@example.com", "fixture-password") }
+
+        assertNull(runBlocking { WorkoutDraftStore.load(app) })
+        assertNull(runBlocking { PendingTrackStore.load(app) })
+        assertFalse(File(tmp.root, "user-1").exists())
+    }
+
+    /** A login that ended while its /me was on the way takes nothing out of the vault. */
+    @Test fun aLoginThatEndedDoesNotTakeTheDraftBack() {
+        leaveWorkUnsaved()
+        refreshRefusedAs("refresh_expired")
+        val login = runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        runBlocking { repo.tokens.clear() }
+
+        assertTrue(runBlocking { runCatching { repo.reconcileHeldVault("user-1", login) } }.exceptionOrNull() is LoginEndedException)
+
+        assertNull(runBlocking { WorkoutDraftStore.load(app) })
+        assertEquals("user-1", vault.heldUser())
     }
 
     // --- every other refusal still wipes ------------------------------------------------------
