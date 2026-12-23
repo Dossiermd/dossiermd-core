@@ -9,9 +9,12 @@ import pytest
 from sqlalchemy import select, update
 
 import app.db as _appdb
+from app.export import portable
 from app.models.family import FamilyMember
 from app.models.schedule import CalendarEvent
 from app.models.supplement import Supplement
+from app.security.envelope import LockedPrivateEpochError, PrivateSlotUnavailableError
+from app.services.schedule import next_occurrence_date
 from tests.test_supply_api import _create
 from tests.test_supply_portable import (
     _archive,
@@ -72,7 +75,7 @@ async def test_archive_schedule_loses_only_an_unknown_zone(client):
     assert (counts["schedule_zones_dropped"], counts["schedules_unreadable"]) == (1, 0)
     (supp,), events = await _rows(unit)
     kept = supp.schedule
-    assert (kept["pattern"], kept["weekdays"], kept["tz"]) == ("weekdays", [0, 2, 4], "UTC")
+    assert (kept["pattern"], kept["weekdays"], kept["tz"]) == ("weekdays", [0, 2, 4], None)
     assert (kept["slots"], kept["remind"]) == (SCHEDULE["slots"], True)
     assert supp.frequency == "custom"
     assert sorted(e.scheduled_time for e in events) == ["08:00", "21:00"]
@@ -142,19 +145,73 @@ async def test_a_daily_reminder_added_on_another_day_is_still_the_same(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["being erased", "reminds days ahead"])
+@pytest.mark.parametrize("case", ["being erased", "reminds days ahead", "moved"])
 async def test_a_reminder_that_will_not_come_does_not_silence_the_copy(client, case):
     token, unit, me, archive = await _exported(client, "gone@example.com")
     async with _appdb.SessionLocal() as s:
         if case == "being erased":
             person = await s.get(FamilyMember, uuid.UUID(me))
             person.erasure_requested_at = dt.datetime.now(dt.UTC)
-        else:
+        elif case == "reminds days ahead":
             await s.execute(update(CalendarEvent).values(reminder_days_before=2))
+        else:
+            await s.execute(
+                update(CalendarEvent)
+                .where(CalendarEvent.scheduled_time == "21:00")
+                .values(scheduled_time="23:00")
+            )
         await s.commit()
     counts = await _imported_counts(client, token, unit, archive)
     assert counts["duplicate_reminders_off"] == 0
     assert len((await _rows(unit))[1]) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        {"pattern": "daily"},
+        {"pattern": "weekdays", "every": 2},
+        {"pattern": "interval", "every": 3},
+        {"pattern": "monthly", "month_day": 5, "every": 2},
+        {"pattern": "cycle", "cycle_on": 2, "cycle_off": 3},
+    ],
+)
+async def test_every_pattern_matches_after_doses_moved_its_events_on(client, pattern):
+    token, unit, _, archive = await _exported(
+        client, "pattern@example.com", schedule=SCHEDULE | pattern
+    )
+    before = len((await _rows(unit))[1])
+    async with _appdb.SessionLocal() as s:
+        for event in await s.scalars(select(CalendarEvent)):
+            event.scheduled_for = next_occurrence_date(event)
+        await s.commit()
+    counts = await _imported_counts(client, token, unit, archive)
+    assert counts["duplicate_reminders_off"] == 1
+    assert len((await _rows(unit))[1]) == before
+
+
+@pytest.mark.asyncio
+async def test_an_item_without_a_stored_schedule_still_counts(client):
+    token, unit, _, archive = await _exported(client, "legacy@example.com")
+    async with _appdb.SessionLocal() as s:
+        await s.execute(update(Supplement).values(schedule=None))
+        await s.commit()
+    counts = await _imported_counts(client, token, unit, archive)
+    assert counts["duplicate_reminders_off"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [PrivateSlotUnavailableError, LockedPrivateEpochError])
+async def test_a_locked_private_item_does_not_stop_the_import(client, monkeypatch, error):
+    token, unit, _, archive = await _exported(client, "locked@example.com")
+
+    def locked(*_):
+        raise error("locked")
+
+    monkeypatch.setattr(portable, "decrypt_payload", locked)
+    counts = await _imported_counts(client, token, unit, archive)
+    assert (counts["supplements"], counts["duplicate_reminders_off"]) == (1, 0)
 
 
 @pytest.mark.asyncio

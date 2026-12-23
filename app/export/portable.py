@@ -126,7 +126,11 @@ from app.security.boundary import (
     fold_pending_batches_for_read,
     open_family_cipher,
 )
-from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import (
+    FamilyCipher,
+    LockedPrivateEpochError,
+    PrivateSlotUnavailableError,
+)
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
@@ -135,6 +139,7 @@ from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import (
+    ReminderEventSpec,
     archived_schedule,
     derived_frequency,
     effective_schedule,
@@ -3533,23 +3538,50 @@ _SCHEDULE_LOSS_COUNTS = {
 }
 
 
-def _reminder_key(
-    supp: Supplement, schedule: DoseSchedule, name: str, today: datetime.date
+def _nudge(
+    supp: Supplement,
+    name: str,
+    today: datetime.date,
+    event: CalendarEvent | ReminderEventSpec,
+    until: datetime.date | None,
+    tz: str | None,
 ) -> tuple[Any, ...]:
-    """Two of one person's items with the same key nudge at the same moments, for the same
-    thing, until the same day, with the same privacy."""
+    """What one reminder event does: which item it is for, and when it fires. Equal nudges come
+    at the same moments. The event's own date moves on with every dose, so only its place in
+    the recurrence counts."""
+    day = event.scheduled_for
+    time: str | None
+    interval: int | None
+    unit: RecurrenceUnit | None
+    if isinstance(event, ReminderEventSpec):
+        time = event.time
+        interval, unit, weekdays = event.interval, event.unit, event.weekdays
+    else:
+        time = event.scheduled_time
+        interval, unit = event.recurrence_interval, event.recurrence_unit
+        weekdays = event.recurrence_weekdays
+    place: tuple[int, ...]
+    if not interval:
+        place = (day.toordinal(),)  # once
+    elif unit is RecurrenceUnit.day:
+        place = (day.toordinal() % interval,)
+    elif unit is RecurrenceUnit.week:
+        monday = day.toordinal() - day.weekday()
+        place = (monday // 7 % interval, -1 if weekdays else day.weekday())
+    else:
+        months = interval * (12 if unit is RecurrenceUnit.year else 1)
+        place = ((day.year * 12 + day.month) % months, day.day)
     return (
         supp.kind,
         normalize_regimen_name(name),
         bool(supp.exclude_from_processing),
-        supp.ended_on if supp.is_course else None,
-        schedule.tz,
-        # What fires from here on: an anchor or start day that changes nothing doesn't count.
-        *reminder_event_specs(schedule, _reminder_start(schedule, supp.started_on, today)),
+        max(supp.started_on or today, today),
+        (time, tz, until),
+        (interval, unit, weekdays, place),
     )
 
 
-async def _existing_reminders(
+async def _existing_nudges(
     session: AsyncSession,
     cipher: FamilyCipher,
     family_id: uuid.UUID,
@@ -3557,10 +3589,10 @@ async def _existing_reminders(
     id_map: dict[str, uuid.UUID],
     today: datetime.date,
 ) -> dict[str, set[tuple[Any, ...]]]:
-    """Archived person id -> the reminders that person already gets in this family. An import
-    always adds a new copy of each person, so without this every nudge would come twice. The
-    same person means the same id (the archive came from this family), or the same name and exact
-    birth date; anyone less certain keeps the reminders of both copies."""
+    """Archived person id -> the medication reminders that person already gets in this family.
+    An import always adds a new copy of each person, so without this every nudge would come
+    twice. The same person means the same id (the archive came from this family), or the same
+    name and exact birth date; anyone less certain keeps the reminders of both copies."""
     created = set(id_map.values())
     people: dict[uuid.UUID, list[str]] = {}
     for person in await session.scalars(
@@ -3584,33 +3616,31 @@ async def _existing_reminders(
                 and normalize_regimen_name(m["display_name"]) == name
             )
         ]
-    out: dict[str, set[tuple[Any, ...]]] = {}
-    armed = select(CalendarEvent.supplement_id).where(
-        CalendarEvent.family_id == family_id,
-        CalendarEvent.supplement_id.is_not(None),
-        CalendarEvent.status == EventStatus.scheduled,
-        CalendarEvent.reminder_days_before == 0,  # as the import arms its own
-    )
-    for supp in await session.scalars(
-        select(Supplement).where(
+    # The events themselves, not the schedule: one can be moved or deleted in the calendar.
+    events: dict[Supplement, list[CalendarEvent]] = {}
+    for supp, event in await session.execute(
+        select(Supplement, CalendarEvent)
+        .join(CalendarEvent, CalendarEvent.supplement_id == Supplement.id)
+        .where(
             Supplement.family_id == family_id,
             Supplement.member_id.in_([pid for pid, same in people.items() if same]),
             Supplement.active.is_(True),
-            Supplement.id.in_(armed),
+            CalendarEvent.status == EventStatus.scheduled,
+            CalendarEvent.schedule_active.is_(True),
+            CalendarEvent.reminder_days_before == 0,  # as the import arms its own
+            CalendarEvent.recurrence_count.is_(None),
         )
     ):
-        schedule = effective_schedule(supp)
-        if not schedule.remind:
-            continue
+        events.setdefault(supp, []).append(event)
+    out: dict[str, set[tuple[Any, ...]]] = {}
+    for supp, armed in events.items():
         try:
-            payload = decrypt_payload(cipher, supp)
-        except PrivateSlotUnavailableError:
-            if cipher._dk_private is None:
-                continue  # a locked private item can't be compared, so both keep reminding
-            raise
-        key = _reminder_key(supp, schedule, payload.get("name", ""), today)
+            name = decrypt_payload(cipher, supp).get("name", "")
+        except (PrivateSlotUnavailableError, LockedPrivateEpochError):
+            continue  # a locked private item can't be compared, so both keep reminding
+        nudges = {_nudge(supp, name, today, e, e.recurrence_until, e.timezone) for e in armed}
         for archived_id in people[supp.member_id]:
-            out.setdefault(archived_id, set()).add(key)
+            out.setdefault(archived_id, set()).update(nudges)
     return out
 
 
@@ -3634,6 +3664,7 @@ async def apply_portable_import(
     spends the daily new-person allowance; ``relocation`` (move-out/graduation/leave copy)
     moves already-owned people and spends seats only."""
     from app.export.record_explanations import import_explanations
+    from app.models.user import User
     from app.security.boundary import validate_family_cipher
     from app.services.quota import admit_import_growth, quota_baseline
 
@@ -3641,6 +3672,9 @@ async def apply_portable_import(
         raise RuntimeError("portable preparation is closed")
     if cipher is not None:
         validate_family_cipher(session, family_id, cipher)
+    if actor_user_id is None and principal.actor_type == ActorType.user:
+        # A user principal IS the initiating login; worker/operator principals must name one.
+        actor_user_id = uuid.UUID(principal.actor_id)
     target_family_id = family_id
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     quota_start = await quota_baseline(session, family_id)
@@ -4445,14 +4479,12 @@ async def apply_portable_import(
         # events aren't exported; the supplements + intakes are what carry the history, and
         # the reminders are re-created from each schedule once the rows exist (below).
         today = datetime.date.today()
-        account_zone = (await principal_zone(session, principal)).key
+        importer = await session.get(User, actor_user_id) if actor_user_id else None
         # A move-out's copy replaces the original, so it keeps every reminder.
         reminded = (
             {}
             if relocation
-            else await _existing_reminders(
-                session, cipher, target_family_id, members, id_map, today
-            )
+            else await _existing_nudges(session, cipher, target_family_id, members, id_map, today)
         )
         rearm: list[tuple[Supplement, DoseSchedule, str]] = []
         # (item, its ledger, the export snapshot's on-hand quantity, its unit) for the supply
@@ -4503,15 +4535,21 @@ async def apply_portable_import(
             if lost is not None:
                 counts[_SCHEDULE_LOSS_COUNTS[lost]] += 1
             if lost == "zone_dropped":
-                # Without a zone its reminders would all come at the start of the UTC day.
-                schedule = _with_reminder_zone(schedule, account_zone)
+                # As for an item saved in the app: reminders run in the person's own zone.
+                schedule = _with_reminder_zone(schedule, importer.timezone if importer else None)
             name = sup.get("name", "Supplement")
-            if (
-                supplement.active
-                and schedule.remind
-                and _reminder_key(supplement, schedule, name, today)
-                in reminded.get(sup["member_id"], ())
-            ):
+            existing = reminded.get(sup["member_id"])
+            if existing and supplement.active and schedule.remind:
+                until = supplement.ended_on if supplement.is_course else None
+                nudges = {
+                    _nudge(supplement, name, today, spec, until, schedule.tz)
+                    for spec in reminder_event_specs(
+                        schedule, _reminder_start(schedule, supplement.started_on, today)
+                    )
+                }
+            else:
+                nudges = set()
+            if existing and nudges and nudges <= existing:
                 schedule = schedule.model_copy(update={"remind": False})
                 counts["duplicate_reminders_off"] += 1
             supplement.schedule = schedule.model_dump(mode="json")
@@ -5682,9 +5720,6 @@ async def apply_portable_import(
             scan_with = scanner or get_scanner()
             for kind, file_id in to_scan:
                 await dispatcher.scan_file(session, kind, file_id, scanner=scan_with)
-    if actor_user_id is None and principal.actor_type == ActorType.user:
-        # A user principal IS the initiating login; worker/operator principals must name one.
-        actor_user_id = uuid.UUID(principal.actor_id)
     await admit_import_growth(
         session, quota_start, actor_user_id=actor_user_id, relocation=relocation
     )
