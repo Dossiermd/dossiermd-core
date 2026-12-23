@@ -77,7 +77,7 @@ export function InviteStep({ familyId, self, onDone }: FollowUpProps) {
   if (created) {
     return (
       <div className="w-full text-left">
-        <InviteLinkResult token={created.token} email={created.email} delivery={created.email_delivery} onDone={onDone} />
+        <InviteLinkResult inline token={created.token} email={created.email} delivery={created.email_delivery} onDone={onDone} />
       </div>
     );
   }

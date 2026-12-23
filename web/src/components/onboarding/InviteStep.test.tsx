@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import type { Member } from "@/lib/types";
 import { StarterDirtyContext, StarterRecapContext } from "./contexts";
+import { FollowUpHost } from "./FollowUpHost";
 import { InviteStep } from "./InviteStep";
 
 const api = vi.hoisted(() => ({ inviteMember: vi.fn() }));
@@ -33,11 +33,10 @@ function setup() {
     <QueryClientProvider client={qc}>
       <StarterDirtyContext.Provider value={setDirty}>
         <StarterRecapContext.Provider value={addRecap}>
-          <Dialog open>
-            <DialogContent>
-              <InviteStep familyId="f1" self={self} onDone={onDone} />
-            </DialogContent>
-          </Dialog>
+          {/* As the wizard mounts it: outside its dialog, so nothing here may need one. */}
+          <FollowUpHost container={document.body}>
+            <InviteStep familyId="f1" self={self} onDone={onDone} />
+          </FollowUpHost>
         </StarterRecapContext.Provider>
       </StarterDirtyContext.Provider>
     </QueryClientProvider>,
