@@ -140,7 +140,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/SettingsFeaturePolicyTests -only-testing:DossierMDTests/CreateFormWriteRetryTests/testPeopleRecoversTheCommittedOriginal -only-testing:DossierMDTests/CreateFormWriteRetryTests/testTrackingRecoversTheCommittedOriginal -only-testing:DossierMDTests/CreateFormWriteRetryTests/testExerciseAndUploadsRecoverTheCommittedOriginal -test-iterations 2 \
+            -only-testing:DossierMDTests/SettingsFeaturePolicyTests -only-testing:DossierMDTests/CreateFormWriteRetryTests/testPeopleRecoversTheCommittedOriginal -only-testing:DossierMDTests/CreateFormWriteRetryTests/testTrackingRecoversTheCommittedOriginal -only-testing:DossierMDTests/CreateFormWriteRetryTests/testExerciseUploadsRecoversTheCommittedOriginal -test-iterations 2 \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60 || true
