@@ -122,11 +122,13 @@ export function setLiveWorkoutOpen(open: boolean): void {
   window.dispatchEvent(new Event(LIVE_OPEN_EVENT));
 }
 
+/** In this tab, or in another that answered a ping within the last cycle+slack. */
+export const liveWorkoutOpen = (): boolean => liveWorkoutRunning() || Date.now() - remoteAliveAt < 7_000;
+
 export function useLiveWorkoutOpen(): boolean {
   const [open, setOpen] = useState(liveWorkoutRunning);
   useEffect(() => {
-    // "Open" = this tab, or another tab that answered a ping within the last cycle+slack.
-    const refresh = () => setOpen(liveWorkoutRunning() || Date.now() - remoteAliveAt < 7_000);
+    const refresh = () => setOpen(liveWorkoutOpen());
     refresh();
     window.addEventListener(LIVE_OPEN_EVENT, refresh);
     liveChannel()?.postMessage("ping");

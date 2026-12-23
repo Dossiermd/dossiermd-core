@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   clearWorkoutDraft,
+  liveWorkoutOpen,
   loadWorkoutDraft,
   MinimizedWorkoutPill,
   playPrChime,
@@ -99,7 +100,6 @@ import {
   workoutSaveRequirement,
 } from "@/lib/workouts";
 import { DECIMAL_HINT, parseNumber, formatDecimalInput, cn, today as todayIso } from "@/lib/utils";
-import { liveWorkoutRunning } from "@/lib/liveWorkout";
 import { useAuth } from "@/providers/AuthProvider";
 
 /** A routine replacement whose copy is stored but whose original DossierMD refused to delete.
@@ -432,17 +432,16 @@ export function AddWorkoutDialog({
         return;
       }
       // One at a time, or the new one would take the unfinished one's draft.
-      const unfinished = liveMode ? loadWorkoutDraft() : null;
-      if (unfinished && unfinished.familyId !== pageFamilyId) {
-        // Discarding is offered here too: this person may no longer be able to open that family.
-        toast.info("You have an unfinished workout in another family. Switch to that family to finish it.", {
-          action: { label: "Discard it", onClick: clearWorkoutDraft },
-          duration: 10_000,
-        });
+      if (liveMode && (open || liveWorkoutOpen() || loadWorkoutDraft()?.familyId === pageFamilyId)) {
+        toast.info("Finish or discard the workout in progress first.");
         return;
       }
-      if (liveMode && (open || unfinished || liveWorkoutRunning())) {
-        toast.info("Finish or discard the workout in progress first.");
+      if (liveMode && loadWorkoutDraft()) {
+        // Discarding is offered here too: this person may no longer be able to open that family.
+        toast.info("You have an unfinished workout in another family. Switch to that family to finish it.", {
+          action: { label: "Discard it", onClick: () => { if (!liveWorkoutOpen()) clearWorkoutDraft(); } },
+          duration: 10_000,
+        });
         return;
       }
       reset();

@@ -32,7 +32,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
-import { clearWorkoutDraft, loadWorkoutDraft } from "./LiveWorkoutShell";
+import { loadWorkoutDraft, setLiveWorkoutOpen } from "./LiveWorkoutShell";
 import { emptySet } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
@@ -324,7 +324,7 @@ it.each([
   ["f", ["Finish or discard the workout in progress first."]],
   ["g", [
     "You have an unfinished workout in another family. Switch to that family to finish it.",
-    { action: { label: "Discard it", onClick: clearWorkoutDraft }, duration: 10_000 },
+    { action: { label: "Discard it", onClick: expect.any(Function) }, duration: 10_000 },
   ]],
 ])("does not start a live workout in family %s while an unfinished one is waiting", (family, notice) => {
   const info = vi.spyOn(toast, "info");
@@ -408,4 +408,21 @@ it("does not start a second live workout beside a running one", () => {
   fireEvent.click(button("Second"));
   expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
   expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
+});
+
+it("offers to discard another family's unfinished workout, never one still running", () => {
+  const info = vi.spyOn(toast, "info");
+  workout(true);
+  cleanup();
+  mount(<AddWorkoutDialog familyId="g" memberId="m" loggedOn="2026-10-01" live trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  const discard = (info.mock.lastCall![1]!.action as { onClick: (e: never) => void }).onClick;
+  setLiveWorkoutOpen(true); // resumed since the notice appeared
+  discard({} as never);
+  expect(loadWorkoutDraft()).not.toBeNull();
+  fireEvent.click(button("Start workout"));
+  expect(info).toHaveBeenLastCalledWith("Finish or discard the workout in progress first.");
+  setLiveWorkoutOpen(false);
+  discard({} as never);
+  expect(loadWorkoutDraft()).toBeNull();
 });
