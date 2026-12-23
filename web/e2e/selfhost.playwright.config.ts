@@ -3,7 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * The production Compose file, end to end: compose.selfhost.yml brought up as a server would run
  * it (.github/scripts/selfhost-gate.sh), with the browser reaching the edge by its host names over HTTPS.
- * Traces, screenshots and video stay off: the journey types a password.
+ * Traces and video stay off: the journeys type passwords. first-use.spec.ts keeps its own picture
+ * of each step in screenshots/.
  */
 export default defineConfig({
   testDir: "selfhost",
