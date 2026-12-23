@@ -35,7 +35,8 @@ item says what does not work or is simplified and, where there is one, the worka
   sharing link.
 - Seat counts include people without a login.
 - Each login can add at most 20 new people per UTC day, across all families. Deleting people does
-  not give the allowance back.
+  not give the allowance back. Disconnecting from a family and keeping more than 20 of its people
+  works only on a day you have added nobody, and uses the whole day.
 - A sole owner cannot claim an imported "suggested self" person alone; another confirmed owner or
   admin must grant permission first.
 - Claiming yourself works only on a fresh account. A login that joined through a named invitation is

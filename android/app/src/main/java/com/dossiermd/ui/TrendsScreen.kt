@@ -171,9 +171,11 @@ internal fun TrendsScreen(
         val currentMetrics by load(listOf(fid, memberId, today, retry, displayZone().id, session.me.unit_system, session.me.country, session.me.temperature_unit)) { loadTrendMetricRows(repo, fid, memberId, today, session.me) }
         val metrics = snapshot.metrics(currentMetrics)
         val trackers = TrendTracker.entries.filter { it.enabled(flagOn) }
+        var foodRefresh by remember { mutableStateOf(0) }
+        OnCaptureConfirmed(rememberPendingCaptures(repo, fid, session.me.id).writes, fid, setOf("food_entry", "meal_preset_log")) { foodRefresh++ }
         val currentSummaries = trackers.associateWith { tracker ->
             key(tracker) {
-                val current = load(listOf(fid, memberId, tracker, today, retry, displayZone().id)) {
+                val current = load(listOf(fid, memberId, tracker, today, retry, displayZone().id, if (tracker == TrendTracker.NUTRITION) foodRefresh else 0)) {
                     trendSummaryPermits.withPermit { loadTrackerSummary(tracker, repo, session, memberId, member, today, nowMillis()) }
                 }.value
                 SideEffect { snapshot.tracker(tracker, current)?.let { snapshot.trackers[tracker] = it } }

@@ -1256,8 +1256,8 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Sharing step-up: callers wrap it in `runSharing` (twin: Android SharingCallSitesTest).
-    func createMcpToken(_ body: McpTokenCreate, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
-        try await request("POST", "me/mcp/tokens", body: body, headers: stepUpHeaders(stepUpToken))
+    func createMcpToken(_ body: McpTokenCreate, idempotencyKey: String? = nil, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
+        try await request("POST", "me/mcp/tokens", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
     }
 
     func revokeMcpGrant(_ grantId: String) async throws {
@@ -2104,7 +2104,7 @@ class ApiService: @unchecked Sendable {
     /// 'preserve' copies the other unit's people into your tree as managed members
     /// before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
     /// also drops the recipient's access to anything you shared with them.
-    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionOut {
+    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
         try await request("POST", "connections/\(p(connectionId))/revoke",
                           query: [("mode", mode), ("revoke_shares", q(revokeShares))])
     }
@@ -2910,7 +2910,7 @@ class ApiService: @unchecked Sendable {
     // --- nutrition ---
 
     // History page — read through `foodEntryHistory` (Data/HistoryPage.swift).
-    func foodEntries(_ familyId: String, memberId: String, start: String? = nil, end: String? = nil,
+    func foodEntries(_ familyId: String, memberId: String?, start: String? = nil, end: String? = nil,
                      limit: Int = historyPageLimit, cursor: String? = nil) async throws -> HistoryPage<FoodEntryOut> {
         try await requestPage("families/\(p(familyId))/food-entries",
                               query: [("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)), ("cursor", cursor)])

@@ -721,6 +721,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   a tree node. Propagation and family history walk the same tree and so share its
   50-household budget; disconnect-keep copies only `visible_logical_ids`, loads the disconnected
   household first and skips anyone the caller's tree still shows without that connection.
+  A link between someone copied and someone skipped can't be stored (both ends must be in one
+  family), so `ConnectionRevokeOut.relationships_not_kept` counts it, with the links the
+  caller's own tree contradicts or holds in a weaker version, and every client says so (`linksNotKeptMessage`). It counts
+  only links between people the caller was shown.
 - **Frontend member-linking (built):** the Connections page shows a "Linked
   people" panel per accepted connection (`ConnectionLinks`): you propose one of
   your members, the other side confirms with one of theirs (`app/api/links.py`;
@@ -767,7 +771,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   then is a 409 `connection_changed` and nothing changes. A received pending request is
   declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
-  severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
+  severs). The caller's family decides how a copy's name is stored: a tno_v3 family seals it
+  to its own vault key. The other family's sealed names can't be read, so those copies are
+  named "Relative from {family}" (twins `keptNamesNote`); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
   revokes them. Whatever is chosen, emergency access ends in both directions
   (`breakglass.sever_emergency_access`: grants off, pending requests cancelled, released
@@ -2496,7 +2502,9 @@ logins only) are validated against current state.
 upsert in the creator's write transaction, after the family freeze and idempotency replay,
 before the first insert. Spent by POST members, named invitations, the registration
 self-person, legacy import, connection preserve and person-producing portable imports (the
-initiating login; CLI `import-archive --actor-email`). Deletion never refunds it; erasure,
+initiating login; CLI `import-archive --actor-email`). Connection preserve charges at most
+one whole day: keeping more than 20 people needs an unused day and uses it up (seats still
+bind). Deletion never refunds it; erasure,
 survivor reprovisioning, move-out/graduation/leave-copy relocation and disaster restore
 never call it. 429 `Retry-After` = seconds to the next UTC midnight; the shared 429
 normaliser keeps the code and sentence. Old days pruned by `retention_sweep` after two
@@ -3490,7 +3498,9 @@ Two complementary mechanisms, each the right tool for its case:
   `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps
   into the body and route it through the repository wrappers so it queues offline; if you
-  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
+  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. The food diary's copy
+  (`FoodSnapshot` on both, 30 days, whole family) carries the days it covers: read it through
+  `foodHistory`, and a day outside it is a failed read, never an empty one. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
   (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
@@ -4937,7 +4947,8 @@ refused everywhere else; no process or bridge holds both.
 **Patient realm `app/mcp_patient/`** (`POST /api/v1/mcp`, mounted in the v1 sub-app). Credentials
 (`app/services/mcp_connector/`, models `McpClient`/`McpGrant`/`McpToken` in
 `app/models/mcp_connector.py`): `dmc_` connector tokens minted on the AI assistants page (`POST
-/me/mcp/tokens`, `30d|90d|365d`, default `90d`), and OAuth 2.1 (`app/api/v1/oauth.py`:
+/me/mcp/tokens`, `30d|90d|365d`, default `90d`; keyed (`mcp_token`): the raw token is never stored, so a
+retry revokes the connection the first try made and mints a new token), and OAuth 2.1 (`app/api/v1/oauth.py`:
 `/api/v1/oauth/{register,authorize,token,revoke}`; DCR and CIMD, PKCE S256, RFC 8707 `resource`;
 `dma_` access 3600 s, `dmr_` refresh 30 d rotating, reuse revokes the grant), with discovery at the
 root (`app/api/wellknown_oauth.py`: `/.well-known/oauth-protected-resource[/api/v1/mcp]`,
@@ -4972,7 +4983,7 @@ reads (`reads.py`) `list_people`,
 `-32000` error with `code: "rate_limited"` + `retry_after_seconds`); writes (`writes.py`,
 scope `write`, listed only while the login can still write) `log_measurement`, `log_dose`,
 `add_event`, each preview → confirm through the app's own quick-log service paths, idempotent on
-`idempotency_keys` (a reused key with a different Tier-0 identity answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
+`idempotency_keys` (the receipt is read BEFORE the preview token: a preview or confirm of an entry its key already wrote answers `already_written`, at any token age (for an hour when it was timed "now"); the receipt's own id is a hash of the confirmed entry under the family key, so the row's later edits, deletion or privacy never change the answer, and a different entry under a reused key answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
 `ClientSourceText` refuse it on every client schema), with `source_app` = the grant name frozen at
 consent (`tokens.consent_label`: "Claude (claude.ai)"). Prompts (`prompts.py`):
 `weekly_review(member_id)`, `doctor_visit_prep(member_id, days: 30|90|180)`,
