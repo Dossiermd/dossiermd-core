@@ -41,6 +41,10 @@ enum VaultDatasets {
     static func hubData(_ hubId: String, _ windowKey: String) -> String { "hub_data_" + safeSegment(hubId) + "_" + safeSegment(windowKey) }
     // TWIN: Android VaultDatasets.hubAccess — encrypted, per-reader/family/person quarantine.
     static func hubAccess(_ memberId: String) -> String { "hub_access_" + safeSegment(memberId) }
+
+    // Unsaved journal words for one person and day; the login is the vault's directory. Written only
+    // on this device, never fetched. TWIN: Android VaultDatasets.journalDraft ↔ web `draftKey`.
+    static func journalDraft(_ memberId: String, _ day: String) -> String { "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day) }
 }
 
 /// Ids are server-issued UUIDs, but never trust them as path segments — anything outside

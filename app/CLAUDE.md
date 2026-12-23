@@ -2254,6 +2254,14 @@ validated server-side against the member's OWN records on write (put_entry) and 
 to names client-side. `text` is now optional so a **mood-only / tags-only / condition-only**
 quick entry is valid (Daylio-style); a wholly-empty entry is 422'd.
 
+**A save names the version it replaces.** `JournalEntryOut.updated_at` is the entry's revision (opaque
+to clients); `JournalEntryUpsert.expected_updated_at` must match it, and null means "none was saved",
+so a missing base never replaces an entry. A mismatch, or losing the race to create the day, is 409
+`journal_entry_conflict` with nothing stored and no idempotency receipt spent (an earlier receipt still
+answers first). A sealed voice note names it too (`journal_expected_updated_at`). Clients keep the typed
+words, show the saved entry and offer "Keep mine" / "Use the saved one"; phones hold a refused capture
+and never resend it as it stands.
+
 **A journal is PRIVATE TO ITS AUTHOR by default**. `FamilyMember.journal_visibility` (Tier-0, `private`|`family`, `native_enum=False`)
 gates reads: only the login linked to that person may read it — **not the unit owner, not an
 admin** — until the author opts in to `family`, which grants **READ only** (nobody writes in
@@ -3226,6 +3234,14 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
+  ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
+  reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at
+  most) for `RealtimeSubscriber.ready()` before it opens. The heartbeat is a real `event: ping` frame
+  (`data: {}`, no `resource`), sent as the stream opens and then every 20 s, because EventSource
+  hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
+  reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
+  have a read timeout for that and ignore the ping.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
@@ -4373,6 +4389,11 @@ reached three ways over ONE shared wizard + ONE question set:
 Forward-to-ingest: each login gets a private address; forwarded mail waits in an encrypted
 **Inbox** until that login **files** it. Operator guide: `devdocs/docs/how-to/self-hosting/enable-email-in.md`.
 
+- **Operator health** (`GET /admin/observability/email-in`, `health.py`): the console's Email in
+  page. Counts, times and fixed codes only (`InboundHealthOut`), instance-wide: never an address,
+  a family or content. Drops leave no row, so `note_drops` counts them best-effort in Redis (one
+  hash per UTC hour, a week kept); a new drop reason must join `InboundDropReason` and the page's
+  labels, or it is ignored. Attachments of private mail are never counted.
 - **Processor policy and consent**: `policy.py` resolves explicit deployment residency
   and nonsecret processor/route/retention/wording metadata; `gate.py` is the single metadata
   admission service for setup, address display, receive, enqueue and worker re-entry/finalization.

@@ -52,7 +52,10 @@ import {
   canSetJournalVisibility,
   draftKey,
   draftWorthRestoring,
+  isJournalConflict,
+  JOURNAL_CONFLICT_COPY,
   type JournalDraft,
+  type StoredJournalDraft,
   type EntryFactors,
   FACTOR_SUGGESTIONS,
   moodColor,
@@ -263,10 +266,10 @@ export function JournalPage() {
   // just-saved day back into the form until the user navigates to another day.
   const [justSavedDate, setJustSavedDate] = useState<string | null>(null);
   const editing = editDate === justSavedDate ? null : storedEntry;
-  // The editor remounts per person/day/entry, so each context rescues its own draft. An
-  // unresolved save pins the mount: its committed day arriving in a background read must not
-  // remount the editor and drop the frozen attempt.
-  const editorContext = `${activeMember}-${editDate}-${editing?.id ?? "new"}`;
+  // The editor remounts per person and day, so each context rescues its own draft. Never per
+  // entry: an entry arriving in a read (or another device's newer one) must not remount it and
+  // take the words being typed. An unresolved save pins the mount.
+  const editorContext = `${activeMember}-${editDate}`;
   const pinnedEditor = useRef(editorContext);
   if (!editorPending) pinnedEditor.current = editorContext;
   const editorMount = pinnedEditor.current;
@@ -274,6 +277,12 @@ export function JournalPage() {
     if (editorPending) return;
     setJustSavedDate(null);
     setEditDate(d);
+  };
+  const rereadJournal = () => {
+    setRefreshesAfterSave((n) => n + 1);
+    void qc
+      .invalidateQueries({ queryKey: ["journal", familyId, activeMember] })
+      .finally(() => setRefreshesAfterSave((n) => n - 1));
   };
   const [confirmDel, setConfirmDel] = useState<JournalEntry | null>(null);
 
@@ -354,7 +363,7 @@ export function JournalPage() {
         <div className="flex flex-col gap-4">
           {/* A failed read must never produce a WRITE: a blank editor would upsert over the
               real stored entry for this day. Withhold it until we know what's there. */}
-          {entries.isError && !editorPending ? (
+          {entries.isError && !entries.data && !editorPending ? (
             <SectionCard label="Today's entry">
               <p className="text-sm text-muted-foreground">
                 Editing is paused until today&rsquo;s entry loads, so a blank page can&rsquo;t
@@ -384,17 +393,17 @@ export function JournalPage() {
             onDateChange={selectDate}
             existing={editing}
             stored={storedEntry}
-            dayRead={dayKnown ? "ready" : dayRead.isError ? "failed" : "loading"}
-            onRetryDayRead={() => dayRead.refetch()}
+            dayRead={
+              dayKnown ? "ready" : (dayRead.isError || entries.isError) && !refreshesAfterSave ? "failed" : "loading"
+            }
+            onRetryDayRead={() => (entries.isError ? entries.refetch() : dayRead.refetch())}
             tagSuggestions={tagSuggestions}
             records={records.data ?? []}
             onSaved={() => {
               setJustSavedDate(editDate);
-              setRefreshesAfterSave((n) => n + 1);
-              void qc
-                .invalidateQueries({ queryKey: ["journal", familyId, activeMember] })
-                .finally(() => setRefreshesAfterSave((n) => n - 1));
+              rereadJournal();
             }}
+            onStale={rereadJournal}
           />
           )}
 
@@ -660,6 +669,18 @@ function FilterPill({
   );
 }
 
+const entryDraft = (entry: JournalEntry | null): JournalDraft => ({
+  text: entry?.text ?? "",
+  mood: entry?.mood ?? null,
+  tags: entry?.tags ?? [],
+  conditions: entry?.record_ids ?? [],
+});
+
+/** The revision of the saved entry as the person has seen it: null when none is saved, or while
+ *  its sealed text is still locked, so words typed before the unlock never replace it unseen. */
+const seenRevision = (entry: JournalEntry | null): string | null =>
+  entry && !(entry.encrypted_text && !entry.text) ? (entry.updated_at ?? null) : null;
+
 function EntryEditor({
   familyId,
   memberId,
@@ -674,6 +695,7 @@ function EntryEditor({
   tagSuggestions,
   records,
   onSaved,
+  onStale,
   onPending,
 }: {
   familyId: string;
@@ -694,34 +716,39 @@ function EntryEditor({
   tagSuggestions: string[];
   records: MedicalRecord[];
   onSaved: () => void;
+  /** The server refused a save over a version this editor has not seen: read the day again. */
+  onStale: () => void;
   onPending: (pending: boolean) => void;
 }) {
   useFormatPreferences();
-  const savedDraft: JournalDraft = useMemo(
-    () => ({
-      text: existing?.text ?? "",
-      mood: existing?.mood ?? null,
-      tags: existing?.tags ?? [],
-      conditions: existing?.record_ids ?? [],
-    }),
-    [existing],
+  const userId = useAuth().user?.id ?? "";
+  const sealedEntryLocked = Boolean(
+    (existing?.encrypted_text && !existing.text) || (stored?.encrypted_text && !stored.text),
   );
+  // The entry the form was filled from, and its revision (`base`, below). Both stay put while the
+  // person types: a refetch of a newer entry must not lend its revision to words written before
+  // it. An undefined `base` means our own save whose answer named no revision, so the next read
+  // supplies it.
+  const [savedDraft, setSavedDraft] = useState<JournalDraft>(() => entryDraft(existing));
 
   // Rescue a draft the user typed but never saved. The editor is remounted (keyed) by
-  // date/person/entry, so this runs once per editing context; reading storage lazily in the
+  // date/person, so this runs once per editing context; reading storage lazily in the
   // initialiser means the very first render already shows the rescued text.
-  const key = draftKey(memberId, date);
-  const [rescued] = useState<JournalDraft | null>(() => {
+  const key = draftKey(userId, memberId, date);
+  const [rescued] = useState<StoredJournalDraft | null>(() => {
     try {
       const raw = window.localStorage.getItem(key);
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as JournalDraft;
+      const parsed = JSON.parse(raw) as StoredJournalDraft;
       return draftWorthRestoring(parsed, savedDraft) ? parsed : null;
     } catch {
       return null; // corrupt/unavailable storage must never break the editor
     }
   });
   const [restored, setRestored] = useState(!!rescued);
+  const [base, setBase] = useState<string | null | undefined>(
+    rescued ? (rescued.base ?? null) : seenRevision(stored),
+  );
 
   const [text, setText] = useState(rescued?.text ?? existing?.text ?? "");
   const [mood, setMood] = useState<number | null>(rescued?.mood ?? existing?.mood ?? null);
@@ -732,10 +759,6 @@ function EntryEditor({
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
   const hasContent = !!text.trim() || mood !== null || tags.length > 0 || conditions.length > 0;
-  const sealedEntryLocked = Boolean(
-    (existing?.encrypted_text && !existing.text) || (stored?.encrypted_text && !stored.text),
-  );
-
   const draft: JournalDraft = useMemo(
     () => ({ text, mood, tags, conditions }),
     [text, mood, tags, conditions],
@@ -748,6 +771,18 @@ function EntryEditor({
     } catch {
       /* storage may be unavailable; nothing to clean up then */
     }
+  };
+
+  /** Fill the form (and what it is compared with) from `content`, started from `revision`. */
+  const seed = (content: JournalDraft, revision: string | null | undefined) => {
+    setSavedDraft(content);
+    setBase(revision);
+    setText(content.text);
+    setMood(content.mood);
+    setTags(content.tags);
+    setConditions(content.conditions);
+    setRestored(false);
+    forgetDraft();
   };
 
   // The session ending VOIDS the draft this editor still holds in memory. Sign-out unmounts the
@@ -763,6 +798,11 @@ function EntryEditor({
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, onCleared);
   }, []);
 
+  const persist = () => {
+    if (voided.current) return; // the session this draft belongs to has ended
+    window.localStorage.setItem(key, JSON.stringify({ ...draft, base: base ?? null } satisfies StoredJournalDraft));
+  };
+
   // Persist while typing (debounced) so a crash, a refresh or a mis-tap can't take the words.
   useEffect(() => {
     if (!dirty) {
@@ -770,16 +810,29 @@ function EntryEditor({
       return;
     }
     const t = setTimeout(() => {
-      if (voided.current) return; // the session this draft belongs to has ended
       try {
-        window.localStorage.setItem(key, JSON.stringify(draft));
+        persist();
       } catch {
         /* quota/private mode — the in-memory editor still works */
       }
     }, 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, dirty, draft]);
+  }, [key, dirty, draft, base]);
+
+  // Leaving the editor inside the half second still keeps the last words.
+  const persistUnsaved = useRef<(() => void) | null>(null);
+  persistUnsaved.current = dirty ? persist : null;
+  useEffect(
+    () => () => {
+      try {
+        persistUnsaved.current?.();
+      } catch {
+        /* as above */
+      }
+    },
+    [],
+  );
 
   // A full-page navigation (refresh, close, external link) gets the browser's own prompt.
   // In-app navigation is covered by the draft being restored when you come back.
@@ -791,8 +844,10 @@ function EntryEditor({
   }, [dirty]);
 
   const saveErrorId = useId();
+  const refused = useRef(false);
+  const [resend, setResend] = useState(false);
   const save = useFormWrite<Parameters<typeof api.putJournalEntry>[1], Awaited<ReturnType<typeof api.putJournalEntry>>>({
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: memberId, endpoint: "journal-entries" },
+    owner: { epoch: sessionEpoch(), userId, familyId: familyId ?? "", subjectId: memberId, endpoint: "journal-entries" },
     send: async ({ owner, body, key }) => {
       let wireBody = body;
       const cleanText = body.text.trim();
@@ -806,7 +861,9 @@ function EntryEditor({
         Boolean(sealAuthorUserId) &&
         (requireSealed || (await mustSealOwnJournal(sealAuthorUserId)));
       if (mustSeal && sealAuthorUserId) {
-        const entryId = existing?.id ?? stored?.id ?? null;
+        // The entry this save replaces. Were it another by now, the revision check refuses the
+        // save, so prose sealed for one entry never lands on another.
+        const entryId = stored?.id ?? null;
         const sealed = await requireClientJournalCiphertext(
           sealAuthorUserId,
           body.entry_date,
@@ -815,19 +872,27 @@ function EntryEditor({
         );
         wireBody = { ...body, text: "", encrypted_text: sealed };
       }
-      return {
-        outcome: "confirmed",
-        result: await api.putJournalEntry(owner.familyId, wireBody, { idempotencyKey: key }),
-      };
+      try {
+        return {
+          outcome: "confirmed",
+          result: await api.putJournalEntry(owner.familyId, wireBody, { idempotencyKey: key }),
+        };
+      } catch (err) {
+        refused.current = isJournalConflict(err);
+        throw err;
+      }
     },
-    onAcknowledged: () => {
+    correctable: isJournalConflict,
+    onAcknowledged: (ack) => {
       const wasUpdate = !!stored;
-      forgetDraft();
-      setRestored(false);
-      setText("");
-      setMood(null);
-      setTags([]);
-      setConditions([]);
+      persistUnsaved.current = null;
+      // The cleared editor writes over what was just saved. A replayed key answers without the
+      // entry, so the refresh supplies its revision.
+      seed(
+        entryDraft(null),
+        ack.outcome === "confirmed" && "entry_date" in ack.result ? ack.result.updated_at : undefined,
+      );
+      setResend(false);
       onSaved();
       toast.success(wasUpdate ? "Entry updated" : "Entry saved");
     },
@@ -837,9 +902,47 @@ function EntryEditor({
   useEffect(() => { onPending(save.snapshot !== null); }, [onPending, save.snapshot]);
   useEffect(() => () => onPending(false), [onPending]);
 
+  // A refused save stored nothing, so the attempt ends here: the text stays, and the day is read
+  // again to show what it holds now.
+  const settle = async (attempt: Promise<void>) => {
+    await attempt;
+    if (!refused.current) return;
+    refused.current = false;
+    save.clear();
+    setResend(true);
+    onStale();
+  };
+
+  // What the day holds has landed or changed. An untouched form follows it; typed words stay, and
+  // when they were started from another version the notice below asks what to do.
+  const revision = seenRevision(stored);
+  const settled = dayRead === "ready" && save.snapshot === null;
+  useEffect(() => {
+    if (!settled) return;
+    const saved = entryDraft(existing);
+    if (!dirty || !draftWorthRestoring(draft, saved)) seed(saved, revision);
+    else if (base === undefined || base === revision) {
+      setSavedDraft(saved);
+      setBase(revision);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled, stored?.id, revision, existing?.id, existing?.text]);
+  const moved = settled && dirty && !sealedEntryLocked && base !== undefined && base !== revision;
+  const useSaved = () => {
+    seed(entryDraft(stored), revision);
+    setResend(false);
+  };
+  const keepMine = () => {
+    setSavedDraft(entryDraft(stored));
+    setBase(revision);
+    setResend(false);
+    // The save that was refused goes out again, now over the version just shown.
+    if (resend) submitSave(revision);
+  };
+
   // 16 KiB of UTF-8 (the 10,000-character cap still allows 20 KB of emoji).
   const [textError, setTextError] = useState<string | null>(null);
-  function submitSave() {
+  function submitSave(replaces = base ?? null) {
     if (sealedEntryLocked) return;
     const tooLong = clinicalTextError(text.trim());
     setTextError(tooLong);
@@ -852,10 +955,11 @@ function EntryEditor({
         mood,
         tags,
         record_ids: conditions,
+        expected_updated_at: replaces,
       };
     })();
     save.correct(capturedBody);
-    void save.submit(capturedBody);
+    void settle(save.submit(capturedBody));
   }
 
   return (
@@ -890,7 +994,7 @@ function EntryEditor({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!hasContent || dayRead !== "ready" || sealedEntryLocked) return;
+            if (!hasContent || dayRead !== "ready" || moved || sealedEntryLocked) return;
             if (stored) setConfirmOverwrite(true);
             else submitSave();
           }}
@@ -917,25 +1021,31 @@ function EntryEditor({
           )}
           {/* Say so when we put words back, and offer a one-tap way out — silently swapping
               in old text would be its own surprise. */}
-          {restored && (
+          {moved && (
+            <JournalConflict
+              saved={stored}
+              refused={resend}
+              records={records}
+              onKeepMine={keepMine}
+              onUseSaved={useSaved}
+            />
+          )}
+          {/* Refused, yet the day reads the same as before: say so rather than nothing. */}
+          {resend && settled && dirty && !moved && (
+            <p role="alert" className="text-sm text-destructive">{JOURNAL_CONFLICT_COPY.refused}</p>
+          )}
+          {restored && !moved && (
             <div className="flex items-center justify-between gap-3 rounded-md border border-primary/40 bg-accent px-3 py-2 text-sm">
-              <span>Restored what you were writing.</span>
+              <span>{JOURNAL_CONFLICT_COPY.restored}</span>
               {/* type="button": inside the form a plain button submits, and the submit
                   after the reset asked to replace the stored entry with itself. */}
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  setText(existing?.text ?? "");
-                  setMood(existing?.mood ?? null);
-                  setTags(existing?.tags ?? []);
-                  setConditions(existing?.record_ids ?? []);
-                  forgetDraft();
-                  setRestored(false);
-                }}
+                onClick={() => seed(savedDraft, base)}
               >
-                Discard draft
+                {JOURNAL_CONFLICT_COPY.discardDraft}
               </Button>
             </div>
           )}
@@ -996,12 +1106,12 @@ function EntryEditor({
               </Button>
             </div>
           )}
-          <Button type="submit" disabled={!hasContent || dayRead !== "ready" || sealedEntryLocked || save.busy}>
+          <Button type="submit" disabled={!hasContent || dayRead !== "ready" || moved || sealedEntryLocked || save.busy}>
             {save.busy && <Spinner className="size-4 text-primary-foreground" />}
             <NotebookPen /> {existing ? "Update entry" : "Save entry"}
           </Button>
           </fieldset>
-          <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+          <FormWriteError id={saveErrorId} write={save} onRetry={() => settle(save.retry())} onStartNewAfterReview={save.startNewAfterReview} />
         </form>
       </WriteGate>
 
@@ -1019,6 +1129,48 @@ function EntryEditor({
         }}
       />
     </SectionCard>
+  );
+}
+
+/** The day's saved entry is not the one the typed words started from: show it beside them (they
+ *  stay in the form below) and let the person choose. TWIN: Android / iOS `JournalConflictNotice`. */
+function JournalConflict({
+  saved,
+  refused,
+  records,
+  onKeepMine,
+  onUseSaved,
+}: {
+  saved: JournalEntry | null;
+  refused: boolean;
+  records: MedicalRecord[];
+  onKeepMine: () => void;
+  onUseSaved: () => void;
+}) {
+  const copy = JOURNAL_CONFLICT_COPY;
+  const mood = MOODS.find((m) => m.value === saved?.mood)?.label;
+  const linked = saved?.record_ids.map((id) => records.find((r) => r.id === id)?.title ?? "Linked condition") ?? [];
+  return (
+    <div role="alert" className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+      <p>{!saved ? copy.deleted : refused ? copy.refused : copy.changed}</p>
+      {saved && (
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">{copy.savedHeading}</p>
+          {saved.text && <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{saved.text}</p>}
+          <p className="text-xs text-muted-foreground">
+            {[mood, ...saved.tags.map((t) => `#${t}`), ...linked].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={onKeepMine}>
+          {copy.keepMine}
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onUseSaved}>
+          {saved ? copy.useSaved : copy.discardMine}
+        </Button>
+      </div>
+    </div>
   );
 }
 

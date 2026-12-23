@@ -364,7 +364,7 @@ async def test_sleep_state_version_does_not_touch_measurement_or_other_family(cl
         )
         m = ClinicalDataRepairState(
             family_id=fid,
-            repair_key="measurement_canonical_v1",
+            repair_key="measurement_rollup_v1",
             phase="chunks",
             registry_version=91,
             processed_count=42,
@@ -386,7 +386,7 @@ async def test_sleep_state_version_does_not_touch_measurement_or_other_family(cl
             m.updated_at,
         )
         assert (await backfill_sleep_semantics(s, fid, REPAIR_PRINCIPAL))["processed"] == 1
-        m = await state(s, fid, "measurement_canonical_v1")
+        m = await state(s, fid, "measurement_rollup_v1")
         assert (
             m.phase,
             m.registry_version,

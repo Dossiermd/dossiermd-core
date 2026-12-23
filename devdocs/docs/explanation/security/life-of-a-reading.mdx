@@ -105,14 +105,14 @@ The API checks the caller's session, that the caller may write to this family an
 
 `create_measurement` opens [`open_family_cipher`](encryption-model.md#the-single-plaintext-boundary) for writing. It takes the family's crypto lock, reads the family's wrapped data key (DEK), asks the key service to unwrap it bound to `family:<id>`, and writes a `key_unwrap` audit row naming the person who made the request.
 
-`write_measurement_value` then encrypts three things, each with AES-256-GCM under a subkey derived from the DEK with HKDF-SHA256: the value pair as JSON and the note, both bound to `<family id>|measurement:<id>`, and the value converted to the series' standard unit, bound to `measurement_canonical:<id>`. A blob copied to another row or family does not decrypt. In the same block, the hour and day rollups for that day are recomputed and encrypted. When the block ends, the DEK buffer is overwritten with zeros.
+`write_measurement_value` then encrypts two things, each with AES-256-GCM under a subkey derived from the DEK with HKDF-SHA256: the value pair as JSON and the note, both bound to `<family id>|measurement:<id>`. The value converted to the series' standard unit is not stored; it is worked out when the reading is read. A blob copied to another row or family does not decrypt. In the same block, the hour and day rollups for that day are recomputed and encrypted. When the block ends, the DEK buffer is overwritten with zeros.
 
 <Facts>
 
 - **Plaintext:** the value and note, in memory until the request ends; the DEK, in memory for the block only.
-- **Ciphertext:** `value_ciphertext`, `notes_ciphertext` and `canonical_value_ciphertext`.
+- **Ciphertext:** `value_ciphertext` and `notes_ciphertext`.
 - **Key:** the family DEK, unwrapped by the master key. In a Compose install the master key stays in the separate `kms` container; the API holds only a token to ask it for unwraps.
-- **Code:** [`create_measurement`](gh:app/services/measurement.py#L465-L532), [`write_measurement_value`](gh:app/services/measurement.py#L190-L385), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
+- **Code:** [`create_measurement`](gh:app/services/measurement.py#L335-L450), [`write_measurement_value`](gh:app/services/measurement.py#L143-L250), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
 
 </Facts>
 
@@ -126,16 +126,16 @@ The API checks the caller's session, that the caller may write to this family an
 <Key wrapped>family DEK</Key>
 </Carries>
 
-The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type, a custom metric's name, the unit, the time measured, the source and the source app. The value, note and standard-unit value are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
+The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type, a custom metric's name, the unit, the time measured, the source and the source app. The value and the note are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
 
 After the commit, the API publishes `{"resource": "measurements", "family_id": …}` to Redis so the family's open apps refresh. The message names what changed, not the value. If the person also belongs to another family, a copy of the reading is written there, encrypted under that family's own DEK.
 
 <Facts>
 
 - **Plaintext:** the Tier 0 columns.
-- **Ciphertext:** the value, the second value, the note and the standard-unit value; the rollup statistics.
+- **Ciphertext:** the value, the second value and the note; the rollup statistics.
 - **Key:** none in the clear. `family_keys` holds the DEK twice, wrapped by the master key and by the key derived from the family's recovery phrase.
-- **Code:** [`Measurement`](gh:app/models/measurement.py#L111-L198), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L201-L262), [`publish_change`](gh:app/realtime.py#L56-L78)
+- **Code:** [`Measurement`](gh:app/models/measurement.py#L110-L178), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L181-L242), [`publish_change`](gh:app/realtime.py#L57-L79)
 
 </Facts>
 
@@ -203,7 +203,7 @@ Two exports decrypt the reading on purpose, because they are the family taking i
 - **Plaintext:** the whole reading, in the file.
 - **Ciphertext:** the whole archive, only if it has a passphrase.
 - **Key:** the family DEK, to decrypt; then the archive's passphrase key, if one was set.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2307), [the measurement rows](gh:app/export/portable.py#L1187-L1210), [`build_measurements_csv`](gh:app/services/measurement_export.py#L81), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310), [the measurement rows](gh:app/export/portable.py#L1190-L1213), [`build_measurements_csv`](gh:app/services/measurement_export.py#L81), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
 
 </Facts>
 

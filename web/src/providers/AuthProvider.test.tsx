@@ -97,7 +97,7 @@ const DRAFT = JSON.stringify({
 /** The journal editor's unsaved-draft rescue: one key per person AND day (so the key is built
  *  with `lib/journal.draftKey`, never a literal), holding the diary prose, the mood score, the
  *  factor tags and the linked condition record ids — content at least as sensitive as a workout. */
-const JOURNAL_KEY = draftKey("437a7aab-mem", "2026-08-25");
+const JOURNAL_KEY = draftKey("u1", "437a7aab-mem", "2026-08-25");
 const OVERLAY_KEY = "mm-regimen-overlay:labs:437a7aab-mem:other:My private series";
 /** ADR-0061: the emergency key epoch this device remembers, per user and grant. */
 const KEY_EPOCH_KEY = "dm:outward:key-epoch:u1:88888888-8888-4888-8888-888888888888";

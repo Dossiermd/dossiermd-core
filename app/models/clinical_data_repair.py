@@ -15,7 +15,7 @@ class ClinicalDataRepairState(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         UniqueConstraint("family_id", "repair_key", name="uq_clinical_data_repair_family_key"),
         CheckConstraint(
-            "repair_key IN ('measurement_canonical_v1','sleep_semantics_v1',"
+            "repair_key IN ('measurement_rollup_v1','sleep_semantics_v1',"
             "'condition_catalog_tree_nut_v1')",
             name="ck_clinical_data_repair_key",
         ),

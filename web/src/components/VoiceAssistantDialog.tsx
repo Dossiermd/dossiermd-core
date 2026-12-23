@@ -16,7 +16,8 @@ import { Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, ApiError, NetworkError, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { measurementServerRefusal } from "@/lib/measurementBounds";
-import { useFormWrite } from "@/lib/useFormWrite";
+import { isJournalConflict } from "@/lib/journal";
+import { LocalWriteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/providers/AuthProvider";
@@ -289,10 +290,17 @@ export function VoiceAssistantDialog({
     // api seal every dictated note: an unresolved roster never sends one as plain text.
     send: async (snapshot) => {
       const roster = qc.getQueryData<typeof members>(["members", snapshot.owner.familyId]);
-      return { outcome: "confirmed", result: await api.applyVoiceBatch(snapshot.owner.familyId, snapshot.body, snapshot.key, {
-        sealAuthorUserId: user?.id ?? null,
-        sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
-      }) };
+      try {
+        return { outcome: "confirmed", result: await api.applyVoiceBatch(snapshot.owner.familyId, snapshot.body, snapshot.key, {
+          sealAuthorUserId: user?.id ?? null,
+          sealMemberId: roster ? roster.find((m) => m.user_id === user?.id)?.id ?? null : undefined,
+        }) };
+      } catch (err) {
+        // The whole batch was refused and no receipt was spent. Each send reads the day and seals
+        // the note onto it again, so Retry adds it to what is saved now.
+        if (isJournalConflict(err)) throw new LocalWriteRefusal("The journal entry changed on another device. Nothing was saved.");
+        throw err;
+      }
     },
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
