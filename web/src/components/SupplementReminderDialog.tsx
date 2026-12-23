@@ -20,7 +20,7 @@ import { LoadError, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, sessionEpoch } from "@/lib/api";
-import { regimenNextDueLabel } from "@/lib/doseSchedule";
+import { regimenNextDueLabel, todayIn } from "@/lib/doseSchedule";
 import { doseLabel, supplementSummary } from "@/lib/supplements";
 import type { Supplement } from "@/lib/types";
 import { today, zonedHhmm, zonedIso } from "@/lib/utils";
@@ -42,6 +42,7 @@ export function SupplementReminderDialog({
   canEdit = false,
   memberName,
   notificationId,
+  dueOn,
   open,
   onOpenChange,
 }: {
@@ -53,6 +54,8 @@ export function SupplementReminderDialog({
    *  take Vitamin D) is unambiguous about who you're logging the dose for. */
   memberName?: string;
   notificationId?: string;
+  /** The day the reminder is for. */
+  dueOn?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -107,9 +110,14 @@ export function SupplementReminderDialog({
   }, [supplement, log.snapshot]);
 
   function submitLog(adjusted: boolean) {
+    const now = new Date();
+    // A reminder whose day has ended on the schedule's own clock files its dose on that day; when it
+    // was taken is then known only if typed. TWIN: Android and iOS NotificationsScreen `lateDoseDay`.
+    const tz = supplement?.schedule?.tz;
+    const lateDay = tz && dueOn && dueOn < todayIn(tz, now) ? dueOn : undefined;
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
-          ? { dose: dose.trim() || undefined, taken_at: zonedIso(takenDate, takenTime) }
-          : { taken_at: new Date().toISOString() }, target: supplementId, input: adjusted };
+          ? { ...(lateDay && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: zonedIso(takenDate, takenTime) }
+          : lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }, target: supplementId, input: adjusted };
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }

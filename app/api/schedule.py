@@ -64,6 +64,7 @@ from app.services.schedule import (
     decrypt_event,
     event_local_day,
     has_reminder_notifications,
+    is_late_dose,
     is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
@@ -1399,7 +1400,10 @@ async def list_notifications(
                         questionnaire_key=event.questionnaire_key,
                         record_id=event.record_id,
                         title=content.title,
-                        scheduled_for=event.scheduled_for,
+                        # A dose's event may have rolled on to the next day already.
+                        scheduled_for=n.due_on
+                        if event.event_type == EventType.supplement
+                        else event.scheduled_for,
                         scheduled_time=event.scheduled_time,
                         due_on=n.due_on,
                         read=n.read_at is not None,
@@ -1427,7 +1431,8 @@ async def _surfacing_reminders(
     Assessment reminders with non-null unknown/unavailable questionnaire keys
     stay dormant; key-less reminders keep their
     legacy behaviour. An event with a timezone judges "past" by its local date,
-    so a 21:00 Los Angeles dose survives UTC midnight.
+    so a 21:00 Los Angeles dose survives UTC midnight. A timed dose shows for
+    ``DOSE_LATE_GRACE`` after its time even when its day has ended meanwhile.
     Plain Tier-0 reads: no decryption, no cipher."""
     reminders = [n for n in reminders if n.member_id not in deceased]
     if not reminders:
@@ -1524,7 +1529,8 @@ async def _surfacing_reminders(
         if event.event_type == EventType.supplement and event.supplement_id is not None:
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
-            if past or (event.supplement_id, n.due_on) in satisfied_supp:
+            over = past and not is_late_dose(n.due_at, now)
+            if over or (event.supplement_id, n.due_on) in satisfied_supp:
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)

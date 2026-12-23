@@ -265,6 +265,7 @@ fun NotificationsScreen(
             supplementId = n.supplement_id!!,
             memberId = n.member_id,
             notificationId = n.id,
+            dueOn = n.due_on,
             memberName = n.member_name,
             onDismiss = { supplementTake = null },
             onLogged = { captured ->
@@ -402,6 +403,20 @@ private fun kindLabel(kind: String): String = when (kind) {
     else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
+/** The day a dose is filed on when its reminder's day has already ended on the schedule's own clock;
+ *  null while that day lasts, when the server files it by the time taken.
+ *  TWIN: web SupplementReminderDialog.tsx, iOS NotificationsScreen.swift `lateDoseDay`. */
+internal fun lateDoseDay(item: SupplementOut?, dueOn: String?, now: java.time.Instant): String? {
+    val zone = item?.schedule?.tz?.takeIf { it.isNotBlank() } ?: return null
+    return dueOn?.takeIf { it < todayIn(zone, now) }
+}
+
+/** The instant a typed "HH:MM" names: today, or [lateDay] when today's is still to come. */
+internal fun takenAt(time: String, lateDay: String?, now: java.time.Instant): String {
+    val at = isoAtLocal(feedDay(now.toString()), time)
+    return if (lateDay != null && java.time.Instant.parse(at) > now) isoAtLocal(lateDay, time) else at
+}
+
 /**
  * Tapping a supplement reminder shows the EXACT regimen (name, brand, dose,
  * frequency, time-of-day + intake timing — via the shared SupplementsScreen
@@ -417,6 +432,7 @@ private fun SupplementTakeDialog(
     supplementId: String,
     memberId: String?,
     notificationId: String,
+    dueOn: String?,
     // Whose regimen this is — shown so a shared supplement (two people both take
     // Vitamin D) is unambiguous about who you're logging the dose for.
     memberName: String? = null,
@@ -466,10 +482,13 @@ private fun SupplementTakeDialog(
                 TextButton(
                     enabled = supplement != null && !locked,
                     onClick = {
+                        val now = java.time.Instant.now()
+                        val lateDay = lateDoseDay(supplement, dueOn, now)
                         logTaken(
                             SupplementIntakeCreate(
+                                taken_on = lateDay,
                                 dose = dose.trim().ifBlank { null },
-                                taken_at = isoAtLocal(today(), time),
+                                taken_at = takenAt(time, lateDay, now),
                             ),
                         )
                     },
@@ -478,8 +497,12 @@ private fun SupplementTakeDialog(
                 TextButton(
                     enabled = supplement != null && !locked,
                     // No dose = took the prescribed dose; the moment is captured once, here, so a
-                    // Retry never re-times it.
-                    onClick = { logTaken(SupplementIntakeCreate(taken_at = java.time.Instant.now().toString())) },
+                    // Retry never re-times it. For a day that has ended, when it was taken isn't known.
+                    onClick = {
+                        val now = java.time.Instant.now()
+                        val lateDay = lateDoseDay(supplement, dueOn, now)
+                        logTaken(SupplementIntakeCreate(taken_on = lateDay, taken_at = if (lateDay == null) now.toString() else null))
+                    },
                 ) { Text(if (write.busy) "Saving…" else "Taken as prescribed") }
             }
         },

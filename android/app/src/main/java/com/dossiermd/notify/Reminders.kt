@@ -643,7 +643,12 @@ private suspend fun coveredDoseReminders(
     return asked.filter { note ->
         val item = items.find { it.id == note.supplement_id } ?: return@filter false
         val day = com.dossiermd.ui.scheduleDayOf(item, today, now)
-        note.due_on == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
+        // Yesterday's late dose: its day's count isn't known here, so any dose waiting for that day holds it back.
+        val dueOn = note.due_on
+        if (dueOn != null && dueOn < day) {
+            return@filter coveredByQueue(DoseSlot(0, item.id, dueOn, item.schedule?.tz ?: "UTC", 1), queued)
+        }
+        dueOn == day && item.doses_today + (counts[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
     }.toSet()
 }
 

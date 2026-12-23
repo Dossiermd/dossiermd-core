@@ -480,6 +480,7 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
     @Volatile var offline = false
     @Volatile var removedFromFamily = false
     @Volatile var doseTime: String? = null
+    @Volatile var dueOn: String? = null
     @Volatile var stalled = false
     @Volatile var regimenStalled = false
     @Volatile var feedEmpty = false
@@ -505,7 +506,7 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
                 """{"detail":"not a member of this family"}""".toResponseBody("application/json".toMediaType())))
             if (feedEmpty) return emptyList()
             return listOf(NotificationOut(id = "n-$familyId", kind = "reminder", read = false,
-                event_type = "supplement", supplement_id = "sup-1", due_on = clock.instant().toString().take(10), scheduled_time = doseTime))
+                event_type = "supplement", supplement_id = "sup-1", due_on = dueOn ?: clock.instant().toString().take(10), scheduled_time = doseTime))
         }
         override suspend fun supplements(familyId: String, memberId: String?, includeInactive: Boolean, kind: String?): List<SupplementOut> {
             gate(ParkPoint.WIDGETS)

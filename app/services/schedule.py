@@ -239,6 +239,21 @@ def _due_instant(event: CalendarEvent, zone: str | None) -> datetime.datetime | 
     return reminder_due(event, zone)[0]
 
 
+#: How long after its time a timed dose reminder still shows once its day has ended. A phone may
+#: only wake up to an hour late, so a 23:59 dose is often first read the next day. TWIN: Android
+#: notify/DoseAlarms.kt ``DOSE_LATE_MS``.
+DOSE_LATE_GRACE = datetime.timedelta(hours=2)
+
+
+def is_late_dose(due: datetime.datetime | None, now: datetime.datetime) -> bool:
+    """Whether a dose reminder due at ``due`` may still show although its day has ended."""
+    if due is None:
+        return False
+    if due.tzinfo is None:
+        due = due.replace(tzinfo=datetime.UTC)  # SQLite hands timestamptz back naive
+    return now - due < DOSE_LATE_GRACE
+
+
 def reminder_local_day_sql(
     zone_column: Any, today: datetime.date, now: datetime.datetime
 ) -> ColumnElement[datetime.date]:

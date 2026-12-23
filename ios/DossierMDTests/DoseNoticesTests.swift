@@ -187,6 +187,30 @@ final class DoseNoticesTests: XCTestCase {
     private let first = "dose:s:2026-12-22:08:00"
 
     @MainActor
+    func testTheReminderDialogFilesALateDoseOnItsOwnDay() {
+        let dose = item(times: ["23:59"])
+        let late = Self.at("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
+        XCTAssertEqual(lateDoseDay(dose, dueOn: "2026-12-22", now: late), "2026-12-22")
+        XCTAssertNil(lateDoseDay(dose, dueOn: "2026-12-22", now: Self.at("2026-12-22T22:59:30Z")), "its day still lasts")
+        XCTAssertNil(lateDoseDay(dose, dueOn: "2026-12-23", now: late))
+        XCTAssertNil(lateDoseDay(item(schedule: ["tz": NSNull()]), dueOn: "2026-12-22", now: late), "no zone, no day to compare")
+        XCTAssertNil(lateDoseDay(nil, dueOn: "2026-12-22", now: late))
+    }
+
+    func testATypedTimeStillToComeIsYesterdaysForALateDose() {
+        let now = Self.at("2026-12-22T12:00:00Z")
+        let zone = displayZone()
+        let today = isoDate(now, in: zone), yesterday = isoDate(now.addingTimeInterval(-86_400), in: zone)
+        func clock(_ offset: TimeInterval) -> String {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = zone; f.dateFormat = "HH:mm"
+            return f.string(from: now.addingTimeInterval(offset))
+        }
+        XCTAssertEqual(takenAt(clock(-60), lateDay: yesterday, now: now), isoAtLocal(today, clock(-60)))
+        XCTAssertEqual(takenAt(clock(60), lateDay: yesterday, now: now), isoAtLocal(yesterday, clock(60)))
+        XCTAssertEqual(takenAt(clock(60), lateDay: nil, now: now), isoAtLocal(today, clock(60)))
+    }
+
     func testScheduledNoticeReadsAndActsLikeTheFeeds() async throws {
         let f = fixture([item()])
         await f.start().value
