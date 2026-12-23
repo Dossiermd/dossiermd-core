@@ -740,7 +740,7 @@ struct CreatedReportLink: View {
                     (link.emailed ? " A copy was emailed to the recipient." : "")
             )
             RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); onCopied("Link copied") })
-            ShareLink(item: url) { Text("Share") }
+            ShareSecretButton(value: url)
                 .font(.subheadline)
         }
         if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }

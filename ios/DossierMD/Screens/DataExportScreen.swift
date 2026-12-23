@@ -521,20 +521,22 @@ func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
     return root
 }
 
-/// The system share sheet for one of the app's own files. It is opened through UIKit, so the lock
-/// screen would appear underneath it: it closes itself when its session locks or ends.
-final class FileShareSheet: UIActivityViewController {
+/// The system share sheet for one of the app's own files, or for a secret text. It is opened through
+/// UIKit, so the lock screen would appear underneath it: it closes when its session locks or ends.
+class FileShareSheet: UIActivityViewController {
     /// The sheet on its way up: iOS sets `presentedViewController` for it only some time after
     /// `present`. A sheet that never comes up is let go by `dropIfRefused` or with its last reference.
     fileprivate(set) static weak var opening: FileShareSheet?
     fileprivate var boundary: AnyCancellable?
     fileprivate var file: URL?
+    /// The secret text on this sheet, if any (`SensitiveShareSheet`).
+    var secret: String?
     private var appeared = false
     private var ended = false
 
     /// UIKit ignores a dismissal while this sheet, or one it opened (Mail, Save to Files), is still on
     /// its way, so this asks again until the sheet is gone.
-    fileprivate func end() {
+    func end() {
         ended = true
         presentingViewController?.dismiss(animated: false)
         Task { [weak self] in
@@ -593,10 +595,10 @@ func presentFileShareSheet(url: URL, over root: UIViewController, tokens: TokenS
 /// Present the system share sheet for text over whatever is open now. The caller closes it when its text goes.
 @MainActor
 func presentShareSheet(_ items: [Any], over scene: UIWindowScene?,
-                       excluding: [UIActivity.ActivityType]) -> UIViewController? {
+                       excluding: [UIActivity.ActivityType]) -> FileShareSheet? {
     guard var top = scene?.keyWindow?.rootViewController else { return nil }
     while let presented = top.presentedViewController { top = presented }
-    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    let controller = FileShareSheet(activityItems: items, applicationActivities: nil)
     controller.excludedActivityTypes = excluding
     present(shareSheet: controller, over: top)
     return controller
