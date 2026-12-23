@@ -72,6 +72,16 @@ final class ApiServiceTimeoutTests: XCTestCase {
         XCTAssertNotEqual(sent.timeoutInterval, OfflinePolicy.longRequestDeadline)
     }
 
+    /// Creating an explanation and asking whether one can be made wait for the AI provider; every other
+    /// explanation route stays ordinary. TWIN: Android LongDownloadReadTimeoutTest.
+    func testOnlyTheExplanationProviderRoutesWaitTheFormWriteBudget() async throws {
+        _ = try? await api.explanationCapability("f")
+        _ = try? await api.createExplanation("f", ExplanationCreate(block_ids: [], mode: .auto, refresh: false, related_sources: [], source: SourceRef(id: "r", kind: .record)))
+        XCTAssertEqual(AuthStubURLProtocol.requests.map(\.timeoutInterval), [OfflinePolicy.formWriteDeadline, OfflinePolicy.formWriteDeadline])
+        _ = try? await api.explanation("f", "e")
+        XCTAssertNotEqual(AuthStubURLProtocol.requests.last?.timeoutInterval, OfflinePolicy.formWriteDeadline)
+    }
+
     func testAnOrdinaryUploadKeepsTheSessionTimeout() async throws {
         _ = try? await api.uploadDocument("f", "m1", "other", nil, nil, file)
 

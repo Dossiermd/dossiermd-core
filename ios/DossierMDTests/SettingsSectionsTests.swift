@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import CoreGraphics
 @testable import DossierMD
@@ -171,6 +172,45 @@ import CoreGraphics
         try await h.assertAbsent("Create API key")
         try await waitUntil { h.requests.contains { $0.url?.path.hasSuffix("/api-tokens") == true } }
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
+    }
+    private func policy(terms: String?, privacy: String?) -> AccountPolicyOut {
+        AccountPolicyOut(minimum_age: 18, terms_version: "1", privacy_version: "1", health_consent_version: "1",
+                         age_statement: "Age", terms_statement: "Terms statement", health_consent_statement: "Health",
+                         terms_url: terms, privacy_url: privacy)
+    }
+    func testSettingsShowsTheServersPrivacyPolicyAndTerms() async throws {
+        let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
+        defer { h.close() }
+        let served = policy(terms: "https://health.example/terms", privacy: "https://health.example/privacy")
+        RecoveryURLProtocol.route("/auth/account-policy", .init(body: String(decoding: try JSONEncoder().encode(served), as: UTF8.self)))
+        try await h.activate("Menu"); try await h.activate("Settings")
+        try await h.assertText("Privacy policy")
+        try await h.assertText("Terms")
+    }
+    func testLegalLinksOpenTheirAddresses() async throws {
+        var opened: [String] = []
+        let host = DecimalFormHost(LegalLinks(policy: policy(terms: "https://health.example/terms", privacy: "https://health.example/privacy"))
+            .environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled }))
+        defer { host.close() }
+        for label in ["Privacy policy", "Terms"] {
+            func row() -> NSObject? { host.accessibleObjects.first { $0.accessibilityLabel == label } }
+            try await host.waitFor { row() != nil }
+            XCTAssertTrue(try XCTUnwrap(row()).accessibilityActivate())
+        }
+        XCTAssertEqual(opened, ["https://health.example/privacy", "https://health.example/terms"])
+    }
+    func testABlankLegalAddressHasNoRowAndNoneHasNoGroup() async throws {
+        func assertRows(_ policy: AccountPolicyOut?, _ expected: [String]) async throws {
+            let host = DecimalFormHost(VStack { Text("Above"); LegalLinks(policy: policy) })
+            defer { host.close() }
+            func labels() -> [String] { host.accessibleObjects.compactMap(\.accessibilityLabel) }
+            try await host.waitFor { (["Above"] + expected).allSatisfy(labels().contains) }
+            XCTAssertEqual(["Privacy policy", "Terms"].filter(labels().contains), expected)
+        }
+        try await assertRows(policy(terms: "", privacy: "https://health.example/privacy"), ["Privacy policy"])
+        try await assertRows(policy(terms: "https://health.example/terms", privacy: "http://health.example/privacy"), ["Terms"])
+        try await assertRows(policy(terms: nil, privacy: nil), [])
+        try await assertRows(nil, [])
     }
     func testBoundedArgumentsAndLegacyEmailAlias() {
         XCTAssertEqual(settingsSectionForArg("email-in")?.id, "notifications")
