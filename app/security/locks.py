@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Final
 
 from fastapi import HTTPException
-from sqlalchemy import Result, event, exists, func, select, text
+from sqlalchemy import Result, Uuid, bindparam, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
@@ -198,17 +198,16 @@ async def acquire_family_crypto_locks(
 async def _wait_unless_keys_change(session: AsyncSession, family_id: uuid.UUID, lock: str) -> None:
     """Wait for the family's advisory lock, or refuse at once while a key change holds it: that
     can take minutes, and every waiting request would keep a pooled connection."""
-    from app.models.family_key_change import FamilyKeyChange
-
-    running = exists().where(
-        FamilyKeyChange.family_id == family_id, FamilyKeyChange.status == "running"
-    )
+    running = "SELECT 1 FROM family_key_changes WHERE family_id = :family_id AND status = 'running'"
+    params: dict[str, object] = {"family_id": family_id}
     if session.get_bind().dialect.name == "postgresql":
-        take = getattr(func, lock)(func.hashtext(f"dm_family_crypto:{family_id}"))
         # One statement: PostgreSQL checks the condition before it calls the lock function.
-        free = (await session.execute(select(take).where(~running))).first() is not None
+        statement = f"SELECT {lock}(hashtext(:key)) WHERE NOT EXISTS ({running})"
+        params["key"] = f"dm_family_crypto:{family_id}"
     else:
-        free = not await session.scalar(select(running))
+        statement = f"SELECT 1 WHERE NOT EXISTS ({running})"
+    query = text(statement).bindparams(bindparam("family_id", type_=Uuid()))
+    free = (await session.execute(query, params)).first() is not None
     if not free:
         raise FamilyKeyChangeRunning()
 

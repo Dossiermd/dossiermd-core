@@ -1,10 +1,10 @@
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
 import {
   drawableBand,
@@ -22,6 +22,7 @@ import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import {
   TILE_WINDOW_DAYS,
   bucketTileLine,
+  lastBucketPerSeries,
   tileBucketsKey,
   tileFetchWindow,
   tileLatestKey,
@@ -36,6 +37,16 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 
 const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
+
+/** A missing rate-limit store also answers 503, but the raw read does not need that store. */
+const isBusy = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 429
+  || (error.status === 503 && (error.detail as { code?: string } | undefined)?.code !== "security_store_unavailable"));
+
+/** When to ask a busy server again: when it says, from five seconds to an hour, else in a minute. */
+const busyRetryMs = (error: ApiError) => {
+  const seconds = error.foregroundRetry?.wait.retryAfterSeconds ?? error.retryAfterSeconds ?? 60;
+  return Math.min(Math.max(seconds, 5), 3600) * 1000;
+};
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
 
@@ -67,6 +78,7 @@ export function MeasurementSparklines({
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
   useFormatPreferences();
+  const queryClient = useQueryClient();
   const on = !!familyId && !!memberId;
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
   // they land, any raw readings another card already holds show straight away.
@@ -78,15 +90,23 @@ export function MeasurementSparklines({
   });
   const source = buckets.isError ? "raw"
     : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
+  const rawKey = ["measurements", familyId, memberId];
+  const rawRowsHeld = () => !!queryClient.getQueryData<Measurement[]>(rawKey)?.length;
   const latestReadings = useQuery({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
+    // Not while raw rows are held: each try would turn their read off and on, and so repeat it.
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !rawRowsHeld() ? busyRetryMs(state.error) : false,
   });
+  // A busy server gets no raw read behind its refusal, unless raw rows are held already: those
+  // head the tiles, so they are kept up to date.
+  const rawFallback = latestReadings.isError && !latestReadings.data
+    && (!isBusy(latestReadings.error) || rawRowsHeld());
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, memberId],
+    queryKey: rawKey,
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && (source === "raw" || (latestReadings.isError && !latestReadings.data)),
+    enabled: on && (source === "raw" || rawFallback),
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
@@ -109,7 +129,11 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  const fromBuckets = source === "buckets" && !!latestReadings.data;
+  // With neither the newest readings nor raw rows, the lines stay and each figure says it is
+  // unavailable. Counted, because the next try clears the read's error.
+  const headlineRefused = source === "buckets" && !latestReadings.data && !measurements.data?.length
+    && latestReadings.errorUpdateCount > 0;
+  const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
@@ -118,10 +142,11 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  const newest = new Map((fromBuckets ? latestReadings.data ?? [] : []).map(m => [tileSeriesKey(m), m]));
+  const newest = new Map((fromBuckets ? latestReadings.data ?? lastBucketPerSeries(buckets.data?.days ?? []) : []).map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
-    const checkedLatest = unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
+    const checkedLatest = headlineRefused ? null
+      : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
     const { values, count, excluded } = bucketTileLine(buckets.data?.days ?? [], row, { cutoffMs: cutoff, unit });
     // A UTC bucket is not the person's day, so the headline waits for the account-day summary.
@@ -202,7 +227,7 @@ export function MeasurementSparklines({
   const shown = [...favourites, ...rest].slice(0, Math.max(5, favourites.length));
 
   // Each shown tile's latest label is judged against the delivered server policy covering it.
-  const policyFor = useReadingPolicies(familyId, shown.map((s) => s.original));
+  const policyFor = useReadingPolicies(familyId, headlineRefused ? [] : shown.map((s) => s.original));
 
   if (shown.length === 0) return null;
 
@@ -265,7 +290,7 @@ export function MeasurementSparklines({
             {s.label}
           </p>
         );
-        const figure = unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : "Latest total unavailable in this window"}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
+        const figure = headlineRefused ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : "Latest total unavailable in this window"}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
           // Split "117/75 mmHg" → big "117/75" + small muted "mmHg" so the figure reads as
           // the dominant serif number and the long unit never truncates it.
           const reading = formatReading(cumulative ? { ...s.latest, value: v } : s.latest);
@@ -301,7 +326,9 @@ export function MeasurementSparklines({
           // what left the series short. The year only when it isn't this year (in the
           // account's zone) — TWIN: Android/iOS `fmtShortDay`.
           <p className="h-8 truncate text-[10px] leading-8 text-muted-foreground">
-            {`${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
+            {/* A refused headline has only a UTC bucket, which is not the reading's own day. */}
+            {!headlineRefused && `${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}
+          </p>
         ) : panel ? (
           <Sparkline
             values={s.values}
