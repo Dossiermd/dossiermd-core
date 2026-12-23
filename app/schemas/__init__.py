@@ -7195,34 +7195,6 @@ class RecordUpdate(BaseModel):
         return _require_non_null(value)
 
 
-class CatalogRepairStatusOut(BaseModel):
-    """Operational current/last-pass counts; private candidates have not been inspected."""
-
-    repair_key: Literal["condition_catalog_tree_nut_v1"] = "condition_catalog_tree_nut_v1"
-    version: Literal[1] = 1
-    phase: Literal["pending", "rows", "complete", "paused"] = "pending"
-    scanned: int = Field(default=0, ge=0)
-    changed: int = Field(default=0, ge=0)
-    ambiguous: int = Field(default=0, ge=0)
-    private_skipped: int = Field(default=0, ge=0)
-    unresolved: int = Field(default=0, ge=0)
-    counts_complete: bool = False
-    busy: bool = False
-    unavailable: bool = False
-
-
-class CatalogRepairNotFoundOut(BaseModel):
-    detail: Literal["record not found"] = "record not found"
-
-
-class CatalogRepairConflictDetail(BaseModel):
-    code: Literal["catalog_repair_ambiguous"] = "catalog_repair_ambiguous"
-
-
-class CatalogRepairConflictOut(BaseModel):
-    detail: CatalogRepairConflictDetail
-
-
 class ConditionExistsDetail(BaseModel):
     code: Literal["condition_exists"] = "condition_exists"
     message: str
@@ -7283,7 +7255,6 @@ class RecordOut(BaseModel):
     # Derived from the reserved detail keys; missing or malformed reads unknown.
     onset_age_years: int | None = None
     onset_age_precision: OnsetPrecision = "unknown"
-    catalog_repair_status: Literal["available", "needs_review"] | None = None
 
 
 # --- Health-history intake -----------------------------------------------------------

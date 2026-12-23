@@ -3641,23 +3641,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/families/{family_id}/catalog-repair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Catalog Repair Status */
-        get: operations["catalog_repair_status_families__family_id__catalog_repair_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/collections": {
         parameters: {
             query?: never;
@@ -7158,23 +7141,6 @@ export interface paths {
         get: operations["record_document_links_families__family_id__records__record_id__document_links_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/families/{family_id}/records/{record_id}/repair-catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Repair Catalog Record */
-        post: operations["repair_catalog_record_families__family_id__records__record_id__repair_catalog_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11321,92 +11287,6 @@ export interface components {
             generated_on: string;
             /** Members */
             members?: components["schemas"]["CaregiverMemberRow"][];
-        };
-        /** CatalogRepairConflictDetail */
-        CatalogRepairConflictDetail: {
-            /**
-             * Code
-             * @default catalog_repair_ambiguous
-             * @constant
-             */
-            code: "catalog_repair_ambiguous";
-        };
-        /** CatalogRepairConflictOut */
-        CatalogRepairConflictOut: {
-            detail: components["schemas"]["CatalogRepairConflictDetail"];
-        };
-        /** CatalogRepairNotFoundOut */
-        CatalogRepairNotFoundOut: {
-            /**
-             * Detail
-             * @default record not found
-             * @constant
-             */
-            detail: "record not found";
-        };
-        /**
-         * CatalogRepairStatusOut
-         * @description Operational current/last-pass counts; private candidates have not been inspected.
-         */
-        CatalogRepairStatusOut: {
-            /**
-             * Ambiguous
-             * @default 0
-             */
-            ambiguous: number;
-            /**
-             * Busy
-             * @default false
-             */
-            busy: boolean;
-            /**
-             * Changed
-             * @default 0
-             */
-            changed: number;
-            /**
-             * Counts Complete
-             * @default false
-             */
-            counts_complete: boolean;
-            /**
-             * Phase
-             * @default pending
-             * @enum {string}
-             */
-            phase: "pending" | "rows" | "complete" | "paused";
-            /**
-             * Private Skipped
-             * @default 0
-             */
-            private_skipped: number;
-            /**
-             * Repair Key
-             * @default condition_catalog_tree_nut_v1
-             * @constant
-             */
-            repair_key: "condition_catalog_tree_nut_v1";
-            /**
-             * Scanned
-             * @default 0
-             */
-            scanned: number;
-            /**
-             * Unavailable
-             * @default false
-             */
-            unavailable: boolean;
-            /**
-             * Unresolved
-             * @default 0
-             */
-            unresolved: number;
-            /**
-             * Version
-             * @default 1
-             * @constant
-             */
-            version: 1;
         };
         /** CatalogueBusyDetail */
         CatalogueBusyDetail: {
@@ -21687,8 +21567,6 @@ export interface components {
         RecordOut: {
             /** Body */
             body: string | null;
-            /** Catalog Repair Status */
-            catalog_repair_status?: ("available" | "needs_review") | null;
             /** Code */
             code?: string | null;
             /** Code Display */
@@ -40242,39 +40120,6 @@ export interface operations {
             };
         };
     };
-    catalog_repair_status_families__family_id__catalog_repair_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current or last catalogue repair pass; counts may be incomplete */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairStatusOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_collections_families__family_id__collections_get: {
         parameters: {
             query?: {
@@ -50308,58 +50153,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    repair_catalog_record_families__family_id__records__record_id__repair_catalog_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Updated or unchanged saved record */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordOut"];
-                };
-            };
-            /** @description Record is unavailable */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairNotFoundOut"];
-                };
-            };
-            /** @description Saved coding needs deliberate review */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogRepairConflictOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };

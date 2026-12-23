@@ -2545,14 +2545,6 @@ class ApiService: @unchecked Sendable {
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
 
-    func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
-        try await request("POST", "families/\(p(familyId))/records/\(p(recordId))/repair-catalog")
-    }
-
-    func catalogRepairStatus(_ familyId: String) async throws -> CatalogRepairStatusOut {
-        try await request("GET", "families/\(p(familyId))/catalog-repair")
-    }
-
     func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
         try await request("PATCH", "families/\(p(familyId))/records/\(p(recordId))", body: RecordUpdateBody(record: body))
     }

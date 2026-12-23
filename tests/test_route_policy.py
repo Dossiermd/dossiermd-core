@@ -1515,8 +1515,6 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
 
     from app import db, main
     from app.models.erasure import ErasureRequest
-    from app.models.instance_setting import InstanceSetting
-    from app.services.authority_repair import _REPAIR_KEYS
     from app.services.erasure import ledger
     from scripts.generate_route_policy import started_inventory
     from tests import conftest
@@ -1534,11 +1532,6 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "open_redis", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr(main, "_snapshot_loop", AsyncMock())
-    # db_session creates tables without running the migrations' startup repairs.
-    # Supply their completion metadata while leaving both startup guards real.
-    for key in _REPAIR_KEYS.values():
-        db_session.add(InstanceSetting(key=key, value={"state": "complete", "version": 1}))
-    await db_session.commit()
     # Match client -> nested monkeypatch -> client disposal -> monkeypatch undo.
     # Mixing manual restoration with monkeypatch resurrected the disposed SQLite DB.
     client_fixture = asynccontextmanager(unwrap(conftest.client))
@@ -1644,11 +1637,6 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/signin-link/exchange"),
     }
     assert owner_operations <= reviewed_keys
-    catalog_operations = {
-        ("GET", "/families/{family_id}/catalog-repair"),
-        ("POST", "/families/{family_id}/records/{record_id}/repair-catalog"),
-    }
-    assert catalog_operations <= reviewed_keys
     record_link_operations = {("GET", "/families/{family_id}/records/{record_id}/document-links")}
     assert record_link_operations <= reviewed_keys
     # The capability open/action adapters (no baseline or debt rows).
@@ -1823,7 +1811,6 @@ def test_measurement_reference_sealed_input_amendment():
         - len(disabled_docs)
         - len(retired_operations)
         + len(owner_operations)
-        + len(catalog_operations)
         + len(record_link_operations)
         + len(capability_operations)
         + len(operator_operations)

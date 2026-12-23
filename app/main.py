@@ -232,9 +232,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # DM_AUTO_CREATE_SCHEMA is false and operators run `python -m app.cli migrate`.
             await _apply_migrations()
 
-        from app.services.authority_repair import startup_guard as authority_startup_guard
-
-        await authority_startup_guard()
         from app.services.sessions import startup_guard as session_startup_guard
 
         await session_startup_guard()

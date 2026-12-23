@@ -119,7 +119,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
-      { path: "app/backup/archive.py", from: 475, to: 491, contains: "return select(model).where(model.family_id == family_id)" },
+      { path: "app/backup/archive.py", from: 473, to: 489, contains: "return select(model).where(model.family_id == family_id)" },
       { path: "app/api/data.py", from: 303, to: 307, contains: "Depends(require_family_admin)" },
     ],
   },
@@ -137,7 +137,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
       { path: "app/export/portable.py", from: 1201, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/services/records.py", from: 705, to: 706, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/records.py", from: 693, to: 694, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   {
@@ -170,7 +170,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/services/moveout.py", from: 238, to: 242, contains: "build_portable_archive(" },
-      { path: "app/services/records.py", from: 705, to: 706, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/records.py", from: 693, to: 694, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   // ---------------------------------------------------------------- outward
@@ -239,7 +239,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/services/sharing.py", from: 86, to: 87, contains: "if record.exclude_from_processing:" },
       { path: "app/services/sharing.py", from: 150, to: 168, contains: '"record_type": record.record_type.value' },
-      { path: "app/services/records.py", from: 499, to: 505, contains: "retire_source_egress(" },
+      { path: "app/services/records.py", from: 492, to: 498, contains: "retire_source_egress(" },
       { path: "app/services/private_egress.py", from: 939, to: 946, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
     ],
   },
@@ -308,7 +308,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/rag/indexer.py", from: 163, to: 172, contains: "source_predicate(model.__tablename__, family_id=family_id)" },
       { path: "app/rag/indexer.py", from: 152, to: 155, contains: 'type_label = record.record_type.value.replace("_", " ")' },
-      { path: "app/services/records.py", from: 518, to: 522, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
+      { path: "app/services/records.py", from: 507, to: 511, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
       { path: "app/rag/indexer.py", from: 300, to: 313, contains: "Purge chunks whose parent is now Tier-2" },
     ],
   },
@@ -345,7 +345,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/security/grant_context.py", from: 721, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 54, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 547, contains: "allow_private is restricted exclusively to export jobs" },
-    { path: "app/cli.py", from: 1969, contains: 'sub.add_parser("export"' },
+    { path: "app/cli.py", from: 1794, contains: 'sub.add_parser("export"' },
   ],
 };
 

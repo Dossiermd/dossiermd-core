@@ -3569,33 +3569,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     definitions["claim.mutation"] = LimiterDefinition(
         "claim.mutation", "user", 30, 60, None, 1, "closed", None, None, grant_refs
     )
-    definitions["catalog.repair"] = LimiterDefinition(
-        "catalog.repair",
-        "user",
-        60,
-        60,
-        None,
-        1,
-        "closed",
-        None,
-        None,
-        tuple(
-            EnforcementRef(
-                "app.services.ratelimit.catalog_repair_limit",
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    f"app.api.records.{name}",
-                    "app.services.ratelimit.catalog_repair_limit",
-                ),
-                regression_node=f"tests/test_condition_catalog_repair.py::test_catalog_repair_budget_denies_before_effects[False-{method}]",
-            )
-            for name, method in (
-                ("catalog_repair_status", "get"),
-                ("repair_catalog_record", "post"),
-            )
-        ),
-    )
     # The combined record → linked documents/collections read, per path family.
     definitions["record-links.family"] = LimiterDefinition(
         "record-links.family",
@@ -5152,26 +5125,3 @@ async def claim_mutation_limit(redis: Any, user_id: UUID) -> None:
             },
             headers={"Retry-After": "60"},
         )
-
-
-async def catalog_repair_limit(redis: Any, user_id: UUID) -> None:
-    """One finite user budget for the repair action and operational status reads."""
-    try:
-        async with auth_store_transaction():
-            result = await _auth_eval(
-                redis, _AUTH_NETWORK, [f"rl:catalog.repair:{user_id}"], [60, 60000]
-            )
-        if (
-            not isinstance(result, (list, tuple))
-            or len(result) != 2
-            or any(type(value) is not int for value in result)
-            or result[0] not in (0, 1)
-        ):
-            raise ValueError("invalid admission reply")
-    except Exception:
-        raise security_store_unavailable() from None
-    finally:
-        record("catalog.repair")
-    if not result[0]:
-        wait = max(1, (result[1] + 999) // 1000)
-        raise HTTPException(429, {"code": "rate_limited"}, headers={"Retry-After": str(wait)})

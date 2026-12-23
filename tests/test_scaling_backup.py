@@ -2081,18 +2081,16 @@ pytestmark = pytest.mark.usefixtures("host_restore_runner")
 
 
 async def _seed_operational_audit(unit_id):
-    from app.models.audit import AuditLog
-    from app.models.instance_setting import InstanceSetting
-    from tests.test_audit_repair import seed_legacy
+    from app.models.audit import ActorType, AuditAction, AuditLog
 
     async with db.SessionLocal() as session:
-        row_id = await seed_legacy(session, uuid.UUID("a1000000-0000-0000-0000-000000000001"))
-        row = await session.get(AuditLog, row_id)
-        row.family_id = uuid.UUID(unit_id)
         session.add(
-            InstanceSetting(
-                key="audit_text_repair_v1",
-                value={"version": 1, "cursor": str(row_id), "processed": 0, "complete": False},
+            AuditLog(
+                actor_type=ActorType.user,
+                actor_id=str(uuid.uuid4()),
+                family_id=uuid.UUID(unit_id),
+                action=AuditAction.report_link_access,
+                reason="PATIENT_PHI_SENTINEL thyroid.pdf",
             )
         )
         await session.commit()
@@ -2102,7 +2100,6 @@ def _assert_no_operational_audit(archive):
     for path in archive.namelist():
         payload = archive.read(path)
         assert b"PATIENT_PHI_SENTINEL" not in payload
-        assert b"audit_text_repair_v1" not in payload
     assert not any(path.startswith("data/audit") for path in archive.namelist())
 
 
@@ -2307,17 +2304,12 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
         select(MeasurementRollupState).where(MeasurementRollupState.family_id == restored_id)
     )
     assert state.version == 0 and state.rebuilding is False
-    [catalog_state] = list(
+    # Operational measurement progress is not restored.
+    assert not list(
         await db_session.scalars(
             select(ClinicalDataRepairState).where(ClinicalDataRepairState.family_id == restored_id)
         )
     )
-    # Operational measurement progress is not restored. Catalogue inventory starts
-    # a new destination-local pass even when this backup contains no coded allergies.
-    assert catalog_state.repair_key == "condition_catalog_tree_nut_v1"
-    assert catalog_state.phase == "pending" and catalog_state.cursor is None
-    assert catalog_state.processed_count == catalog_state.changed_count == 0
-    assert catalog_state.ambiguous_count == catalog_state.private_skipped_count == 0
 
     # Reads derive the converted values straight away, before the daily totals are rebuilt.
     from app.services.measurement import explode_chunk, read_series, rollup_coverage
@@ -2802,10 +2794,7 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
     await db_session.commit()
     assert str(restored) == family
     from app.models.audit import AuditAction, AuditLog
-    from app.services.condition_catalog_repair import TREE_NUT_RULE_VERSION, catalog_repair_counts
 
-    counts = await catalog_repair_counts(db_session, restored)
-    assert counts.phase == "pending" and not counts.counts_complete and counts.scanned == 0
     assert "clinical_data_repair_state" not in manifest.get("tables", {})
     assert "instance_settings" not in manifest.get("tables", {})
     expected_codes = {}
@@ -2815,14 +2804,9 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
         for identity, original in originals.items():
             row = await db_session.get(MedicalRecord, uuid.UUID(identity))
             assert row is not None and row.aad_context("title_ciphertext") == original["aad"]
-            changed = (
-                not private
-                and original["title"] == "Tree nut allergy"
-                and original["payload"]["code"] == "Z91.011"
-            )
-            assert (row.concept_ciphertext != original["concept"]) is changed
+            assert row.concept_ciphertext == original["concept"]
             assert row.title_ciphertext == original["title_bytes"]
-            assert row.content_version == original["version"] + int(changed)
+            assert row.content_version == original["version"]
             assert row.exclude_from_processing is private
             assert row.code_system == original["code_system"]
             assert (
@@ -2844,24 +2828,13 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
                 if row.concept_ciphertext
                 else None
             )
-            expected = (
-                {**original["payload"], "code": "Z91.018"} if changed else original["payload"]
-            )
+            expected = original["payload"]
             assert payload == expected
             expected_codes[identity] = expected["code"] if expected else None
-    audits = list(
-        await db_session.scalars(
-            select(AuditLog).where(
-                AuditLog.action == AuditAction.record_update,
-                AuditLog.reason == TREE_NUT_RULE_VERSION,
-            )
-        )
-    )
-    assert len(audits) == (0 if private else 1)
     restored_audit = await db_session.scalar(
         select(AuditLog).where(AuditLog.action == AuditAction.backup_restore)
     )
-    assert restored_audit.reason == f"Restored backup; catalogue corrections: {0 if private else 1}"
+    assert restored_audit.reason == "Restored backup"
     await db_session.commit()
     assert (
         await replay_restored(db_session) == 1
@@ -2892,7 +2865,6 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
                     ]
                 )
             assert {row["id"]: row["code"] for row in emitted} == expected_codes
-            assert all("catalog_repair_status" not in row for row in [*rows, *emitted])
             assert "clinical_data_repair_state" not in archive.namelist()
     finally:
         spool.close()
@@ -2900,7 +2872,6 @@ async def test_backup_preserves_record_coding_across_fresh_instance_restore(
         output = await export_family(db_session, restored, principal, fmt=fmt)
         encoded = json.dumps(output)
         assert "Tree nut allergy" in encoded
-        assert "catalog_repair_status" not in encoded
         if fmt == "json":
             # The readable export now carries each record's stored coding.
             assert {row["id"]: row["code"] for row in output["records"]} == expected_codes
@@ -3091,219 +3062,6 @@ async def test_prepackage_backup_roundtrip_preserves_history_but_no_authority(
         "assistant_thread_sources",
     ):
         assert name not in saved["tables"]
-
-
-async def _legacy_repair_backup(client, format_version, *, count=1, corrupt_private=False):
-    from tests.test_condition_catalog_repair import seed_legacy_records
-
-    _, family, member, recovery = await _ctx(client, "restore-catalog-pages@example.com")
-    fid = uuid.UUID(family)
-    public = await seed_legacy_records(fid, uuid.UUID(member), count=count)
-    [private] = await seed_legacy_records(fid, uuid.UUID(member), private=True, first_id=10000)
-    async with db.SessionLocal() as session:
-        if corrupt_private:
-            row = await session.get(MedicalRecord, private)
-            row.title_ciphertext = row.concept_ciphertext = b"private-invalid-ciphertext"
-            await session.commit()
-        if format_version == "v1":
-            manifest = await create_backup(session, fid, Principal.worker("backup"))
-            blob = json.dumps(manifest).encode()
-        else:
-            spool, _ = await create_backup_archive(session, fid, Principal.worker("backup"))
-            try:
-                blob = spool.read()
-            finally:
-                spool.close()
-        await session.commit()
-    return fid, recovery, blob, public, private
-
-
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
-async def test_restored_catalog_pages_exclude_private_ciphertext_and_close_before_commit(
-    client, db_session, monkeypatch, format_version
-):
-    from contextlib import asynccontextmanager
-
-    from app.models.audit import AuditAction, AuditLog
-    from app.models.instance_setting import InstanceSetting
-    from app.security import boundary
-    from app.security.kms import LocalKMS
-    from app.services import condition_catalog_repair as repair
-
-    fid, recovery, blob, public, private = await _legacy_repair_backup(
-        client, format_version, count=201, corrupt_private=True
-    )
-    # A local last-sweep marker is historical, not a gate on a newly restored family.
-    db_session.add(
-        InstanceSetting(key=repair.TREE_NUT_RULE_VERSION, value={"state": "complete", "version": 1})
-    )
-    await db_session.commit()
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"R" * 32))
-    ciphers, page_sizes = [], []
-    # Restore opens ONE transaction-local cipher and every repair page
-    # reuses it (``family_cipher_scope(cipher=...)``) — two KMS calls whatever the size.
-    original = repair.family_cipher_scope
-    original_page = repair.normalise_restored_catalog_batch
-
-    @asynccontextmanager
-    async def opened(*args, **kwargs):
-        assert kwargs.get("cipher") is not None  # the restore's cipher, never a new unwrap
-        async with original(*args, **kwargs) as cipher:
-            ciphers.append(cipher)
-            decrypt = cipher.decrypt_str
-
-            def checked(value, **options):
-                assert value != b"private-invalid-ciphertext"
-                return decrypt(value, **options)
-
-            monkeypatch.setattr(cipher, "decrypt_str", checked)
-            yield cipher
-
-    async def page(*args, **kwargs):
-        cursor, changed = await original_page(*args, **kwargs)
-        page_sizes.append(changed)
-        return cursor, changed
-
-    monkeypatch.setattr(repair, "family_cipher_scope", opened)
-    monkeypatch.setattr(repair, "normalise_restored_catalog_batch", page)
-    # sqlite legacy transaction mode needs a physical BEGIN before SAVEPOINT.
-    from sqlalchemy import text
-
-    await db_session.execute(text("BEGIN"))
-    assert (
-        await restore_in_scope(
-            restore_backup_archive, db_session, blob, recovery, repair.REPAIR_PRINCIPAL
-        )
-        == fid
-    )
-    assert page_sizes == [200, 1]
-    # One cipher for both pages, closed before the restore's commit returned.
-    assert len(ciphers) == 2 and ciphers[0] is ciphers[1] and ciphers[0]._closed
-    assert (await repair.catalog_repair_counts(db_session, fid)).phase == "pending"
-    assert (
-        await db_session.get(MedicalRecord, private)
-    ).concept_ciphertext == b"private-invalid-ciphertext"
-    assert (
-        list(
-            await db_session.scalars(
-                select(MedicalRecord.content_version).where(MedicalRecord.id.in_(public))
-            )
-        )
-        == [8] * 201
-    )
-    audit = await db_session.scalar(
-        select(AuditLog).where(AuditLog.action == AuditAction.backup_restore)
-    )
-    assert audit.reason == "Restored backup; catalogue corrections: 201"
-    # Caller rollback drops every page, its attribution and inventory together.
-    await db_session.rollback()
-    from app.models.family import Family
-
-    assert await db_session.get(Family, fid) is None
-    assert await db_session.scalar(select(FamilyKey).where(FamilyKey.family_id == fid)) is None
-    assert await db_session.scalar(select(AuditLog).where(AuditLog.family_id == fid)) is None
-
-
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
-async def test_restore_refuses_existing_family_without_resetting_catalog_state(
-    client, format_version
-):
-    from app.backup.limits import BackupValidationError
-    from tests.test_condition_catalog_repair import backfill, status, stored_snapshot
-
-    fid, recovery, blob, public, private = await _legacy_repair_backup(client, format_version)
-    await backfill(fid)
-    counts = await status(fid)
-    before = [await stored_snapshot(rid) for rid in [*public, private]]
-    async with db.SessionLocal() as session:
-        with pytest.raises(BackupValidationError, match="restore_unavailable"):
-            await restore_in_scope(
-                restore_backup_archive, session, blob, recovery, Principal.worker("restore")
-            )
-        await session.rollback()
-    assert await status(fid) == counts
-    assert [await stored_snapshot(rid) for rid in [*public, private]] == before
-
-
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
-async def test_restore_rejects_forged_repair_completion(
-    client, db_session, monkeypatch, format_version
-):
-    from app.backup.limits import BackupValidationError
-    from app.models.family import Family
-    from app.security import recovery as recovery_module
-
-    fid, recovery, blob, _, _ = await _legacy_repair_backup(client, format_version)
-    if format_version == "v1":
-        manifest = json.loads(blob)
-        manifest["clinical_data_repair_state"] = [{"phase": "complete"}]
-        manifest["instance_settings"] = [{"state": "complete"}]
-        forged = json.dumps(manifest).encode()
-    else:
-        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-        manifest["tables"]["clinical_data_repair_state"] = [{"phase": "complete"}]
-        manifest["tables"]["instance_settings"] = [{"state": "complete"}]
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w") as archive:
-            archive.writestr("manifest.json", json.dumps(manifest))
-        forged = out.getvalue()
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("forged operational state must be rejected before recovery preparation")
-
-    monkeypatch.setattr(recovery_module, "prepare_recovery_unwrap", unexpected)
-    with pytest.raises(BackupValidationError, match="invalid_backup"):
-        await restore_in_scope(
-            restore_backup_archive, db_session, forged, recovery, Principal.worker("restore")
-        )
-    assert await db_session.get(Family, fid) is None
-    assert await db_session.scalar(select(FamilyKey).where(FamilyKey.family_id == fid)) is None
-
-
-@pytest.mark.parametrize("format_version", ["v1", "v2"])
-async def test_failed_catalog_restore_rolls_back_records_audits_and_pending_state(
-    client, db_session, monkeypatch, format_version
-):
-    from sqlalchemy import text
-
-    from app.models.audit import AuditLog
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.models.family import Family
-    from app.models.instance_setting import InstanceSetting
-    from app.services import condition_catalog_repair as repair
-
-    fid, recovery, blob, _, _ = await _legacy_repair_backup(client, format_version)
-    original = repair.mark_catalog_repair_pending
-
-    async def fail_after_pending(session, family_id):
-        await original(session, family_id)
-        await session.flush()
-        raise RuntimeError("injected catalog failure")
-
-    monkeypatch.setattr(repair, "mark_catalog_repair_pending", fail_after_pending)
-    await db_session.execute(text("BEGIN"))
-    # The caller's unrelated work survives a failed restore savepoint.
-    db_session.add(InstanceSetting(key="catalog-test-caller", value={"kept": True}))
-    await db_session.flush()
-    with pytest.raises(RuntimeError, match="injected catalog failure"):
-        await restore_in_scope(
-            restore_backup_archive, db_session, blob, recovery, Principal.worker("restore")
-        )
-    await db_session.commit()
-    assert await db_session.get(Family, fid) is None
-    assert await db_session.scalar(select(FamilyKey).where(FamilyKey.family_id == fid)) is None
-    assert (
-        await db_session.scalar(select(MedicalRecord).where(MedicalRecord.family_id == fid)) is None
-    )
-    assert (
-        await db_session.scalar(
-            select(ClinicalDataRepairState).where(ClinicalDataRepairState.family_id == fid)
-        )
-        is None
-    )
-    assert await db_session.scalar(select(AuditLog).where(AuditLog.family_id == fid)) is None
-    assert (await db_session.get(InstanceSetting, "catalog-test-caller")).value == {"kept": True}
 
 
 def test_public_intake_receipts_are_explicitly_excluded_operational_authority():
@@ -3684,138 +3442,6 @@ async def test_sleep_pre_package_portable_round_trip_is_lossless_and_recomputes_
                 "journal",
             ):
                 assert shard[key] == row[key]
-
-
-async def test_sleep_pre_package_backup_restores_then_repairs_and_rotates(
-    client, db_session, monkeypatch
-):
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.models.measurement import ObservationSource
-    from app.security import kms as kms_mod
-    from app.security.kms import LocalKMS
-    from app.security.rotation import rotate_family_dek
-    from app.services.sleep import decrypt_sleep, sleep_payload_for_read
-    from app.services.sleep_semantics_repair import REPAIR_PRINCIPAL, backfill_sleep_semantics
-
-    _, family, member, recovery = await _ctx(client, "sleep-old-backup@example.com")
-    fid = uuid.UUID(family)
-    raw_rows = _pre_package_sleep_rows(member)
-    async with db.SessionLocal() as s:
-        async with open_family_cipher(
-            s, fid, REPAIR_PRINCIPAL, reason="old sleep backup fixture"
-        ) as c:
-            for raw in raw_rows:
-                entry = SleepEntry(
-                    id=uuid.uuid4(),
-                    family_id=fid,
-                    member_id=uuid.UUID(member),
-                    night_of=datetime.date.fromisoformat(raw["night_of"]),
-                    source=ObservationSource(raw["source"]),
-                    source_app=raw.get("source_app"),
-                    payload_ciphertext=b"",
-                )
-                entry.payload_ciphertext = c.encrypt_str(
-                    json.dumps(raw), context=entry.aad_context("payload_ciphertext")
-                )
-                s.add(entry)
-        s.add(
-            ClinicalDataRepairState(
-                family_id=fid, repair_key="sleep_semantics_v1", phase="complete", registry_version=1
-            )
-        )
-        await s.commit()
-        spool, _ = await create_backup_archive(s, fid, REPAIR_PRINCIPAL)
-        blob = spool.read()
-        spool.close()
-        await s.commit()
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        assert (
-            "clinical_data_repair_state" not in json.loads(archive.read("manifest.json"))["tables"]
-        )
-    monkeypatch.setattr(kms_mod, "_kms", LocalKMS(b"S" * 32))
-    restored = await restore_in_scope(
-        restore_backup_archive, db_session, blob, recovery, REPAIR_PRINCIPAL
-    )
-    await db_session.commit()
-    # No sleep checkpoint is restored (other repairs may rediscover the family on restore).
-    assert (
-        await db_session.scalar(
-            select(ClinicalDataRepairState).where(
-                ClinicalDataRepairState.family_id == restored,
-                ClinicalDataRepairState.repair_key == "sleep_semantics_v1",
-            )
-        )
-        is None
-    )
-    async with open_family_cipher(
-        db_session, restored, REPAIR_PRINCIPAL, reason="verify restored sleep"
-    ) as c:
-        for entry in await db_session.scalars(
-            select(SleepEntry).where(SleepEntry.family_id == restored)
-        ):
-            raw = decrypt_sleep(c, entry)
-            assert "duration_basis" not in raw
-            projected = sleep_payload_for_read(raw)
-            assert projected["duration_min"] is None and projected["legacy_duration_min"] in (
-                480,
-                600,
-            )
-    await db_session.commit()
-    assert (await backfill_sleep_semantics(db_session, restored, REPAIR_PRINCIPAL))[
-        "processed"
-    ] == 2
-    await rotate_family_dek(db_session, restored, REPAIR_PRINCIPAL)
-    await db_session.commit()
-    async with open_family_cipher(
-        db_session, restored, REPAIR_PRINCIPAL, reason="verify rotated sleep"
-    ) as c:
-        entries = list(
-            await db_session.scalars(
-                select(SleepEntry)
-                .where(SleepEntry.family_id == restored)
-                .order_by(SleepEntry.night_of)
-            )
-        )
-        for entry, original in zip(entries, raw_rows, strict=True):
-            p = decrypt_sleep(c, entry)
-            assert (p["duration_min"], p["duration_basis"], p["legacy_duration_min"]) == (
-                None,
-                "unknown",
-                original["duration_min"],
-            )
-            assert p["journal"] == original["journal"]
-
-    # Re-export the recovered/rotated family with the actual portable builder.
-    from app.export.portable import build_portable_archive
-    from app.services.sleep_semantics_repair import sleep_repair_families
-
-    assert restored in await sleep_repair_families(db_session)
-    from app.services.feature_flags import PolicyActor
-
-    await db_session.commit()
-    assert (
-        await replay_restored(db_session) == 1
-    )  # The restore/replay fence before the guarded export.
-    spool, _ = await build_portable_archive(
-        db_session,
-        restored,
-        REPAIR_PRINCIPAL,
-        export_actor=PolicyActor(None, export_mode="operator"),
-    )
-    with zipfile.ZipFile(spool) as archive:
-        saved = sorted(
-            json.loads(archive.read("data/sleep_entries.json")), key=lambda row: row["night_of"]
-        )
-        for row, original in zip(saved, raw_rows, strict=True):
-            assert (
-                row["duration_basis"],
-                row["duration_min"],
-                row["legacy_duration_min"],
-                row["in_bed_min"],
-            ) == ("unknown", None, original["duration_min"], 480)
-            assert row["journal"] == original["journal"]
-            assert "vendor_sha256" not in row
-    spool.close()
 
 
 @pytest.mark.security_foundation

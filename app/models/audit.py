@@ -169,6 +169,7 @@ class AuditAction(str, enum.Enum):
     sleep_read = "sleep_read"
     sleep_update = "sleep_update"
     sleep_delete = "sleep_delete"
+    # No longer written; kept so older rows still load.
     sleep_semantics_repair = "sleep_semantics_repair"
     cycle_create = "cycle_create"
     cycle_read = "cycle_read"

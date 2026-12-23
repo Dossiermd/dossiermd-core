@@ -216,6 +216,41 @@
       "change": "operation-removed GET /shared/{token}/meta/",
       "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
       "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/catalog-repair",
+      "reason": "Status of a finished one-time correction. No released client calls it.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/records/{record_id}/repair-catalog",
+      "reason": "The one-time correction of one old allergy code is finished. Clients only called this for a record that carried catalog_repair_status, which no server sends any more.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/records 200 [].catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/records/{record_id} 200 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed PATCH /families/{family_id}/records/{record_id} 200 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed POST /families/{family_id}/records 201 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "v1:response-field-removed GET /records 200 [].catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
     }
   ]
 }

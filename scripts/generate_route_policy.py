@@ -325,7 +325,7 @@ def offline_inventory_startup():
     started_inventory directly and retain every production startup guard.
     """
     from app import main
-    from app.services import authority_repair, extension_guard, sessions
+    from app.services import extension_guard, sessions
     from app.services.erasure import ledger
 
     settings = main.get_settings().model_copy(update={"auto_create_schema": False})
@@ -337,7 +337,6 @@ def offline_inventory_startup():
             open_redis=AsyncMock(return_value=AsyncMock()),
             _snapshot_loop=AsyncMock(),
         ),
-        patch.object(authority_repair, "startup_guard", AsyncMock()),
         patch.object(extension_guard, "startup_guard", AsyncMock()),
         patch.object(ledger, "startup_guard", AsyncMock()),
         patch.object(sessions, "startup_guard", AsyncMock()),

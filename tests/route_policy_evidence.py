@@ -19,7 +19,6 @@ REVIEWED_DECISION_SITES = frozenset(
     {
         "app.services.auth_links.protected_admit",
         "app.services.ratelimit.claim_mutation_limit",
-        "app.services.ratelimit.catalog_repair_limit",
         "app.services.ratelimit.network_rate_limit",
         "app.services.ratelimit.browser_auth_admission",
         "app.services.ratelimit.invitation_attempt_limit",

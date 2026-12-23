@@ -2125,17 +2125,6 @@
     },
     {
       "platform": "backend",
-      "file": "app/api/records.py",
-      "adapter": "repair_catalog_record",
-      "method": "POST",
-      "path": "/families/{family_id}/records/{record_id}/repair-catalog",
-      "mode": "read",
-      "kind": null,
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
       "file": "app/api/reports.py",
       "adapter": "create_report_preview",
       "method": "POST",
@@ -3462,17 +3451,6 @@
       "kind": "record",
       "reason": "F record",
       "receiptScope": "form"
-    },
-    {
-      "platform": "web",
-      "file": "web/src/lib/api.ts",
-      "adapter": "repairCatalogRecord",
-      "method": "POST",
-      "path": "/families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "kind": null,
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation",
-      "receiptScope": null
     },
     {
       "platform": "web",
@@ -5532,17 +5510,6 @@
     {
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/ApiService.kt",
-      "adapter": "repairCatalogRecord",
-      "method": "POST",
-      "path": "/families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "kind": null,
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation",
-      "receiptScope": null
-    },
-    {
-      "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/data/ApiService.kt",
       "adapter": "createDose",
       "method": "POST",
       "path": "/families/{}/doses",
@@ -7211,17 +7178,6 @@
       "kind": "record",
       "reason": "F record",
       "receiptScope": "form"
-    },
-    {
-      "platform": "ios",
-      "file": "ios/DossierMD/Data/ApiService.swift",
-      "adapter": "repairCatalogRecord",
-      "method": "POST",
-      "path": "/families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "kind": null,
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation",
-      "receiptScope": null
     },
     {
       "platform": "ios",
@@ -10620,25 +10576,9 @@
       "ordinal": 1,
       "operation": "HOST RecordDetailContent",
       "mode": "local-only",
-      "editors": [
-        "web:web/src/components/RecordDetailDialog.tsx:RecordDetailContent:repairCatalogRecord:1"
-      ],
+      "editors": [],
       "reason": "Saving host RecordDetailDialog / RecordDetailContent delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/components/RecordDetailDialog.tsx:RecordDetailDialog:RecordDetailContent:1"
-    },
-    {
-      "id": "web:web/src/components/RecordDetailDialog.tsx:RecordDetailContent:repairCatalogRecord:1",
-      "platform": "web",
-      "file": "web/src/components/RecordDetailDialog.tsx",
-      "scope": "RecordDetailContent",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "useFormWrite",
-      "presenter": "FormWriteError",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; RecordDetailContent -> repairCatalogRecord"
     },
     {
       "id": "web:web/src/components/RecordDetailDialog.tsx:RecordDetailContent:UnderstandRecordButton:1",
@@ -10649,9 +10589,7 @@
       "ordinal": 1,
       "operation": "HOST UnderstandRecordButton",
       "mode": "local-only",
-      "editors": [
-        "web:web/src/components/RecordDetailDialog.tsx:RecordDetailContent:repairCatalogRecord:1"
-      ],
+      "editors": [],
       "reason": "Saving host RecordDetailContent / UnderstandRecordButton delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/components/RecordDetailDialog.tsx:RecordDetailContent:UnderstandRecordButton:1"
     },
@@ -16224,20 +16162,6 @@
       "reason": "X-capability"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:repairCatalogRecord:repairCatalogRecord:1",
-      "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "repairCatalogRecord",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runKeyed",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; repairCatalogRecord -> repairCatalogRecord"
-    },
-    {
       "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:requestSigninLink:requestSigninLink:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
@@ -17593,8 +17517,7 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:createRecord:1"
       ],
       "reason": "Saving host AllergiesPersonContent / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:AddRecordDialog:1"
@@ -17624,25 +17547,10 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:createRecord:1"
       ],
       "reason": "Saving host AllergiesPersonContent / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:AddRecordDialog:2"
-    },
-    {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt:AllergiesPersonContent:repairCatalogRecord:1",
-      "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/ui/AllergiesScreen.kt",
-      "scope": "AllergiesPersonContent",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runKeyed",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; AllergiesPersonContent -> repairCatalogRecord"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/ApiKeysScreen.kt:create:createApiToken:1",
@@ -22023,8 +21931,7 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:createRecord:1"
       ],
       "reason": "Saving host MedicalHistoryContent / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:AddRecordDialog:1"
@@ -22054,25 +21961,10 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:createRecord:1"
       ],
       "reason": "Saving host MedicalHistoryContent / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:AddRecordDialog:2"
-    },
-    {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt:MedicalHistoryContent:repairCatalogRecord:1",
-      "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/ui/MedicalHistoryScreen.kt",
-      "scope": "MedicalHistoryContent",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runKeyed",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; MedicalHistoryContent -> repairCatalogRecord"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/MoveOutDialog.kt:MoveOutDialog:moveOutMember:1",
@@ -23344,8 +23236,7 @@
       "mode": "local-only",
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / PersonHubsSection delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:PersonHubsSection:1"
@@ -23361,8 +23252,7 @@
       "mode": "local-only",
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:AddRecordDialog:1"
@@ -23393,8 +23283,7 @@
       "mode": "local-only",
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:AddRecordDialog:2"
@@ -23425,25 +23314,10 @@
       "mode": "local-only",
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:AddRecordDialog:3"
-    },
-    {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1",
-      "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
-      "scope": "PersonHealthSections",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runKeyed",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; PersonHealthSections -> repairCatalogRecord"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:DosesSection:1",
@@ -23457,7 +23331,6 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:DosesSection:logDose:1"
       ],
       "reason": "Saving host PersonHealthSections / DosesSection delegates to the explicitly listed create/protocol senders.",
@@ -23474,8 +23347,7 @@
       "mode": "local-only",
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / AssessmentsPersonSection delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:AssessmentsPersonSection:1"
@@ -23492,8 +23364,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersistedLabPanelDialog.kt:PersistedLabPanelDialog:createLabPanel:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / PersistedLabPanelDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:PersistedLabPanelDialog:1"
@@ -23510,8 +23381,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersistedLabPanelDialog.kt:PersistedLabPanelDialog:createLabPanel:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / PersistedLabPanelDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:PersistedLabPanelDialog:2"
@@ -23528,8 +23398,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Documents.kt:CollectionRow:createCollectionShareLink:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1"
+        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2"
       ],
       "reason": "Saving host PersonHealthSections / CollectionRow delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:CollectionRow:1"
@@ -23546,7 +23415,6 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:createRecord:2",
-        "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:PersonHealthSections:repairCatalogRecord:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt:ReportLinkDialog:createReportLink:1"
       ],
       "reason": "Saving host PersonHealthSections / ReportLinkDialog delegates to the explicitly listed create/protocol senders.",
@@ -26138,8 +26006,7 @@
       "mode": "local-only",
       "editors": [
         "ios:ios/DossierMD/App/RouteBuilder.swift:RouteView:voteHelpArticle:1",
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1",
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:repairCatalogRecord:1"
+        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1"
       ],
       "reason": "Saving host RouteView / AllergiesScreen delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "ios:ios/DossierMD/App/RouteBuilder.swift:RouteView:AllergiesScreen:1"
@@ -26171,20 +26038,6 @@
       "presenter": "FormActionMessage",
       "testCaseId": "",
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; readHubData -> hubData"
-    },
-    {
-      "id": "ios:ios/DossierMD/Data/DossierMDRepository.swift:repairCatalogRecord:repairCatalogRecord:1",
-      "platform": "ios",
-      "file": "ios/DossierMD/Data/DossierMDRepository.swift",
-      "scope": "repairCatalogRecord",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runFormWrite",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; repairCatalogRecord -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Data/DossierMDRepository.swift:requestRecordExplanation:createExplanation:1",
@@ -27674,8 +27527,7 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1",
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:repairCatalogRecord:1"
+        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1"
       ],
       "reason": "Saving host AllergiesScreen / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:AddRecordDialog:1"
@@ -27705,25 +27557,10 @@
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1",
-        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:repairCatalogRecord:1"
+        "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:createRecord:1"
       ],
       "reason": "Saving host AllergiesScreen / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:AddRecordDialog:2"
-    },
-    {
-      "id": "ios:ios/DossierMD/Screens/AllergiesScreen.swift:AllergiesScreen:repairCatalogRecord:1",
-      "platform": "ios",
-      "file": "ios/DossierMD/Screens/AllergiesScreen.swift",
-      "scope": "AllergiesScreen",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runFormWrite",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; AllergiesScreen -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Screens/ApiKeysScreen.swift:visibilityChanged:refresh:1",
@@ -30756,7 +30593,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host unlinkedContent / PersonHealthSections delegates to the explicitly listed create/protocol senders.",
@@ -30803,7 +30639,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:DosesSection:logDose:2"
       ],
@@ -30822,7 +30657,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30855,7 +30689,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30888,25 +30721,10 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host editRecordDialog / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
-    },
-    {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
-      "platform": "ios",
-      "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "repairPersonRecord",
-      "adapter": "repairCatalogRecord",
-      "ordinal": 1,
-      "operation": "POST /families/{}/records/{}/repair-catalog",
-      "mode": "read",
-      "primitive": "runFormWrite",
-      "presenter": "FormActionMessage",
-      "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; repairPersonRecord -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddMeasurementDialog:1",
@@ -30921,7 +30739,6 @@
         "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:2",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddMeasurementDialog delegates to the explicitly listed create/protocol senders.",
@@ -30939,7 +30756,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30957,7 +30773,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30990,7 +30805,6 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / NutrientsCard delegates to the explicitly listed create/protocol senders.",

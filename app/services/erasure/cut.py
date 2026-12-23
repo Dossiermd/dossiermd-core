@@ -798,10 +798,7 @@ async def cut_person(
             )
         if stays != "everything":
             member.erasure_requested_at = now
-            from app.services.condition_catalog_repair import mark_catalog_repair_pending
             from app.services.export_jobs import retire_family_archives
-
-            await mark_catalog_repair_pending(session, family_id)
 
             async def archive_receipt(backend: str, ref: str) -> None:
                 await enqueue_side_effect(

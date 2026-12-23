@@ -1,4 +1,4 @@
-"""Transaction-owned bridge consent and access-reducing legacy repair."""
+"""Transaction-owned bridge consent."""
 
 from __future__ import annotations
 
@@ -22,11 +22,8 @@ from app.models.family import Family, FamilyMember
 from app.models.member_link import ACTIVE_LINK_STATUSES, LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.security.locks import acquire_family_crypto_lock
-from app.security.principal import Principal
-from app.services.breakglass import sever_emergency_access
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
-from app.services.sharing import revoke_outgoing_shares
 
 
 async def lock_connection_families(
@@ -213,58 +210,6 @@ async def sever_connection_links(session: AsyncSession, conn: UnitConnection) ->
             )
         )
     return len(links)
-
-
-async def invalidate_sharing(session: AsyncSession, conn: UnitConnection) -> None:
-    principal = Principal.worker("authority-repair")
-    for owner, recipient in (
-        (conn.requester_family_id, conn.addressee_family_id),
-        (conn.addressee_family_id, conn.requester_family_id),
-    ):
-        await revoke_outgoing_shares(
-            session, owner_family_id=owner, recipient_family_id=recipient, principal=principal
-        )
-    await sever_emergency_access(
-        session,
-        family_a=conn.requester_family_id,
-        family_b=conn.addressee_family_id,
-        principal=principal,
-    )
-
-
-async def invalidate_connection(session: AsyncSession, conn: UnitConnection) -> None:
-    conn.status = ConnectionStatus.revoked
-    await sever_connection_links(session, conn)
-    await invalidate_sharing(session, conn)
-    await record_audit(
-        session,
-        actor_type=ActorType.worker,
-        actor_id="authority-repair",
-        action=AuditAction.connection_revoke,
-        family_id=conn.requester_family_id,
-        resource=str(conn.id),
-        reason="unproved legacy consent",
-    )
-
-
-async def invalidate_link(session: AsyncSession, conn: UnitConnection, link: MemberLink) -> None:
-    link.status = LinkStatus.removed
-    await session.execute(
-        delete(Notification).where(
-            Notification.source_record_id == link.id,
-            Notification.kind.in_(("link_request", "link_confirmed")),
-        )
-    )
-    await invalidate_sharing(session, conn)
-    await record_audit(
-        session,
-        actor_type=ActorType.worker,
-        actor_id="authority-repair",
-        action=AuditAction.link_remove,
-        family_id=link.a_family_id,
-        resource=str(link.id),
-        reason="unproved legacy consent",
-    )
 
 
 def _unproved(

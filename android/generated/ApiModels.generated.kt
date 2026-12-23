@@ -852,32 +852,6 @@ data class CaregiverOverviewOut(
     val members: List<CaregiverMemberRow>? = null,
 )
 
-data class CatalogRepairConflictDetail(
-    val code: String? = null,
-)
-
-data class CatalogRepairConflictOut(
-    val detail: CatalogRepairConflictDetail,
-)
-
-data class CatalogRepairNotFoundOut(
-    val detail: String? = null,
-)
-
-data class CatalogRepairStatusOut(
-    val ambiguous: Int? = null,
-    val busy: Boolean? = null,
-    val changed: Int? = null,
-    val counts_complete: Boolean? = null,
-    val phase: String? = null,
-    val private_skipped: Int? = null,
-    val repair_key: String? = null,
-    val scanned: Int? = null,
-    val unavailable: Boolean? = null,
-    val unresolved: Int? = null,
-    val version: Int? = null,
-)
-
 data class CatalogueBusyDetail(
     val code: String,
     val message: String,
@@ -5012,7 +4986,6 @@ data class RecordErrorOut(
 
 data class RecordOut(
     val body: String? = null,
-    val catalog_repair_status: String? = null,
     val code: String? = null,
     val code_display: String? = null,
     val code_system: TaxonomySystem? = null,

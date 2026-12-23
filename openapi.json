@@ -4876,117 +4876,6 @@
         "title": "CaregiverOverviewOut",
         "type": "object"
       },
-      "CatalogRepairConflictDetail": {
-        "properties": {
-          "code": {
-            "const": "catalog_repair_ambiguous",
-            "default": "catalog_repair_ambiguous",
-            "title": "Code",
-            "type": "string"
-          }
-        },
-        "title": "CatalogRepairConflictDetail",
-        "type": "object"
-      },
-      "CatalogRepairConflictOut": {
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/CatalogRepairConflictDetail"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "CatalogRepairConflictOut",
-        "type": "object"
-      },
-      "CatalogRepairNotFoundOut": {
-        "properties": {
-          "detail": {
-            "const": "record not found",
-            "default": "record not found",
-            "title": "Detail",
-            "type": "string"
-          }
-        },
-        "title": "CatalogRepairNotFoundOut",
-        "type": "object"
-      },
-      "CatalogRepairStatusOut": {
-        "description": "Operational current/last-pass counts; private candidates have not been inspected.",
-        "properties": {
-          "ambiguous": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Ambiguous",
-            "type": "integer"
-          },
-          "busy": {
-            "default": false,
-            "title": "Busy",
-            "type": "boolean"
-          },
-          "changed": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Changed",
-            "type": "integer"
-          },
-          "counts_complete": {
-            "default": false,
-            "title": "Counts Complete",
-            "type": "boolean"
-          },
-          "phase": {
-            "default": "pending",
-            "enum": [
-              "pending",
-              "rows",
-              "complete",
-              "paused"
-            ],
-            "title": "Phase",
-            "type": "string"
-          },
-          "private_skipped": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Private Skipped",
-            "type": "integer"
-          },
-          "repair_key": {
-            "const": "condition_catalog_tree_nut_v1",
-            "default": "condition_catalog_tree_nut_v1",
-            "title": "Repair Key",
-            "type": "string"
-          },
-          "scanned": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Scanned",
-            "type": "integer"
-          },
-          "unavailable": {
-            "default": false,
-            "title": "Unavailable",
-            "type": "boolean"
-          },
-          "unresolved": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Unresolved",
-            "type": "integer"
-          },
-          "version": {
-            "const": 1,
-            "default": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "title": "CatalogRepairStatusOut",
-        "type": "object"
-      },
       "CatalogueBusyDetail": {
         "properties": {
           "code": {
@@ -32344,21 +32233,6 @@
               }
             ],
             "title": "Body"
-          },
-          "catalog_repair_status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "available",
-                  "needs_review"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Catalog Repair Status"
           },
           "code": {
             "anyOf": [
@@ -69961,59 +69835,6 @@
         ]
       }
     },
-    "/families/{family_id}/catalog-repair": {
-      "get": {
-        "operationId": "catalog_repair_status_families__family_id__catalog_repair_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogRepairStatusOut"
-                }
-              }
-            },
-            "description": "Current or last catalogue repair pass; counts may be incomplete"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Catalog Repair Status",
-        "tags": [
-          "records"
-        ]
-      }
-    },
     "/families/{family_id}/collections": {
       "get": {
         "operationId": "list_collections_families__family_id__collections_get",
@@ -89497,89 +89318,6 @@
         ]
       }
     },
-    "/families/{family_id}/records/{record_id}/repair-catalog": {
-      "post": {
-        "operationId": "repair_catalog_record_families__family_id__records__record_id__repair_catalog_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Record Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordOut"
-                }
-              }
-            },
-            "description": "Updated or unchanged saved record"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogRepairNotFoundOut"
-                }
-              }
-            },
-            "description": "Record is unavailable"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogRepairConflictOut"
-                }
-              }
-            },
-            "description": "Saved coding needs deliberate review"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Repair Catalog Record",
-        "tags": [
-          "records"
-        ]
-      }
-    },
     "/families/{family_id}/relationships": {
       "get": {
         "operationId": "list_relationships_families__family_id__relationships_get",
@@ -101040,21 +100778,6 @@
                   }
                 ],
                 "title": "Body"
-              },
-              "catalog_repair_status": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "available",
-                      "needs_review"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Catalog Repair Status"
               },
               "code": {
                 "anyOf": [
