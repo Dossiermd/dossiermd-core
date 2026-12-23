@@ -1,7 +1,6 @@
 package com.dossiermd.data
 
 import android.util.Base64
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.IOException
 import org.junit.Assert.*
@@ -14,7 +13,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class NativeCredentialsTest {
-    private val gson = Gson()
+    private val gson = AppGson
     private val base = NativeRefreshFixtures.BASE
 
     @Test fun wholeItemByteLimitAppliesBeforeCanonicalAndUnlockedParsing() {

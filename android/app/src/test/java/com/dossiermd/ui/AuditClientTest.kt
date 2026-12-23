@@ -237,7 +237,7 @@ class AuditClientTest {
             headers += token ?: "none"
             val response = MockResponse().setHeader("Content-Type", json)
             if (token == null) response.setResponseCode(428).setBody("""{"detail":{"code":"recent_auth_required","purpose":"sharing"}}""")
-            else response.setBody("""{"enabled":true,"max_degree":2,"only_hereditary":false,"receive_history_alerts":true}""")
+            else response.setBody("""{"id":"policy","family_id":"family","enabled":true,"max_degree":2,"only_hereditary":false,"receive_history_alerts":true}""")
         }
         val repo = fake.repository()
         repo.tokens.save(TokenPair("a.e30.c", "refresh"))

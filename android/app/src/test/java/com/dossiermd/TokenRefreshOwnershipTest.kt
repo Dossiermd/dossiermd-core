@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.ChangePasswordRequest
 import com.dossiermd.data.DossierMDRepository
@@ -72,14 +73,14 @@ class TokenRefreshOwnershipTest {
         }
         try {
             val refreshApi = Retrofit.Builder().baseUrl(server.url("/"))
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val client = okhttp3.OkHttpClient.Builder().authenticator(authenticator(refreshApi)).addInterceptor { chain ->
                 val owner = requireNotNull(tokens.refreshOwner())
                 chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer ${owner.access}")
                     .tag(TokenStore.RefreshOwner::class.java, owner).build())
             }.build()
             val api = Retrofit.Builder().baseUrl(server.url("/")).client(client)
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val context = RuntimeEnvironment.getApplication()
             val repo = DossierMDRepository(api, tokens, HealthConnectManager(context))
             val body = MeasurementCreate("mem-1", "weight", 72.5, measured_at = "2026-10-16T08:15:00Z")
@@ -561,7 +562,7 @@ class TokenRefreshOwnershipTest {
             }
         }
         val repo = DossierMDRepository(
-            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build()
+            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build()
                 .create(ApiService::class.java),
             tokens,
             HealthConnectManager(RuntimeEnvironment.getApplication()),
@@ -664,7 +665,7 @@ class TokenRefreshOwnershipTest {
             }
         }
         val repo = DossierMDRepository(
-            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build()
+            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build()
                 .create(ApiService::class.java),
             tokens,
             HealthConnectManager(RuntimeEnvironment.getApplication()),
@@ -715,7 +716,7 @@ class TokenRefreshOwnershipTest {
             }
         }
         val repo = DossierMDRepository(
-            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build()
+            Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build()
                 .create(ApiService::class.java),
             tokens,
             HealthConnectManager(RuntimeEnvironment.getApplication()),

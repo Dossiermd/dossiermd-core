@@ -27,7 +27,7 @@ class ImportGateTest {
         flags: Map<String, Boolean> = mapOf("integration_file_import" to true),
         hidden: List<String> = emptyList(),
     ) = Session(
-        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden),
+        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden, units = emptyList()),
         activeFamilyId = "f1",
         selfMemberId = "m1",
         featureFlags = flags,

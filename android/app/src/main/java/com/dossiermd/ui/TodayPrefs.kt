@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.AddTarget
-import com.google.gson.Gson
 
 /** Today's cards, in the order Today draws them. Worth a look can be hidden but never pinned:
  *  it has nothing to say when nothing is flagged. */
@@ -21,7 +21,7 @@ internal const val QUICK_LOG_LIMIT = 4
 internal const val QUICK_LOG_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
 internal const val QUICK_LOG_MAX_PICKS = 200
 
-private val GSON = Gson()
+private val GSON = AppGson
 
 /** Gson bypasses Kotlin constructors, so the wire shape is all-nullable — the lists' elements too, as
  *  a corrupt store can hold a null — and mapped explicitly. */

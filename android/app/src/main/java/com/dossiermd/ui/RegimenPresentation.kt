@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.theme.*
 import java.time.Instant
 import java.time.LocalDate
@@ -384,7 +385,7 @@ internal fun regimenQueuedCounts(
         runCatching {
             val id = Regex("^supplements/([^/]+)/log$").matchEntire(write.pathSuffix)?.groupValues?.get(1) ?: return@mapNotNull null
             val regimen = byId[id]
-            val body = com.google.gson.Gson().fromJson(write.bodyJson, SupplementIntakeCreate::class.java)
+            val body = AppGson.fromJson(write.bodyJson, SupplementIntakeCreate::class.java)
             val at = body.taken_at ?: Instant.ofEpochMilli(write.capturedAtEpochMs).toString()
             val date = body.taken_on
                 ?: regimen?.let { scheduleDayOf(it, feedDay(at), feedInstant(at)) }
@@ -407,7 +408,7 @@ internal fun projectIntakes(
         runCatching {
             val id = Regex("^supplements/([^/]+)/log$").matchEntire(write.pathSuffix)?.groupValues?.get(1) ?: return@mapNotNull null
             val regimen = byId[id] ?: return@mapNotNull null
-            val body = com.google.gson.Gson().fromJson(write.bodyJson, SupplementIntakeCreate::class.java)
+            val body = AppGson.fromJson(write.bodyJson, SupplementIntakeCreate::class.java)
             val at = body.taken_at ?: Instant.ofEpochMilli(write.capturedAtEpochMs).toString()
             val date = body.taken_on ?: scheduleDayOf(regimen, feedDay(at), feedInstant(at))
             SupplementIntakeOut("pending:${write.idempotencyKey}", id, regimen.member_id, date, at, body.dose)

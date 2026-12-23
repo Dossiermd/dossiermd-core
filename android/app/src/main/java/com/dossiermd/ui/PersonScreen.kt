@@ -3997,7 +3997,7 @@ internal fun DosesBody(
                 // The shared formatter, so the row and its delete confirmation read the same
                 // date in the account's own format rather than a raw ISO day.
                 fmtDate(d.taken_at),
-                d.source.takeIf { it != "manual" },
+                d.source.takeIf { it.isNotBlank() && it != "manual" },
                 d.notes,
             ).joinToString(" · ") + if (onDelete != null && tag == null) " · tap to delete" else "",
             onClick = if (tag != null) null else onDelete?.let { del -> { del(d) } },

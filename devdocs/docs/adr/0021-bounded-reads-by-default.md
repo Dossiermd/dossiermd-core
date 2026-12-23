@@ -90,9 +90,9 @@ fill in the "previous set".
 
 ## Where it lives
 
-- [`app/api/measurement.py`](gh:app/api/measurement.py#L833-L899): `get_measurements` and
+- [`app/api/measurement.py`](gh:app/api/measurement.py#get_measurements): `get_measurements` and
   its 90-day default
-- [`app/api/schedule.py`](gh:app/api/schedule.py#L80-L90): the events and notifications
+- [`app/api/schedule.py`](gh:app/api/schedule.py#_EVENTS_DEFAULT_LOOKBACK_DAYS): the events and notifications
   bounds
 - [`app/services/sleep.py`](gh:app/services/sleep.py),
   [`app/services/journal.py`](gh:app/services/journal.py),

@@ -52,12 +52,12 @@ the stream consumes it. A logged ticket is useless once the real client has used
 
 We admit the live-update stream only with a one-use, session-bound ticket.
 
-- [`POST /events/ticket`](gh:app/api/events.py#L119-L144), authenticated with the normal bearer,
+- [`POST /events/ticket`](gh:app/api/events.py#events_ticket), authenticated with the normal bearer,
   returns a random ticket (`secrets.token_urlsafe(32)`). The server stores only its hash and the
   session authority it was issued under, and commits before answering.
 - `GET /events?ticket=…` consumes the ticket at most once, within 60 seconds of issue, and only
   while that session is still current
-  ([`consume_ticket`](gh:app/services/sse_tickets.py#L169)). Every reconnect mints a new ticket.
+  ([`consume_ticket`](gh:app/services/sse_tickets.py#consume_ticket)). Every reconnect mints a new ticket.
 - A stream ticket can't be anything else, and nothing else can open a stream: `?token=` and every
   JWT are refused with one fixed answer, which is never treated as a sign-out.
 - An open stream repeats the session check before forwarding a hint and on every 20-second

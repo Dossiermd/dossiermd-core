@@ -259,7 +259,7 @@ one of these reasons:
 | `kms unavailable` | The key service cannot be reached or refused the readiness wrap. |
 
 On your own computer, check it with `curl http://localhost:7400/readyz`. The code is in
-[`app/api/health.py`](gh:app/api/health.py#L108).
+[`app/api/health.py`](gh:app/api/health.py#readyz).
 
 ## Related
 

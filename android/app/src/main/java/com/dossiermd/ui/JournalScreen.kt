@@ -899,7 +899,7 @@ fun JournalScreen(
                             )
                         }
                             .onSuccess { refresh += 1 }
-                            .onFailure { error = it.message ?: "Could not change who can see this." }
+                            .onFailure { error = friendlyWriteError(it, "Could not change who can see this.") }
                     }
                 },
             )

@@ -191,7 +191,8 @@ Compose UI equally.
   MUST regenerate and reconcile them against the new `api.gen.ts` when the backend changes.
 - **Android DTOs** are hand-written (Gson-tuned for the client): update `data/ApiModels.kt` to
   match the `openapi.json` diff, then run `python scripts/check_android_dtos.py`, which fails on
-  a field or class the contract no longer has.
+  a field or class the contract no longer has, and `python scripts/check_android_routes.py`, which
+  fails on an `ApiService.kt` route it does not have.
 - **After any backend model/endpoint change, the unit of work MUST include**: regenerate
   `openapi.json`, regenerate the web types (the operator console imports the same file) and
   reconcile the Android and iOS DTOs.
@@ -381,6 +382,7 @@ npm run dev:viewer     # vite dev server (:7404) over viewer/fixtures sample dat
 docker compose exec -T api python scripts/export_openapi.py   # → openapi.json (the contract)
 cd web && npm run gen:api   # → web/src/lib/api.gen.ts (web and admin)
 python scripts/check_android_dtos.py   # android data/ApiModels.kt against openapi.json
+python scripts/check_android_routes.py # android data/ApiService.kt against openapi.json
 
 # Python 3.14 on Linux (amd64/arm64), matching the images and backend CI. Needs uv at
 # pyproject.toml's [tool.uv] required-version; it installs into .venv.

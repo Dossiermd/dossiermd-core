@@ -188,7 +188,7 @@ class OnboardingWizardShellTest {
         OfflineState.markOnline()
         api = FakeApi()
             .on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
-            .onMethod("me", "PATCH", "{}")
+            .onMethod("me", "PATCH", com.google.gson.Gson().toJson(testSession().me))
     }
 
     @After fun teardown() {

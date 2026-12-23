@@ -92,12 +92,12 @@ migration that can't be backed up and restored is not done."
 
 - [`app/export/`](gh:app/export/): JSON and FHIR export (`exporter.py`, `fhir.py`) and the
   portable archive (`portable.py`, with `ARCHIVE_TABLES`)
-- [`app/backup/archive.py`](gh:app/backup/archive.py#L278): `BACKUP_EXCLUDED_TABLES`, backup
+- [`app/backup/archive.py`](gh:app/backup/archive.py#BACKUP_EXCLUDED_TABLES): `BACKUP_EXCLUDED_TABLES`, backup
   build and restore
-- [`app/api/data.py`](gh:app/api/data.py#L269-L340): the export, backup and archive
+- [`app/api/data.py`](gh:app/api/data.py#export_data): the export, backup and archive
   endpoints
 - [`app/cli.py`](gh:app/cli.py): `export`, `backup`, `restore`, `archive` and
   `import-archive`
-- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1484-L1523): the two
+- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#test_every_family_scoped_model_is_backed_up_or_explicitly_excluded): the two
   coverage drift tests
 - [Backup, archive and export formats](../reference/file-formats.md)

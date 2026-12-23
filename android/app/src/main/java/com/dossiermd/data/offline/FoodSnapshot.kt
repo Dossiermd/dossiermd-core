@@ -3,8 +3,8 @@ package com.dossiermd.data.offline
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.FoodEntryOut
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.IOException
 
@@ -54,7 +54,7 @@ data class FoodHistoryRead(
 internal fun foodSnapshot(json: String): FoodSnapshot? = runCatching {
     val value = JsonParser.parseString(json).asJsonObject
     require(value["rows"].isJsonArray && value["start"].asString.isNotEmpty() && value["end"].asString.isNotEmpty())
-    Gson().fromJson(value, FoodSnapshot::class.java).takeIf { it.fetched_at > 0 }
+    AppGson.fromJson(value, FoodSnapshot::class.java).takeIf { it.fetched_at > 0 }
 }.getOrNull()
 
 /** Whether [read] may already hold the row of this capture, whose own answer never came back. A
