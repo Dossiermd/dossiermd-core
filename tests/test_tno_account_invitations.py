@@ -577,6 +577,7 @@ async def test_a_rotation_during_the_hold_keeps_the_members_wrap_and_reports_wai
                 "family_id": str(fid),
                 "key_epoch": 2,
                 "digest": holds.wrap_digest(rotated[sam_id]),
+                "at": datetime.now(UTC).date().isoformat(),
             }
         ]
         owner_rows = await db.scalar(
@@ -591,8 +592,18 @@ async def test_a_rotation_during_the_hold_keeps_the_members_wrap_and_reports_wai
     assert keys["pending_family_keys"] == [
         {"family_id": str(fid), "key_epoch": 2, "code": "awaiting_family_key"}
     ]
+
+    # Whoever decides to share the key again sees that this member reset, and when.
+    # Only an owner or admin does; the member's own listing carries no date.
+    async def reset_day(tokens) -> str | None:
+        listed = await client.get(f"/units/{fid}/member-keys/public", headers=bearer(tokens))
+        return next(r["reset_on"] for r in listed.json() if r["user_id"] == str(sam_id))
+
+    assert await reset_day(owner["tokens"]) == datetime.now(UTC).date().isoformat()
+    assert await reset_day(signed_in.json()) is None
     # The owner shares the current key; the rewritten row is a held key again.
     assert await share(new_credential_, 2) == 201
+    assert await reset_day(owner["tokens"]) is None
     keys = (await client.get("/auth/vault-keys", headers=bearer(signed_in.json()))).json()
     assert keys["pending_family_keys"] == [] and len(keys["family_keys"]) == 1
 

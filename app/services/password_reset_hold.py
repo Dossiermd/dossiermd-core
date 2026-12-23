@@ -25,7 +25,7 @@ import hashlib
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -420,6 +420,16 @@ async def unprotected_sole_families(
     )
 
 
+def reset_on(holder: User, family_id: UUID) -> date | None:
+    """The day of the reset that left ``holder`` waiting for this family's key."""
+    days = [
+        item["at"]
+        for item in holder.rekeyed_family_wraps or []
+        if str(item.get("family_id")) == str(family_id) and item.get("at")
+    ]
+    return date.fromisoformat(max(days)) if days else None
+
+
 async def apply_opaque_reset_locked(
     session: AsyncSession,
     user: User,
@@ -478,6 +488,7 @@ async def apply_opaque_reset_locked(
                     "family_id": str(row.family_id),
                     "key_epoch": row.key_epoch,
                     "digest": wrap_digest(row.wrapped_vk),
+                    "at": now.date().isoformat(),  # shown to whoever shares the key again
                 }
             )
             continue
@@ -772,7 +783,23 @@ def _adopt_unstamped_stage(user: User, hold: PasswordResetHold) -> None:
         user.staged_credential = {**staged, "staged_cred_version": user.opaque_cred_version}
 
 
-def _send_stage_dropped_mail(email: str, user_id: UUID) -> None:
+_SIGN_IN_CHANGED = (
+    "your sign-in settings changed after it was requested, or it could not be checked against them"
+)
+_FAMILY_KEY_CHANGED = "a family's encryption key changed after it was requested"
+
+
+async def _refuse_release(session: AsyncSession, user: User, why: str) -> None:
+    """Cancel a due reset that cannot apply, and tell the owner. Never silent: they were
+    promised a new password at ``release_at``. Commits."""
+    email, user_id, told = user.email, user.id, user.is_active and not user.is_demo
+    await cancel_hold(session, user_id, reason=CANCELLED_AT_RELEASE)
+    await session.commit()
+    if told:
+        _send_stage_dropped_mail(email, user_id, why)
+
+
+def _send_stage_dropped_mail(email: str, user_id: UUID, why: str) -> None:
     """After the commit: a waiting reset that could not apply was cancelled. No health data.
     Spawned, never awaited: an SMTP stall must not hold up the minute cron's batch."""
     spawn_email(
@@ -781,9 +808,8 @@ def _send_stage_dropped_mail(email: str, user_id: UUID) -> None:
             subject="A waiting password reset on your DossierMD account was cancelled",
             text=(
                 "A password reset that was waiting on your DossierMD account has been "
-                "cancelled instead of applied: your sign-in settings changed after it was "
-                "requested, or it could not be checked against them. Nothing about your "
-                "account changed, and your current password keeps working.\n\n"
+                f"cancelled instead of applied: {why}. The reset changed nothing about your "
+                "account, and your current password keeps working.\n\n"
                 "If you still need to reset your password, request a new reset link. If you "
                 "did not ask for a reset, review Settings → Security."
             ),
@@ -818,10 +844,7 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
         if user.staged_credential is not None and staged_for_current_credential(user) is None:
             # Staged against a credential that has changed since (or one that cannot be shown
             # unchanged): it can never apply. Cancelled, and the owner is told; never silent.
-            email = user.email
-            await cancel_hold(session, user_id, reason=CANCELLED_AT_RELEASE)
-            await session.commit()
-            _send_stage_dropped_mail(email, user_id)
+            await _refuse_release(session, user, _SIGN_IN_CHANGED)
             return False
         staged = staged_reset_for(user, hold)
         # A recovery-escrow hold stages nothing: its release is the client's own call.
@@ -829,16 +852,14 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
             await session.rollback()
             return False
     if not (_opaque_still_bound(user, hold) if staged is not None else _still_bound(user, hold)):
-        await cancel_hold(session, user_id, reason=CANCELLED_AT_RELEASE)
-        await session.commit()
+        await _refuse_release(session, user, _SIGN_IN_CHANGED)
         return False
     if staged is not None and await unprotected_sole_families(session, user_id, staged):
         # A family only this login can open would lose its last usable wrap (its key rotated
         # since the stage, or this login became the sole holder). Refuse and CANCEL: nothing
         # is deleted or replaced, and a stage for an old key can never become valid by
         # waiting. A new reset must prove the current key.
-        await cancel_hold(session, user_id, reason=CANCELLED_AT_RELEASE)
-        await session.commit()
+        await _refuse_release(session, user, _FAMILY_KEY_CHANGED)
         return False
     prior_epoch, email = auth_links.auth_credential_epoch(user), user.email
     was_unverified = user.email_verified_at is None

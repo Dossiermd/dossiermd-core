@@ -54,6 +54,7 @@ from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
 from app.services.members import get_member
+from app.services.password_reset_hold import hold_kind
 from app.services.private_egress import source_predicate
 from app.services.schedule import (
     SELF_LOG_REMINDER_TYPES,
@@ -1207,6 +1208,11 @@ async def list_notifications(
 
     # Security alerts — user-scoped like support (the list filter already hid them
     # from co-members). No text stored; clients compose the copy and destination.
+    held = (
+        await hold_kind(session, current.user)
+        if any(n.kind == "security_reset_hold" for n in security_alerts)
+        else None
+    )
     for n in security_alerts:
         out.append(
             NotificationOut(
@@ -1216,6 +1222,7 @@ async def list_notifications(
                 member_name=name(n.member_id),
                 due_on=n.due_on,
                 read=n.read_at is not None,
+                reset_hold_kind=held if n.kind == "security_reset_hold" else None,
             )
         )
 

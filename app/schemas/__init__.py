@@ -7186,6 +7186,9 @@ class NotificationOut(BaseModel):
     document_id: uuid.UUID | None = None
     # supply_low / supply_out: "medication" | "supplement", beside supplement_id.
     regimen_kind: str | None = None
+    # security_reset_hold: what is waiting now, as in ``MeResponse.reset_hold_kind``, so a phone's
+    # system notification can name it without reading /me.
+    reset_hold_kind: Literal["reset", "recovery", "recovery_ready"] | None = None
 
 
 class NextDueOut(BaseModel):
