@@ -220,17 +220,18 @@ struct LeaveFamilyDialog: View {
 struct LeaveFamilyResultHost: View {
     @ObservedObject var vm: MainViewModel
 
-    private var signedInAndUnlocked: Bool {
-        guard !vm.locked, case .LoggedIn = vm.auth else { return false }
-        return true
+    /// A form waits behind the app lock like any other sheet. A result comes back at the unlock.
+    private var formOpen: Bool {
+        guard !vm.locked || vm.keepsShellBehindLock, case .LoggedIn = vm.auth else { return false }
+        return vm.leavingFamily != nil || vm.movingOut != nil
     }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .sheet(isPresented: Binding(
-                get: { signedInAndUnlocked && (vm.leavingFamily != nil || vm.movingOut != nil || vm.canPresentAcceptedLeave) },
+                get: { formOpen || vm.canPresentAcceptedLeave },
                 set: { presented in
-                    if !presented && signedInAndUnlocked {
+                    if !presented, !vm.locked, case .LoggedIn = vm.auth {
                         vm.leavingFamily = nil
                         vm.movingOut = nil
                         vm.dismissAcceptedLeave()

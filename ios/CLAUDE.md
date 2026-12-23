@@ -126,8 +126,8 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   - A task reads an `@UntilLock` value ONCE, before it suspends: the lock empties it mid-send.
   - A request from behind the lock fails with `KnownOfflineError(appLocked: true)`: not an outage, no
     vault answer. `boundedRead` waits for the unlock, and a warm unlock re-reads the mounted screens
-    (`OfflineState.refreshAfterUnlock`). Work that uses up a one-time code calls
-    `HiddenShell.awaitShown()` first.
+    (`OfflineState.refreshAfterUnlock`). Work that opens a passkey prompt or
+    a browser, or uses up a one-time code, calls `HiddenShell.awaitUnlocked` first.
   - VoiceOver announcements go through `announce()`. The microphone and camera never run behind the lock.
 - **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
   read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses

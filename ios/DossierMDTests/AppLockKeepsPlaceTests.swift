@@ -272,6 +272,24 @@ import XCTest
         try await h.assertFieldValue("Note", typed)
     }
 
+    /// The leave and move-out forms open from the root, not from their page.
+    func testTheLeaveFormWaitsBehindTheLock() async throws {
+        show(AppRoot().environmentObject(h.vm))
+        h.vm.leavingFamily = LeaveFamilyDraft(familyId: "family-1", familyName: "Family")
+        try await waitUntil { self.h.window.rootViewController?.presentedViewController?.isBeingPresented == false }
+        let form = h.window.rootViewController?.presentedViewController
+        lock()
+        try await assertOnlyTheLockIsExposed()
+        XCTAssertTrue(h.window.rootViewController?.presentedViewController === form)
+
+        try await enter(VMFixture.pin)
+        XCTAssertTrue(h.window.rootViewController?.presentedViewController === form, "the form closed at the lock")
+        lock()
+        try await enter(duress)
+        XCTAssertNil(h.window.rootViewController?.presentedViewController)
+        XCTAssertNil(h.vm.leavingFamily)
+    }
+
     /// The reset screen stands in front of the lock, so a lock must not start it again.
     func testAnOpenResetLinkStaysWhereItIs() async throws {
         show(AppRoot().environmentObject(h.vm))
@@ -307,6 +325,35 @@ import XCTest
         let answer = try await sent.value
         XCTAssertEqual(answer, "the only copy of a new recovery phrase")
         XCTAssertEqual(key.password, "", "a typed password waited behind the lock")
+    }
+
+    /// A button's task outlives its screen: after a duress PIN it must not open the real account's
+    /// passkey prompt over the decoy.
+    func testNothingOpensOverTheDecoyOrBeforeTheLockIsDecided() async throws {
+        try await openSearch()
+        let tokens = h.fixture.tokens, login = tokens.formEpoch()
+        var opened = 0
+        func ask() -> Task<Void, Never> {
+            Task { if (try? await HiddenShell.awaitUnlocked(tokens, login: login)) != nil { opened += 1 } }
+        }
+        AppFront.lockDecided = false
+        defer { AppFront.lockDecided = true }
+        let early = ask()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(opened, 0, "opened before the return to the app decided whether to lock")
+        lock()
+        AppFront.lockDecided = true
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(opened, 0, "opened over the lock")
+        try await enter(VMFixture.pin)
+        await early.value
+        XCTAssertEqual(opened, 1)
+
+        lock()
+        let late = ask()
+        try await enter(duress)
+        await late.value
+        XCTAssertEqual(opened, 1, "opened over the decoy")
     }
 
     func testAScreenReadThatMeetsTheLockWaitsForTheUnlock() async throws {

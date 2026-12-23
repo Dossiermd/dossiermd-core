@@ -26,6 +26,7 @@ func isPasskeyRequired(_ error: Error) -> Bool {
 
 /// Runs the `reauth` ceremony (POST /auth/step-up/passkey/begin, then the platform prompt).
 @MainActor func reauthPasskeyProof(_ api: ApiService, familyId: String, passkeys: StepUpPasskeys) async throws -> ReauthPasskeyProof {
+    let login = api.tokens.formEpoch()
     let begin: StepUpPasskeyBeginOut
     do {
         begin = try await api.stepUpPasskeyBegin(StepUpPasskeyBeginRequest(family_id: familyId, purpose: "reauth"))
@@ -38,7 +39,7 @@ func isPasskeyRequired(_ error: Error) -> Bool {
     let options = (try JSONSerialization.jsonObject(with: raw)) as? [String: Any] ?? [:]
     let result: [String: Any]?
     do {
-        try await HiddenShell.awaitShown() // The system prompt would open over the app lock.
+        try await HiddenShell.awaitUnlocked(api.tokens, login: login)
         result = try await passkeys.assertion(options)
     } catch is StepUpPasskeysUnavailable {
         throw ReauthPasskeyRefusal(message: PASSKEY_FACTOR_UNAVAILABLE)

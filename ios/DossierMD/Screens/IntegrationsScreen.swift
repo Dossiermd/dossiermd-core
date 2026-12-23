@@ -223,6 +223,7 @@ struct IntegrationsScreen: View {
             syncMessage = "Pick a person first (top-right)."
             return
         }
+        let login = vm.repo.tokens.formEpoch()
         Task {
             do {
                 let out = try await vm.repo.api.oauthAuthorize(fid, provider, memberId: memberId, native: true)
@@ -230,9 +231,11 @@ struct IntegrationsScreen: View {
                     syncMessage = AUTHORIZE_URL_REFUSED
                     return
                 }
-                try await HiddenShell.awaitShown() // Nothing opens another app from behind the lock.
+                try await HiddenShell.awaitUnlocked(vm.repo.tokens, login: login)
                 pendingOAuth.begin(ownerUserId: session.me.id, familyId: fid, provider: provider, memberId: memberId)
                 openURL(url)
+            } catch where isAppLocked(error) {
+                syncMessage = "The app locked before \(label) could open. Try again."
             } catch {
                 syncMessage = "\(label) isn't configured on this server."
             }
@@ -251,12 +254,11 @@ struct IntegrationsScreen: View {
               let memberId = pendingOAuth.memberId,
               pendingOAuth.familyId == fid
         else { return }
+        let login = vm.repo.tokens.formEpoch()
         Task {
             do {
-                // The code works once, so it is not spent behind the app lock.
                 // The callback can arrive before the return to the app has decided whether to lock.
-                while !AppFront.lockDecided { try await Task.sleep(nanoseconds: 50_000_000) }
-                try await HiddenShell.awaitShown()
+                try await HiddenShell.awaitUnlocked(vm.repo.tokens, login: login)
                 guard pendingOAuth.code == code else { return }
                 let r = try await vm.repo.api.completeOauth(
                     fid, provider, OAuthComplete(member_id: memberId, code: code, state: state)

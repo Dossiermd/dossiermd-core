@@ -18,6 +18,17 @@ import UIKit
         try Task.checkCancellation()
     }
 
+    /// Before the system opens something over the app (a passkey prompt, a browser), or a code that
+    /// works once is spent: waits until the app is in front and unlocked, and throws when `login`
+    /// (`tokens.formEpoch()`) has ended. A button's task is not cancelled when its screen goes.
+    static func awaitUnlocked(_ tokens: TokenStore, login: Int) async throws {
+        while !AppFront.lockDecided || hidden || tokens.lockedInPlace {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try Task.checkCancellation()
+        guard tokens.formEpoch() == login else { throw CancellationError() }
+    }
+
     /// Between a request the lock refused and the next attempt. False when the caller has left.
     static func pauseForLock() async -> Bool {
         (try? await Task.sleep(nanoseconds: 100_000_000)) != nil
