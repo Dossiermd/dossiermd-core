@@ -22,8 +22,8 @@ applyStoredTheme();
 // How dates and temperatures render is an account preference in the app — and the archive
 // carries the exporting user's snapshot of it, so the copy reads the way the app did. These
 // are module-level in web's lib/utils (web's AuthProvider sets them from /me); here the
-// archive is the source. No snapshot (a CLI/operator export) = the family owner's country and
-// zone from the manifest, else device defaults.
+// archive is the source. No snapshot (a CLI/operator export) = the family owner's country,
+// zone and styles from the manifest, else device defaults.
 const boot = bootOrNull();
 const context = boot?.viewer_context ?? null;
 initializeViewerFormat(archiveFormatSource(boot));
