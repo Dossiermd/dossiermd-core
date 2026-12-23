@@ -129,7 +129,7 @@ async def test_corrupt_chunk_leaves_no_partial_tile_data(client, caplog, surface
                 if days_ago == 2:
                     doc = json.loads(zstandard.ZstdDecompressor().decompress(payload))
                     doc["fmt"] = version
-                    del doc["cv" if version == 2 else "v"]
+                    del doc["v"]
                     payload = zstandard.ZstdCompressor().compress(json.dumps(doc).encode())
                 chunk = MeasurementChunk(
                     id=uuid.uuid4(),

@@ -146,8 +146,8 @@ def test_canary_contention_after_expiry_uses_each_running_loop(monkeypatch, fake
     asyncio.run(contend())  # a new loop; deliberately do not clear the verdict cache
     assert malware._limits_cache is cache
     assert len(fake_clamd.requests) == 2
-    assert cache[("synthetic-clamd", 3310)].verified is True
-    assert cache[("synthetic-clamd", 3310)].next_probe == 7200
+    assert cache[("synthetic-clamd", 3310, False)].verified is True
+    assert cache[("synthetic-clamd", 3310, False)].next_probe == 7200
     now[0] = 3601
     asyncio.run(contend())
     assert len(fake_clamd.requests) == 2  # the third loop shares the process verdict

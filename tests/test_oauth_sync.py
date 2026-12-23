@@ -18,6 +18,7 @@ from app.services import oauth_health as oh
 from app.services.connector_activity import upsert_pulled_workout
 from tests.account_acceptance import valid_acceptance
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.measurement_helpers import derived_pair
 
 
 @pytest.fixture(autouse=True)
@@ -478,7 +479,6 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
     # Read, fresh-generation recheck and store are separate credential accesses;
     # non-empty pulls add ONE shared measurement boundary.
     assert unwraps == (3 if empty else 4)
-    import json
 
     from app.models.measurement import Measurement
     from app.security.boundary import open_family_cipher
@@ -499,13 +499,7 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(unit_id))
             ):
-                assert row.canonical_status == "ready" and row.canonical_version == 1
-                pair = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                pair = derived_pair(cipher, row)
                 assert pair["value"] in (5, 6)
 
 

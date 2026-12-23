@@ -22,6 +22,7 @@ from app.services.voice_intent import (
     tokens_for,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 from tests.policy_assertions import row_of
 from tests.quota_cases import legacy_create_unit
 
@@ -1752,7 +1753,6 @@ async def test_transcribe_hints_lock_only_target_and_never_read_other_families(c
 
 @pytest.mark.asyncio
 async def test_voice_core_refusal_has_no_success_receipt_and_valid_apply_is_canonical(client):
-    import json
 
     from sqlalchemy import select
 
@@ -1796,17 +1796,8 @@ async def test_voice_core_refusal_has_no_success_receipt_and_valid_apply_is_cano
         async with open_family_cipher(
             session, uuid.UUID(family), Principal.worker("test"), reason="canonical voice test"
         ) as cipher:
-            assert (
-                row.unit == "mg/dL"
-                and row.canonical_status == "ready"
-                and row.canonical_version == 1
-            )
-            assert json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 5, "value2": None}
+            assert row.unit == "mg/dL"
+            assert derived_pair(cipher, row) == {"value": 5, "value2": None}
 
 
 @pytest.mark.parametrize("batch", [False, True])

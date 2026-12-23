@@ -50,6 +50,7 @@ from app.services.inbound_mail.constants import (
     PENDING_CAP_PER_ADDRESS,
     PENDING_CAP_PER_FAMILY,
 )
+from app.services.inbound_mail.health import note_drops
 from app.services.inbound_mail.storage import delete_blob_ref, put_raw
 from app.services.ratelimit import rate_limit
 
@@ -314,21 +315,24 @@ async def receive_message(
     now = now or datetime.datetime.now(datetime.UTC)
     if not raw or len(raw) > get_settings().inbound_max_mb * 1024 * 1024:
         logger.info("inbound mail: %d recipient(s) dropped", 1)
+        await note_drops(redis, ["too_large" if raw else None])
         return ReceiveResult(dropped=1)
     targets = await _targets(session, recipients)
     if not targets:
         logger.info("inbound mail: %d recipient(s) dropped", 1)
+        await note_drops(redis, ["unknown_address"])
         return ReceiveResult(dropped=1)
 
     message_id = message_id_of(raw)
-    accepted = duplicates = dropped = 0
+    accepted = duplicates = 0
+    drops: list[str] = []
     for target in targets:
         try:
             # Rotation and other receipts use this SAME transaction-scoped lock.
             # The count and insertion remain serialised until _store commits.
             await acquire_family_crypto_lock(session, target.family_id, blocking=True)
             if not await _owner_accepts(session, target, via):
-                dropped += 1
+                drops.append("not_accepted")
                 continue
             digest = dedup_hash(raw, message_id, target.address_id)
             exists = (
@@ -351,7 +355,7 @@ async def receive_message(
                     window_seconds=86_400,
                 )
             except HTTPException:
-                dropped += 1
+                drops.append("rate_limited")
                 continue
             open_items, address_items = (
                 await session.execute(
@@ -367,7 +371,7 @@ async def receive_message(
                 )
             ).one()
             if open_items >= PENDING_CAP_PER_FAMILY or address_items >= PENDING_CAP_PER_ADDRESS:
-                dropped += 1
+                drops.append("inbox_full")
                 continue
             if await _store(session, raw, target, via, digest, now):
                 accepted += 1
@@ -378,12 +382,13 @@ async def receive_message(
             # avoiding cross-family lock ordering and leaving no locks on return.
             if session.in_transaction():
                 await session.rollback()
-    if dropped:
-        logger.info("inbound mail: %d recipient(s) dropped", dropped)
+    if drops:
+        logger.info("inbound mail: %d recipient(s) dropped", len(drops))
+        await note_drops(redis, drops)
     if accepted and redis is not None:
         try:
             async with asyncio.timeout(_REDIS_TIMEOUT_S):
                 await redis.enqueue_job("ai_queue_wake")
         except Exception:  # noqa: BLE001 - the 5-minute ai_queue_sweep is the backstop
             logger.warning("could not wake the AI queue after an inbound delivery")
-    return ReceiveResult(accepted=accepted, duplicates=duplicates, dropped=dropped)
+    return ReceiveResult(accepted=accepted, duplicates=duplicates, dropped=len(drops))

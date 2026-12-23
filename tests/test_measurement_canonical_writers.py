@@ -12,14 +12,17 @@ from app import db
 from app.models.measurement import Measurement, MetricType
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services.measurement import MeasurementValue, create_measurement
+from app.services.measurement import MeasurementValue, create_measurement, decrypt_measurement
 from app.services.measurement_units import MeasurementRefusal
+from tests.measurement_helpers import derived_pair
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_validation import _auth, _ctx
 
 
 @pytest.mark.asyncio
-async def test_mixed_fixture_single_and_batch_store_both_representations(client):
+async def test_mixed_fixture_single_and_batch_keep_the_entered_value_and_derive_the_canonical_one(
+    client,
+):
     token, family, member = await _ctx(client, "canonical-writers@example.com")
     fixture = json.loads(Path("tests/fixtures/clinical_correctness.json").read_text())
     for source in ("manual", "device"):
@@ -59,22 +62,12 @@ async def test_mixed_fixture_single_and_batch_store_both_representations(client)
         ) as cipher:
             canonical = []
             for m in rows:
-                assert (m.canonical_status, m.canonical_version, m.canonical_unit) == (
-                    "ready",
-                    1,
-                    "mmol/L",
-                )
                 raw = json.loads(
                     cipher.decrypt_str(
                         m.value_ciphertext, context=m.aad_context("value_ciphertext")
                     )
                 )
-                cv = json.loads(
-                    cipher.decrypt_str(
-                        m.canonical_value_ciphertext,
-                        context=m.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                cv = derived_pair(cipher, m)
                 canonical.append(cv["value"])
                 original = next(r for r in fixture["readings"] if r["value"] == raw["value"])
                 assert m.unit == original["unit"]
@@ -203,34 +196,21 @@ async def test_real_profile_mirrors_recompute_target_aad_and_keep_historical_ref
             session, target, Principal.worker("test"), reason="mirror canonical test"
         ) as cipher:
             ready = next(m for m in mirrored if m.origin_id == primary_id)
-            assert (
-                ready.canonical_status == "ready"
-                and ready.canonical_version == 1
-                and ready.unit == "mg/dL"
-            )
+            assert ready.unit == "mg/dL"
             assert json.loads(
                 cipher.decrypt_str(
                     ready.value_ciphertext, context=ready.aad_context("value_ciphertext")
                 )
             ) == {"value": 90.091, "value2": None}
-            assert json.loads(
-                cipher.decrypt_str(
-                    ready.canonical_value_ciphertext,
-                    context=ready.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 5, "value2": None}
+            assert derived_pair(cipher, ready) == {"value": 5, "value2": None}
             primary = await session.get(Measurement, primary_id)
             with pytest.raises(InvalidTag):
                 cipher.decrypt(
-                    primary.canonical_value_ciphertext,
-                    context=primary.canonical_aad_context("canonical_value_ciphertext"),
+                    primary.value_ciphertext, context=primary.aad_context("value_ciphertext")
                 )
             old = next(m for m in mirrored if m.origin_id == historical_id)
-            assert (
-                old.unit == "cups"
-                and old.canonical_status == "unconvertible"
-                and old.canonical_version == 1
-            )
+            assert old.unit == "cups"
+            assert decrypt_measurement(cipher, old).canonical_status == "unconvertible"
             assert json.loads(
                 cipher.decrypt_str(
                     old.value_ciphertext, context=old.aad_context("value_ciphertext")
@@ -319,20 +299,11 @@ async def test_notes_patch_retains_inherited_provider_unit(
     assert edited.json()["unit"] == raw_unit and edited.json()["value"] == value
     async with db.SessionLocal() as session:
         row = await session.get(Measurement, uuid.UUID(edited.json()["id"]))
-        assert (
-            row.canonical_status == "ready"
-            and row.canonical_version == 1
-            and row.canonical_unit == canonical_unit
-        )
         async with open_family_cipher(
             session, uuid.UUID(family), Principal.worker("test"), reason="provider patch test"
         ) as cipher:
-            assert json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": value, "value2": None}
+            assert derived_pair(cipher, row) == {"value": value, "value2": None}
+            assert decrypt_measurement(cipher, row).canonical_unit == canonical_unit
     # Existing edit forms send the unit even when it is unchanged.
     unchanged = await client.patch(
         f"/families/{family}/measurements/{edited.json()['id']}",
@@ -372,7 +343,6 @@ async def test_legacy_file_import_uses_provider_lookup_before_core(client):
         )
         assert len(rows) == 2
         assert {r.unit for r in rows} == {"count", "count/min"}
-        assert all(r.canonical_status == "ready" and r.canonical_version == 1 for r in rows)
 
 
 @pytest.mark.asyncio
