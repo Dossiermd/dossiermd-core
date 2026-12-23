@@ -2867,7 +2867,7 @@
   },
   {
     "path": "app/services/measurement_compaction.py",
-    "function": "compact_family",
+    "function": "_record_run",
     "action": "AuditAction.measurement_compact",
     "arguments": {
       "reason": "f\"{'shadow: would pack' if mode == 'shadow' else 'compacted'} \" f\"{stats.rows_packed} rows into {stats.chunks_written} chunks \" f\"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, \" f\"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)\""
