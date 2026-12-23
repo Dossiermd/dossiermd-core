@@ -178,4 +178,19 @@ describe("EditDetailsDialog", () => {
       }),
     );
   });
+
+  it("sends a field again after a lost answer, even when its old value is typed back", async () => {
+    state.updateMember.mockRejectedValueOnce(new Error("lost")).mockResolvedValueOnce(member());
+    open(member());
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Aunt Rosa" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(state.updateMember).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(save().disabled).toBe(false));
+    fireEvent.change(name, { target: { value: "Aunt Rose" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(state.updateMember).toHaveBeenLastCalledWith("f1", "m1", { display_name: "Aunt Rose" }),
+    );
+  });
 });

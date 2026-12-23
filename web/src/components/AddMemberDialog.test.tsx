@@ -712,4 +712,19 @@ describe("AddMemberDialog relationship choice", () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(copy);
   });
+
+  it("never says nothing was added when an earlier try went unanswered", async () => {
+    let fail = (_: Error) => {};
+    state.createMember
+      .mockRejectedValueOnce(new NetworkError("lost"))
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { dialog } = openDialog();
+    fillFather(dialog);
+    fireEvent.click(submit(dialog));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.createMember).toHaveBeenCalledTimes(2));
+    cleanup();
+    await act(async () => fail(new ApiError(429, "slow down", undefined, true)));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/^We couldn't confirm/);
+  });
 });

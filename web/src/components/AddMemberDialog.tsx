@@ -24,7 +24,7 @@ import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import { today } from "@/lib/utils";
-import { outcomeUnknown } from "@/lib/writeOutcome";
+import { createOutcomeUnknown } from "@/lib/idempotency";
 import {
   newMemberRelationship,
   NO_RELATIONSHIP,
@@ -232,6 +232,8 @@ export function AddMemberDialog({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // The attempt that went unanswered at least once: a later refusal doesn't prove it saved nothing.
+  const unanswered = useRef<string | null>(null);
   const write = useFormWrite<Parameters<typeof api.createMember>[1], Member>({
     owner: { epoch, userId: user?.id ?? "", familyId, subjectId: "", endpoint: "members" },
     send: async (snapshot) => {
@@ -240,10 +242,11 @@ export function AddMemberDialog({
           snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
         ) };
       } catch (err) {
+        if (createOutcomeUnknown(err)) unanswered.current = snapshot.key;
         // The dialog went with its page while this was on the wire: nobody is left to show the
         // error, so say it here (never to whoever signed in since).
         if (!mounted.current && snapshot.owner.epoch === sessionEpoch()) {
-          toast.error(outcomeUnknown(err)
+          toast.error(unanswered.current === snapshot.key
             ? `We couldn't confirm whether ${snapshot.body.display_name} was added. Check your people before adding them again.`
             : `${snapshot.body.display_name} wasn't added. Open "Add person" to try again.`);
         }

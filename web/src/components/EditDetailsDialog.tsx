@@ -20,6 +20,7 @@ import { ApiError, api } from "@/lib/api";
 import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import type { BiologicalSex, Member } from "@/lib/types";
 import { today } from "@/lib/utils";
+import { outcomeUnknown } from "@/lib/writeOutcome";
 
 const birthOf = (m: Member) => ({
   birth_date: m.birth_date || null,
@@ -60,6 +61,9 @@ export function EditDetailsDialog({
   // The person as they were when the dialog opened: only what the user changed since is sent, so
   // impossible dates stored long ago never block a rename.
   const [opened, setOpened] = useState(member);
+  // Groups sent in a save whose answer was lost. They may be stored, so they are sent again even
+  // when the person has since typed the old value back.
+  const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
   const [name, setName] = useState(member.display_name);
   const [sex, setSex] = useState<BiologicalSex | "">(member.sex ?? "");
   const [birthYear, setBirthYear] = useState(member.birth_year ? String(member.birth_year) : "");
@@ -85,8 +89,15 @@ export function EditDetailsDialog({
     deceased_on: deceased && deceasedOn ? deceasedOn : null,
     deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
   };
-  const birthChanged = !same(birth, birthOf(opened));
-  const deathChanged = !same(death, deathOf(opened));
+  const birthChanged = unconfirmed.includes("birth") || !same(birth, birthOf(opened));
+  const deathChanged = unconfirmed.includes("death") || !same(death, deathOf(opened));
+  const changed = [
+    ...(unconfirmed.includes("name") || name.trim() !== opened.display_name ? ["name"] : []),
+    ...(unconfirmed.includes("sex") || sex !== (opened.sex ?? "") ? ["sex"] : []),
+    ...(birthChanged ? ["birth"] : []),
+    ...(deathChanged ? ["death"] : []),
+    ...(unconfirmed.includes("blood") || bloodType !== (opened.blood_type ?? "") ? ["blood"] : []),
+  ];
   // Say what's impossible before Save — the server refuses the same dates (a 422), and like it
   // only when one of them is changed; this is the assist, not the guard.
   const datesProblem = lifeDatesProblem({
@@ -102,6 +113,7 @@ export function EditDetailsDialog({
 
   function reset() {
     setOpened(member);
+    setUnconfirmed([]);
     setName(member.display_name);
     setSex(member.sex ?? "");
     setBirthYear(member.birth_year ? String(member.birth_year) : "");
@@ -117,11 +129,11 @@ export function EditDetailsDialog({
   const mutation = useMutation({
     mutationFn: () =>
       api.updateMember(familyId, member.id, {
-        ...(name.trim() !== opened.display_name ? { display_name: name.trim() } : {}),
-        ...(sex !== (opened.sex ?? "") ? { sex: sex || null } : {}),
+        ...(changed.includes("name") ? { display_name: name.trim() } : {}),
+        ...(changed.includes("sex") ? { sex: sex || null } : {}),
         ...(birthChanged ? birth : {}),
         ...(deathChanged ? death : {}),
-        ...(bloodType !== (opened.blood_type ?? "") ? { blood_type: bloodType || null } : {}),
+        ...(changed.includes("blood") ? { blood_type: bloodType || null } : {}),
         // Record the cause of death (as a condition) only on the transition to deceased.
         ...(marksNewlyDeceased && cause.trim()
           ? { cause_of_death: cause.trim(), cause_of_death_hereditary: causeHereditary }
@@ -144,8 +156,10 @@ export function EditDetailsDialog({
       toast.success("Details updated");
       setOpen(false);
     },
-    onError: (err) =>
-      toast.error(err instanceof ApiError ? err.message : "Could not save these details."),
+    onError: (err) => {
+      if (outcomeUnknown(err)) setUnconfirmed(changed);
+      toast.error(err instanceof ApiError ? err.message : "Could not save these details.");
+    },
   });
 
   useEffect(() => {
