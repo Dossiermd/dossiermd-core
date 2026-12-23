@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -433,19 +434,21 @@ fun JournalScreen(
     val locked = journalWrite.editsLocked
 
     // Unsaved words from an earlier visit come back first; the editor waits for that read, so
-    // nothing typed can overwrite them. [draftUnopened]: they are sealed and the key is not here.
+    // nothing typed can overwrite them. [unreadable]: days whose words are there but do not open.
+    // Nothing writes over or removes those; only a confirmed discard does.
     var draftRound by remember(editor) { mutableStateOf(0) }
     var draftReady by remember(editor) { mutableStateOf(false) }
-    var draftUnopened by remember(editor) { mutableStateOf(false) }
+    var unreadable by remember(editor) { mutableStateOf<List<UnreadableJournalDraft>>(emptyList()) }
+    fun draftUnopened() = unreadable.any { it.day == day }
     LaunchedEffect(editor, editable, draftRound) {
         // A refresh reads the people again, which switches [editable] off and on: words on screen stay.
         if (!editable || memberId == null || draftReady) return@LaunchedEffect
-        val kept = repo.journalDraft(session.me.id, fid, memberId)
-        val words = kept?.let { (keptDay, stored) -> stored.open(session.me.id, keptDay) }
-        draftUnopened = kept != null && words == null
-        if (kept != null && words != null && !words.isEmpty) {
-            day = kept.first
-            editor.restore(words, kept.second.base)
+        val found = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id)
+        unreadable = found.unreadable
+        val kept = found.newest
+        if (kept != null) {
+            day = kept.day
+            editor.restore(kept.words, kept.base)
         } else if (day != todayIso) {
             day = todayIso
             editor.seed(JournalDraft(), null)
@@ -453,7 +456,7 @@ fun JournalScreen(
         draftReady = true
     }
     fun forgetDraft() {
-        if (memberId != null && !draftUnopened) repo.keepJournalDraft(session.me.id, fid, memberId, day, null)
+        if (memberId != null && !draftUnopened()) repo.keepJournalDraft(session.me.id, fid, memberId, day, null)
     }
     /** The words of [day] are saved, or given up: back to today, or to an older draft. */
     fun finishDay() {
@@ -479,7 +482,7 @@ fun JournalScreen(
     SideEffect {
         // While the people are read again whose journal this is, and so whether its text must be
         // sealed, is unknown: the last answer stands.
-        if (!draftReady || draftUnopened || memberId == null) flushDraft[0] = null
+        if (!draftReady || draftUnopened() || memberId == null) flushDraft[0] = null
         else if (activeMemberDto != null) {
             flushDraft[0] = {
                 if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day)
@@ -487,15 +490,37 @@ fun JournalScreen(
             }
         }
     }
-    LaunchedEffect(editor, day, draftReady, editor.draft, editor.dirty, editor.base) {
+    LaunchedEffect(editor, day, draftReady, draftUnopened(), editor.draft, editor.dirty, editor.base) {
         if (!draftReady) return@LaunchedEffect
         if (!editor.dirty) forgetDraft()
         else { kotlinx.coroutines.delay(500); flushDraft[0]?.invoke() }
     }
+    /** Words that did not open may open now, or be lost for good. Never replaces words on screen, nor a
+     *  save that is not settled: nothing would fill the form again. */
+    suspend fun lookAgain() {
+        if (memberId == null || !draftReady || unreadable.all { it.damaged }) return
+        val now = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
+        if (unreadable.any { old -> now.none { it.day == old.day } } && !editor.dirty && journalWrite.snapshot == null) {
+            editor.seed(JournalDraft(), null); draftReady = false; draftRound++
+        } else {
+            // A day that opens by now stays listed until it can be shown, so nothing writes over it.
+            unreadable = unreadable.map { old -> now.firstOrNull { it.day == old.day && it.damaged } ?: old }
+        }
+    }
+    // On return to the app, once the form is free, and when the queue changes: the shell's notice may
+    // have discarded a dead key.
+    var starts by remember { mutableStateOf(0) }
+    val queue = remember(repo) { repo.offlineQueue() }
+    val queueRevision by remember(queue) { queue?.revision ?: kotlinx.coroutines.flow.MutableStateFlow(0L) }.collectAsState()
+    val free = !editor.dirty && journalWrite.snapshot == null
+    LaunchedEffect(editor, starts, queueRevision, free) { lookAgain() }
     // Leaving the screen or the app inside that half second still keeps the last words.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke()
+            if (event == Lifecycle.Event.ON_START) starts++
+        }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); flushDraft[0]?.invoke() }
     }
@@ -566,6 +591,24 @@ fun JournalScreen(
             }
         }
 
+        if (editable && draftReady) {
+            unreadable.forEach { draft ->
+                androidx.compose.runtime.key(draft.day) {
+                    UnreadableJournalDraftNotice(draft, editing = draft.day == day) {
+                        val gone = repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        val still = !gone && draft in openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
+                        if (gone) unreadable = unreadable - draft
+                        else if (!still) {
+                            // They may open again: read them, unless that would replace words on screen.
+                            unreadable = unreadable.map { if (it == draft) it.copy(damaged = false) else it }
+                            if (!editor.dirty && journalWrite.snapshot == null) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++ }
+                        }
+                        !still
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
         if (editable && !draftReady) {
             CenteredLoader()
         } else if (editable) {
