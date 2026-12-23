@@ -184,9 +184,7 @@ REQUIRED_REPLAY_NODES = frozenset(
         # Liveness, SIGKILL/restart (B), commit gap (C), side session, readiness.
         "tests/test_restore_replay_pg.py::test_exclusive_wait_is_bounded_and_retried",
         "tests/test_restore_replay_pg.py::"
-        "test_sigkill_after_restore_commit_cannot_serve_before_replay[v1]",
-        "tests/test_restore_replay_pg.py::"
-        "test_sigkill_after_restore_commit_cannot_serve_before_replay[v2]",
+        "test_sigkill_after_restore_commit_cannot_serve_before_replay",
         "tests/test_restore_replay_pg.py::test_commit_gap_restore_is_refused_at_the_next_dispatch[http]",
         "tests/test_restore_replay_pg.py::"
         "test_commit_gap_restore_is_refused_at_the_next_dispatch[worker]",
