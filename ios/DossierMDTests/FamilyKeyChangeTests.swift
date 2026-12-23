@@ -310,7 +310,7 @@ final class FamilyKeyChangeTests: XCTestCase {
         }
         RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try vaultKeys(2))))
         do { try await change(); XCTFail("sent with old keys") } catch {
-            XCTAssertEqual(keyChangeRequestFailure(error), KeyChangeCopy.PROMPT_BANNER)
+            XCTAssertTrue(error is FamilyKeyChange.OldKeysError)
         }
         XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
         XCTAssertNil(FamilyKeyChange.shared.pending)
@@ -406,6 +406,9 @@ final class FamilyKeyChangeTests: XCTestCase {
         prompt.raise(family, neededEpoch: 2)
         XCTAssertTrue(prompt.open, "another family's change did not ask")
         _ = try VaultCustody.unlockFromVaultKeys(try vaultKeys(2), muk: try unlockKey(), baseURL: Network.baseURL)
+        XCTAssertEqual(prompt.familyId, left)
+        // Raised a moment too late: the keys are already here.
+        prompt.raise(family, neededEpoch: 2)
         XCTAssertEqual(prompt.familyId, left)
         prompt.keepOnly([family])
         XCTAssertNil(prompt.familyId)

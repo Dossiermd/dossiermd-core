@@ -29,6 +29,8 @@ final class VaultUnlockPrompt: ObservableObject, @unchecked Sendable {
             waiting[family.lowercased()] = neededEpoch
             opened = true
         }
+        // The new keys may have come in since the caller looked.
+        if let now = VaultCustody.heldKeyEpoch(family) { held(family, epoch: now) }
     }
 
     func show() { update { opened = !waiting.isEmpty } }

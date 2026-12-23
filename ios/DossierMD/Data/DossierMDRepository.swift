@@ -834,6 +834,7 @@ final class DossierMDRepository: @unchecked Sendable {
         secondFactor: @MainActor () async throws -> SecondFactor
     ) async throws {
         let login = tokens.loginGeneration()
+        let generation = tokens.displayGeneration()
         let refusal = OpaqueAccount.Refusal(message: KeyChangeCopy.NOT_PREPARED)
         let baseURL = rawApi.resolvedBaseURL
 
@@ -846,10 +847,11 @@ final class DossierMDRepository: @unchecked Sendable {
         if keys.has_secret_key, secretKey?.isEmpty != false {
             throw OpaqueAccount.Refusal(message: "This account also needs its Secret Key to confirm your password.")
         }
-        // Another owner changed the keys: this phone has to open the current ones first.
         if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
-            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
-            throw OpaqueAccount.Refusal(message: KeyChangeCopy.PROMPT_BANNER)
+            try tokens.withSessionGeneration(generation) {
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+            }
+            throw FamilyKeyChange.OldKeysError()
         }
         // A family without a 72-hour copy does not gain one here.
         if server.pub_recovery?.isEmpty == true || !family.recovery_escrow_active || family.strict_tno {

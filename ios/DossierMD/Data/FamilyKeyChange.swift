@@ -56,6 +56,11 @@ final class FamilyKeyChange: ObservableObject, @unchecked Sendable {
         var customMirror: Mirror { Mirror(self, children: [:]) }
     }
 
+    /// Another owner changed the keys: this phone has to open the current ones first.
+    struct OldKeysError: LocalizedError {
+        var errorDescription: String? { KeyChangeCopy.PROMPT_BANNER }
+    }
+
     /// This phone's last attempt ended without a change, and why.
     struct Ended: Equatable {
         let familyId: String

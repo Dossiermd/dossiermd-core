@@ -346,7 +346,7 @@ private struct FamilyKeyChangeSheet: View {
     let onClose: () -> Void
     /// An unknown status asks for a passkey only once the server does (`reauth.learn`).
     @State private var twofa: LoadState<TwoFAStatus> = .loading
-    /// The request itself refuses without a Secret Key the account needs.
+    /// Until this answers the Secret Key field shows anyway, optional.
     @State private var vaultKeys: LoadState<VaultKeysOut> = .loading
     @StateObject private var reauth = ReauthPasskeyState()
     @State private var password = ""
@@ -355,12 +355,19 @@ private struct FamilyKeyChangeSheet: View {
     @State private var busy = false
     @State private var error: String?
 
-    private var needsSecretKey: Bool { vaultKeys.value?.has_secret_key == true }
+    /// Asked for once this sheet has gone: SwiftUI drops a sheet presented over another.
+    @State private var opensPrompt = false
+
+    private var hasSecretKey: Bool? { vaultKeys.value?.has_secret_key }
+    private var typedSecretKey: String? {
+        let typed = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? nil : typed
+    }
     private var totpEnabled: Bool { twofa.value?.enabled == true }
     private var ready: Bool {
         !password.isEmpty
             && (!totpEnabled || !code.trimmingCharacters(in: .whitespaces).isEmpty)
-            && (!needsSecretKey || !secretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            && (hasSecretKey != true || typedSecretKey != nil)
     }
 
     var body: some View {
@@ -373,7 +380,7 @@ private struct FamilyKeyChangeSheet: View {
                         ForEach(KeyChangeCopy.EFFECTS, id: \.self) { MutedText("• \($0)") }
                         Group {
                             SecureInput("Current password", text: $password)
-                            if needsSecretKey {
+                            if hasSecretKey != false {
                                 Field("Current Secret Key", text: $secretKey,
                                       placeholder: "DM3-XXXXXX-XXXXXX-XXXXXX-XXXXXX")
                                     .autocorrectionDisabled()
@@ -403,7 +410,10 @@ private struct FamilyKeyChangeSheet: View {
         .loadTask(id: session.activeFamilyId, into: $twofa) { try await repo.api.twofaStatus() }
         .loadTask(id: session.activeFamilyId, into: $vaultKeys) { try await repo.api.vaultKeys() }
         .reauthPasskeyUpFront(reauth, me: session.me, twoFactorEnabled: twofa.value?.enabled)
-        .onDisappear { password = ""; secretKey = ""; code = "" }
+        .onDisappear {
+            password = ""; secretKey = ""; code = ""
+            if opensPrompt { VaultUnlockPrompt.shared.show() }
+        }
     }
 
     private func submit() {
@@ -411,7 +421,7 @@ private struct FamilyKeyChangeSheet: View {
         busy = true
         error = nil
         let familyId = session.activeFamilyId
-        let typedKey = needsSecretKey ? secretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let typedKey = typedSecretKey
         Task {
             defer { busy = false }
             do {
@@ -420,6 +430,10 @@ private struct FamilyKeyChangeSheet: View {
                 ) { try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code) }
                 onClose()
             } catch is CancellationError {
+            } catch is FamilyKeyChange.OldKeysError {
+                VaultUnlockPrompt.shared.later()
+                opensPrompt = true
+                onClose()
             } catch {
                 reauth.learn(error)
                 self.error = keyChangeRequestFailure(error)
