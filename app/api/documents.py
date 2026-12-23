@@ -1182,6 +1182,8 @@ async def download_document(
     from app.services.file_safety import file_response_headers
     from app.services.file_snapshot import capture_servable_file, decrypt_file_snapshot
 
+    # Reading a sealed file name added its audit row; the capture takes no pending state.
+    await session.flush()
     snapshot = await capture_servable_file(
         session, family_id=document.family_id, file_id=document.id, kind="document"
     )

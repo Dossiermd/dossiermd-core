@@ -105,7 +105,7 @@ class MoreSettingsRelationshipRetryTest {
         Assert.assertEquals(2,api.requests.count{it=="PATCH units/$FAMILY_ID"})
     }
     @Test fun linkAndUnlinkFailuresNeverInventRelationships(){
-        val docJson="""{"id":"d1","member_id":"mem-1","filename":"Letter.pdf","linked_record_ids":[]}"""
+        val docJson="""{"id":"d1","member_id":"mem-1","filename":"Letter.pdf","content_type":"application/pdf","linked_record_ids":[]}"""
         val doc=Gson().fromJson(docJson,DocumentOut::class.java)
         val record=Gson().fromJson("""{"id":"r1","member_id":"mem-1","title":"Asthma","record_type":"condition"}""",RecordOut::class.java)
         val path="$base/documents/d1/links"

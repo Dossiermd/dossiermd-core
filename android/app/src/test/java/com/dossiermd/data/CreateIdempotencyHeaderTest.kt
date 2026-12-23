@@ -1,5 +1,6 @@
 package com.dossiermd.data
 
+import com.google.gson.JsonParseException
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -45,8 +46,13 @@ class CreateIdempotencyHeaderTest {
             server.enqueue(MockResponse().setResponseCode(201).setBody(answer))
             server.enqueue(MockResponse().setResponseCode(201).setBody(answer))
             val api = api()
-            api.call(key)
-            api.call(null)
+            // Only the request matters here, so an answer too bare to read is fine.
+            for (k in listOf(key, null)) {
+                try {
+                    api.call(k)
+                } catch (_: JsonParseException) {
+                }
+            }
             val keyed = server.takeRequest()
             val unkeyed = server.takeRequest()
             assertEquals("POST", keyed.method)

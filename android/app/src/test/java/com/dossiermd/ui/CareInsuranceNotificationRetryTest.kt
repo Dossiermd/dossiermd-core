@@ -87,7 +87,7 @@ class CareInsuranceNotificationRetryTest {
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("BRCA1").assertExists()
         compose.captureDialog("genetics-save-error")
-        api.onMethod("$base/genetic-variants","POST","""{"id":"g1","gene":"BRCA1","member_id":"mem-1"}""",200)
+        api.onMethod("$base/genetic-variants","POST","""{"id":"g1","gene":"BRCA1","member_id":"mem-1","exclude_from_processing":false}""",200)
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.waitUntil(20_000){compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()}
         Assert.assertEquals(2,api.requests.count{it=="POST $base/genetic-variants"})
