@@ -6,7 +6,7 @@ vi.mock("./dicom", () => ({ renderDicomToPng: vi.fn(async () => new Blob(["page"
 class FakeWorker {
   static made: FakeWorker[] = [];
   sent: Blob[] = [];
-  onmessage!: (ev: { data: Blob | null }) => void;
+  onmessage!: (ev: { data: Blob | null | "ready" }) => void;
   onerror!: () => void;
   terminate = vi.fn();
   constructor() { FakeWorker.made.push(this); }
@@ -63,14 +63,36 @@ it("gives up on a stuck file and draws the next in a new worker", async () => {
     const next = new Blob(["b"]);
     const stuck = expect(renderDicom(new Blob(["a"]))).rejects.toThrow("too long");
     const second = renderDicom(next);
-    await vi.advanceTimersByTimeAsync(30_000);
+    const [first] = FakeWorker.made;
+    await vi.advanceTimersByTimeAsync(60_000); // still loading: no file is stuck yet
+    expect(first.terminate).not.toHaveBeenCalled();
+    first.onmessage({ data: "ready" });
+    await vi.advanceTimersByTimeAsync(10_000);
     await stuck;
-    const [first, fresh] = FakeWorker.made;
+    const fresh = FakeWorker.made[1];
     expect(first.terminate).toHaveBeenCalled();
     expect(fresh.sent).toEqual([next]);
     fresh.onmessage({ data: next });
     expect(await second).toBe(next);
     expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("draws waiting files in the page when no new worker can start after a stuck one", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const { renderDicom } = await import("./dicomRender");
+    const stuck = expect(renderDicom(new Blob(["a"]))).rejects.toThrow("too long");
+    const second = renderDicom(new Blob(["b"]));
+    FakeWorker.made[0].onmessage({ data: "ready" });
+    vi.stubGlobal("Worker", class { constructor() { throw new Error("refused"); } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await stuck;
+    expect(await (await second)!.text()).toBe("page");
   } finally {
     vi.useRealTimers();
   }

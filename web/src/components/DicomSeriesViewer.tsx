@@ -137,12 +137,16 @@ export function DicomSeriesViewer({
           (signal) => api.downloadDocument(familyId, doc.id, signal)))();
         const safety = await classifyBlob(doc.filename, doc.content_type, blob);
         if (!fresh()) return;
-        // Neither call throws on a file it can't read, so only a download that never arrived or
-        // a drawing that got stuck reaches the catch below.
-        const image = safety.previewKind === "dicom" ? await renderDicom(blob, controller.signal) : null;
+        let image: Blob | null = null;
+        let stuck = false;
+        if (safety.previewKind === "dicom") {
+          // A file whose drawing gets stuck is one we can't show, not a failed download, so
+          // scrolling never draws it again.
+          image = await renderDicom(blob, controller.signal).catch(() => { stuck = true; return null; });
+        }
         if (!fresh()) return;
         const reason = image ? null
-          : safety.previewKind === "dicom" ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
+          : safety.previewKind === "dicom" && !stuck ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
         if (!fresh()) return;
         cache.current.set(doc.id, image ? URL.createObjectURL(image) : "");
         if (reason) reasons.current.set(doc.id, reason);

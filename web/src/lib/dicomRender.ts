@@ -11,11 +11,13 @@ interface Job {
   reject: (error: Error) => void;
 }
 
-// Far longer than any capped image takes, so one stuck file can't hold up every later one.
-const DRAW_TIMEOUT_MS = 30_000;
+// Far longer than any capped image takes, so one stuck file can't hold up every later one. It
+// counts only once the worker has loaded: a slow connection is not a stuck file.
+const DRAW_TIMEOUT_MS = 10_000;
 
 // undefined = not started yet, null = this browser can't run it.
 let worker: Worker | null | undefined;
+let ready = false;
 let drawing: Job | null = null;
 let queue: Job[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,21 +33,40 @@ function drawNext() {
     }
     drawing = job;
     worker.postMessage(job.file);
-    timer = setTimeout(() => {
-      worker?.terminate();
-      worker = startWorker();
-      drawing = null;
-      job.reject(new Error("Drawing the scan took too long"));
-      drawNext();
-    }, DRAW_TIMEOUT_MS);
+    if (ready) startTimer(job);
   }
+}
+
+function startTimer(job: Job) {
+  timer = setTimeout(() => {
+    worker?.terminate();
+    drawing = null;
+    job.reject(new Error("Drawing the scan took too long"));
+    worker = startWorker();
+    if (worker) drawNext();
+    else drawRestInPage();
+  }, DRAW_TIMEOUT_MS);
+}
+
+function drawRestInPage() {
+  for (const job of drawing ? [drawing, ...queue] : queue) {
+    job.resolve(job.signal?.aborted ? null : renderInPage(job.file));
+  }
+  drawing = null;
+  queue = [];
 }
 
 function startWorker(): Worker | null {
   if (typeof Worker !== "function" || typeof OffscreenCanvas !== "function") return null;
+  ready = false;
   try {
     const started = new Worker(new URL("../workers/dicomWorker.ts", import.meta.url), { type: "module" });
-    started.onmessage = (ev: MessageEvent<Blob | null>) => {
+    started.onmessage = (ev: MessageEvent<Blob | null | "ready">) => {
+      if (ev.data === "ready") {
+        ready = true;
+        if (drawing) startTimer(drawing);
+        return;
+      }
       clearTimeout(timer);
       drawing?.resolve(ev.data);
       drawing = null;
@@ -56,11 +77,7 @@ function startWorker(): Worker | null {
       clearTimeout(timer);
       started.terminate();
       worker = null;
-      for (const job of drawing ? [drawing, ...queue] : queue) {
-        job.resolve(job.signal?.aborted ? null : renderInPage(job.file));
-      }
-      drawing = null;
-      queue = [];
+      drawRestInPage();
     };
     return started;
   } catch {
@@ -71,7 +88,7 @@ function startWorker(): Worker | null {
 /**
  * The image to show, or null when this file can't be drawn here (offer the download instead).
  * `signal` drops a file that is still waiting its turn; it then answers null too. Rejects when
- * drawing gets stuck, which trying again may fix.
+ * drawing gets stuck; the file would get stuck again, so don't retry it or parse it in the page.
  */
 export function renderDicom(file: Blob, signal?: AbortSignal): Promise<Blob | null> {
   if (worker === undefined) worker = startWorker();

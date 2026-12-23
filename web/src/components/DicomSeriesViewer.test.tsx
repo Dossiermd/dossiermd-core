@@ -4,7 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DicomSeriesViewer } from "./DicomSeriesViewer";
 import { api, NetworkError } from "@/lib/api";
-import { renderDicomToPng } from "@/lib/dicom";
+import { describeDicom, renderDicomToPng } from "@/lib/dicom";
+import { UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
 import type { DocumentCollectionDetail } from "@/lib/types";
 import { cleanupFlagHarness, renderFlagHarness } from "@/test/featureFlagHarness";
 
@@ -199,6 +200,21 @@ describe("DicomSeriesViewer on a degraded network", () => {
     expect(await screen.findByText(/can.t be previewed in the browser/i)).toBeTruthy();
     expect(screen.getByText(/JPEG 2000/)).toBeTruthy();
     expect(screen.queryByText(/couldn.t load this slice/i)).toBeNull();
+  });
+
+  it("a slice whose drawing got stuck is unsupported and is never drawn again", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1", "s2"));
+    vi.spyOn(api, "downloadDocument").mockImplementation(async () => bytes());
+    vi.mocked(renderDicomToPng).mockRejectedValueOnce(new Error("too long"));
+    vi.mocked(describeDicom).mockClear();
+    renderViewer();
+    expect(await screen.findByText(UNSUPPORTED_PREVIEW_COPY, { exact: false })).toBeTruthy();
+    await waitFor(() => expect(renderDicomToPng).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "1" } });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    expect(await screen.findByText(UNSUPPORTED_PREVIEW_COPY, { exact: false })).toBeTruthy();
+    expect(renderDicomToPng).toHaveBeenCalledTimes(2);
+    expect(describeDicom).not.toHaveBeenCalled();
   });
 
   it("a collection that failed to load is not called empty", async () => {
