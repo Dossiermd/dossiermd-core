@@ -27,9 +27,10 @@ from tests.capability_client import report_content
 from tests.capability_helpers import link_token
 from tests.record_share_helpers import read_share, share_with
 from tests.test_breakglass import _setup
+from tests.window_counter import CountsInWindow
 
 
-class _Bus:
+class _Bus(CountsInWindow):
     """Fake redis: records every realtime publish (and, via the fixture, every commit)."""
 
     def __init__(self):

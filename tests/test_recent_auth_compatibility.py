@@ -13,6 +13,7 @@ from app.deps import get_redis
 from app.main import app
 from app.observability.metrics import METRICS
 from tests.recent_auth_cases import clock, egress_actor, mint_receipt, receipt_store  # noqa: F401
+from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.asyncio
 CASES = [
@@ -234,7 +235,7 @@ async def test_saturated_counter_records_no_prepare_observation(
     observations = []
     charged = []
 
-    class SaturatedRedis:
+    class SaturatedRedis(CountsInWindow):
         async def incr(self, key):
             charged.append(key)
             return 7  # Every protected adapter has a six-per-hour bound counter.

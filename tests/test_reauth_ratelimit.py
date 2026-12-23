@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-from app.services.ratelimit import FailureLimit
+from app.services.ratelimit import FailureLimit, rate_limit
 from tests.test_auth_step_up import MemoryRedis
 
 pytestmark = pytest.mark.asyncio
@@ -113,6 +113,43 @@ async def test_failure_limit_runs_the_real_lua_script_against_redis():
             assert await redis.get(throttle.bucket) is None
         finally:
             await redis.delete(throttle.bucket)
+
+
+async def test_a_rate_limit_charge_carries_its_expiry_against_redis():
+    """A separate EXPIRE that failed used to leave the bucket in Redis for good."""
+    from redis.asyncio import Redis
+
+    url = os.environ.get("DM_TEST_REDIS_URL")
+    if not url:
+        pytest.skip("DM_TEST_REDIS_URL not supplied")
+
+    class NoExpire(Redis):
+        async def expire(self, *args, **kwargs):
+            raise ConnectionError("injected EXPIRE failure")
+
+    async with NoExpire.from_url(url) as redis:
+        key = f"real-window:{uuid.uuid4().hex}"
+        bucket = await rate_limit(redis, key, limit=2, window_seconds=86_400)
+        try:
+            assert 0 < await redis.ttl(bucket) <= 86_400
+            await redis.pexpire(bucket, 30_000)
+            await rate_limit(redis, key, limit=2, window_seconds=86_400)
+            assert 0 < await redis.ttl(bucket) <= 30  # a later charge does not extend it
+            with pytest.raises(HTTPException) as refusal:
+                await rate_limit(redis, key, limit=2, window_seconds=86_400)
+            assert refusal.value.status_code == 429
+        finally:
+            await redis.delete(bucket)
+
+
+async def test_a_rate_limit_charge_carries_its_expiry():
+    class NoExpire(MemoryRedis):
+        async def expire(self, *args, **kwargs):
+            raise ConnectionError("injected EXPIRE failure")
+
+    redis = NoExpire()
+    bucket = await rate_limit(redis, "test", limit=1, window_seconds=60)
+    assert redis.expirations == {bucket: 60}
 
 
 @pytest.mark.parametrize("operation", ["check", "record_failure"])
