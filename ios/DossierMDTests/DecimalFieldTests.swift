@@ -136,8 +136,17 @@ import UIKit
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Systolic" } }
         let field = try host.field("Systolic")
         XCTAssertEqual(field.placeholder, "Tap to enter")
-        for (pasted, expected) in [("-5", ""), ("120,5", "120,5"), ("−5", "120,5"), ("", "")] {
-            try await host.paste(pasted, into: field, leaving: expected)
+        // Text the form refuses is put back only when real editing ends, so the field needs focus.
+        // An empty input view keeps the system keyboard, which can hang on a shared CI simulator, away.
+        field.resignFirstResponder()
+        field.inputView = UIView()
+        for (typed, expected) in [("-5", ""), ("120,5", "120,5"), ("−5", "120,5"), ("", "")] {
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.selectAll(nil)
+            if typed.isEmpty { field.deleteBackward() } else { field.insertText(typed) }
+            try await host.settle()
+            field.resignFirstResponder()
+            try await host.waitFor { field.text == expected }
             XCTAssertEqual(field.placeholder, "Tap to enter")
         }
     }
