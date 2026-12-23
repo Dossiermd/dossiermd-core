@@ -501,7 +501,7 @@ class DeviceOut(BaseModel):
     created_at: datetime.datetime
     last_seen_at: datetime.datetime
     last_ip: str | None = None
-    ip_source: Literal["direct", "caddy", "app_platform", "tailnet", "unavailable"] | None = None
+    ip_source: Literal["direct", "caddy", "app_platform", "unavailable"] | None = None
     os_name: str | None = None
     browser_name: str | None = None
     current: bool = False
