@@ -48,6 +48,9 @@ object FamilyKeyChange {
         override fun toString() = "Pending([redacted])"
     }
 
+    /** Another owner changed the keys: this phone has to open the current ones first. */
+    class OldKeysException : Exception(com.dossiermd.ui.KeyChangeCopy.PROMPT_BANNER)
+
     /** This phone's last attempt ended without a change, and why. */
     data class Ended(val familyId: String, val message: String)
 

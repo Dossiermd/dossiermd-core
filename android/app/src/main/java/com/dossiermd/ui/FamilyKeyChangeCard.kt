@@ -240,9 +240,9 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, o
     val familyId = session.activeFamilyId
     // Read-safe: an unknown status asks for a passkey only once the server does (`reauth.learn`).
     val twofa by load(familyId) { repo.api.twofaStatus() }
-    // Read-safe: the request itself refuses without a Secret Key the account needs.
+    // Read-safe: until this answers the field shows anyway, optional.
     val vaultKeys by load(familyId) { repo.api.vaultKeys() }
-    val needsSecretKey = vaultKeys?.getOrNull()?.has_secret_key == true
+    val hasSecretKey = vaultKeys?.getOrNull()?.has_secret_key
     val totpEnabled = twofa?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = twofa?.getOrNull()?.enabled)
     var password by remember { mutableStateOf("") }
@@ -264,7 +264,7 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, o
                 Text(KeyChangeCopy.EFFECTS_HEADING, fontWeight = FontWeight.Medium)
                 KeyChangeCopy.EFFECTS.forEach { MutedText("• $it") }
                 DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !busy)
-                if (needsSecretKey) {
+                if (hasSecretKey != false) {
                     DossierTextField(
                         secretKey, label = "Current Secret Key", onChange = { secretKey = it },
                         placeholder = "DM3-XXXXXX-XXXXXX-XXXXXX-XXXXXX", enabled = !busy,
@@ -278,7 +278,7 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, o
         confirmButton = {
             TextButton(
                 enabled = !busy && password.isNotEmpty() && (!totpEnabled || code.isNotBlank()) &&
-                    (!needsSecretKey || secretKey.isNotBlank()),
+                    (hasSecretKey != true || secretKey.isNotBlank()),
                 onClick = {
                     if (busy) return@TextButton
                     busy = true
@@ -286,11 +286,14 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, o
                     scope.launch {
                         try {
                             repo.requestFamilyKeyChange(
-                                familyId, session.me.email, password, secretKey.trim().takeIf { needsSecretKey },
+                                familyId, session.me.email, password, secretKey.trim().ifBlank { null },
                             ) { reauth.secondFactor(familyId, code) }
                             onClose()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (_: FamilyKeyChange.OldKeysException) {
+                            onClose()
+                            VaultUnlockPrompt.show()
                         } catch (e: Exception) {
                             reauth.learn(e)
                             error = keyChangeRequestFailure(e)

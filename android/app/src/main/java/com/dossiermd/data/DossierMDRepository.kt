@@ -738,6 +738,7 @@ class DossierMDRepository(
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ) = withContext(Dispatchers.Default) {
         val login = tokens.loginGeneration()
+        val generation = tokens.sessionOwnerGeneration()
         val notPrepared = com.dossiermd.ui.KeyChangeCopy.NOT_PREPARED
         fun refuse(): Nothing = throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
 
@@ -750,10 +751,9 @@ class DossierMDRepository(
         if (vk.has_secret_key && secretKey.isNullOrBlank()) {
             throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
         }
-        // Another owner changed the keys: this phone has to open the current ones first.
         if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
-            VaultUnlockPrompt.raise(familyId, family.key_epoch)
-            throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.ui.KeyChangeCopy.PROMPT_BANNER)
+            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch) }
+            throw FamilyKeyChange.OldKeysException()
         }
         // A family without a 72-hour copy does not gain one here.
         val pubRecovery = server.pub_recovery?.takeIf { it.isNotBlank() && family.recovery_escrow_active && !family.strict_tno }

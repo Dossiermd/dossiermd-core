@@ -364,7 +364,7 @@ class FamilyKeyChangeTest {
         assertEquals("This account also needs its Secret Key to confirm your password.",
             keyChangeRequestFailure(runCatching { change() }.exceptionOrNull()!!))
         fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
-        assertEquals(KeyChangeCopy.PROMPT_BANNER, keyChangeRequestFailure(runCatching { change() }.exceptionOrNull()!!))
+        assertTrue(runCatching { change() }.exceptionOrNull() is FamilyKeyChange.OldKeysException)
         assertEquals(family, VaultUnlockPrompt.familyId)
         assertNull(FamilyKeyChange.pending)
         assertTrue(fake.requests.none { it.contains("reauth/start") })
@@ -423,6 +423,9 @@ class FamilyKeyChangeTest {
         VaultUnlockPrompt.raise(family, 2)
         assertTrue("another family's change did not ask", VaultUnlockPrompt.open)
         VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app)
+        assertEquals(left, VaultUnlockPrompt.familyId)
+        // Raised a moment too late: the keys are already here.
+        VaultUnlockPrompt.raise(family, 2)
         assertEquals(left, VaultUnlockPrompt.familyId)
         VaultUnlockPrompt.keepOnly(listOf(family))
         assertNull(VaultUnlockPrompt.familyId)

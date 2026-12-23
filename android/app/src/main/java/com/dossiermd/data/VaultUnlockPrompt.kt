@@ -34,6 +34,8 @@ object VaultUnlockPrompt {
         if (known != null && known >= neededEpoch) return
         waiting = waiting + (id(family) to neededEpoch)
         open = true
+        // The new keys may have come in since the caller looked.
+        com.dossiermd.security.VaultCustody.heldKeyEpoch(family)?.let { held(family, it) }
     }
 
     fun show() { open = familyId != null }
