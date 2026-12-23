@@ -28,6 +28,7 @@ from tests.capability_client import (
 from tests.capability_helpers import link_token
 from tests.edition import requires_hosted
 from tests.policy_assertions import no_policy_effects
+from tests.recovery_service import hsm, patient_hsm  # noqa: F401
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,
@@ -497,7 +498,7 @@ async def test_digest_rechecks_the_captured_owner(client, monkeypatch, kind, cut
 
 @pytest.mark.parametrize("reason", ["flag_off", "departed_actor", "demoted_actor"])
 async def test_delayed_breakglass_release_rechecks_stored_grant_creator(
-    client, monkeypatch, reason
+    client, monkeypatch, patient_hsm, reason
 ):
     from app.models.breakglass import BreakGlassRequest
     from app.services import breakglass

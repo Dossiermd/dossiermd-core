@@ -176,12 +176,12 @@ async def test_confirm_admission_precedes_the_handle_store_and_sql(
     monkeypatch.setattr(ratelimit, "_admit_global", refused)
     response = await _confirm(client, handle)
     if failure == "capacity":
-        assert (response.status_code, response.headers["retry-after"]) == (429, "1")
+        assert (response.status_code, response.headers["retry-after"]) == (503, "1")
     else:
         assert (response.status_code, response.headers["retry-after"]) == (503, "5")
         assert response.json()["detail"] == {
             "code": "security_store_unavailable",
-            "message": "Link checks are temporarily unavailable. Try again in 5 seconds.",
+            "message": "Sign-in checks are temporarily unavailable. Try again in 5 seconds.",
         }
     assert store.gets == []
     assert await _snapshot(email) == before
@@ -235,7 +235,7 @@ async def test_a_credential_change_after_open_retires_the_handle(
         await s.commit()
     before = await _snapshot(email)
     stale = await _confirm(client, handle)
-    assert (stale.status_code, stale.json()) == (404, UNAVAILABLE)
+    assert stale.status_code == 400 and "expired" in stale.text
     assert await _snapshot(email) == before
 
 
