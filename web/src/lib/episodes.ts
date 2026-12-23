@@ -111,10 +111,12 @@ export function episodesPerMonth(
   episodes: EpisodeItem[],
   months = 6,
 ): { month: string; count: number }[] {
-  const [year, month] = today().split("-").map(Number);
+  const thisMonth = new Date(`${today().slice(0, 7)}-01T00:00:00Z`);
   const out: { month: string; count: number }[] = [];
   for (let i = months - 1; i >= 0; i--) {
-    const key = new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7);
+    const first = new Date(thisMonth);
+    first.setUTCMonth(first.getUTCMonth() - i);
+    const key = first.toISOString().slice(0, 7);
     out.push({ month: key, count: 0 });
   }
   const index = new Map(out.map((o, i) => [o.month, i]));
