@@ -3,6 +3,7 @@ package com.dossiermd.ui.screens
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.performClick
 import com.dossiermd.ui.ActivePerson
 import com.dossiermd.ui.FAMILY_ID
 import com.dossiermd.ui.FakeApi

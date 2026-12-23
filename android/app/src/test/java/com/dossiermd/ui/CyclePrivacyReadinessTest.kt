@@ -46,7 +46,7 @@ class CyclePrivacyReadinessTest {
     }
     @Test fun newDayCannotSaveBeforePrivateDefaultArrives() {
         open()
-        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled().tapEvenIfDisabled()
         Assert.assertFalse(api.requests.any { it == "POST $base/cycle-logs" })
         release.complete(Unit)
         compose.waitUntil(5000) { compose.onAllNodes(hasText("Save day") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }

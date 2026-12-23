@@ -114,10 +114,10 @@ class FormControlAuditTest {
 
         compose.onNodeWithText("locked", substring = false).assert(hasSetTextAction().not())
         listOf("Disabled choice", "Disabled multi choice", "Disabled segment").forEach { label ->
-            compose.onNodeWithText(label, substring = false).assertIsNotEnabled().performClick()
+            compose.onNodeWithText(label, substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         }
-        compose.onNodeWithContentDescription("Disabled toggle").assertIsNotEnabled().performClick()
-        compose.onNodeWithContentDescription("Disabled date picker").assertIsNotEnabled().performClick()
+        compose.onNodeWithContentDescription("Disabled toggle").assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithContentDescription("Disabled date picker").assertIsNotEnabled().tapEvenIfDisabled()
         compose.runOnIdle { Assert.assertEquals(0, callbacks) }
         compose.onNode(isDialog()).assertDoesNotExist()
     }
@@ -160,7 +160,7 @@ class FormControlAuditTest {
 
     @Test fun disabledTimePickerHasNoClickAction() {
         compose.renderScreen { TimeField("Reminder time", "09:00", enabled = false) {} }
-        compose.onNodeWithContentDescription("Reminder time picker").assertIsNotEnabled().performClick()
+        compose.onNodeWithContentDescription("Reminder time picker").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNode(isDialog()).assertDoesNotExist()
     }
 }

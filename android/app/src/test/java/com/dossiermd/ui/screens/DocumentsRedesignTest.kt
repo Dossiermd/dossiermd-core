@@ -4,6 +4,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.CollectionOut
 import com.dossiermd.data.DocumentOut

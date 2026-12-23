@@ -102,7 +102,7 @@ class RegimenDoseChangeRetryTest {
         api.onMethod("$base/episodes", "POST", """{"id":"e1","member_id":"mem-1","kind":"dose_change","started_at":"2026-09-07T09:00:00Z"}""", 200, 1200)
         compose.retryUnknownWrite()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.onNode(hasText("Medication") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
         compose.waitUntil(10000) { compose.onAllNodesWithText("Log a dose change", substring = false).fetchSemanticsNodes().isEmpty() }

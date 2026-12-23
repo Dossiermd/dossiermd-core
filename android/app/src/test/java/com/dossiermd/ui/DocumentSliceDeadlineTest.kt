@@ -12,8 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.offline.OfflinePolicy
 import kotlinx.coroutines.awaitCancellation

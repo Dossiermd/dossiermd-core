@@ -178,7 +178,7 @@ class RegimenActionReceiptTest {
         compose.waitUntil(5_000) { gate.entered.isCompleted }
 
         keepPrivateToggle().assertIsOn()
-        compose.onNode(dialogAddButton()).assertIsNotEnabled().performClick()
+        compose.onNode(dialogAddButton()).assertIsNotEnabled().tapEvenIfDisabled()
         assertEquals(0, creates().size)
 
         gate.succeed(UsageOut(default_private = false))

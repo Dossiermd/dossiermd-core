@@ -333,9 +333,9 @@ class CreateFormMemoryTest {
 
     @Test fun frozenBirthDateDisablesBothPrecisionModesAndPickers() {
         compose.renderScreen { BirthDateField("", "1975", { _, _ -> error("locked field changed") }, enabled = false) }
-        compose.onNodeWithText("Exact date").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Exact date").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Year only").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Year of birth picker").assertIsNotEnabled().performClick()
+        compose.onNodeWithContentDescription("Year of birth picker").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("1974", substring = false).assertDoesNotExist()
     }
 }

@@ -196,7 +196,7 @@ class DecimalNutritionFormsTest {
                     val before = saves.size
                     replace(label, raw); error(label)
                     compose.onNodeWithText("Enter a whole number.").assertExists()
-                    compose.onNodeWithText("Save targets").assertIsNotEnabled().performClick()
+                    compose.onNodeWithText("Save targets").assertIsNotEnabled().tapEvenIfDisabled()
                     compose.runOnIdle { assertEquals(before, saves.size) }
                 }
                 for (raw in listOf("6", "")) {

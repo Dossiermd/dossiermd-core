@@ -92,7 +92,7 @@ class DisclaimerRedesignTest {
     @Test fun busyGuardAndReceiptPreserveCurrentFamilyAndPreferences() {
         successfulResponse(delay = 1000)
         render(); agree(); compose.onNodeWithText(button).performClick()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         val newer = original.copy(activeFamilyId = "family-new", role = "viewer",
             featureFlags = mapOf("exercise" to false), me = original.me.copy(display_name = "Updated name"))
         compose.runOnIdle { setAuth(AuthState.LoggedIn(newer)) }

@@ -129,8 +129,8 @@ class EditorRouteLayoutTest {
         compose.onNodeWithText("Save", substring = false).assertIsDisplayed().assertIsEnabled()
         compose.captureDialog(if (large) "record-editor-sheet-dark-large" else "record-editor-sheet-light")
         compose.onNodeWithText("Save", substring = false).performClick()
-        compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().performClick()
-        compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         assertEquals(1, saves)
         assertFalse(cancelled)
     }

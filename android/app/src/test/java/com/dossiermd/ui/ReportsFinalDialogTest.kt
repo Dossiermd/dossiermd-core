@@ -87,8 +87,8 @@ class ReportsFinalDialogTest {
         api.onMethod("$base/report-templates", "POST", "{}", statusCode = 503, bodyDelayMs = 1500)
         compose.onNodeWithText("Save", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
-        compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         // A 503 may have stored the template — the canonical unknown outcome, the
         // name locked, and Retry of the same key and bytes.
@@ -114,7 +114,7 @@ class ReportsFinalDialogTest {
         api.onMethod("$base/report-schedules", "POST", "{}", statusCode = 503, bodyDelayMs = 1500)
         compose.onNode(hasText("Schedule", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.awaitText("Scheduling…")
-        compose.onNodeWithText("Scheduling…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Scheduling…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.onNodeWithText("Weekly", substring = false).assertIsNotEnabled()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
@@ -703,7 +703,7 @@ class ReportsFinalDialogTest {
         val writes = vm.reportScheduleWrites(session)
         compose.runOnIdle { writes.create(vm.repo, FAMILY_ID); writes.create(vm.repo, FAMILY_ID) }
         compose.awaitText("Scheduling…")
-        compose.onNodeWithText("Scheduling…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Scheduling…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("once-password")
         assertEquals(1, posts("/report-schedules").size)
         // A held password blocks every other schedule write until the explicit Done.

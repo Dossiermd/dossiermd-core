@@ -73,8 +73,8 @@ class EventSleepPageTest {
         assertPage()
         compose.onNodeWithText("Journal", substring = false).performScrollTo().performTextInput("Restless night")
         compose.onNodeWithText("Save", substring = false).assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Close").assertIsNotEnabled().performClick()
-        compose.onNodeWithText("Saving…", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithContentDescription("Close").assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithText("Saving…", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         // A 5xx may hide a committed night, so the keyed create says it couldn't
         // confirm (UNKNOWN) and offers Retry of the same frozen night, never a definite failure.
         compose.awaitText(KEYED_WRITE_UNKNOWN)
@@ -116,7 +116,7 @@ class EventSleepPageTest {
         compose.onNodeWithText("Just how long").performClick()
         compose.onNodeWithText("Save", substring = false).performClick()
         compose.onNodeWithContentDescription("Close").assertIsNotEnabled()
-        compose.onNodeWithText("Saving…", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         val bodies = api.requestBodies.filter { it.first == "PATCH" && it.second == "$base/sleep-entries/night-1" }
         assertEquals(1, bodies.size)
