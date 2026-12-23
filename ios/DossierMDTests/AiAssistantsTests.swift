@@ -129,6 +129,27 @@ final class AiAssistantsTests: XCTestCase {
         XCTAssertEqual(env?["DOSSIERMD_MCP_URL"], "https://h/\"x\\y\n")
     }
 
+    /// The form's key and its sharing receipt travel together, so a retry replaces a lost token.
+    func testCreatingATokenSendsTheFormsKeyAndTheStepUpReceipt() async throws {
+        AuthStubURLProtocol.reset()
+        let tokens = TokenStore()
+        tokens.clear()
+        defer { tokens.clear(); AuthStubURLProtocol.reset() }
+        try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
+        AuthStubURLProtocol.respond { _ in
+            .init(status: 201, contentType: "application/json", body: #"{"token":"dmc_x","grant":{"id":"g1","family_id":"f1","family_name":"Rivera family","name":"Laptop","scope":"read","kind":"connector","created_at":"2026-11-01T10:00:00Z"}}"#)
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
+        let body = McpTokenCreate(family_id: "f1", name: "Laptop", scope: "read", expires_in: "90d")
+        _ = try await api.createMcpToken(body, idempotencyKey: "form-key-1", stepUpToken: "receipt")
+        let sent = try XCTUnwrap(AuthStubURLProtocol.requests.last)
+        XCTAssertEqual("/me/mcp/tokens", sent.url?.path)
+        XCTAssertEqual("form-key-1", sent.value(forHTTPHeaderField: "Idempotency-Key"))
+        XCTAssertEqual("receipt", sent.value(forHTTPHeaderField: "X-Step-Up-Token"))
+    }
+
     @MainActor
     func testClearAllDropsALiveToken() {
         let state = McpTokenState()

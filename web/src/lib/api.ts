@@ -4217,7 +4217,7 @@ export const api = {
     mode: "preserve" | "remove" = "remove",
     revoke_shares = false,
   ) =>
-    request<Connection>(
+    request<Schemas["ConnectionRevokeOut"]>(
       `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
