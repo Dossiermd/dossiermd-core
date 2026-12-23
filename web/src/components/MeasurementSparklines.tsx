@@ -18,7 +18,7 @@ import {
   accountDisplayUnit,
 } from "@/lib/schedule";
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
-import { busyRetryMs, isBusy, measurementIndexQuery } from "@/lib/useMeasurementSeries";
+import { busyRetryMs, type HeldMeasurementIndex, isBusy, measurementIndexQuery } from "@/lib/useMeasurementSeries";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import {
   TILE_WINDOW_DAYS,
@@ -32,7 +32,7 @@ import {
   tileReadSource,
   tileSeriesKey,
 } from "@/lib/tileSeries";
-import type { Measurement, MeasurementIndex } from "@/lib/types";
+import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
 import { cn, formatShortDay } from "@/lib/utils";
@@ -85,7 +85,7 @@ export function MeasurementSparklines({
   const drawn = buckets.data ? { coverage: buckets.data.coverage, days: buckets.data.days ?? [] } : null;
   const source = drawn ? tileReadSource(drawn) : buckets.isError ? "index" : null;
   const indexQuery = measurementIndexQuery(familyId, memberId);
-  const indexHeld = () => !!queryClient.getQueryData<MeasurementIndex>(indexQuery.queryKey)?.readings.length;
+  const indexHeld = () => !!queryClient.getQueryData<HeldMeasurementIndex>(indexQuery.queryKey)?.readings.length;
   const latestReadings = useQuery({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
@@ -130,9 +130,11 @@ export function MeasurementSparklines({
   const headlineRefused = !index.data?.readings.length && (source === "buckets"
     ? !latestReadings.data && latestReadings.errorUpdateCount > 0
     : bucketsDraw && !index.data && index.errorUpdateCount > 0);
+  // Each series' last day, for the lines that have no newest reading to head them.
+  const standIns = headlineRefused || (index.data?.newestOnly && bucketsDraw) ? lastBucketPerSeries(drawn?.days ?? []) : [];
   // The readings that head bucket lines. Null: the tiles are drawn from readings alone.
   const heads = source === "buckets" && latestReadings.data ? latestReadings.data
-    : headlineRefused ? lastBucketPerSeries(drawn?.days ?? [])
+    : headlineRefused ? []
       // Without the buckets or the raw window, a dense series still has its latest figure.
       : index.data?.complete === false && (bucketsDraw || (!raw.data && raw.errorUpdateCount > 0)) ? index.data.readings : null;
   const all = heads ? [] : (index.data?.complete ? index.data.readings : raw.data) ?? [];
@@ -143,12 +145,15 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  // Oldest first, so each series ends on its newest.
-  const newest = new Map([...heads ?? []].sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at))
-    .map(m => [tileSeriesKey(m), m]));
+  // Oldest first, so each series ends on its newest; a reading always replaces a stand-in.
+  const newest = new Map([
+    ...(heads ? standIns : []),
+    ...[...heads ?? []].sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at)),
+  ].map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
-    const checkedLatest = headlineRefused ? null
+    const standIn = standIns.includes(row);
+    const checkedLatest = standIn ? null
       : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
     const { values, count, excluded } = bucketTileLine(bucketsDraw ? drawn.days : [], row, { cutoffMs: cutoff, unit });
@@ -162,6 +167,7 @@ export function MeasurementSparklines({
       // Unknown without buckets: the index holds only part of a dense series.
       count: bucketsDraw ? Math.max(count, 1) : null,
       original: row,
+      standIn,
       latest,
       latestT: new Date(latest.measured_at).getTime(),
       accountDayTotal,
@@ -201,6 +207,7 @@ export function MeasurementSparklines({
           values: totals,
           count: rows.length,
           original: originalLatest,
+          standIn: false,
           latest: { ...latest, value: totals[totals.length - 1] ?? latest.value },
           latestT: new Date(latest.measured_at).getTime(),
           accountDayTotal: false,
@@ -215,6 +222,7 @@ export function MeasurementSparklines({
         values: windowed.map((m) => m.value),
         count: rows.length,
         original: originalLatest,
+        standIn: false,
         latest,
         latestT: new Date(latest.measured_at).getTime(),
         accountDayTotal: false,
@@ -231,7 +239,7 @@ export function MeasurementSparklines({
   const shown = [...favourites, ...rest].slice(0, Math.max(5, favourites.length));
 
   // Each shown tile's latest label is judged against the delivered server policy covering it.
-  const policyFor = useReadingPolicies(familyId, headlineRefused ? [] : shown.map((s) => s.original));
+  const policyFor = useReadingPolicies(familyId, shown.flatMap((s) => s.standIn ? [] : s.original));
 
   if (shown.length === 0) {
     // Refused with nothing to draw: say so until it answers. Never the raw window instead.
@@ -299,7 +307,7 @@ export function MeasurementSparklines({
             {s.label}
           </p>
         );
-        const figure = headlineRefused ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : measurementForComputation(s.original) ? "Latest total unavailable in this window" : "Latest unavailable. Unit needs review."}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
+        const figure = s.standIn ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : measurementForComputation(s.original) ? "Latest total unavailable in this window" : "Latest unavailable. Unit needs review."}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
           // Split "117/75 mmHg" → big "117/75" + small muted "mmHg" so the figure reads as
           // the dominant serif number and the long unit never truncates it.
           const reading = formatReading(cumulative ? { ...s.latest, value: v } : s.latest);
@@ -336,7 +344,7 @@ export function MeasurementSparklines({
           // account's zone) — TWIN: Android/iOS `fmtShortDay`.
           <p className="h-8 truncate text-[10px] leading-8 text-muted-foreground">
             {/* A refused headline has only a UTC bucket, which is not the reading's own day. */}
-            {!headlineRefused && `${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}
+            {!s.standIn && `${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}
           </p>
         ) : panel ? (
           <Sparkline

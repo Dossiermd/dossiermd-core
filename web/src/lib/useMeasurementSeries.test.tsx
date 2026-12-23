@@ -151,12 +151,12 @@ describe("listMeasurementIndex", () => {
   it("names the series from the newest readings when the window is too large to read", async () => {
     const index = vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(refused);
     const raw = vi.spyOn(api, "listMeasurements").mockResolvedValue(rows);
-    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, readings: rows });
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, newestOnly: true, readings: rows });
     expect(raw).toHaveBeenCalledExactlyOnceWith(FAM, { member_id: MEM, limit: 50 });
 
     index.mockRejectedValue(storeDown);
     raw.mockReset().mockRejectedValueOnce(refused).mockResolvedValueOnce(rows);
-    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, readings: rows });
+    expect(await listMeasurementIndex(FAM, MEM)).toEqual({ complete: false, newestOnly: true, readings: rows });
   });
 
   it.each([["a busy server", new ApiError(429, "wait")], ["unreadable data", new ApiError(409, "unreadable")]])(
@@ -172,7 +172,7 @@ describe("listMeasurementIndex", () => {
     const wait = (error: Error | null, data?: MeasurementIndex) =>
       query.refetchInterval({ state: { error, data } } as Query<MeasurementIndex>);
     expect(wait(new ApiError(429, "refused"))).toBe(60_000);
-    expect(wait(new ApiError(429, "refused"), { complete: true, readings: [] })).toBe(false);
+    expect(wait(new ApiError(429, "refused"), { complete: true, readings: [] })).toBe(60_000);
     expect(wait(new ApiError(409, "unreadable"))).toBe(false);
   });
 });

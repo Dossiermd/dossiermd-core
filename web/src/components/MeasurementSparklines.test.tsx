@@ -588,6 +588,21 @@ describe("MeasurementSparklines over rollup buckets", () => {
     }
   });
 
+  it("keeps the line of a series the newest readings do not reach", async () => {
+    // Too many readings to read at all: the index answers with the newest 50, all heart rate.
+    const tooMany = new ApiError(422, "too large", { code: "raw_window_too_large" });
+    vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(tooMany);
+    vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("heart_rate", "bpm", 61)]);
+    renderBuckets({
+      days: [bucket("heart_rate", "bpm"), bucket("weight", "kg"), bucket("weight", "kg", { day: "2026-09-02" })],
+      latest: null, latestRefused: new NetworkError("timed out"),
+    });
+
+    expect(await screen.findByText("61")).toBeTruthy();
+    expect(screen.getByText("Weight")).toBeTruthy();
+    expect(screen.getAllByText("Latest reading unavailable")).toHaveLength(1);
+  });
+
   it("says the readings are unavailable when a busy server refuses the index and no bucket can draw", async () => {
     vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(new ApiError(429, "refused"));
     const { listRaw } = renderBuckets({ days: [], coverage: { ...covered, complete: false } });

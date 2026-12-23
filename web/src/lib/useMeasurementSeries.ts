@@ -134,6 +134,9 @@ export const busyRetryMs = (error: ApiError) => {
   return Math.min(Math.max(seconds, 5), 3600) * 1000;
 };
 
+/** `newestOnly`: the window was too large to read, so a series that reports less often may be missing. */
+export type HeldMeasurementIndex = MeasurementIndex & { newestOnly?: true };
+
 /**
  * The person's measurement INDEX: the readings behind the metric picker, the defaults, the latest
  * figure and the card's recent list. Shared by the Measurements page, the person-page card and the
@@ -143,7 +146,7 @@ export const busyRetryMs = (error: ApiError) => {
  * While the rate-limit store is down, the decimated window read answers instead. A window too large
  * to read at all is answered by the newest readings, which name the series that still report.
  */
-export async function listMeasurementIndex(familyId: string, memberId: string): Promise<MeasurementIndex> {
+export async function listMeasurementIndex(familyId: string, memberId: string): Promise<HeldMeasurementIndex> {
   try {
     return await api.getMeasurementIndex(familyId, memberId);
   } catch (e) {
@@ -154,7 +157,7 @@ export async function listMeasurementIndex(familyId: string, memberId: string): 
         if (!isRawWindowRefusal(raw)) throw raw;
       }
     } else if (!isRawWindowRefusal(e)) throw e;
-    return { complete: false, readings: await api.listMeasurements(familyId, { member_id: memberId, limit: 50 }) };
+    return { complete: false, newestOnly: true, readings: await api.listMeasurements(familyId, { member_id: memberId, limit: 50 }) };
   }
 }
 
@@ -162,9 +165,9 @@ export function measurementIndexQuery(familyId: string, memberId: string) {
   return {
     queryKey: ["measurements", familyId, memberId] as const,
     queryFn: () => listMeasurementIndex(familyId, memberId),
-    // A page a busy server left without an index asks again by itself.
-    refetchInterval: ({ state }: Query<MeasurementIndex>) =>
-      !state.data && isBusy(state.error) ? busyRetryMs(state.error) : false,
+    // A busy server's refusal asks again by itself, also behind older readings: a deleted one
+    // must not stay on screen.
+    refetchInterval: ({ state }: Query<HeldMeasurementIndex>) => isBusy(state.error) ? busyRetryMs(state.error) : false,
   };
 }
 
