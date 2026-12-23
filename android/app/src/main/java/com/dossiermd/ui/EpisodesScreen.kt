@@ -144,8 +144,7 @@ fun episodeDuration(e: EpisodeOut): String {
  * (`app/api/episodes.py` `_aware`), so on a UTC+2 phone the episode read back an hour and a day
  * out, landed in the wrong month bucket, and "End now" — which already sends an aware
  * `OffsetDateTime.now()` — was rejected with 422 "ended_at before started_at" until the offset
- * had elapsed. Web builds the same instant (`new Date("${date}T${time}:00").toISOString()`,
- * `web/src/pages/EpisodesPage.tsx`), in the browser's zone.
+ * had elapsed. TWIN: web `lib/episodes.ts` and iOS `Screens/EpisodesScreen.swift` `episodeWindow`.
  *
  * [hours] is the typed duration; the end is added as elapsed time, so a night that crosses a DST
  * change still lasts what the user said it lasted. Returns `started to ended` (ended null when
@@ -160,9 +159,22 @@ internal fun episodeWindow(
     val day = java.time.LocalDate.parse(date)
     val clock = runCatching { java.time.LocalTime.parse(time) }.getOrDefault(java.time.LocalTime.NOON)
     val start = java.time.ZonedDateTime.of(day, clock, zone)
-    val end = if (hours != null && hours > 0) start.plusMinutes((hours * 60).toLong()) else null
+    val end = if (hours != null && hours > 0) start.plusMinutes(Math.round(hours * 60)) else null
     fun iso(t: java.time.ZonedDateTime) = t.toOffsetDateTime().withNano(0).toString()
     return iso(start) to end?.let { iso(it) }
+}
+
+/** When a dose change on [date] is stamped: midday in the account's zone, so the marker stays on the
+ *  day picked, or now while today's midday is still to come. TWIN: web and iOS `doseChangeStart`. */
+internal fun doseChangeStart(
+    date: String,
+    now: java.time.Instant = java.time.Instant.now(),
+    zone: java.time.ZoneId = displayZone(),
+): String {
+    val noon = episodeWindow(date, "12:00", null, zone).first
+    val local = now.atZone(zone)
+    val early = date == local.toLocalDate().toString() && now.isBefore(java.time.OffsetDateTime.parse(noon).toInstant())
+    return if (early) local.toOffsetDateTime().withNano(0).toString() else noon
 }
 
 /** A captured-but-unsent episode rendered as the row the synced list would build for it, so it
@@ -397,17 +409,10 @@ fun EpisodesScreen(
             // Frequency — episodes per month, last 6 months (TWIN: web episodesPerMonth).
             SectionCard("Frequency (last 6 months)") {
                 val now = java.time.YearMonth.from(todayDate)
-                // Bucket by DEVICE-LOCAL month (web twin parity — episodes near a
-                // month boundary must land in the same bar on both clients).
-                fun localMonth(iso: String): String =
-                    java.time.Instant.ofEpochMilli(measuredMillis(iso))
-                        .atZone(java.time.ZoneId.systemDefault())
-                        .toLocalDate()
-                        .toString()
-                        .take(7)
+                // Bucketed by the day the list shows, in the account's zone.
                 val monthly = (5 downTo 0).map { back ->
                     val key = now.minusMonths(back.toLong()).toString() // YYYY-MM
-                    key to shown.count { localMonth(it.started_at) == key }
+                    key to shown.count { episodeDay(it).startsWith(key) }
                 }
                 val max = maxOf(1, monthly.maxOf { it.second })
                 Row(

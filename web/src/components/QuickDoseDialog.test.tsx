@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { describeSchedule, type DoseSchedule } from "@/lib/doseSchedule";
 import type { Member, Supplement } from "@/lib/types";
-import { formatClock, today } from "@/lib/utils";
+import { formatClock, setUserTimeZone, today } from "@/lib/utils";
 import { QuickDoseDialog } from "./QuickDoseDialog";
 
 const state = vi.hoisted(() => ({
@@ -165,6 +165,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  setUserTimeZone(null);
   cleanup();
   state.listSupplements.mockReset();
   state.logSupplement.mockReset();
@@ -366,6 +367,19 @@ describe("QuickDoseDialog", () => {
     const body = state.logSupplement.mock.calls[0][2];
     expect(body.taken_on).toBe("2026-09-01");
     expect(body.taken_at).toBe(new Date("2026-09-01T07:45:00").toISOString());
+  });
+
+  it("files a dose on its schedule's own day, not the account's", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setUserTimeZone("Europe/London");
+    // 22:30 in London on the 9th is already the 10th in Auckland.
+    vi.setSystemTime(new Date("2026-09-09T21:30:00Z"));
+    state.listSupplements.mockResolvedValue([supp({ name: "Metformin", kind: "medication", schedule: { ...daily("08:00"), tz: "Pacific/Auckland" } })]);
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: /Metformin/ }));
+    fireEvent.click(logButton());
+    await waitFor(() => expect(state.logSupplement).toHaveBeenCalledTimes(1));
+    expect(state.logSupplement.mock.calls[0][2]).toEqual({ taken_on: "2026-09-10", taken_at: "2026-09-09T21:30:00.000Z" });
   });
 
   // The same words on all three clients. Pinned on Android (`a dose later than now

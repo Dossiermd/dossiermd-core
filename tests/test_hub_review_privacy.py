@@ -7,6 +7,7 @@ import json
 import re
 import uuid
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import TypeAdapter
@@ -387,8 +388,8 @@ async def test_trigger_analysis_always_uses_the_in_app_180_days(client, preset):
         assert response.status_code == 201, response.text
     async with resolve_ctx(fid, me, mode="egress", tz="Asia/Tokyo") as c:
         c.now = NOW.replace(hour=23)
-        today = c.now.astimezone(datetime.UTC).date()
-        assert c.today == today + datetime.timedelta(days=1)
+        today = c.today
+        assert today == c.now.date() + datetime.timedelta(days=1)
         out = (
             await resolve_tiles(
                 c,
@@ -399,12 +400,11 @@ async def test_trigger_analysis_always_uses_the_in_app_180_days(client, preset):
     assert out.status == "ok"
     assert out.trigger_analysis.attacks_logged == 3
     assert out.trigger_analysis.window_days == 180
+    tokyo = ZoneInfo("Asia/Tokyo")
     assert out.window.start == datetime.datetime.combine(
-        today - datetime.timedelta(days=179), datetime.time.min, tzinfo=datetime.UTC
+        today - datetime.timedelta(days=179), datetime.time.min, tzinfo=tokyo
     )
-    assert out.window.end == datetime.datetime.combine(
-        today, datetime.time.max, tzinfo=datetime.UTC
-    )
+    assert out.window.end == datetime.datetime.combine(today, datetime.time.max, tzinfo=tokyo)
 
 
 @pytest.mark.asyncio

@@ -1021,8 +1021,7 @@
       "AddEpisodeDialog.save.initial.originalHours": ["Double ( measuredMillis ( $0 ) - measuredMillis ( initial . started_at ) )"],
       "EpisodesScreen.severitySection.points": ["Double ( e . severity ! )"],
       "episodeDay": ["Double ( measuredMillis ( e . started_at ) )"],
-      "episodeDuration.mins": ["Double ( ms )"],
-      "localMonth.d": ["Double ( measuredMillis ( iso ) )"]
+      "episodeDuration.mins": ["Double ( ms )"]
     },
     "ios/DossierMD/Screens/ExerciseCards.swift": {
       "ExerciseProgressCard.body.metricOf": ["Double ( p . topReps )"],
@@ -1172,7 +1171,6 @@
       "workoutFinishSecondsW.seconds": ["Double ( seconds )"]
     },
     "ios/DossierMD/Screens/YearReviewScreen.swift": {
-      "YearReviewScreen.localMonth.date": ["Double ( measuredMillis ( iso ) )"],
       "YearReviewScreen.reviewBody.avgAdherence": ["Double ( adherences . count )"]
     },
     "ios/DossierMD/UI/AgpChart.swift": {

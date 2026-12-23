@@ -44,6 +44,7 @@ from app.schemas import (
 from app.security.boundary import open_family_cipher
 from app.services.checkin import decrypt_checkin, log_checkin
 from app.services.condition_pack_catalog import catalog_payload, get_pack
+from app.services.hubs.zones import user_zone
 from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
@@ -94,13 +95,14 @@ async def trigger_analysis(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown condition pack")
     if resolved_member is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "family member not found")
-    today = datetime.datetime.now(tz=datetime.UTC).date()
+    zone = await user_zone(session, current.user.id)
+    today = datetime.datetime.now(tz=zone).date()
     start = today - datetime.timedelta(days=days - 1)
     async with open_family_cipher(
         session, family_id, current.principal, reason=f"trigger analysis ({pack})", for_write=False
     ) as cipher:
         result = await compute_triggers(
-            session, family_id, member_id, cipher, definition, start=start, end=today
+            session, family_id, member_id, cipher, definition, start=start, end=today, zone=zone
         )
     await record_audit(
         session,

@@ -1,10 +1,30 @@
 import { alignByDay, pearson } from "@/lib/analytics";
-import { getUserTimeZone } from "@/lib/utils";
+import { getUserTimeZone, today, zonedIso } from "@/lib/utils";
 
 // Shared episode/flare helpers. TWIN: keep in lockstep with Android `ui/EpisodesScreen.kt`
 // and iOS `Screens/EpisodesScreen.swift` (EPISODE_KINDS + episodeKindLabel + episodeDay).
 // The kind is Tier-1 (encrypted) by design — never a column — so all per-kind grouping/
 // filtering happens client-side over the decrypted list.
+
+/** The instants a typed episode covers. The date and clock time are read in the account's zone.
+ *  The end is added as elapsed time, in whole minutes, so an episode across a clock change lasts
+ *  what the person typed. No clock time means noon; no end when ongoing or the duration is not
+ *  positive. TWIN: Android and iOS `episodeWindow`. */
+export function episodeWindow(date: string, time: string, hours: number | null, tz?: string): { started: string; ended: string | null } {
+  const started = zonedIso(date, time || "12:00", tz);
+  const ended = hours != null && hours > 0
+    ? new Date(Date.parse(started) + Math.round(hours * 60) * 60_000).toISOString()
+    : null;
+  return { started, ended };
+}
+
+/** When a dose change on `date` is stamped: midday in the account's zone, so the marker stays on the
+ *  day picked, or now while today's midday is still to come. TWIN: Android and iOS
+ *  `doseChangeStart`. */
+export function doseChangeStart(date: string, now: Date = new Date()): string {
+  const noon = episodeWindow(date, "12:00", null).started;
+  return date === today(now) && now.getTime() < Date.parse(noon) ? now.toISOString() : noon;
+}
 
 export interface EpisodeItem {
   id: string;
@@ -86,23 +106,22 @@ export function episodeDuration(e: EpisodeItem): string {
 }
 
 /** Episodes-per-month counts (newest last) over the trailing `months`, for the
- *  frequency summary. Month key = YYYY-MM of started_at (local). */
+ *  frequency summary. Month key = YYYY-MM of `episodeDay`, in the account's zone. */
 export function episodesPerMonth(
   episodes: EpisodeItem[],
   months = 6,
 ): { month: string; count: number }[] {
-  const now = new Date();
+  const thisMonth = new Date(`${today().slice(0, 7)}-01T00:00:00Z`);
   const out: { month: string; count: number }[] = [];
   for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const first = new Date(thisMonth);
+    first.setUTCMonth(first.getUTCMonth() - i);
+    const key = first.toISOString().slice(0, 7);
     out.push({ month: key, count: 0 });
   }
   const index = new Map(out.map((o, i) => [o.month, i]));
   for (const e of episodes) {
-    const d = new Date(e.started_at);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const i = index.get(key);
+    const i = index.get(episodeDay(e).slice(0, 7));
     if (i !== undefined) out[i].count++;
   }
   return out;

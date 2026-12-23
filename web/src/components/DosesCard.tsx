@@ -2,7 +2,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
-import { parseNumber } from "@/lib/utils";
+import { parseNumber, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Syringe, Trash2 } from "lucide-react";
@@ -163,11 +163,8 @@ export function DosesCard({ familyId, member }: { familyId: string; member: Memb
   );
 }
 
-function nowLocalInput(): string {
-  const d = new Date();
-  const p = (x: number) => String(x).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+/** HH:MM now in the account's zone. */
+const nowTime = () => zonedHhmm(new Date().toISOString());
 
 /**
  * Log a one-off dose for a person, from the Doses card's own trigger. (Quick add logs a
@@ -182,8 +179,8 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
   const [kind, setKind] = useState("insulin");
   // Split date + time so both route through the shared account-formatted Input (a bare
   // datetime-local renders in the browser locale).
-  const [takenDate, setTakenDate] = useState(() => nowLocalInput().slice(0, 10));
-  const [takenTime, setTakenTime] = useState(() => nowLocalInput().slice(11, 16));
+  const [takenDate, setTakenDate] = useState(today);
+  const [takenTime, setTakenTime] = useState(nowTime);
   const [notes, setNotes] = useState("");
   // One Idempotency-Key per dose: a Log whose response was lost looks exactly like one that
   // never ran, so the person presses it again — under the same key the server answers from the
@@ -195,8 +192,8 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
     setAmount("");
     setUnit("units");
     setKind("insulin");
-    setTakenDate(nowLocalInput().slice(0, 10));
-    setTakenTime(nowLocalInput().slice(11, 16));
+    setTakenDate(today());
+    setTakenTime(nowTime());
     setNotes("");
   };
 
@@ -230,7 +227,7 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
           kind,
           notes: notes.trim() || null,
           taken_at: takenDate
-            ? new Date(`${takenDate}T${takenTime || "00:00"}:00`).toISOString()
+            ? zonedIso(takenDate, takenTime || "00:00")
             : null,
           source: "manual" as const,
         };
@@ -315,7 +312,7 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
                 <Input
                   id="dose-when-date"
                   type="date"
-                  max={nowLocalInput().slice(0, 10)}
+                  max={today()}
                   value={takenDate}
                   onChange={(e) => setTakenDate(e.target.value)}
                 />
