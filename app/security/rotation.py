@@ -133,7 +133,7 @@ from app.security.tno_metadata import BLIND_PREFIX, blind_if_strict, is_blinded
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import XWING_CT_LEN, xwing_keygen_derand
 from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes, stage_blob
-from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, blob_store_for, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
 _REWRAP_BATCH = 200
@@ -624,7 +624,6 @@ async def _reencrypt_model(
     (``defer_blob_delete``), and a rotation that fails leaves the new one to the worker
     (``stage_blob``).
     """
-    store = get_blob_store()
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
     # for fs-capable blob fields. Track each field's positional index into the row. A deferred
     # column's place is held by NULL and filled per row below.
@@ -702,6 +701,8 @@ async def _reencrypt_model(
                     old_ref = row[ref_idx]
                     if not old_ref:  # fs-flagged but no blob (shouldn't happen) — nothing to do
                         continue
+                    # The file stays on the backend its row names, whichever is active now.
+                    store = blob_store_for(row[backend_idx])
                     raw_blob = await store.get(old_ref)
                     plaintext = old.decrypt(raw_blob, context=aad)
                     fresh_ref = await stage_blob(

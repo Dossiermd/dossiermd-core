@@ -336,7 +336,7 @@ async def test_an_import_already_running_when_the_key_rotates_fails_with_fixed_c
     if store is not None:
         from app.security import rotation
 
-        monkeypatch.setattr(rotation, "get_blob_store", lambda: store)
+        monkeypatch.setattr(rotation, "blob_store_for", lambda backend: store)
     await _rotate(uuid.UUID(family_id))
     async with db.SessionLocal() as session:
         row = await session.get(ExportJob, job_id)
