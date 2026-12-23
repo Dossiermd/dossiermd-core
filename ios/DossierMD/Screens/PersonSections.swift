@@ -768,7 +768,7 @@ struct PersonHealthSections: View {
             if summary.anyKnown {
                 // Shareable as soon as ANY section landed — the payload names the ones that did
                 // not, so a partial card informs rather than misleads.
-                ShareLink(item: emergencyText(summary)) {
+                ShareButton(item: emergencyText(summary)) {
                     Text("Share as text").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)

@@ -68148,22 +68148,20 @@
             }
           },
           {
-            "description": "Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line.",
+            "description": "Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. 8 to 256 characters, sent as percent-encoded UTF-8. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line.",
             "in": "header",
             "name": "X-Archive-Passphrase",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 256,
-                  "minLength": 8,
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line.",
+              "description": "Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. 8 to 256 characters, sent as percent-encoded UTF-8. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line.",
               "title": "X-Archive-Passphrase"
             }
           },
@@ -68291,7 +68289,7 @@
             }
           },
           {
-            "description": "Passphrase if the archive was exported protected.",
+            "description": "Passphrase if the archive was exported protected, as percent-encoded UTF-8.",
             "in": "header",
             "name": "x-archive-passphrase",
             "required": false,
@@ -68304,7 +68302,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Passphrase if the archive was exported protected.",
+              "description": "Passphrase if the archive was exported protected, as percent-encoded UTF-8.",
               "title": "X-Archive-Passphrase"
             }
           },

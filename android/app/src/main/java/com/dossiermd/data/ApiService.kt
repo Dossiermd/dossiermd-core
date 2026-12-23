@@ -1664,7 +1664,8 @@ interface ApiService {
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
         // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line.
+        // Header, not query — a secret must not be logged with the request line. Pass it through
+        // [archivePassphraseHeader], here and on the import.
         @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),

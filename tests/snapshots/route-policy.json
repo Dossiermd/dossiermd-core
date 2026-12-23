@@ -12026,6 +12026,7 @@
         "app.api.data._export_budget",
         "app.api.data._stream_spooled_zip",
         "app.deps.note_foreign_refusal",
+        "app.export.archive_crypto.passphrase_from_header",
         "app.export.archive_crypto.wrap_stream_prepared",
         "app.export.portable.ArchiveReaderProof",
         "app.export.portable.build_portable_archive",

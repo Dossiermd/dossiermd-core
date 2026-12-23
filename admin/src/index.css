@@ -83,7 +83,8 @@
 }
 
 /* Theme shared with the patient web SPA (web/src/index.css) so the operator console
-   feels like the same product. The console defaults to dark (see index.html). */
+   feels like the same product. The console defaults to dark (see index.html). Status colours are
+   text on cards, the page and their own washes: web/scripts/check-contrast.mjs checks them. */
 @layer base {
   :root {
     --background: 210 40% 99%;
@@ -92,15 +93,15 @@
     --card-foreground: 222 24% 14%;
     --muted: 220 16% 95%;
     --muted-foreground: 220 9% 44%;
-    --primary: 173 64% 36%;
+    --primary: 173 64% 27%;
     --primary-foreground: 0 0% 100%;
-    --destructive: 0 72% 50%;
+    --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 56% 38%;
+    --success: 152 56% 29%;
     --success-foreground: 0 0% 100%;
     --border: 220 16% 89%;
     --input: 220 16% 89%;
-    --ring: 173 64% 36%;
+    --ring: 173 64% 27%;
     --radius: 0.75rem;
   }
 
@@ -118,10 +119,10 @@
     --muted-foreground: 218 12% 60%;
     --primary: 172 56% 46%;
     --primary-foreground: 222 32% 9%;
-    --destructive: 0 62% 52%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 62% 66%;
+    --destructive-foreground: 222 32% 9%;
     --success: 152 46% 46%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 222 32% 9%;
     --border: 222 18% 22%;
     --input: 222 18% 24%;
     --ring: 172 56% 46%;

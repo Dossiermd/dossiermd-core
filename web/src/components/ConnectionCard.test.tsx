@@ -117,3 +117,9 @@ describe("ConnectionCard while the other family acts", () => {
     expect(await screen.findByRole("dialog", { name: "This connection changed" })).toBeTruthy();
   });
 });
+
+it("names the other family once, not again on its avatar", () => {
+  mount();
+  expect(screen.getByText("Smith family")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "Smith family" })).toBeNull();
+});

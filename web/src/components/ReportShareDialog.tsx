@@ -9,7 +9,7 @@ import { useHubSharePreview } from "@/lib/useHubs";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Lock, Printer, Send, Stethoscope, Trash2 } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { RecipientEmailField } from "@/components/RecipientEmailField";
 import {
@@ -163,9 +163,6 @@ export function ReportShareDialog({
   const [emailError, setEmailError] = useState<string | null>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [focusEmail, setFocusEmail] = useState(0);
-  // Escape closes the recipient's visible suggestions before it closes this dialog.
-  const suggestionsOpen = useRef(false);
-  const trackSuggestions = useCallback((o: boolean) => { suggestionsOpen.current = o; }, []);
   useEffect(() => {
     if (focusEmail) emailField.current?.focus();
   }, [focusEmail]);
@@ -619,7 +616,6 @@ export function ReportShareDialog({
                   id="rl-email"
                   error={emailError}
                   inputRef={emailField}
-                  onSuggestionsOpenChange={trackSuggestions}
                 />
               </Field>
               <p className="-mt-2 text-xs text-muted-foreground">
@@ -728,7 +724,6 @@ export function ReportShareDialog({
       <DialogContent
         className="max-w-2xl"
         data-testid="doctor.flow"
-        onEscapeKeyDown={(event) => { if (suggestionsOpen.current) event.preventDefault(); }}
         // A caller's person is already chosen: start on Continue, so the person picker (whose
         // suggestions open on focus) never covers the step's primary action — found by the
         // Sharing's empty choice keeps the picker's default focus.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from urllib.parse import quote
 
 import pytest
 from sqlalchemy import select
@@ -162,11 +163,28 @@ async def test_archive_export_import_with_passphrase(client):
     enc = await client.get(
         f"/families/{fid}/archive",
         headers=await proof_headers(
-            client, _auth(token) | {"X-Archive-Passphrase": "super-secret-1"}, fid
+            client,
+            _auth(token)
+            | {
+                "X-Archive-Passphrase": quote(
+                    "caf\u00e9 \u20ac \u043f\u0430\u0440\u043e\u043b\u044c"
+                )
+            },
+            fid,
         ),
     )
     assert enc.status_code == 200
     assert archive_crypto.looks_encrypted(enc.content[:8])
+
+    for header in ("", "seven77"):
+        refused = await client.get(
+            f"/families/{fid}/archive",
+            headers=await proof_headers(
+                client, _auth(token) | {"X-Archive-Passphrase": header}, fid
+            ),
+        )
+        assert refused.status_code == 422 and "8 to 256 characters" in refused.text
+        assert "seven77" not in refused.text
 
     # Import needs the passphrase; wrong/missing is rejected, right one imports.
     def _upload(pw_header=None):
@@ -181,5 +199,9 @@ async def test_archive_export_import_with_passphrase(client):
     assert missing.status_code == 422 and "passphrase_required" in missing.text
     wrong = await _upload("nope")
     assert wrong.status_code == 422 and "passphrase_incorrect" in wrong.text
-    right = await _upload("super-secret-1")
+    # Not percent-encoded: refused, never read as some other passphrase.
+    raw = await _upload("caf\u00e9 du matin".encode())
+    assert raw.status_code == 422 and "passphrase_incorrect" in raw.text
+    # The same words from a device that writes the accent as its own character.
+    right = await _upload(quote("cafe\u0301 \u20ac \u043f\u0430\u0440\u043e\u043b\u044c"))
     assert right.status_code == 200, right.text

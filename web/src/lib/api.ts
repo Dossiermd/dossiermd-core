@@ -1,5 +1,6 @@
 import { measurementRequestBounds } from "@/lib/timeRange";
 import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
+import { archivePassphraseHeader } from "@/lib/archivePassphrase";
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { RESUME_KEY } from "./onboardingResume";
@@ -4005,7 +4006,7 @@ export const api = {
     // co-logged with the request line by a reverse proxy / access log.
     const res = await request<Response>(`/families/${seg(familyId)}/archive${options?.memberIds?.length ? `?${new URLSearchParams(options.memberIds.map(id => ["member_id", id]))}` : ""}`, {
       raw: true,
-      headers: { ...(passphrase ? { "X-Archive-Passphrase": passphrase } : {}), ...(options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : {}) },
+      headers: { ...(passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : {}), ...(options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : {}) },
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);
@@ -4077,7 +4078,7 @@ export const api = {
       {
         method: "POST",
         body: fd,
-        headers: passphrase ? { "X-Archive-Passphrase": passphrase } : undefined,
+        headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
       },
     );
   },
@@ -4090,7 +4091,7 @@ export const api = {
     return request<ExportJob>(`/families/${seg(familyId)}/exports/import`, {
       method: "POST",
       body: fd,
-      headers: passphrase ? { "X-Archive-Passphrase": passphrase } : undefined,
+      headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
     });
   },
   listExports: (familyId: string) => request<ExportJob[]>(`/families/${seg(familyId)}/exports`),
