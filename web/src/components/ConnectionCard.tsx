@@ -107,7 +107,7 @@ export function ConnectionCard({
     <Card>
       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex min-w-0 items-center gap-3">
-          <GeneratedAvatar name={c.other_family_name} className="size-10" />
+          <GeneratedAvatar name={c.other_family_name} className="size-10" decorative />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{c.other_family_name}</p>
             <div className="mt-0.5 inline-flex items-center gap-1.5">

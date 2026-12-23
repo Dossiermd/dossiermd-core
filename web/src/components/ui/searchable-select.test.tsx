@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
 import { SearchableSelect } from "./searchable-select";
 
 // A leading empty "clear" option mirrors the real country/timezone pickers, where a bare
@@ -371,5 +372,29 @@ describe("SearchableSelect", () => {
     expect(input.value).toBe("United States");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("SearchableSelect in a dialog", () => {
+  it("the first Escape closes the list and restores the selection, the second closes the dialog", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogTitle>Profile</DialogTitle>
+          <DialogDescription>Edit your profile</DialogDescription>
+          <SearchableSelect value="DE" onChange={vi.fn()} options={OPTIONS} aria-label="Country" />
+        </DialogContent>
+      </Dialog>,
+    );
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "United" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.value).toBe("Germany");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
