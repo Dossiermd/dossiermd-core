@@ -1097,6 +1097,19 @@ def explode_chunk(
     ]
 
 
+def _readable_chunks(
+    cipher: FamilyCipher, chunks: list[MeasurementChunk]
+) -> dict[uuid.UUID, list[ChunkSample]]:
+    """The samples of every packed day that can be read, by chunk id."""
+    found: dict[uuid.UUID, list[ChunkSample]] = {}
+    for chunk in chunks:
+        try:
+            found[chunk.id] = decode_chunk(cipher, chunk)
+        except MeasurementDataUnreadable:
+            continue
+    return found
+
+
 @asynccontextmanager
 async def open_chunk_reading_keys(
     session: AsyncSession,
@@ -1112,7 +1125,8 @@ async def open_chunk_reading_keys(
 ]:
     """Connector dedup's packed half; open only if Tier-0 finds overlapping chunks.
     The caller truncates timestamps to its own precision and reuses the cipher for
-    bulk inserts, keeping dedup + ingest at one measurement boundary."""
+    bulk inserts, keeping dedup + ingest at one measurement boundary. A packed day that can't
+    be read has no keys to give: it stays as stored and new readings are saved beside it."""
     if not await _chunks_available(session):
         yield [], None
         return
@@ -1130,15 +1144,16 @@ async def open_chunk_reading_keys(
         chunks = list(
             await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
         )
-        keys = await asyncio.to_thread(
-            lambda: [
-                (cr.metric_type, cr.custom_metric, cr.measured_at)
+        samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
+        yield (
+            [
+                (chunk.metric_type, s.custom_metric or chunk.custom_metric, s.measured_at)
                 for chunk in chunks
-                for cr, _ in explode_chunk(cipher, chunk)
-                if _utc_us(cr.measured_at) >= _utc_us(start)
-            ]
+                for s in samples.get(chunk.id, ())
+                if _utc_us(s.measured_at) >= _utc_us(start)
+            ],
+            cipher,
         )
-        yield keys, cipher
 
 
 def _custom_metric_tokens(
@@ -1200,7 +1215,11 @@ async def find_overwrite_measurements(
     device's reading. A name that kept its own spelling matches only itself. So does every name
     on a ``tno_v3`` family: writes there cannot read the stored names to fold onto, so each
     spelling is a series of its own. The rows returned all carry ONE spelling
-    (``stored_custom_name``)."""
+    (``stored_custom_name``).
+
+    There the exact name is only in the ciphertext, so a row that can't be read may be another
+    series: it is not returned, and the upload is stored beside it. Every other match is known
+    from plain columns and is replaced whether or not its value can be read."""
     from app.security.tno_metadata import (
         is_blinded,
         is_tno_v3_family,
@@ -1239,9 +1258,15 @@ async def find_overwrite_measurements(
             return _one_spelling(rows, sent, eff_cm)
         tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
         candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
+        matched: list[Measurement] = []
         for cand in candidates:
-            decrypt_measurement(tc, cand)
-        return [c for c in candidates if stored_custom_name(c) == eff_cm]
+            try:
+                decrypt_measurement(tc, cand)
+            except MeasurementDataUnreadable:
+                continue
+            if stored_custom_name(cand) == eff_cm:
+                matched.append(cand)
+        return matched
     finally:
         if tc is not None:
             tc.close()
@@ -1435,7 +1460,9 @@ async def overwrite_chunk_readings(
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
     AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
-    delete could reach a row nobody authorised and cascade into another unit."""
+    delete could reach a row nobody authorised and cascade into another unit.
+
+    A packed day that can't be read is never rewritten: the uploads are stored beside it."""
     from app.services.measurement_compaction import _cutoffs
 
     replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
@@ -1523,11 +1550,11 @@ async def overwrite_chunk_readings(
         chunks = list(
             await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
         )
-        pairs = await asyncio.to_thread(
-            lambda: {chunk.id: decode_chunk(cipher, chunk) for chunk in chunks}
-        )
+        pairs = await asyncio.to_thread(_readable_chunks, cipher, chunks)
         touched: set[RollupKey] = set()
         for chunk in chunks:
+            if chunk.id not in pairs:
+                continue
             for cr in pairs[chunk.id]:
                 if _replaces(chunk, cr):
                     touched.add(
@@ -1936,6 +1963,7 @@ async def read_series(
     offset: int | None = None,
     candidate_cap: int | None = None,
     charge: Callable[[int], None] | None = None,
+    unreadable: list[MeasurementChunk | Measurement | ChunkReading] | None = None,
 ) -> SeriesResult:
     """THE shared series reader: rows + chunks merged, ascending by time, with an
     ALREADY-OPEN cipher (``list_measurements`` opens one for the API; the trigger
@@ -1944,7 +1972,11 @@ async def read_series(
     semantics; work per page is bounded by walking chunks newest-first only until
     enough candidates are gathered (Tier-0 ``count`` bounds the walk only for
     wholly in-window chunks). Bounds are aware UTC instants with an inclusive
-    start and exclusive end."""
+    start and exclusive end.
+
+    Stored data that can't be read refuses the whole read, never a partial answer. Only a
+    duplicate check of the whole window (no ``custom_metric``) passes ``unreadable``, which
+    collects it instead."""
     start_us = _utc_us(start) if start is not None else None
     end_us = _utc_us(end) if end is not None else None
     explode_cap = get_settings().measurement_explode_cap
@@ -2115,7 +2147,13 @@ async def read_series(
             if budget <= 0:
                 truncated += chunk.count
                 continue
-            exploded = explode_chunk(cipher, chunk)
+            try:
+                exploded = explode_chunk(cipher, chunk)
+            except MeasurementDataUnreadable:
+                if unreadable is None:
+                    raise
+                unreadable.append(chunk)
+                continue
             if len(exploded) > admitted_counts[chunk.id]:
                 # Forged/inconsistent Tier-0 count: refuse rather than expand past budget.
                 raise MeasurementReadTooLarge()
@@ -2170,16 +2208,24 @@ async def read_series(
 
     # Decrypt the row members that made the cut (chunk readings already carry values).
     to_decrypt = [m for _, _, m, v in merged if v is None]
-    if to_decrypt:
-        values = await thread_work_to_completion(
-            lambda: {m.id: decrypt_measurement(cipher, m) for m in to_decrypt}
-        )
-    else:
-        values = {}
+
+    def _decrypt_rows() -> dict[uuid.UUID, MeasurementValue]:
+        found = {}
+        for m in to_decrypt:
+            try:
+                found[m.id] = decrypt_measurement(cipher, m)
+            except MeasurementDataUnreadable:
+                if unreadable is None:
+                    raise
+                unreadable.append(m)
+        return found
+
+    values = await thread_work_to_completion(_decrypt_rows) if to_decrypt else {}
     items: list[tuple[Measurement | ChunkReading, MeasurementValue]] = [
         (m, v if v is not None else values[m.id])
         for _, _, m, v in merged
-        if not post_filter_custom or m.custom_metric == custom_metric
+        if (v is not None or m.id in values)
+        and (not post_filter_custom or m.custom_metric == custom_metric)
     ]
     return SeriesResult(items=items, exploded_truncated=truncated)
 
@@ -2803,8 +2849,10 @@ async def affected_rollup_keys(
     return keys
 
 
-# A rebuild that meets an unreadable reading pauses that family's rebuilds under this key.
+# A rebuild that meets an unreadable reading pauses that family's rebuilds under this key. The
+# reading may be deleted or replaced later, so the sweep tries the family again after a week.
 ROLLUP_REPAIR_KEY = "measurement_rollup_v1"
+ROLLUP_PAUSE = datetime.timedelta(days=7)
 
 
 def _rollup_eligible() -> tuple[ColumnElement[bool], ...]:
@@ -2830,7 +2878,8 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
     state row says — no DEK is unwrapped for a family with nothing to do, which is what
     keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
     excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over several runs rather than one long one.
+    instance spreads a rebuild over several runs rather than one long one. A family paused by an
+    unreadable reading comes back after ``ROLLUP_PAUSE``, behind every family that is not paused.
     """
     if not await _rollups_available(session) or not await _rollup_state_available(session):
         return []
@@ -2854,6 +2903,14 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
         MeasurementRollupState.family_id,
         MeasurementRollupState.version,
     ).subquery()
+    paused = select(ClinicalDataRepairState.id).where(
+        ClinicalDataRepairState.family_id == Family.id,
+        ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
+        ClinicalDataRepairState.phase == "paused",
+    )
+    resting = paused.where(
+        ClinicalDataRepairState.updated_at > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE
+    )
     rows = await session.execute(
         select(with_data.c.family_id)
         .join(Family, Family.id == with_data.c.family_id)
@@ -2865,14 +2922,9 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
             ~select(FamilyKey.id)
             .where(FamilyKey.family_id == Family.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
             .exists(),
-            ~select(ClinicalDataRepairState.id)
-            .where(
-                ClinicalDataRepairState.family_id == Family.id,
-                ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
-                ClinicalDataRepairState.phase == "paused",
-            )
-            .exists(),
+            ~resting.exists(),
         )
+        .order_by(case((paused.exists(), 1), else_=0))
         .limit(limit)
     )
     ids = [r[0] for r in rows]

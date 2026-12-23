@@ -5551,6 +5551,7 @@
         "app.schemas.MeasurementImportResult",
         "app.security.boundary.open_family_cipher",
         "app.services.health_import.count_failed_rows",
+        "app.services.import_issues.unreadable_warning",
         "app.services.integration_registry.integration_enabled_for",
         "app.services.measurement.MeasurementDraft",
         "app.services.measurement.MeasurementValue",

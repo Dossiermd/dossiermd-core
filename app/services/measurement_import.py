@@ -12,7 +12,7 @@ import datetime
 import json
 import math
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal, cast
 
 from fastapi import HTTPException
@@ -23,7 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.audit import ActorType
 from app.models.family import FamilyMember
 from app.models.import_run import ImportRun
-from app.models.measurement import HealthDataSource, MetricType, ObservationSource, SourceKind
+from app.models.measurement import (
+    HealthDataSource,
+    Measurement,
+    MeasurementChunk,
+    MetricType,
+    ObservationSource,
+    SourceKind,
+)
 from app.schemas import (
     ImportIssue,
     ImportLimits,
@@ -35,6 +42,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.tno_metadata import is_blinded
 from app.services.health_import import FORMAT_LABELS, ImportedSample, count_failed_rows
 from app.services.import_issues import (
     MAX_IMPORT_ISSUES,
@@ -43,10 +51,12 @@ from app.services.import_issues import (
     format_import_issue,
     make_import_issue,
     safe_import_warning,
+    unreadable_warning,
     valid_import_issue_fields,
 )
 from app.services.integration_authority import subject_live
 from app.services.measurement import (
+    ChunkReading,
     MeasurementDraft,
     MeasurementReadTooLarge,
     MeasurementValue,
@@ -104,6 +114,36 @@ class ImportDedupWindowTooLarge(RuntimeError):
     Callers roll back and answer 422 ``import_dedup_window_too_large``."""
 
 
+@dataclass
+class UnreadableStored:
+    """Stored data in a file's window that can't be read, by its plain columns: per metric and UTC
+    day, the times it covers and its series (None: any custom name, as only the data tells)."""
+
+    spans: dict[
+        tuple[MetricType, datetime.date],
+        list[tuple[datetime.datetime, datetime.datetime, bool, str | None]],
+    ] = field(default_factory=dict)
+
+    def add(self, item: MeasurementChunk | Measurement | ChunkReading) -> None:
+        first, last = (
+            (item.start_at, item.end_at)
+            if isinstance(item, MeasurementChunk)
+            else (item.measured_at, item.measured_at)
+        )
+        start, end = minute_key(first), minute_key(last)
+        self.spans.setdefault((item.metric_type, start.date()), []).append(
+            (start, end, is_blinded(item.custom_metric), item.custom_metric)
+        )
+
+    def may_hold(self, sample: ImportedSample) -> bool:
+        at = minute_key(sample.measured_at)
+        return any(
+            start <= at <= end
+            and (sample.custom_metric is not None if sealed else sample.custom_metric == name)
+            for start, end, sealed, name in self.spans.get((sample.metric_type, at.date()), ())
+        )
+
+
 async def existing_reading_keys(
     session: AsyncSession,
     *,
@@ -112,7 +152,7 @@ async def existing_reading_keys(
     cipher: FamilyCipher,
     start: datetime.datetime,
     end: datetime.datetime,
-) -> set[DedupKey]:
+) -> tuple[set[DedupKey], UnreadableStored]:
     """THE dedup key set for an import: raw rows AND packed chunks.
 
     Goes through ``read_series`` — the shared reader that merges Measurement rows with
@@ -128,7 +168,12 @@ async def existing_reading_keys(
     candidates across the file's whole window and refuses above it
     (``ImportDedupWindowTooLarge``) — it never deduplicates from a prefix, so a re-import
     cannot double readings that a truncated read left out.
+
+    Stored data that can't be read comes back beside the keys. A file reading it may hold is left
+    out (``plan_import``): a file can be imported again, and it writes under a source of its own,
+    so it would double the stored reading if that ever became readable.
     """
+    unreadable: list[MeasurementChunk | Measurement | ChunkReading] = []
     try:
         series = await read_series(
             session,
@@ -137,12 +182,19 @@ async def existing_reading_keys(
             member_id=member_id,
             start=start,
             end=inclusive_instant_successor(end) if end is not None else None,
+            unreadable=unreadable,
         )
     except MeasurementReadTooLarge as exc:
         raise ImportDedupWindowTooLarge() from exc
     if series.exploded_truncated:
         raise ImportDedupWindowTooLarge()
-    return {reading_key(m.metric_type, m.custom_metric, m.measured_at) for m, _ in series.items}
+    held = UnreadableStored()
+    for item in unreadable:
+        held.add(item)
+    return (
+        {reading_key(m.metric_type, m.custom_metric, m.measured_at) for m, _ in series.items},
+        held,
+    )
 
 
 # How long a staged preview survives before the cron reaps it. `expires_at` is stamped at
@@ -186,6 +238,8 @@ class ImportPlan:
     normalised_units: dict[str, str]
     span_start: datetime.datetime | None
     span_end: datetime.datetime | None
+    # Of ``duplicates``: left out because stored data that can't be read may hold them.
+    unreadable: int = 0
 
     @property
     def rows(self) -> int:
@@ -227,6 +281,7 @@ def plan_import(
     *,
     existing: set[DedupKey],
     max_rows: int,
+    unreadable: UnreadableStored | None = None,
 ) -> ImportPlan:
     """Dedup, validate provider lookup units while keeping originals, THEN cap.
 
@@ -240,12 +295,18 @@ def plan_import(
     rejected: list[ImportRejection] = []
     normalised: dict[str, str] = {}
     duplicates = 0
+    in_doubt = 0
     considered_at: list[datetime.datetime] = []
 
     for s in samples:
         key = reading_key(s.metric_type, s.custom_metric, s.measured_at)
         if key in seen:
             duplicates += 1
+            considered_at.append(s.measured_at)
+            continue
+        if unreadable is not None and unreadable.may_hold(s):
+            duplicates += 1
+            in_doubt += 1
             considered_at.append(s.measured_at)
             continue
         checked = normalise_and_validate_sample(s)
@@ -270,6 +331,7 @@ def plan_import(
         normalised_units=normalised,
         span_start=min(stamps) if stamps else None,
         span_end=max(stamps) if stamps else None,
+        unreadable=in_doubt,
     )
 
 
@@ -568,8 +630,9 @@ async def stage_import(
     validate_family_cipher(session, family_id, cipher)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     existing: set[DedupKey] = set()
+    unreadable = UnreadableStored()
     if samples:
-        existing = await existing_reading_keys(
+        existing, unreadable = await existing_reading_keys(
             session,
             family_id=family_id,
             member_id=member_id,
@@ -577,7 +640,9 @@ async def stage_import(
             start=min(s.measured_at for s in samples),
             end=max(s.measured_at for s in samples),
         )
-    plan = plan_import(samples, existing=existing, max_rows=limits.max_import_rows)
+    plan = plan_import(
+        samples, existing=existing, max_rows=limits.max_import_rows, unreadable=unreadable
+    )
 
     messages = safe_import_messages(parse_errors, parse_issues)
     row_errors, warnings = messages.errors, messages.warnings
@@ -587,8 +652,12 @@ async def stage_import(
             f"only the first {limits.max_import_rows} new readings will be imported "
             f"({plan.truncated} more are ready for a second import)",
         )
-    if plan.duplicates:
-        warnings.append(f"{plan.duplicates} reading(s) are already in this person's history")
+    if plan.duplicates > plan.unreadable:
+        warnings.append(
+            f"{plan.duplicates - plan.unreadable} reading(s) are already in this person's history"
+        )
+    if plan.unreadable:
+        warnings.append(unreadable_warning(plan.unreadable))
     if plan.rejected:
         warnings.append(f"refused {len(plan.rejected)} implausible reading(s)")
 
@@ -765,8 +834,9 @@ async def _commit_locked_import(
     )
 
     existing: set[DedupKey] = set()
+    unreadable = UnreadableStored()
     if samples:
-        existing = await existing_reading_keys(
+        existing, unreadable = await existing_reading_keys(
             session,
             family_id=family_id,
             member_id=run.member_id,
@@ -782,7 +852,7 @@ async def _commit_locked_import(
     late_duplicates = 0
     for s in samples:
         key = reading_key(s.metric_type, s.custom_metric, s.measured_at)
-        if key in existing:
+        if key in existing or unreadable.may_hold(s):
             late_duplicates += 1
             continue
         existing.add(key)

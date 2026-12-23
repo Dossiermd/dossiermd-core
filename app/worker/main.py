@@ -1700,6 +1700,7 @@ async def rollup_backfill(ctx: dict[str, Any]) -> int:
                     fid,
                     Principal.worker("rollup-backfill"),
                     pace_ms=settings.rollup_backfill_pace_ms,
+                    resume_paused=True,
                 )
                 await session.commit()
             await publish_change(ctx.get("redis"), fid, "measurements")
