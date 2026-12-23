@@ -659,6 +659,23 @@ class MainViewModelOfflineRecoveryTest {
         assertEquals(1, api.requests.count { it == "GET me" })
     }
 
+    // TWIN: iOS OfflineRecoveryTests.testAReloadEndedByAnotherReadIsTriedAgain.
+    @Test fun aReloadEndedByAnotherReadIsTriedAgain() {
+        signedIn()
+        for (offline in listOf(true, false)) {
+            val name = "Fresh account, offline $offline"
+            api.on("me", Gson().toJson(testSession(displayName = name).me), bodyDelayMs = 500)
+            val before = api.requests.count { it == "GET me" }
+            compose.runOnIdle { if (offline) OfflineState.markOffline(1_234L); vm.reloadSession() }
+            compose.waitUntil(5_000) { pumpMainClock(); api.requests.count { it == "GET me" } > before }
+            vm.repo.invalidateFeatureFlags()
+            compose.waitUntil(15_000) {
+                pumpMainClock()
+                !OfflineState.offline && (vm.auth as? AuthState.LoggedIn)?.session?.me?.display_name == name
+            }
+        }
+    }
+
     @Test fun recoveryAllowsATokenRefreshLongerThanTheStartupUiBudget() {
         signedIn()
         unlockWithRefreshOnly()
