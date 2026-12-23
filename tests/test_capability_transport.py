@@ -283,11 +283,6 @@ async def test_open_refusal_is_identical_for_every_purpose(client, store, monkey
     _features(monkeypatch, features)  # after sign-up: verification would hold it
     before = dict(store.values)
     shapes = {}
-    # Reset handles exist only in enforce; prepare answers its mode signal for every token
-    # (tests/test_capability_reset.py::test_prepare_reset_open_is_one_mode_signal_for_every_token).
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
     for purpose in ALL_PURPOSES:
         tokens = {
             "random": "R" + uuid.uuid4().hex * 2,

@@ -16,8 +16,8 @@ from app.api import auth as auth_api
 from app.models.email_challenge import EmailChallenge
 from app.models.user import User
 from app.security import password_policy
-from app.security.tokens import create_token
 from tests.account_acceptance import valid_acceptance
+from tests.capability_client import issue_reset_token, reset_password
 from tests.invitation_helpers import complete_invite_signup
 from tests.test_auth_flow import _auth, _register
 from tests.test_graduation import _add_member, _ctx, _graduation_invite
@@ -80,6 +80,8 @@ async def _post(client, path, json, headers=None):  # type: ignore[no-untyped-de
         offer = await _offer(client, json["token"])
         json = {k: v for k, v in json.items() if k != "token"}
         headers = {**(headers or {}), **offer}
+    if path == "/capabilities/reset/confirm":
+        return await reset_password(client, json["token"], json["new_password"])
     return await client.post(path, json=json, headers=headers)
 
 
@@ -141,14 +143,8 @@ async def prepare_write(client, kind):
         )
     async with db.SessionLocal() as s:
         user = await s.scalar(select(User).where(User.email == "holder@fiction.example"))
-        reset = create_token(
-            str(user.id),
-            "reset",
-            token_version=0,
-            pwf=auth_api._pw_fingerprint(user.password_hash),
-            em=auth_api._email_fingerprint(user.email),
-        )
-    return "/auth/reset-password", {"token": reset}, {}, "new_password"
+    reset = await issue_reset_token(user.id)
+    return "/capabilities/reset/confirm", {"token": reset}, {}, "new_password"
 
 
 @pytest.mark.parametrize("kind", ["register", "accept", "graduate", "change", "reset", "recover"])
@@ -190,7 +186,7 @@ async def test_rejected_reset_does_not_spend_link(client):
     retry = await _post(client, path, json={**body, field: "velvet kites over seven islands"})
     assert retry.status_code == 204
     used = await _post(client, path, json={**body, field: "other independent long phrase"})
-    assert used.status_code == 400
+    assert used.status_code == 404
 
 
 async def credential_state():
@@ -441,7 +437,7 @@ async def test_invite_verify_rechecks_policy_without_spending_proof(
         assert challenge.payload == payload and challenge.attempts == attempts
 
 
-@pytest.mark.parametrize("kind,status", [("change", 400), ("reset", 400), ("recover", 400)])
+@pytest.mark.parametrize("kind,status", [("change", 400), ("reset", 404), ("recover", 400)])
 async def test_failed_proof_never_reaches_policy(client, monkeypatch, kind, status):
     path, body, headers, field = await prepare_write(client, kind)
     body[{"change": "current_password", "reset": "token", "recover": "recovery_code"}[kind]] = (

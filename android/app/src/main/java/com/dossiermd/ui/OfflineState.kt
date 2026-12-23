@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dossiermd.DevLog
+import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.QueueOpen
@@ -315,8 +316,9 @@ internal suspend fun <T> readQueueOrKeep(
 @androidx.compose.runtime.Immutable
 data class QueuedWriteCount(val read: Boolean, val count: Int?, val cannotOpen: Boolean = false) {
     /** A sign-out confirms unless the queue is KNOWN empty: still reading, can't tell, or entries
-     *  waiting. Tapped before the first read, the dialog opens on "checking" and fills in. */
-    val needsSignOutConfirm: Boolean get() = !read || cannotOpen || count == null || count > 0
+     *  waiting. Tapped before the first read, the dialog opens on "checking" and fills in. A new
+     *  recovery phrase nobody has saved yet is lost with the login too. */
+    val needsSignOutConfirm: Boolean get() = FamilyKeyChange.pending != null || !read || cannotOpen || count == null || count > 0
 }
 
 /** How many writes are waiting in [queue], following its revision — a capture or a replay

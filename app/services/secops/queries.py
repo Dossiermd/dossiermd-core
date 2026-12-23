@@ -555,7 +555,6 @@ async def _live_mutes(session: AsyncSession, now: datetime) -> dict[str, list[Se
 
 
 async def list_rules(session: AsyncSession, *, now: datetime) -> SecopsRuleListOut:
-    prepare = get_settings().session_mode == "prepare"
     fires = await _fires_by_rule(session, now - timedelta(days=_RULE_FIRES_DAYS))
     failures = (await state.read_tick(session)).get("rule_failures", {})
     mutes = await _live_mutes(session, now)
@@ -574,7 +573,6 @@ async def list_rules(session: AsyncSession, *, now: datetime) -> SecopsRuleListO
                 attack_url=attack_url(rule.attack_id),
                 unmutable=rule.unmutable,
                 entity_unmutable=rule.entity_unmutable,
-                reported_off=rule.requires_enforce and prepare,
                 fires_30d=fires.get(rule.id, 0),
                 last_failure_at=parse_time(failures.get(rule.id)),
                 description=rule.description,

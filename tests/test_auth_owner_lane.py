@@ -14,6 +14,7 @@ from sqlalchemy import select
 import app.db as db
 from app.models.user import User
 from app.services import ratelimit as admission
+from tests.session_cases import issue_access
 from tests.test_devices import PASSWORD, _register
 
 pytestmark = pytest.mark.asyncio
@@ -222,7 +223,7 @@ async def test_owner_factor_continuation_keeps_five_misses_and_one_use(
             "/auth/login", json={"email": EMAIL, "password": PASSWORD, **proof}
         )
         assert primary.status_code == 200, primary.text
-        assert primary.json()["totp_required"] and not primary.json()["access_token"]
+        assert primary.json()["totp_required"] and "access_token" not in primary.json()
         body = {"challenge": primary.json()["challenge"], "code": "wrong-code"}
         for _ in range(4):
             bad = await client.post("/auth/2fa/verify", json=body)
@@ -312,13 +313,9 @@ async def test_reauth_owner_grant_is_session_bound_and_still_checks_password(
         client, (await issued(client, mail))[0], stage="reauth", headers=headers
     )
     # An independent token, even for the same account/device, is not the receiving session.
-    from app.security.tokens import create_token
 
     user = await account()
-    other = {
-        "Authorization": "Bearer "
-        + create_token(str(user.id), "access", token_version=user.token_version)
-    }
+    other = {"Authorization": "Bearer " + await issue_access(user.id)}
     body = {
         "current_password": PASSWORD,
         "new_password": "a different password phrase for testing",
@@ -722,10 +719,8 @@ async def test_owner_session_cannot_survive_device_revocation_and_relogin(
             headers=headers,
             json={"confirm": True, "password": PASSWORD, **proof},
         )
-    # In prepare the session itself is refused first, its token signed at an epoch the
-    # device has since left, before the exchange's uniform 404 or the close's own 400.
-    assert response.status_code == 401, response.text
-    assert response.json()["detail"]["code"] == "device_revoked"
+    # The proof belongs to the epoch the device has since left.
+    assert response.status_code == (404 if operation == "exchange" else 400), response.text
     assert (await account()).is_active
 
 
@@ -787,9 +782,8 @@ async def test_owner_claim_grant_rechecks_device_epoch(client, mail, monkeypatch
         headers=headers,
         json={"claimant_user_id": case["uid"], "current_password": PASSWORD, **proof},
     )
-    # The stale-epoch session is refused before the owner-proof recheck's 400.
-    assert response.status_code == 401, response.text
-    assert response.json()["detail"]["code"] == "device_revoked"
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "This sign-in proof is invalid or has expired."
     async with db.SessionLocal() as session:
         assert await session.scalar(select(ClaimGrant.id)) is None
 
@@ -847,7 +841,7 @@ async def test_real_redis_owner_factor_disable(client, mail, real_auth_redis, mo
             headers=headers,
             json={"code": "disable-recovery-code", "current_password": PASSWORD, **proof},
         )
-        assert response.status_code == 204, response.text
+        assert response.status_code == 200, response.text
         async with db.SessionLocal() as session:
             user = await session.scalar(select(User).where(User.email == email))
             assert not user.totp_enabled

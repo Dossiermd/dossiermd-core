@@ -165,7 +165,6 @@ class SecopsAlertTransitionRequest(BaseModel):
 class SecopsPostureCheckOut(BaseModel):
     id: Literal[
         "client_identity",
-        "session_mode",
         "mail_delivery",
         "recipients",
         "webhook",
@@ -302,7 +301,6 @@ class SecopsRuleOut(BaseModel):
     attack_url: str
     unmutable: bool
     entity_unmutable: bool
-    reported_off: bool
     fires_30d: int
     last_failure_at: datetime | None = None
     description: str

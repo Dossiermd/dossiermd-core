@@ -84,9 +84,6 @@ item says what does not work or is simplified and, where there is one, the worka
 
 ## Signing in and recovery
 
-- Browsers and the operator console sign in only with `DM_SESSION_MODE=enforce`. Under `prepare`
-  a browser cannot sign in, and every client runs without live updates. See
-  [sign-in settings](configuration.md#sign-in-sessions-and-passkeys).
 - The operator console has one origin, because a passkey is bound to one host name. Open it at
   the address you registered the passkey on.
 - Browser sign-in needs BroadcastChannel, Web Locks, writable site storage and cookies. There is no
@@ -622,7 +619,6 @@ item says what does not work or is simplified and, where there is one, the worka
   runs, and then skipped until its next date. A temporary failure is retried daily for as long as
   it lasts. Only the schedule's status says so; nobody is emailed about it.
 - A report link's label is stored unencrypted. Do not put health details in it.
-- Report sharing needs `DM_SESSION_MODE=enforce`.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an

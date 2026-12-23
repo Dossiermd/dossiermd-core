@@ -14,7 +14,6 @@ import { ResetPasswordPage } from "./ResetPasswordPage";
 import { RecoverAccountPage } from "./RecoverAccountPage";
 import vectors from "../../../tests/fixtures/password_policy_errors.json";
 import { dropCapability, landOn, landReady, TEST_HANDLE } from "@/test/capability";
-import { CapabilityOpenError } from "@/bootstrap/capability";
 import { formatDateTime } from "@/lib/utils";
 
 afterEach(() => { cleanup(); clearTokens(); dropCapability(); vi.restoreAllMocks(); });
@@ -189,14 +188,12 @@ it("offers explicit inbox-proven resend after an expired reset without reusing i
   expect(api.resetPassword).toHaveBeenCalledTimes(1);
 });
 
-it.each(["handle", "direct"])("a held reset through the %s route says when, keeps the session and never says changed", async (route) => {
+it("a held reset says when, keeps the session and never says changed", async () => {
   await saveTokens({ access_token: "old-access", refresh_token: "old-refresh", token_type: "bearer" });
   const releaseAt = "2026-11-10T09:00:00Z";
   const held = { held: true as const, release_at: releaseAt };
-  if (route === "handle") vi.spyOn(api, "resetPassword").mockResolvedValue(held);
-  else vi.spyOn(api, "resetPasswordWithLink").mockResolvedValue(held);
-  const post = route === "direct" ? (async () => { throw new CapabilityOpenError(409, { code: "reset_prepare_transport" }, undefined, 0); }) : undefined;
-  const landed = await landReady("/reset#token=proof", post);
+  vi.spyOn(api, "resetPassword").mockResolvedValue(held);
+  const landed = await landReady("/reset#token=proof");
   render(<MemoryRouter initialEntries={[landed.cleanPath]}><ResetPasswordPage /></MemoryRouter>);
   await userEvent.type(await screen.findByLabelText("New password"), "a long new passphrase");
   await userEvent.click(screen.getByRole("button", { name: "Set new password" }));
@@ -219,55 +216,4 @@ it("shows the fixed reset_invalid copy, keeps the session and offers a new link"
   expect(RESET_INVALID).toBe("This reset link is no longer valid. Request a new one.");
   expect(storedSession()).toEqual(before);
   expect(screen.getByRole("button", { name: "Email me a new reset link" })).toBeTruthy();
-});
-
-it("prepare mode: a mailed reset link resets through the existing route on the explicit save", async () => {
-  // The open answers its mode signal, never a handle; the captured token is
-  // posted once, in the body, by Save. The enforce handle path is the tests above.
-  const { CapabilityOpenError } = await import("@/bootstrap/capability");
-  const { landReady } = await import("@/test/capability");
-  const viaLink = vi.spyOn(api, "resetPasswordWithLink").mockResolvedValue(undefined);
-  const viaHandle = vi.spyOn(api, "resetPassword");
-  const { cleanPath } = await landReady("/reset?token=prepare-proof", async () => {
-    throw new CapabilityOpenError(409, { code: "reset_prepare_transport" }, undefined, 0);
-  });
-  render(<MemoryRouter initialEntries={[cleanPath]}><ResetPasswordPage /></MemoryRouter>);
-  const field = await screen.findByLabelText("New password");
-  expect(viaLink).not.toHaveBeenCalled(); // landing posts nothing
-  fireEvent.change(field, { target: { value: "a new strong password" } });
-  fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
-  await screen.findByText("Your password has been changed. Sign in with your new password.");
-  expect(viaLink).toHaveBeenCalledExactlyOnceWith("prepare-proof", "a new strong password");
-  expect(viaHandle).not.toHaveBeenCalled();
-  expect(location.href).not.toContain("prepare-proof");
-});
-
-it("a former query reset link in an enforce deployment fails safe with the retired copy", async () => {
-  // A `/reset?token=` link is never opened (prepare's only transport is the body
-  // route); in enforce that route answers 410 legacy_link_retired, so the page states the
-  // retired copy, keeps no token and never acts through a handle.
-  const { LEGACY_LINK_RETIRED } = await import("@/lib/authMessages");
-  const { landReady } = await import("@/test/capability");
-  const viaLink = vi.spyOn(api, "resetPasswordWithLink").mockRejectedValue(
-    new ApiError(410, LEGACY_LINK_RETIRED, { code: "legacy_link_retired", message: LEGACY_LINK_RETIRED }, true),
-  );
-  const viaHandle = vi.spyOn(api, "resetPassword");
-  const open = vi.fn(async () => { throw new Error("a query reset link must not be opened"); });
-  const { cleanPath } = await landReady("/reset?token=minted-in-prepare", open);
-  render(<MemoryRouter initialEntries={[cleanPath]}><ResetPasswordPage /></MemoryRouter>);
-  await userEvent.type(screen.getByLabelText("New password"), "a sturdy new passphrase 42");
-  await userEvent.click(screen.getByRole("button", { name: "Set new password" }));
-  expect(await screen.findByText(LEGACY_LINK_RETIRED)).toBeTruthy();
-  expect(viaLink).toHaveBeenCalledOnce();
-  expect(viaHandle).not.toHaveBeenCalled();
-  expect(open).not.toHaveBeenCalled();
-});
-
-
-
-it("an enforce deployment's 410 for a former query reset link reads as the retired-format copy", async () => {
-  const { passwordResetError } = await import("@/components/PasswordResetOutcome");
-  const { LEGACY_LINK_RETIRED } = await import("@/lib/authMessages");
-  const retired = new ApiError(410, "gone", { code: "legacy_link_retired", message: LEGACY_LINK_RETIRED }, true);
-  expect(passwordResetError(retired)).toBe(LEGACY_LINK_RETIRED);
 });

@@ -193,6 +193,7 @@ async def test_real_redis_capability_route_enforcement(
     from redis.asyncio import Redis
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from app import deps
     from app.deps import get_redis
     from app.main import app
     from app.services import cost_admission
@@ -258,6 +259,16 @@ async def test_real_redis_capability_route_enforcement(
         def no_sql(*args, **kwargs):
             raise AssertionError("SQL ran before the global gate refused")
 
+        validated = deps._validated_session
+
+        async def signed_in_caller(*args, **kwargs):
+            # A signed-in operation reads its own session first; nothing else may run.
+            with monkeypatch.context() as reading:
+                reading.setattr(AsyncSession, "execute", execute)
+                return await validated(*args, **kwargs)
+
+        execute = AsyncSession.execute
+        monkeypatch.setattr(deps, "_validated_session", signed_in_caller)
         monkeypatch.setattr(AsyncSession, "execute", no_sql)
         monkeypatch.setattr(AsyncSession, "scalar", no_sql)
         refused = await pg_client.post(

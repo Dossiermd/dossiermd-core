@@ -213,7 +213,6 @@ async def test_the_api_refuses_to_start(
     monkeypatch.setattr(main, "_verify_master_key_loadable", lambda settings: None)
     monkeypatch.setattr("app.process_guard.assert_parent_protected", lambda: None)
     monkeypatch.setattr(main.exec_guard, "install", lambda name: None)
-    monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr("app.services.erasure.ledger.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     with pytest.raises(_Refused):

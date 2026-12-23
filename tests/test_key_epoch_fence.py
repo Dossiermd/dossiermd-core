@@ -18,6 +18,7 @@ from app.security.boundary import StaleKeyEpochError, open_family_cipher
 from app.security.grant_context import with_vault_bundle
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 
@@ -164,13 +165,12 @@ async def test_a_refused_commit_answers_428_over_http(client, monkeypatch):
 
     from app.api import measurement as measurement_service
     from app.security.grant_context import EPOCH_STORE
-    from app.security.tokens import create_token
     from app.security.vault_grant import seal_vault_grant
 
     uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="fence-http@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/measurements"
     real = measurement_service.create_measurement
 

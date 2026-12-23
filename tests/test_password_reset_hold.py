@@ -1,6 +1,6 @@
 """A reset on an account with a passkey and no TOTP waits 72 hours.
 
-Real routes on SQLite in both session modes; the release cron runs against the same database.
+Real routes on SQLite; the release cron runs against the same database.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from tests.account_takeover_support import (
     rescue_token_for,
     reset,
     reset_token_for,
-    session_mode,  # noqa: F401
 )
 
 EMAIL = "hold@example.com"
@@ -84,7 +83,7 @@ async def _placed(client, mail) -> None:
 async def test_a_reset_with_totp_is_immediate_and_strips_passkeys(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """An attacker-added passkey goes at once, because password + TOTP still gates."""
     await _passkey_only(client)
@@ -100,7 +99,7 @@ async def test_a_reset_with_totp_is_immediate_and_strips_passkeys(
 async def test_a_reset_with_neither_factor_is_immediate(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _register(client, EMAIL, DEVICE)
     token = await reset_token_for(client, mail, EMAIL)
@@ -111,7 +110,7 @@ async def test_a_reset_with_neither_factor_is_immediate(
 async def test_a_passkey_only_reset_is_held_and_changes_nothing(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     before = await account(EMAIL)
@@ -139,7 +138,7 @@ async def test_a_passkey_only_reset_is_held_and_changes_nothing(
 async def test_the_owner_gets_a_cancel_link_and_a_bell_row(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     headers = _auth((await _passkey_only(client))["access_token"])
     await _placed(client, mail)
@@ -160,14 +159,14 @@ async def test_the_owner_gets_a_cancel_link_and_a_bell_row(
 async def test_the_link_is_spent_by_a_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _passkey_only(client)
     token = await reset_token_for(client, mail, EMAIL)
     assert (await reset(client, token)).status_code == 202
     again = await reset(client, token, "a second new passphrase 456")
-    # Prepare: the body route's 400; enforce: the spent link's uniform open refusal.
-    assert again.status_code in (400, 404), again.text
+    # The spent link's uniform open refusal.
+    assert again.status_code == 404, again.text
     assert (await _hold()).password_hash
 
 
@@ -175,7 +174,7 @@ async def test_a_replacement_swaps_the_hash_and_restarts_the_clock(
     client,
     mail,
     memory_auth_policy,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _passkey_only(client)
     await _placed(client, mail)
@@ -202,7 +201,7 @@ async def test_a_replacement_swaps_the_hash_and_restarts_the_clock(
 async def test_release_applies_everything_a_reset_applies(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     token_header = _auth(registered["access_token"])
@@ -224,7 +223,7 @@ async def test_release_applies_everything_a_reset_applies(
 async def test_a_changed_password_cancels_at_release(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _passkey_only(client)
     await _placed(client, mail)
@@ -244,7 +243,7 @@ async def test_a_changed_password_cancels_at_release(
 async def test_a_changed_email_cancels_at_release(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _passkey_only(client)
     await _placed(client, mail)
@@ -263,7 +262,7 @@ async def test_a_changed_email_cancels_at_release(
 async def test_enabling_totp_keeps_the_hold_but_cancels_at_release(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _passkey_only(client)
     await _placed(client, mail)
@@ -307,7 +306,7 @@ async def test_one_bad_row_does_not_block_the_rest(client, mail, monkeypatch):
 async def test_change_password_deletes_the_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     await _placed(client, mail)
@@ -325,7 +324,7 @@ async def test_an_email_change_deletes_the_hold(
     client,
     mail,
     monkeypatch,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     await _placed(client, mail)
@@ -367,7 +366,7 @@ async def test_a_verified_email_change_deletes_the_hold(client, mail, monkeypatc
 async def test_recovery_phrase_stays_immediate_and_clears_the_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The phrase is not an inbox proof, so it never waits."""
     registered = await _passkey_only(client)
@@ -388,7 +387,7 @@ async def test_recovery_phrase_stays_immediate_and_clears_the_hold(
 async def test_me_shows_the_release_time_and_the_owner_can_cancel(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     headers = _auth(registered["access_token"])
@@ -421,7 +420,7 @@ async def test_cancelling_needs_a_session(client):
 async def test_the_mailed_link_cancels_the_hold_and_nothing_else(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     await _placed(client, mail)
@@ -445,7 +444,7 @@ async def test_the_mailed_link_cancels_the_hold_and_nothing_else(
 async def test_a_cancel_link_is_dead_once_the_reset_has_applied(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """It must never say "your password hasn't changed" after it did."""
     await _passkey_only(client)
@@ -488,7 +487,7 @@ _PASSKEY_PROOF = {"passkey_handle": "h" * 43, "passkey_assertion": {"id": "x"}}
 async def test_a_session_alone_cannot_cancel_a_held_reset(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """Whoever holds a session (an attacker's passkey sign-in) must
     not be able to stop the owner's reset with nothing more."""
@@ -507,7 +506,7 @@ async def test_a_passkey_added_after_the_reset_cannot_cancel_it(
     client,
     mail,
     monkeypatch,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _passkey_only(client)
     headers = _auth(registered["access_token"])
@@ -524,7 +523,7 @@ async def test_a_passkey_from_before_the_reset_cancels_it(
     client,
     mail,
     monkeypatch,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _register(client, EMAIL, DEVICE)
     older = await add_passkey(EMAIL, age_hours=48)
@@ -538,7 +537,7 @@ async def test_a_passkey_from_before_the_reset_cancels_it(
 async def test_owner_cancel_commits_when_the_recovery_service_is_down(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """A recovery-service outage must not roll the owner's cancel back: the hold and the
     staged grant go, the end of the recovery-service hold is queued for the minute cron."""
@@ -598,7 +597,7 @@ async def test_owner_cancel_commits_when_the_recovery_service_is_down(
 async def test_the_release_cron_never_applies_a_recovery_escrow_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """An escrow hold is finished by the device that started it (its release deletes the
     row). On a login without an OPAQUE record the cron would otherwise "reset" to the hash

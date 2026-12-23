@@ -14,9 +14,9 @@ from app.main import app
 from app.models.passkey import WebauthnCredential
 from app.models.user import User
 from app.security import totp
-from app.security.tokens import create_token
 from app.services import auth_links, passkeys
 from app.services import ratelimit as admission
+from tests.session_cases import issue_access
 from tests.test_auth_owner_lane import EMAIL, account, exchanged, issued
 from tests.test_auth_step_up import MemoryRedis
 from tests.test_devices import PASSWORD, _register
@@ -124,24 +124,8 @@ async def test_owner_enrollment_rejects_changed_authority(
         # The ceremony cache deliberately retains the challenge: authority has its own deadline.
         memory_auth_policy.advance(10)
     else:
-        from uuid import UUID
-
-        from app.security.tokens import TokenBindings, decode_token
-
-        claims = decode_token(headers["Authorization"].partition(" ")[2], expected_type="access")
-        # A different access token on the same live installation is a different session.
-        headers = {
-            "Authorization": "Bearer "
-            + create_token(
-                str(user.id),
-                "access",
-                token_version=user.token_version,
-                jti="other-enrollment-session",
-                bindings=TokenBindings(
-                    device_id=UUID(claims["did"]), device_epoch=claims.get("de")
-                ),
-            )
-        }
+        # Another live session of the same account.
+        headers = {"Authorization": "Bearer " + await issue_access(user.id)}
     response = await complete(client, headers)
     assert response.status_code == 400, response.text
     await assert_no_credential()
@@ -210,13 +194,6 @@ async def test_owner_enrollment_rechecks_after_verification(
 
         monkeypatch.setattr(passkeys, "verify_registration_response", verify_then_expire)
     response = await complete(client, headers)
-    if change == "device_epoch":
-        # In prepare a token signed at an older device epoch is itself refused,
-        # before the owner-proof recheck: the device was signed out since it was minted.
-        assert response.status_code == 401, response.text
-        assert response.json()["detail"]["code"] == "device_revoked"
-        await assert_no_credential()
-        return
     assert response.status_code == (503 if change == "expiry" else 400), response.text
     if change != "expiry":
         assert response.json()["detail"] == "This sign-in proof is invalid or has expired."

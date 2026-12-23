@@ -85,7 +85,7 @@ final class OfflinePolicyTests: XCTestCase {
 
     func testOtherClientErrorsAreNotSessionRejections() {
         // 404/409/422 are about the request, not the session.
-        for status in [400, 404, 409, 422, 429] {
+        for status in [400, 404, 409, 410, 422, 429] {
             XCTAssertFalse(
                 OfflinePolicy.isSessionRejected(http(status)),
                 "HTTP \(status) must not end the session"
@@ -103,17 +103,6 @@ final class OfflinePolicyTests: XCTestCase {
         ApiError.http(status: status, body: body, contentType: contentType, requestId: nil, retryAfterSeconds: nil)
     }
 
-    func testRetiredLinkDoesNotRejectTheSession() {
-        // TWIN: OfflinePolicyTest.`a retired link does not reject the session`. A 410
-        // legacy_link_retired is about the old link, never the signed-in session.
-        let retired = http(410, "application/json",
-            "{\"detail\":{\"code\":\"legacy_link_retired\",\"message\":\"\(LEGACY_LINK_RETIRED)\"}}")
-        XCTAssertFalse(OfflinePolicy.isSessionRejected(retired))
-        XCTAssertFalse(OfflinePolicy.isApiRejection(retired))
-        XCTAssertFalse(OfflinePolicy.isUnreachable(retired))
-        XCTAssertEqual(LEGACY_LINK_RETIRED, "This link format has expired. Ask for a new link.")
-    }
-
     func testAProxy503IsUnreachableButA422IsNot() {
         // The vault read and the write capture were gated on URLError alone, so a proxy's
         // 502/503 while the server restarts skipped both.
@@ -124,7 +113,7 @@ final class OfflinePolicyTests: XCTestCase {
             )
         }
         // Validation and conflict answers are DossierMD speaking; queueing them only fails later.
-        for status in [400, 404, 409, 422, 429] {
+        for status in [400, 404, 409, 410, 422, 429] {
             XCTAssertFalse(
                 OfflinePolicy.isUnreachable(http(status, "application/json", #"{"detail":"x"}"#)),
                 "HTTP \(status)"

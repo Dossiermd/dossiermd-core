@@ -196,9 +196,3 @@ Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
    dump you took in step 1, following [Restore a whole installation from a database
    dump](back-up-and-restore.md#restore-a-whole-installation-from-a-database-dump). Do not run an
    older release against a database that a newer release has migrated.
-
-:::note[Session mode is a one-way change]
-If you change `DM_SESSION_MODE` from `prepare` to `enforce` during an upgrade, you cannot change
-it back once people have signed in. With server-side sessions in the database, the API refuses to
-start in `prepare` mode.
-:::

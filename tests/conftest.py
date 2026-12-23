@@ -447,8 +447,7 @@ def _release_dialect_caches() -> None:
 async def _sqlite_engine(db_file=None):
     """A fresh SQLite database (in memory unless `db_file` is given) with the suite's tables.
     The `client` fixture passes a file: timeout cancellation can invalidate a connection, and
-    the schema and data must survive the reconnection so outage tests and the prepare-session
-    teardown share one DB."""
+    the schema and data must survive the reconnection so an outage test keeps one DB."""
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{db_file if db_file is not None else ':memory:'}",
         connect_args={"check_same_thread": False},
@@ -546,27 +545,11 @@ def _functional_invitation_store(request: Request):
     return get_redis(request)
 
 
-_PREPARE_GUARDED_FILES = {
-    "test_session_prepare.py",
-    "test_auth_flow.py",
-    "test_email_verification.py",
-    "test_twofa.py",
-    "test_passkeys.py",
-    "test_auth_step_up.py",
-    "test_devices.py",
-    "test_auth_session_end.py",
-    "test_demo_mode.py",
-    "test_invitation_proof.py",
-}
-
-
 @contextlib.asynccontextmanager
-async def _sqlite_client(
-    monkeypatch=None, *, test_file: str = "", db_file=None
-) -> AsyncIterator[AsyncClient]:
+async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[AsyncClient]:
     """The `client` fixture, as a context manager tests/test_fixture_memory.py can run in a loop.
     The fixture passes its own `monkeypatch` (so a test's nested patches unwind before this
-    one's), the test file's name (which files guard the prepare issuers) and a database file."""
+    one's) and a database file."""
     with contextlib.ExitStack() as stack:
         if monkeypatch is None:
             monkeypatch = stack.enter_context(pytest.MonkeyPatch.context())
@@ -601,40 +584,9 @@ async def _sqlite_client(
         # Nested overrides must unwind before this one; manual restoration lets
         # monkeypatch teardown resurrect the disposed in-memory database.
         monkeypatch.setattr(_appdb, "SessionLocal", sessionmaker)
-        # Exercise real passkey/invitation/TOTP authority while proving every existing
-        # prepare issuer remains JWT-only; no shadow-session writes.
-        guard_prepare = test_file in _PREPARE_GUARDED_FILES
-        if guard_prepare:
-            from app.services import sessions
-
-            async def forbidden_session(*args, **kwargs):
-                raise AssertionError("prepare HTTP must not issue opaque sessions")
-
-            monkeypatch.setattr(sessions, "create_session", forbidden_session)
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
-            if guard_prepare:
-                from sqlalchemy import func, select
-
-                from app.models.auth_session import AuthSession, RefreshCredential
-
-                # Patient prepare issuers stay JWT-only. Operator sessions are always
-                # opaque and UV-assured, whatever the patient mode, so they are not counted.
-                async with sessionmaker() as session:
-                    patient = select(AuthSession.id).where(AuthSession.realm == "user")
-                    assert (
-                        await session.scalar(select(func.count()).select_from(patient.subquery()))
-                        == 0
-                    )
-                    assert (
-                        await session.scalar(
-                            select(func.count())
-                            .select_from(RefreshCredential)
-                            .where(RefreshCredential.session_id.in_(patient))
-                        )
-                        == 0
-                    )
         app.dependency_overrides.clear()
         _functional_stores.clear()
         await engine.dispose()
@@ -647,10 +599,8 @@ async def _sqlite_client(
 
 
 @pytest_asyncio.fixture
-async def client(configured_parser_client, monkeypatch, request, memory_auth_policy, tmp_path):
-    async with _sqlite_client(
-        monkeypatch, test_file=request.path.name, db_file=tmp_path / "client.db"
-    ) as c:
+async def client(configured_parser_client, monkeypatch, memory_auth_policy, tmp_path):
+    async with _sqlite_client(monkeypatch, db_file=tmp_path / "client.db") as c:
         yield c
 
 

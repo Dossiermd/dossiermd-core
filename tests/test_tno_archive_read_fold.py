@@ -16,8 +16,8 @@ import app.db as _db
 from app.export.portable import build_portable_archive
 from app.security.grant_context import EPOCH_STORE, GrantRequestContext, _grant_ctx
 from app.security.principal import Principal
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.session_cases import issue_access
 from tests.test_tno_batch_cap_fold import _batches
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER, _reading
@@ -28,7 +28,7 @@ async def test_an_archive_built_by_a_keyed_read_folds_before_its_revision_fence(
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _ = await _seed_tno_family(
         email="archive-read-fold@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     r = await client.post(
         f"/families/{fid}/measurements",
         headers={"Authorization": f"Bearer {token}", **MARKER},

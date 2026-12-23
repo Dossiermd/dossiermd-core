@@ -10,6 +10,7 @@ from sqlalchemy import select
 import app.db as db
 from app.api import auth
 from app.models.user import User
+from app.security.tokens import decode_token
 from app.services import ratelimit as limits
 from scripts.limiter_policy import limiter_registry
 from tests.archive_helpers import archive_manifest
@@ -17,6 +18,13 @@ from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_twofa import _code
 
 pytestmark = pytest.mark.asyncio
+
+
+def _session_key(access):
+    claims = decode_token(access, expected_type="access")
+    return limits.auth_key(
+        "access-session", f"{claims['sub']}:{claims.get('tv', 0)}:{claims['did']}"
+    )
 
 
 async def test_reauth_store_wait_precedes_credential_lock(client, monkeypatch):
@@ -65,7 +73,7 @@ async def test_mutation_proofs_are_read_only_and_paced(
     h = _auth(reg["access_token"])
     me = (await client.get("/me", headers=h)).json()
     fid = me["units"][0]["id"]
-    setup = await client.post("/auth/2fa/setup", headers=h)
+    setup = await client.post("/auth/2fa/setup", headers=h, json={"current_password": PASSWORD})
     secret = setup.json()["secret"]
     enabled = await client.post(
         "/auth/2fa/enable", headers=h, json={"current_password": PASSWORD, "code": _code(secret)}
@@ -110,7 +118,7 @@ async def test_mutation_proofs_are_read_only_and_paced(
             {"current_password": password, "totp_code": code},
         ),
         "enable": ("POST", "/auth/2fa/enable", {"current_password": password, "code": code or ""}),
-        "disable": ("POST", "/auth/2fa/disable", {"code": code}),
+        "disable": ("POST", "/auth/2fa/disable", {"current_password": password, "code": code}),
         "leave": (
             "POST",
             f"/families/{fid}/leave",
@@ -172,9 +180,9 @@ async def test_enrollment_starts_are_five_per_hour(client, memory_auth_policy):
     reg = await _register(client, "enrollment-starts@example.com")
     h = _auth(reg["access_token"])
     for _ in range(5):
-        r = await client.post("/auth/2fa/setup", headers=h)
+        r = await client.post("/auth/2fa/setup", headers=h, json={"current_password": PASSWORD})
         assert r.status_code == 200, r.text
-    r = await client.post("/auth/2fa/setup", headers=h)
+    r = await client.post("/auth/2fa/setup", headers=h, json={"current_password": PASSWORD})
     assert r.status_code == 429, r.text
     assert r.headers["Retry-After"] == "3600"
 
@@ -216,7 +224,7 @@ async def test_five_malformed_enrollment_completions_do_not_block_status(
                             purpose="passkey_enroll",
                             identity=limits.ClientIdentity(None, "unavailable", False),
                             account_key=limits.auth_account_key(user.email),
-                            session_key=limits.auth_key("access-session", reg["access_token"]),
+                            session_key=_session_key(reg["access_token"]),
                         )
                     )
                 with pytest.raises(asyncio.CancelledError):
@@ -314,7 +322,7 @@ async def test_missing_closure_password_is_admitted_before_membership_scan(
     monkeypatch.setattr(AsyncSession, "scalars", no_membership_scan)
     if refusal in {"session", "user"}:
         identity = (
-            limits.auth_key("access-session", reg["access_token"])
+            _session_key(reg["access_token"])
             if refusal == "session"
             else limits.auth_account_key("closure-admission@example.com")
         )
@@ -384,14 +392,19 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
     h = _auth(reg["access_token"])
     fid = (await client.get("/me", headers=h)).json()["units"][0]["id"]
     cases = {
-        "setup": ("POST", "/auth/2fa/setup", {}, "factor_setup"),
+        "setup": ("POST", "/auth/2fa/setup", {"current_password": PASSWORD}, "factor_setup"),
         "enable": (
             "POST",
             "/auth/2fa/enable",
             {"current_password": "wrong", "code": "000000"},
             "factor_change",
         ),
-        "disable": ("POST", "/auth/2fa/disable", {"code": "000000"}, "factor_change"),
+        "disable": (
+            "POST",
+            "/auth/2fa/disable",
+            {"current_password": PASSWORD, "code": "000000"},
+            "factor_change",
+        ),
         "begin": (
             "POST",
             "/auth/passkeys/register/begin",
@@ -514,7 +527,7 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
     if target == "enable":
         # Initial enable checks its code against the PENDING secret that setup stores; without
         # one the route answers "start setup first" before the password (and its KDF) is read.
-        begun = await client.post("/auth/2fa/setup", headers=h)
+        begun = await client.post("/auth/2fa/setup", headers=h, json={"current_password": PASSWORD})
         assert begun.status_code == 200, begun.text
     elif target == "disable":
         async with db.SessionLocal() as session:
@@ -570,7 +583,7 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
     if target == "password":
         h = _auth(first.json()["access_token"])
     if target == "logout":
-        # Device-less legacy registration leaves session authority unchanged.
+        # The session is over; a repeated sign-out says so without spending a work slot.
         assert limits._AUTH_WORK_SLOTS.acquire(blocking=False)
         assert limits._AUTH_WORK_SLOTS.acquire(blocking=False)
         try:
@@ -578,12 +591,11 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
         finally:
             limits._AUTH_WORK_SLOTS.release()
             limits._AUTH_WORK_SLOTS.release()
-        assert acknowledged.status_code == 204, acknowledged.text
+        assert acknowledged.status_code == 401, acknowledged.text
         return
     account = limits.auth_account_key(email)
     dimension = "user" if target in {"list", "activity"} else "session"
-    token_identity = h["Authorization"].partition(" ")[2]
-    session_key = limits.auth_key("access-session", token_identity)
+    session_key = _session_key(h["Authorization"].partition(" ")[2])
     key = f"auth:v1:{dimension}:{purpose}:{account if dimension == 'user' else session_key}"
     cap = getattr(limits.AUTH_POLICIES[purpose], dimension)[0]
     if target == "close" and policy is not None:

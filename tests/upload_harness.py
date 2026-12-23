@@ -25,6 +25,7 @@ from app.models.document import Document, DocumentCollection
 from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.idempotency import IdempotencyKey
 from app.models.user import User
+from app.services.sessions import revoke_device_chains
 from tests.test_api_v1 import PASSWORD, _ctx, _mint
 
 FIXED_NOW = datetime.datetime(2026, 10, 16, 12, tzinfo=datetime.UTC)
@@ -104,6 +105,7 @@ class UploadHarness:
         claims = decode_token(self.token, expected_type="access")
         self.family_id, self.member_id = uuid.UUID(family), uuid.UUID(member)
         self.user_id, self.device_id = uuid.UUID(claims["sub"]), uuid.UUID(claims["did"])
+        self.session_id = uuid.UUID(claims["sid"])
         async with self.sessions() as session:
             from app.services.api_key import hash_token
 
@@ -240,12 +242,18 @@ class UploadHarness:
                     .where(UserDevice.id == self.device_id)
                     .values(revoked_at=FIXED_NOW)
                 )
-            elif change == "device_epoch":
-                # A sign-out and re-sign-in on the same install: active again, epoch raised.
+            elif change == "device_signed_out_and_in":
+                await revoke_device_chains(
+                    session,
+                    user_id=self.user_id,
+                    device_id=self.device_id,
+                    now=datetime.datetime.now(datetime.UTC),
+                    reason="device_revoked",
+                )
                 await session.execute(
                     update(UserDevice)
                     .where(UserDevice.id == self.device_id)
-                    .values(auth_epoch=UserDevice.auth_epoch + 1)
+                    .values(revoked_at=None)
                 )
             elif change == "role_downgraded":
                 await session.execute(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from tests.integration.helpers import PASSWORD, add_member, auth, register
+from tests.session_cases import refresh
 
 
 @pytest.mark.asyncio
@@ -25,7 +26,7 @@ async def test_register_login_refresh_logout(client):
     tokens = login.json()
     assert tokens["access_token"]
 
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await refresh(client, tokens["refresh_token"])
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["access_token"]
 
@@ -48,11 +49,9 @@ async def test_change_password_invalidates_old_sessions(client):
     assert r.status_code == 200, r.text
     pair = r.json()
     assert (await client.get("/me", headers=ctx.h)).status_code == 401
-    assert (
-        await client.post("/auth/refresh", json={"refresh_token": ctx.refresh})
-    ).status_code == 401
+    assert (await refresh(client, ctx.refresh)).status_code == 401
     assert (await client.get("/me", headers=auth(pair["access_token"]))).status_code == 200
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": pair["refresh_token"]})
+    refreshed = await refresh(client, pair["refresh_token"])
     assert refreshed.status_code == 200, refreshed.text
 
 

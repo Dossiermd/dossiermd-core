@@ -25,7 +25,7 @@ from app.services.secops.actors import CLI_ACTOR, console_actor
 from app.services.secops.blocks import create_block
 from app.services.secops.constants import BREACH_DEADLINE_S, TICK_STALE_S
 from app.services.secops.mutes import create_mute
-from app.services.secops.rules import ATTACK_VERSION, RULE_BY_ID, RULES, TEST_RULE
+from app.services.secops.rules import RULE_BY_ID, RULES, TEST_RULE
 from app.services.secops.sensors import SENSORS
 from app.services.secops.signals import SIGNALS, SignalKind, category_of
 from tests.operator_cases import operator_bearer, password_hash
@@ -935,20 +935,6 @@ async def test_missing_alert_is_a_string_code(db_session, secops_on):
 
     assert refused.value.status_code == 404
     assert refused.value.detail == "alert_not_found"
-
-
-async def test_rule_list_reports_off_in_prepare(db_session, secops_on, monkeypatch):
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-
-    prepared = await queries.list_rules(db_session, now=NOW)
-
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
-    enforced = await queries.list_rules(db_session, now=NOW)
-
-    assert [item.id for item in prepared.items] == [rule.id for rule in RULES]
-    assert prepared.attack_version == ATTACK_VERSION
-    assert [item.id for item in prepared.items if item.reported_off] == ["ato.refresh_reuse"]
-    assert not any(item.reported_off for item in enforced.items)
 
 
 async def test_fires_30d(db_session, secops_on):

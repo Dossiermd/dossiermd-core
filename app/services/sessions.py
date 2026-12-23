@@ -79,23 +79,6 @@ def session_policy(settings: Settings, realm: TokenRealm) -> SessionPolicy:
     )
 
 
-async def validate_session_startup(session: AsyncSession, settings: Settings) -> None:
-    """Enforce is a rollback floor. Prepare cannot serve a deployment that
-    holds any opaque session, revoked or not.
-    Read-only: it repairs nothing and runs before readiness."""
-    if settings.session_mode != "prepare":
-        return
-    if await session.scalar(select(exists().where(AuthSession.id.is_not(None)))):
-        raise ValueError("prepare cannot serve enforced authentication state")
-
-
-async def startup_guard() -> None:
-    from app.db import SessionLocal
-
-    async with SessionLocal() as session:
-        await validate_session_startup(session, get_settings())
-
-
 def access_for_session(row: AuthSession, *, now: datetime) -> str:
     """Reconstruct access only after the core's fresh authority checks; no authority cache.
 
@@ -1137,7 +1120,7 @@ async def validate_session_authority(
 async def validate_access_session(
     session: AsyncSession, *, payload: dict[str, object], realm: TokenRealm, now: datetime
 ) -> AuthSession:
-    """Fresh authority for one enforced access JWT, on every request; no positive cache.
+    """Fresh authority for one access JWT, on every request; no positive cache.
 
     ``payload`` has passed decode_token (signature, type, realm, regional claims and the
     typed ``tv``/``sid``/``did``/``de`` bindings). This rereads the principal, session,
@@ -2041,7 +2024,7 @@ async def consume_totp_step(
     """Consume once across all operation purposes; caller commits with its mutation.
 
     A committed duplicate will later render: “That code was already used. Wait for a
-    new code and try again.” No endpoint consumes steps during prepare.
+    new code and try again.”
     """
     with session.no_autoflush:
         await lock_credential_user(session, user_id)

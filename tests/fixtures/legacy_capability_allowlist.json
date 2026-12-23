@@ -21,13 +21,6 @@
     "reason": "SSE docstring: ?token= is refused there; not a capability link."
   },
   {
-    "path": "app/services/email.py",
-    "rule": "query_literal",
-    "digest": "f4dee02d82e884902eefe84c1549dbeed14ddae7db38a9e78c25a9045bed6423",
-    "count": 1,
-    "reason": "Prepare-mode reset link (/reset?token=) is RETAINED until enforce is the only mode."
-  },
-  {
     "path": "app/services/invitation_proof.py",
     "rule": "compound",
     "digest": "96807784128f4c21155246bcc750801de6dbe82cde68f7fa5127513cf03a2456",
@@ -56,13 +49,6 @@
     "reason": "Security-telemetry route class for probes of old link paths; classification only, no authority."
   },
   {
-    "path": "web/src/components/PasswordResetOutcome.tsx",
-    "rule": "query_literal",
-    "digest": "a440a1b6d5f5906e59acc86687db0466bef7ce075ad2b7b6c805eb96b9b43d89",
-    "count": 1,
-    "reason": "Comment: an enforce deployment's 410 for the former query reset transport."
-  },
-  {
     "path": "web/src/lib/capabilityTransport.ts",
     "rule": "compound",
     "digest": "87e2a83b98ce3cc0e69c7e2d44b36a339bb4591da36c641500a4f9b55cd38a9f",
@@ -81,35 +67,14 @@
     "rule": "query_literal",
     "digest": "1ab2e9ad771d5bd330771e25f1dc2160ab3b8939bdb933619b085c1ab97cc1b0",
     "count": 1,
-    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
-  },
-  {
-    "path": "web/src/lib/capabilityTransport.ts",
-    "rule": "query_literal",
-    "digest": "7f8a3ab1a20e6a819b6f6562006da81420b6bea0e568346e648e997b0c302450",
-    "count": 1,
-    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+    "reason": "Docs/comments of the retired-form recogniser."
   },
   {
     "path": "web/src/lib/capabilityTransport.ts",
     "rule": "query_literal",
     "digest": "95820e79b9f82022e2fba411d1c245555958af5edf7b2f708bae78ae66e78189",
     "count": 1,
-    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
-  },
-  {
-    "path": "web/src/lib/capabilityTransport.ts",
-    "rule": "query_literal",
-    "digest": "f783db9f8d2556dfd7342382ccbb6b63f980d56faef86a676137fbb029e2ecfa",
-    "count": 1,
-    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
-  },
-  {
-    "path": "web/src/lib/capabilityTransport.ts",
-    "rule": "query_literal",
-    "digest": "fd05b6bdb8b0186b734359af153d2ea31dffaec899350e81ace5cff6c3b052d8",
-    "count": 1,
-    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+    "reason": "Docs/comments of the retired-form recogniser."
   },
   {
     "path": "web/src/pages/IntakeFillPage.tsx",

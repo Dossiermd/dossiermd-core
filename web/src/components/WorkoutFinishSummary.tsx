@@ -29,6 +29,7 @@ export function WorkoutFinishSummary({
   exercises,
   live,
   startedAtMs,
+  finishedAtMs,
   durationMin,
   realLength,
   unitSystem,
@@ -43,6 +44,8 @@ export function WorkoutFinishSummary({
   exercises: WorkoutExercise[];
   live: boolean;
   startedAtMs: number | null;
+  /** A refused live workout's first finish; its clock no longer runs. */
+  finishedAtMs?: number | null;
   durationMin: number | null; // retrospective logged duration (minutes)
   /** Set when a live clock ran on: the real length must be entered before Done. */
   realLength?: { clockSeconds: number; text: string; onChange: (text: string) => void };
@@ -63,14 +66,14 @@ export function WorkoutFinishSummary({
   const lengthInvalid = lengthMissing && realLength.text.trim() !== "";
   const seconds = useMemo(() => {
     if (realLength) return lengthSeconds ?? 0;
-    if (live && startedAtMs != null) return Math.max(0, (Date.now() - startedAtMs) / 1000);
+    if (live && startedAtMs != null) return Math.max(0, ((finishedAtMs ?? Date.now()) - startedAtMs) / 1000);
     if (durationMin != null && Number.isFinite(durationMin * 60) && durationMin > 0) return durationMin * 60;
     let secs = 0;
     for (const ex of exercises) {
       for (const s of ex.sets) if (s.completed && s.duration_seconds != null && Number.isFinite(s.duration_seconds) && s.duration_seconds > 0) secs += s.duration_seconds;
     }
     return secs;
-  }, [realLength, lengthSeconds, live, startedAtMs, durationMin, exercises]);
+  }, [realLength, lengthSeconds, live, startedAtMs, finishedAtMs, durationMin, exercises]);
 
   const minutes = seconds / 60;
   const completedSets = exercises.reduce((t, ex) => t + ex.sets.filter(isCountedSet).length, 0);
