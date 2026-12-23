@@ -882,6 +882,41 @@ describe("keep-open single reading", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  const future = async (loc = ["body", "measured_at"]) => {
+    const { ApiError: Err } = await import("@/lib/api");
+    return new Err(422, "Value error, measured_at cannot be in the future", [{ loc, msg: "Value error", type: "value_error" }], true);
+  };
+
+  it("a fast clock's reading taken now is saved with the server's time, under the same key", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockResolvedValueOnce({ id: "r1" });
+    const onOpenChange = vi.fn();
+    open({ defaultMetric: "heart_rate", onOpenChange });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(calls()).toHaveLength(2);
+    expect(calls()[0][1].measured_at).toBeTruthy();
+    expect(calls()[1][1]).toEqual({ ...calls()[0][1], measured_at: undefined });
+    expect(keys()[1]).toBe(keys()[0]);
+  });
+
+  it.each([
+    ["a time typed in", ["body", "measured_at"], true],
+    ["another refused field", ["body", "value"], false],
+  ])("never restamps %s", async (_what, loc, typed) => {
+    state.createMeasurement.mockRejectedValueOnce(await future(loc));
+    open({ defaultMetric: "heart_rate" });
+    if (typed) {
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+      fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+    }
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/Check the date and time set on this device/) !== null).toBe(typed);
+    expect(calls()).toHaveLength(1);
+  });
+
   it("a 422 does not advance, and the correction keeps the key", async () => {
     const { ApiError: Err } = await import("@/lib/api");
     state.createMeasurement.mockRejectedValueOnce(new Err(422, "bad", { code: "x" })).mockResolvedValueOnce({ id: "r1" });

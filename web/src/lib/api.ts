@@ -3405,7 +3405,7 @@ export const api = {
     return historyRead<WorkoutSession>(`/families/${seg(familyId)}/workout-sessions`, p, page);
   },
   logWorkout: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
-    request<WorkoutSession>(`/families/${seg(familyId)}/workout-sessions`, {
+    request<WorkoutSession | Schemas["IdempotentReplayOut"]>(`/families/${seg(familyId)}/workout-sessions`, {
       method: "POST",
       body,
       headers: idempotencyHeader(opts),
@@ -3974,12 +3974,13 @@ export const api = {
     }),
 
   // --- member profile photos ---
-  uploadMemberPhoto: (familyId: string, memberId: string, file: File) => {
+  uploadMemberPhoto: (familyId: string, memberId: string, file: File, signal?: AbortSignal) => {
     const fd = new FormData();
     fd.append("file", file);
     return request<Member>(`/families/${seg(familyId)}/members/${seg(memberId)}/photo`, {
       method: "PUT",
       body: fd,
+      signal,
     });
   },
   getMemberPhoto: async (familyId: string, memberId: string): Promise<Blob> => {

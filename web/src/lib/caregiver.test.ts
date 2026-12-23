@@ -154,7 +154,7 @@ describe("caregiver coverage twins", () => {
 
 const usage = (member_seats: number | null, members_used: number): UnitUsage => ({
   member_seats, members_used, user_seats: 1, users_used: 1,
-  storage_used_bytes: 0, storage_quota_bytes: null,
+  storage_used_bytes: 0, storage_quota_bytes: null, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 },
   preferred_taxonomy: "none", nutrition_units: "metric",
   default_private: false, hide_past_reminders: true,
   caregiver_digest_enabled: false, digest_email_enabled: false,

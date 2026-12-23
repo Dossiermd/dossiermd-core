@@ -995,6 +995,14 @@ class UsagePlanSummaryOut(BaseModel):
     manage_available: bool
 
 
+class UploadLimitsOut(BaseModel):
+    """What the server accepts in one document or scan upload."""
+
+    file_bytes: int
+    total_bytes: int  # every file of one scan/folder upload together
+    files: int
+
+
 class UsageOut(BaseModel):
     """A unit's quota usage and coding preference (Settings → plan & usage)."""
 
@@ -1004,6 +1012,7 @@ class UsageOut(BaseModel):
     user_seats: int | None = None  # None == unlimited
     storage_used_bytes: int
     storage_quota_bytes: int | None  # None == unlimited
+    upload_limits: UploadLimitsOut
     preferred_taxonomy: TaxonomySystem
     default_private: bool = False
     nutrition_units: NutritionUnits = NutritionUnits.metric

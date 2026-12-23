@@ -200,26 +200,78 @@ async function decodeToPcm16k(blob: Blob): Promise<Float32Array> {
 }
 
 let worker: Worker | null = null;
+/** Whether `worker` is fetching its model or building the pipeline from it. */
+let loading = false;
 let seq = 0;
 /** How to fail each clip the current worker still owes an answer: `terminate()` fires no event,
  *  so a release mid-transcription would otherwise leave its caller waiting forever. */
 const inFlight = new Set<(e: Error) => void>();
 
+type WorkerMessage = {
+  /** Only on a clip's own answers; the model's progress is for whoever is listening. */
+  id?: number;
+  type: "progress" | "ready" | "load-error" | "done" | "error";
+  text?: string;
+  error?: string;
+  status?: SpeechProgress["status"];
+  pct?: number;
+  fetching?: boolean;
+};
+
+/** How long the worker may stay silent after this word (see the two constants above). */
+const silenceAfter = (data: WorkerMessage) => (data.fetching ? LOCAL_SPEECH_STALL_MS : LOCAL_SPEECH_COMPUTE_MS);
+
 function getWorker(): Worker {
   if (!worker) {
-    worker = new Worker(new URL("../workers/whisper.worker.ts", import.meta.url), {
+    const w = new Worker(new URL("../workers/whisper.worker.ts", import.meta.url), {
       type: "module",
     });
+    w.addEventListener("message", (event: MessageEvent<WorkerMessage>) => {
+      if (worker === w && (event.data.type === "ready" || event.data.type === "load-error")) loading = false;
+    });
+    worker = w;
   }
   return worker;
 }
 
-/** Drop the worker (and the several hundred MB of weights it holds) — called when the voice
- *  dialog closes, so an occasional feature doesn't pin that memory for the whole session. */
-export function releaseLocalSpeech(): void {
+function stopWorker(): void {
   worker?.terminate();
   worker = null;
+  loading = false;
   for (const fail of [...inFlight]) fail(new Error("on-device transcription stopped"));
+}
+
+/** Drop the worker (and the several hundred MB of weights it holds) — called when the voice
+ *  dialog closes, so an occasional feature doesn't pin that memory for the whole session.
+ *
+ *  A model still being fetched is the exception: the browser caches only whole files, so stopping
+ *  there throws away up to 1.5 GB already received. The waiting clip is dropped (the worker never
+ *  had it), the load runs on, and the worker goes as soon as it ends or stalls. */
+export function releaseLocalSpeech(): void {
+  const w = worker;
+  if (!w || !loading) {
+    stopWorker();
+    return;
+  }
+  for (const fail of [...inFlight]) fail(new Error("on-device transcription stopped"));
+  let stall: ReturnType<typeof setTimeout> | undefined;
+  const end = () => {
+    clearTimeout(stall);
+    w.removeEventListener("message", onMessage);
+    w.removeEventListener("error", end);
+    // A clip that has joined this load since watches over the worker itself.
+    if (worker === w && inFlight.size === 0) stopWorker();
+  };
+  const onMessage = (event: MessageEvent<WorkerMessage>) => {
+    clearTimeout(stall);
+    if (event.data.type === "progress") stall = setTimeout(end, silenceAfter(event.data));
+    else end();
+  };
+  w.addEventListener("message", onMessage);
+  w.addEventListener("error", end);
+  stall = setTimeout(end, LOCAL_SPEECH_STALL_MS);
+  // Asks for the load's last word, which says how long a silence is due from here.
+  w.postMessage({ type: "load", modelUrl: WHISPER_MODEL_URL, modelId: WHISPER_MODEL_ID });
 }
 
 /**
@@ -260,7 +312,7 @@ export async function transcribeLocally(
       clearTimeout(stall);
       stall = setTimeout(() => {
         fail(new Error("on-device transcription stalled"));
-        if (worker === w) releaseLocalSpeech();
+        if (worker === w) stopWorker();
       }, ms);
     };
     const cleanup = () => {
@@ -269,19 +321,19 @@ export async function transcribeLocally(
       w.removeEventListener("message", onMessage);
       w.removeEventListener("error", onError);
     };
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as {
-        id: number;
-        type: "progress" | "done" | "error";
-        text?: string;
-        error?: string;
-        status?: SpeechProgress["status"];
-        pct?: number;
-        fetching?: boolean;
-      };
-      if (data.id !== id) return;
+    let sent = false;
+    const onMessage = (event: MessageEvent<WorkerMessage>) => {
+      const data = event.data;
+      if (data.id !== undefined ? data.id !== id : sent) return;
+      if (data.type === "ready") {
+        sent = true;
+        armStall(LOCAL_SPEECH_COMPUTE_MS);
+        // Transfer the PCM rather than copying it — a minute of audio is ~4 MB.
+        w.postMessage({ type: "clip", id, pcm }, [pcm.buffer]);
+        return;
+      }
       if (data.type === "progress") {
-        armStall(data.fetching ? LOCAL_SPEECH_STALL_MS : LOCAL_SPEECH_COMPUTE_MS);
+        armStall(silenceAfter(data));
         onProgress?.({ status: data.status ?? "loading", pct: data.pct });
         return;
       }
@@ -294,10 +346,7 @@ export async function transcribeLocally(
     w.addEventListener("error", onError);
     // Until the worker's first word it is loading its script and requesting the first file.
     armStall(LOCAL_SPEECH_STALL_MS);
-    w.postMessage(
-      { id, pcm, modelUrl: WHISPER_MODEL_URL, modelId: WHISPER_MODEL_ID },
-      // Transfer the PCM rather than copying it — a minute of audio is ~4 MB.
-      [pcm.buffer],
-    );
+    loading = true;
+    w.postMessage({ type: "load", modelUrl: WHISPER_MODEL_URL, modelId: WHISPER_MODEL_ID });
   });
 }

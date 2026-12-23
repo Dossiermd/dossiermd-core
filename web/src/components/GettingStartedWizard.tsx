@@ -50,7 +50,7 @@ import {
   StarterWriteContext,
   useReportDirty,
 } from "@/components/onboarding/contexts";
-import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
+import { DOCUMENT_TYPES } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditionIdentity";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -86,7 +86,7 @@ import type {
   RecordType,
   UnitUsage,
 } from "@/lib/types";
-import { useUploadCapBytes } from "@/lib/useUploadCap";
+import { uploadRefusal, useUploadLimits } from "@/lib/useUploadLimits";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -895,7 +895,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
   const setDirty = useReportDirty(!!file || name.trim() !== "");
   const addRecap = useContext(StarterRecapContext);
   const doc = useContext(StarterDocumentContext);
-  const capBytes = useUploadCapBytes(familyId, true);
+  const limits = useUploadLimits(familyId);
   // As in UploadDocumentDialog: one frozen attempt — the file's bytes, the
   // person and type — with its own key. A lost answer keeps the file locked with Retry of the same
   // upload; leaving the step (the wizard's unconfirmed-save guard) is the deliberate way out.
@@ -933,7 +933,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
   useEffect(() => () => setPending?.(false), [setPending]);
   const submit = () => {
     if (!file) return;
-    const tooBig = oversizeMessage([file], capBytes);
+    const tooBig = uploadRefusal([file], limits);
     if (tooBig) { toast.error(tooBig); return; }
     const body = { file, member_id: self.id, document_type: type, display_name: name.trim() || undefined };
     save.correct(body);

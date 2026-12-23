@@ -61,10 +61,6 @@ interface ReviewRow {
   // adjudicate rather than guess. These sort to the top.
   conflict: string | null;
   include: boolean;
-  // The row's create key, minted with the row and dropped with it: a re-import
-  // after a mid-loop failure replays the rows that landed instead of storing them twice. An
-  // edited field keeps it — the same reading, corrected, is still the same intent.
-  idemKey: string;
 }
 
 const toRow = (c: ExtractedMeasurement): ReviewRow => ({
@@ -87,7 +83,6 @@ const toRow = (c: ExtractedMeasurement): ReviewRow => ({
   // A reading ONLY the LLM second reader saw starts excluded for the same reason: it is
   // unconfirmed by the deterministic parser, so it must be opted IN, never opted out of.
   include: !c.qualifier && c.source !== "llm",
-  idemKey: newIdempotencyKey(),
 });
 
 /** Rows the two readers disagreed about first, then unconfirmed second-reader guesses, then
@@ -396,6 +391,10 @@ export function ParseDocumentPage() {
   }, [extractQ.error]);
 
   const importingErrorId = useId();
+  // One create key per reading as it would be stored, kept while this page is open: importing again
+  // after a part-way failure, "Refresh suggestions" included, replays the readings that landed
+  // instead of storing them twice. A corrected reading is another one, so it is really sent.
+  const rowKeys = useRef(new Map<string, string>());
   const confirmedRows = useRef(new Set<string>());
   const userId = useAuth().user?.id ?? "";
     const writeOwner = { epoch: sessionEpoch(), userId, familyId: familyId ?? "", subjectId: memberId, endpoint: "measurements" };
@@ -507,23 +506,37 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
     onAcknowledged: async (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
       confirmedRows.current.clear();
+      rowKeys.current.clear();
       if (!currentPreview() || snapshot.body.documentId !== docId) return;
       // A save reports its own result only: review is never marked automatically.
       toast.success("Imported " + ack.result + " reading(s)"); setRows(null);
     },
   });
+  /** A refused reading's key is spent; the ones that landed keep theirs. */
+  function startNewImport() {
+    for (const [id, key] of rowKeys.current) if (!confirmedRows.current.has(key)) rowKeys.current.delete(id);
+    importing.startNewAfterReview();
+  }
   function submitImport() {
     if (!currentPreview() || !canEdit) return;
     const chosen = (rows ?? []).filter((r) => r.include).map(r => ({ r, value: parseNumber(r.value), value2: parseNumber(r.value2) }));
     if (chosen.some(({ r, value, value2 }) => value === null || (metricIsPaired(r.metric_type) && r.value2.trim() && value2 === null))) return;
-    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ key: r.idemKey, payload: {
+    const seen = new Map<string, number>();
+    const keyFor = (payload: object) => {
+      const reading = `${familyId}|${docId}|${JSON.stringify(payload)}`, n = seen.get(reading) ?? 0;
+      seen.set(reading, n + 1);
+      const id = `${n}|${reading}`, key = rowKeys.current.get(id) ?? newIdempotencyKey();
+      rowKeys.current.set(id, key);
+      return key;
+    };
+    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({
       member_id: memberId, metric_type: r.metric_type, value: value!,
       value2: metricIsPaired(r.metric_type) ? value2 ?? undefined : undefined,
       unit: r.unit.trim() || undefined,
       // Both cleared keeps the existing server-stamped meaning; the frozen body never changes on Retry.
       measured_at: r.measuredOn && r.measuredTime ? zonedIso(r.measuredOn, r.measuredTime) : undefined,
       source: "lab_import" as const, overwrite,
-    } })) };
+    })).map((payload) => ({ key: keyFor(payload), payload })) };
     importing.correct(body); void importing.submit(body);
   }
 
@@ -684,7 +697,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
         </p>
       )}
 
-      {canPreviewLabs && member && labCatalog.data && (
+      {canPreviewLabs && member && labCatalog.data && labSeed && (
         <AddLabPanelDialog
           familyId={familyId!}
           member={member}
@@ -928,7 +941,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                 </Button>
                 </fieldset>
                 {/* Outside the locked fieldset, so Retry stays usable beside the frozen import. */}
-                <FormWriteError id={importingErrorId} write={importing} onRetry={importing.retry} onStartNewAfterReview={importing.startNewAfterReview} />
+                <FormWriteError id={importingErrorId} write={importing} onRetry={importing.retry} onStartNewAfterReview={startNewImport} />
               </div>
             ) : null}
           </WriteGate>

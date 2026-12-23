@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   conditionCatalog: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  listImportRuns: vi.fn(),
   addSupplement: vi.fn(),
 }));
 const self = { id: "self-1", display_name: "Jamie", is_self: true } as Member;
@@ -44,7 +43,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     listDocuments: vi.fn(async () => []),
     listCollections: vi.fn(async () => []),
     listIntegrations: vi.fn(async () => []),
-    unitUsage: vi.fn(async () => ({ nutrition_units: "metric" })),
+    unitUsage: vi.fn(async () => ({
+      nutrition_units: "metric",
+      upload_limits: { file_bytes: 1024 * 1024, total_bytes: 1024 * 1024, files: 200 },
+    })),
     updateProfile: vi.fn(async () => ({})),
   },
 }));
@@ -85,10 +87,6 @@ beforeEach(() => {
   vi.mocked(mockedApi.listSupplements).mockReset().mockResolvedValue([]);
   api.conditionCatalog.mockResolvedValue({ concepts: [] });
   api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
-  api.listImportRuns.mockResolvedValue({
-    runs: [],
-    limits: { max_import_rows: 10000, max_parse_rows: 20000, max_upload_mb: 1 },
-  });
 });
 
 afterEach(() => {

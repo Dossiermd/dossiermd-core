@@ -2,7 +2,7 @@ import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { api, NetworkError, sessionEpoch } from "@/lib/api";
+import { api, LOCAL_PHI_CLEARED_EVENT, NetworkError, sessionEpoch } from "@/lib/api";
 import { RequireFlag } from "@/lib/featureFlags";
 import { cleanupFlagHarness, deferred, memberFixture, renderFlagHarness } from "@/test/featureFlagHarness";
 import type { DocumentMeta } from "@/lib/types";
@@ -33,7 +33,11 @@ beforeEach(() => {
   vi.spyOn(api, "createLabPanel").mockRejectedValue(new Error("Unexpected write"));
   vi.spyOn(api, "updateDocument").mockRejectedValue(new Error("Unexpected write"));
 });
-afterEach(cleanupFlagHarness);
+afterEach(() => {
+  cleanupFlagHarness();
+  // An unconfirmed panel is kept for the session; each test is a new one.
+  window.dispatchEvent(new Event(LOCAL_PHI_CLEARED_EVENT));
+});
 
 it.each(["Refresh suggestions", "Extract lab results"])("%s remains a read during a same-scope flag error", async label => {
   const h = mount();
@@ -543,4 +547,40 @@ it("a lost lab response survives revalidation error and hide/reopen with the exa
   expect(vi.mocked(api.createLabPanel).mock.calls[1]).toEqual(original);
   expect(original[1]).toMatchObject({notes: "Retain exact draft", exclude_from_processing: true});
   expect(screen.getByRole("button", {name: "Save results"}).matches(":disabled")).toBe(true);
+});
+
+it("a report's unconfirmed panel comes back with its key when the report is reopened", async () => {
+  vi.mocked(api.createLabPanel).mockRejectedValueOnce(new NetworkError()).mockResolvedValue({id: "panel-1"} as never);
+  const seeded = <AddLabPanelDialog familyId="family-a" member={memberFixture} catalog={{analytes: [], panels: []}}
+    seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
+  let view!: ReturnType<typeof renderFlagHarness>;
+  const visit = async () => {
+    view = renderFlagHarness(seeded);
+    fireEvent.click(await screen.findByRole("button", {name: "Add results"}));
+  };
+  await visit();
+  fireEvent.change(await screen.findByLabelText("Synthetic value"), {target: {value: "6.4"}});
+  fireEvent.change(screen.getByLabelText("Notes"), {target: {value: "Read from the report"}});
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await screen.findByRole("button", {name: "Retry"});
+  view.unmount();
+
+  await visit();
+  // The page read the report again, but the panel already sent is what may be stored.
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.4");
+  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Read from the report");
+  expect(screen.getByRole("button", {name: "Save results"}).matches(":disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", {name: "Retry"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(2));
+  const [first, second] = vi.mocked(api.createLabPanel).mock.calls;
+  expect(second).toEqual(first);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  view.unmount();
+
+  // Confirmed, so it is not kept: the next one is a new panel.
+  await visit();
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(api.createLabPanel).mock.calls[2][2]).not.toEqual(first[2]);
 });

@@ -90,6 +90,7 @@ import {
   parseMinSec,
   plateBreakdown,
   progressionHint,
+  type RecentExercise,
   recentExercises,
   sessionDurationInput,
   sessionElapsedSeconds,
@@ -134,14 +135,37 @@ function getEffortPref(): EffortPref {
 
 const FAVS_KEY = "dm.exercise.favs";
 
-function getFavExercises(): string[] {
+function getFavExercises(): RecentExercise[] {
   if (typeof localStorage === "undefined") return [];
   try {
     const v = JSON.parse(localStorage.getItem(FAVS_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    return Array.isArray(v) ? v.filter((x) => typeof x?.name === "string" && typeof x.measurement_type === "string") : [];
   } catch {
     return [];
   }
+}
+
+/**
+ * Log a live workout under the key its draft restores. A replay means an earlier Finish was stored
+ * and its answer lost: the draft may have been resumed and trained on since, so the stored session
+ * is replaced with this one. One deleted in the meantime is logged again, under a key made from its
+ * id so that every Retry walks the same steps.
+ */
+async function logLiveWorkout(familyId: string, body: Record<string, unknown>, key: string): Promise<void> {
+  let attemptKey = key;
+  // Each round needs another stored session that was deleted since.
+  for (let round = 0; round < 5; round++) {
+    const saved = await api.logWorkout(familyId, body, { idempotencyKey: attemptKey });
+    if (!("idempotent_replay" in saved && saved.idempotent_replay === true)) return;
+    try {
+      await api.updateWorkout(familyId, saved.id, body);
+      return;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.isApiResponse && error.status === 404)) throw error;
+    }
+    attemptKey = `${key}-${saved.id.slice(0, 8)}`;
+  }
+  throw new Error("The stored workout keeps being deleted.");
 }
 
 // Map a catalog item's category to a sensible default session activity type.
@@ -280,7 +304,7 @@ export function AddWorkoutDialog({
     save: boolean;
   } | null>(null);
   const [effortPref, setEffortPref] = useState<EffortPref>(getEffortPref);
-  const [favs, setFavs] = useState<string[]>(getFavExercises);
+  const [favs, setFavs] = useState<RecentExercise[]>(getFavExercises);
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(new Set());
   // Rest timer: wall-clock end time so backgrounding/sleep never loses the countdown.
   const [rest, setRest] = useState<{ endAt: number; total: number } | null>(null);
@@ -319,15 +343,17 @@ export function AddWorkoutDialog({
     setEffortPref(p);
     localStorage.setItem(EFFORT_KEY, p);
   }
-  function toggleFav(name: string) {
+  function toggleFav({ name, measurement_type, catalog_item_id }: RecentExercise) {
     setFavs((prev) => {
-      const has = prev.some((n) => n.toLowerCase() === name.toLowerCase());
-      const next = has ? prev.filter((n) => n.toLowerCase() !== name.toLowerCase()) : [...prev, name];
+      const has = prev.some((f) => f.name.toLowerCase() === name.toLowerCase());
+      const next = has
+        ? prev.filter((f) => f.name.toLowerCase() !== name.toLowerCase())
+        : [...prev, { name, measurement_type, catalog_item_id }];
       localStorage.setItem(FAVS_KEY, JSON.stringify(next));
       return next;
     });
   }
-  const isFav = (name: string) => favs.some((n) => n.toLowerCase() === name.toLowerCase());
+  const isFav = (name: string) => favs.some((f) => f.name.toLowerCase() === name.toLowerCase());
 
   // The last logged sets per exercise name (most recent prior session), for auto-fill.
   const lastByExercise = useMemo(() => {
@@ -463,13 +489,13 @@ export function AddWorkoutDialog({
     closeDialog();
   }
 
-  function addExercise(item: ExerciseCatalogItem | { name: string; measurement_type: MeasurementType; catalog_item_id: string | null }) {
+  function addExercise(item: RecentExercise) {
     const prev = lastByExercise.get(item.name);
     const sets: WorkoutSet[] = prev?.length
       ? prev.map((s) => ({ ...s, id: undefined, completed: completeByDefault }))
       : [{ ...emptySet(), completed: completeByDefault }];
     const newEx: WorkoutExercise = {
-      catalog_item_id: "id" in item ? item.id : null,
+      catalog_item_id: item.catalog_item_id,
       name: item.name,
       measurement_type: item.measurement_type,
       superset_group: null,
@@ -488,26 +514,13 @@ export function AddWorkoutDialog({
     setCustomDraft(null);
   }
 
-  /** Add an exercise from a picker shelf (favourite/recent) — resolve its measurement type
-   *  via the catalog by name, else the diary history, else weight_reps. */
-  function addByName(name: string) {
-    const cat = search.items.find((c) => c.name.toLowerCase() === name.toLowerCase());
-    if (cat) return addExercise(cat);
-    const recent = recents.find((r) => r.name.toLowerCase() === name.toLowerCase());
-    addExercise({
-      name,
-      measurement_type: recent?.measurement_type ?? "weight_reps",
-      catalog_item_id: recent?.catalog_item_id ?? null,
-    });
-  }
-
   const createCustom = useFormWrite<{ name: string; measurement_type: MeasurementType; primary_muscles: string[] }, ExerciseCatalogItem>({
     owner: ownerFor("exercise-catalog"),
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createCustomExercise(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
       qc.invalidateQueries({ queryKey: ["exercise-catalog", snapshot.owner.familyId] });
-      addExercise(ack.result);
+      addExercise({ ...ack.result, catalog_item_id: ack.result.id });
     },
   });
 
@@ -691,7 +704,9 @@ export function AddWorkoutDialog({
   const logWrite = useFormWrite<ReturnType<typeof buildSessionBody>, unknown>({
     owner: ownerFor("workout-sessions"),
     send: async (snapshot) => {
-      await api.logWorkout(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key });
+      const { owner, body, key } = snapshot;
+      if (key === liveWorkoutKey()) await logLiveWorkout(owner.familyId, body, key);
+      else await api.logWorkout(owner.familyId, body, { idempotencyKey: key });
       return { outcome: "confirmed", result: null };
     },
     onAcknowledged: () => {
@@ -1093,13 +1108,13 @@ export function AddWorkoutDialog({
                             Favourites
                           </p>
                         )}
-                        {favs.map((name) => (
+                        {favs.map((f) => (
                           <PickerRow
-                            key={`fav-${name}`}
-                            name={name}
+                            key={`fav-${f.name}`}
+                            name={f.name}
                             fav
-                            onAdd={() => addByName(name)}
-                            onToggleFav={() => toggleFav(name)}
+                            onAdd={() => addExercise(f)}
+                            onToggleFav={() => toggleFav(f)}
                           />
                         ))}
                         {recents.filter((r) => !isFav(r.name)).length > 0 && (
@@ -1114,8 +1129,8 @@ export function AddWorkoutDialog({
                               key={`rec-${r.name}`}
                               name={r.name}
                               fav={false}
-                              onAdd={() => addExercise({ name: r.name, measurement_type: r.measurement_type, catalog_item_id: r.catalog_item_id })}
-                              onToggleFav={() => toggleFav(r.name)}
+                              onAdd={() => addExercise(r)}
+                              onToggleFav={() => toggleFav(r)}
                             />
                           ))}
                       </div>
@@ -1127,7 +1142,7 @@ export function AddWorkoutDialog({
                           <div key={item.id} className="flex items-center gap-0.5">
                             <button
                               type="button"
-                              onClick={() => addExercise(item)}
+                              onClick={() => addExercise({ ...item, catalog_item_id: item.id })}
                               className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
                             >
                               <span className="truncate">{item.name}</span>
@@ -1136,7 +1151,7 @@ export function AddWorkoutDialog({
                                 {item.equipment ? ` · ${item.equipment}` : ""}
                               </span>
                             </button>
-                            <FavStar fav={isFav(item.name)} name={item.name} onToggle={() => toggleFav(item.name)} />
+                            <FavStar fav={isFav(item.name)} name={item.name} onToggle={() => toggleFav({ ...item, catalog_item_id: item.id })} />
                           </div>
                         ))}
                         <CatalogueScopeNote search={search} />

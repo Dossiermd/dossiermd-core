@@ -1277,6 +1277,46 @@ async def test_recurring_event_rolls_forward_when_missed(client):
 
 
 @pytest.mark.asyncio
+async def test_a_repeated_completion_keeps_the_attended_date(client):
+    """A row still on screen the next day sends "Mark done" again, without the first key."""
+    import uuid
+
+    from app import db
+    from app.models import CalendarEvent
+
+    token, unit_id, self_id = await _ctx(client, "attended@example.com")
+    created = await client.post(
+        f"/families/{unit_id}/events",
+        json={
+            "member_id": self_id,
+            "event_type": "appointment",
+            "title": "GP visit",
+            "scheduled_for": _date(-2),
+        },
+        headers=_auth(token),
+    )
+    event_id = created.json()["id"]
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    first = await client.post(url, json=await resolve_body(event_id), headers=_auth(token))
+    assert first.json()["completed_on"] == _date(0)
+
+    attended = datetime.date.fromisoformat(_date(-1))
+    async with db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(event_id))
+        event.completed_on = attended
+        await session.commit()
+    again = await client.post(url, json=await resolve_body(event_id), headers=_auth(token))
+    assert again.status_code == 200, again.text
+    assert again.json()["completed_on"] == attended.isoformat()
+
+    # A changed outcome still changes the date.
+    missed = await client.post(
+        url, json=await resolve_body(event_id, "missed"), headers=_auth(token)
+    )
+    assert missed.json()["completed_on"] is None
+
+
+@pytest.mark.asyncio
 async def test_recurring_event_spawns_next_on_complete(client):
     token, unit_id, self_id = await _ctx(client, "rec@example.com")
     created = (

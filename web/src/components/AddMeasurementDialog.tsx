@@ -36,7 +36,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/label";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
-import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
@@ -74,6 +74,14 @@ import { DECIMAL_HINT, effectiveTimeZone, parseNumber, tempUnitLabel, today as t
 import { useAuth } from "@/providers/AuthProvider";
 
 type UnitSystem = "metric" | "imperial";
+
+/** This device's clock runs ahead: a future time typed in never leaves the dialog. */
+const CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device.";
+
+/** The server's own refusal of a reading's time, which stored nothing. */
+const refusedAsFuture = (failure: unknown) =>
+  failure instanceof ApiError && failure.status === 422 && failure.isApiResponse && Array.isArray(failure.detail)
+  && failure.detail.some((d: { loc?: unknown[] }) => d.loc?.length === 2 && d.loc[0] === "body" && d.loc[1] === "measured_at");
 
 // The user's last-used unit per metric becomes their default — so someone who logs
 // weight in lb or height in ft only picks it once. Stored locally (display-only).
@@ -362,12 +370,23 @@ export function AddMeasurementDialog({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
       qc, snapshot.owner.familyId, "measurements", async () => {
-        const created = await api.createMeasurement(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key });
+        const send = (body: Body) =>
+          api.createMeasurement(snapshot.owner.familyId, body, { idempotencyKey: snapshot.key });
+        const created = await send(snapshot.body).catch((failure) => {
+          if (!refusedAsFuture(failure)) throw failure;
+          // Taken just now by this device's own clock, which runs fast: the server stamps the
+          // reading instead. The refusal stored nothing, so the key is still this reading's.
+          const takenNow = Math.abs(Date.parse(snapshot.body.measured_at!) - snapshot.capturedAtMs) <= 60_000
+            && performance.now() - snapshot.capturedMonoMs < 120_000;
+          if (!takenNow) throw failure;
+          return send({ ...snapshot.body, measured_at: undefined });
+        });
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
       }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
     ) }),
+    failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed" || !isCurrent(snapshot.owner)) return;
       const body = snapshot.body;

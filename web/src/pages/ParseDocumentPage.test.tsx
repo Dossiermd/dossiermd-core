@@ -5,7 +5,7 @@ import { MemoryRouter, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VALID_DECIMAL_FORMS, INVALID_DECIMAL_FORMS } from "@/test/decimalForms";
-import { NetworkError } from "@/lib/api";
+import { ApiError, NetworkError } from "@/lib/api";
 import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
 import { ParseDocumentPage } from "./ParseDocumentPage";
 import { RouteFocusScope } from "@/test/RouteFocusScope";
@@ -468,6 +468,45 @@ describe("ParseDocumentPage import keys", () => {
     expect(state.createMeasurement.mock.calls[2][1]).toEqual(state.createMeasurement.mock.calls[1][1]);
     // One key per row: three distinct readings, never merged into one replay.
     expect(new Set([keys[0], keys[1], keys[3]]).size).toBe(3);
+  });
+
+  it("refreshed suggestions keep the keys of the readings that landed, and only those", async () => {
+    const candidate = (value: number) => ({
+      metric_type: "weight", value, value2: null, unit: "kg", label: "Weight", context: `Weight ${value} kg`,
+      measured_at: null, qualifier: null, source: "regex", conflict: null,
+    });
+    // Two equal readings are two readings.
+    state.extractDocument.mockResolvedValue({
+      member_id: "person-1", text_preview: "", candidates: [candidate(70), candidate(70), candidate(72)],
+    });
+    const spent = Object.assign(new (ApiError as unknown as new (m: string) => Error)("Used before"), { status: 409, isApiResponse: true });
+    state.createMeasurement
+      .mockResolvedValueOnce({ id: "r1" }).mockResolvedValueOnce({ id: "r2" })
+      .mockRejectedValueOnce(spent)
+      .mockResolvedValue({ id: "rn" });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } })}>
+        <ResolvedFlagFixture familyId="family-1"><MemoryRouter initialEntries={["/documents/extract?doc=document-1&member=person-1"]}>
+          <ParseDocumentPage />
+        </MemoryRouter></ResolvedFlagFixture>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Import 3 reading(s)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh suggestions" })[0]);
+    await waitFor(() => expect(state.extractDocument).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import 3 reading(s)" })).toHaveProperty("disabled", false));
+    // One 70 is stored and not sent again. Corrected, the other is a new reading and really sent.
+    fireEvent.change(screen.getAllByDisplayValue("70")[0], { target: { value: "71" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 reading(s)" }));
+    await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(5));
+
+    const sent = state.createMeasurement.mock.calls.map((c) => ({ value: c[1].value, key: c[2].idempotencyKey }));
+    expect(sent.map((s) => s.value)).toEqual([70, 70, 72, 71, 72]);
+    expect(new Set(sent.slice(0, 3).map((s) => s.key)).size).toBe(3);
+    expect(sent.slice(0, 3).map((s) => s.key)).not.toContain(sent[3].key);
+    expect(sent[4].key).not.toBe(sent[2].key); // refused: its key is spent
   });
 });
 
