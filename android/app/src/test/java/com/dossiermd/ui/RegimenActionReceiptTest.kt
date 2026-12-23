@@ -233,7 +233,7 @@ class RegimenActionReceiptTest {
     fun inFlightCreateIgnoresCancelUntilReceipt() {
         val gate = beginInFlightCreate()
 
-        compose.onNode(dialogCancelButton()).performClick()
+        compose.onNode(dialogCancelButton()).tapEvenIfDisabled()
 
         assertDraftStillOpen()
         assertCapturedCreate(gate, keepPrivate = false)
