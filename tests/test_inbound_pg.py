@@ -189,7 +189,7 @@ def _enable_second_reader(monkeypatch):
 
     monkeypatch.setattr(extract_llm, "llm_second_read_enabled", lambda: True)
 
-    async def read(text, *, family_id):
+    async def read(text, *, family_id, wait):
         return [], [
             LabCandidate("haemoglobin", "Haemoglobin", 135, "g/L", context="Haemoglobin 135 g/L")
         ]

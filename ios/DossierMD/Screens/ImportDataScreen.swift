@@ -220,7 +220,7 @@ struct ImportPreviewDialog: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(committing || preview.staged == 0)
             Button("Cancel", action: onDismiss).buttonStyle(.bordered)
         }

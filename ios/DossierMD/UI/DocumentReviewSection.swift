@@ -58,7 +58,7 @@ struct DocumentReviewSection: View {
                 } else {
                     MutedText(REVIEW_HELPER)
                     Button { if let completion { onMark(completion) } } label: { Text(MARK_REVIEW_COMPLETE).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(completion == nil || settling || busy)
                         .accessibilityIdentifier("document.review.mark")
                 }

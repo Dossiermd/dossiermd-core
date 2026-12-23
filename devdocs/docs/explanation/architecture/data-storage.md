@@ -219,7 +219,7 @@ flowchart LR
   reader["read_series"]
   charts["Wide chart windows"]
   write --> rows
-  rows -->|"nightly compaction, if on"| chunks
+  rows -->|"compaction, if on"| chunks
   rows -->|"updated on every write"| rollups
   rows --> reader
   chunks --> reader

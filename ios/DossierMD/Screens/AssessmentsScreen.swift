@@ -279,7 +279,7 @@ struct AssessmentsScreen: View {
                     } label: {
                         Text("Take questionnaire").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(memberId == nil || !catalog.contains(where: canStartQuestionnaire))
                 }
             }

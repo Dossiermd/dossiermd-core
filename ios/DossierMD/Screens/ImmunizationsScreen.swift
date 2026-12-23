@@ -848,7 +848,7 @@ private struct RecordDoseCard: View {
             Button(action: save) {
                 Text(submit.saving ? "Saving…" : "Record dose").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(offline.offline)
             }.disabled(submit.editsLocked)
             FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline),

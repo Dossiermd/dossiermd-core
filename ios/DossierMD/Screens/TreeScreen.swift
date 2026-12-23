@@ -56,7 +56,7 @@ struct TreeScreen: View {
                 } label: {
                     Text("Add person").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 // Not before the first people read lands: the form needs the roster, and a tap
                 // made earlier would open only the "must finish loading" sheet. A failed read
                 // leaves it enabled, and that sheet then offers Try again.

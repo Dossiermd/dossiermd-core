@@ -581,13 +581,13 @@ private struct DoctorSharingFlowBody: View {
                     if memberId == nil { personError = DoctorSharingCopy.PERSON_REQUIRED }
                     else { personError = nil; localStep = .sections }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(members.value == nil || roster.isEmpty)
             case .sections, .review:
                 EmptyView()
             case .share:
                 Button(mintRetries.label(action, finalLabel)) { create() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(!doctorFinalEnabled(finishable: canFinishReview(review.state, NATIVE_RENDERER_COMPLETE),
                         delivery: delivery, busy: busy, retryReady: retryReady, created: created != nil,
                         canRetry: mintRetries.canRetry(action), mintUnconfirmed: mintUnconfirmed))

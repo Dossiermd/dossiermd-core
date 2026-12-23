@@ -129,6 +129,7 @@ async def _candidates(
     family_id: UUID,
     mode: str,
     day_first: bool = True,
+    wait: bool = False,
     reservation: parser_client.ClientReservation | None = None,
 ) -> CandidateResult:
     from app.services.parser_limits import MAX_SECOND_READER_BYTES, admit_text
@@ -144,7 +145,7 @@ async def _candidates(
     )
     if reservation is None:
         async with parser_client.ParserClient.reserve(
-            parser_client.get_parser_client(), header, wait=False
+            parser_client.get_parser_client(), header, wait=wait
         ) as active:
             return await _candidates(
                 text,
@@ -167,13 +168,16 @@ async def extract_candidates_isolated(
     *,
     family_id: UUID,
     day_first: bool = True,
+    wait: bool = False,
     reservation: parser_client.ClientReservation | None = None,
 ) -> CandidateResult:
+    """``wait``: queue for the family's one parser slot, for work no request is waiting on."""
     return await _candidates(
         text,
         None,
         family_id=family_id,
         day_first=day_first,
+        wait=wait,
         mode="extract",
         reservation=reservation,
     )
@@ -184,10 +188,11 @@ async def second_read_candidates_isolated(
     payload: bytes,
     *,
     family_id: UUID,
+    wait: bool = False,
     reservation: parser_client.ClientReservation | None = None,
 ) -> CandidateResult:
     return await _candidates(
-        text, payload, family_id=family_id, mode="second_read", reservation=reservation
+        text, payload, family_id=family_id, mode="second_read", wait=wait, reservation=reservation
     )
 
 

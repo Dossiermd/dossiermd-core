@@ -24,8 +24,6 @@ NORMAL = re.compile(
 EXPECTED = re.compile(
     # The API starts before the edge it looks up, and looks again on the next request.
     r"Proxy peer resolution failed \(gaierror\)"
-    # The parser reads one family's documents one at a time; the first refusal is tried again.
-    r"|ai job failed kind=parse_document id=\S+ try=1 error=ParserFailure "
     # The test edge signs its own certificates and may not install them on the machine.
     r'|\{"level":"error",.*"msg":"failed to install root certificate"'
 )

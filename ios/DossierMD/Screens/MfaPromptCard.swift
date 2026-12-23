@@ -24,7 +24,7 @@ struct MfaPromptCard: View {
             SectionCard(MFA_PROMPT_TITLE) {
                 MutedText(MFA_PROMPT_BODY)
                 HStack(spacing: 8) {
-                    Button("Set up", action: onSetUp).buttonStyle(.borderedProminent)
+                    Button("Set up", action: onSetUp).buttonStyle(.brandProminent)
                     Button("Not now") { dismissed = true; onNotNow() }
                 }
             }
