@@ -245,13 +245,18 @@ def _due_instant(event: CalendarEvent, zone: str | None) -> datetime.datetime | 
 DOSE_LATE_GRACE = datetime.timedelta(hours=2)
 
 
-def is_late_dose(due: datetime.datetime | None, now: datetime.datetime) -> bool:
-    """Whether a dose reminder due at ``due`` may still show although its day has ended."""
-    if due is None:
+def is_late_dose(note: Notification, now: datetime.datetime) -> bool:
+    """Whether a timed dose reminder may still show although its day has ended. A snooze counts
+    from when it ends, so a snoozed dose always comes back."""
+    if note.due_at is None:
         return False
-    if due.tzinfo is None:
-        due = due.replace(tzinfo=datetime.UTC)  # SQLite hands timestamptz back naive
-    return now - due < DOSE_LATE_GRACE
+    # SQLite hands timestamptz back naive.
+    since = [
+        at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
+        for at in (note.due_at, note.snoozed_until)
+        if at is not None
+    ]
+    return now - max(since) < DOSE_LATE_GRACE
 
 
 def reminder_local_day_sql(

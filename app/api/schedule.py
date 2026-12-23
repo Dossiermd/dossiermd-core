@@ -1529,7 +1529,7 @@ async def _surfacing_reminders(
         if event.event_type == EventType.supplement and event.supplement_id is not None:
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
-            over = past and not is_late_dose(n.due_at, now)
+            over = past and not is_late_dose(n, now)
             if over or (event.supplement_id, n.due_on) in satisfied_supp:
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
@@ -1720,7 +1720,7 @@ async def snooze_notification(
     # User-scoped rows (kind=support) aren't shared bell state — only the owner snoozes them.
     if n.user_id is not None and n.user_id != current.user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "notification not found")
-    n.snoozed_until = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(minutes=minutes)
+    n.snoozed_until = _now() + datetime.timedelta(minutes=minutes)
     n.read_at = None
     await session.commit()
     await publish_change(redis, family_id, "notifications")

@@ -629,3 +629,20 @@ async def test_a_late_dose_filed_on_its_own_day_clears_its_reminder(client, monk
     # The new day's own dose is untouched.
     assert (await _listed(client, h, unit, sid, monkeypatch, late))["doses_today"] == 0
     assert len(await _bell(client, h, unit, monkeypatch, _at(day + DAY, "23:59", LONDON))) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_late_dose_snoozed_past_its_limit_comes_back(client, monkeypatch):
+    h, unit, me = await _ctx(client, "midnight-snooze@example.com")
+    _sid, day = await _scheduled(client, h, unit, me, LONDON, times=("23:59",))
+    await _worker_tick(monkeypatch, _at(day, "07:00", LONDON))
+    now = _at(day + DAY, "01:05", LONDON)
+    await _worker_tick(monkeypatch, now)
+    [row] = await _bell(client, h, unit, monkeypatch, now)
+    r = await client.post(
+        f"/families/{unit}/notifications/{row['id']}/snooze", params={"minutes": 60}, headers=h
+    )
+    assert r.status_code < 300, r.text
+    assert await _bell(client, h, unit, monkeypatch, now) == []
+    assert len(await _bell(client, h, unit, monkeypatch, _at(day + DAY, "02:06", LONDON))) == 1
+    assert await _bell(client, h, unit, monkeypatch, _at(day + DAY, "04:06", LONDON)) == []

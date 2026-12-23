@@ -93,3 +93,16 @@ it("files a dose answered after midnight on the day its reminder was for", async
   expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
   expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
 });
+
+it("logs 'as prescribed' after the adjusted time was emptied", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["supplements", "f1", "notification", demoSupplements[0].member_id], demoSupplements);
+  const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
+  render(<QueryClientProvider client={client}><SupplementReminderDialog canEdit memberId={demoSupplements[0].member_id} familyId="f1" supplementId={demoSupplements[0].id} open onOpenChange={vi.fn()} /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Taken — adjust" }));
+  fireEvent.change(screen.getByLabelText("Time taken"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByRole("button", { name: "Taken as prescribed" }));
+  await waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+  expect(log.mock.calls[0][2]).toEqual({ taken_at: "2026-06-22T23:30:00.000Z" });
+});

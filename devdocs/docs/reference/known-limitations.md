@@ -449,7 +449,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - On Android a timed dose reminder normally arrives within about ten minutes of its time. On a phone
   that has been idle for long it can take up to about an hour, because the app does not ask for the
   exact-alarm permission. Battery restrictions set for the app can delay it further. Once
-  a dose's day has ended, its reminder shows only until two hours after the dose's time.
+  a dose's day has ended, its reminder shows only until two hours after the dose's time, or after
+  the end of a snooze.
 - On Android an offline dose reminder says only "1 reminder due". It uses the schedule from the last
   time the app reached the server, so it can appear for a dose logged on another device.
 - Calendar occurrences have no on/off switch. A cancelled or completed occurrence stays in the

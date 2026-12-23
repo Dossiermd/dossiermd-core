@@ -116,10 +116,12 @@ export function SupplementReminderDialog({
     const tz = supplement?.schedule?.tz;
     const lateDay = tz && dueOn && dueOn < todayIn(tz, now) ? dueOn : undefined;
     // A time still to come today, with the date left alone, is the late day's.
-    const typed = zonedIso(takenDate, takenTime);
-    const takenAt = lateDay && takenDate === today() && new Date(typed) > now ? zonedIso(lateDay, takenTime) : typed;
+    const takenAt = () => {
+      const typed = zonedIso(takenDate, takenTime);
+      return lateDay && takenDate === today() && new Date(typed) > now ? zonedIso(lateDay, takenTime) : typed;
+    };
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string; input: boolean } = { payload: adjusted
-          ? { ...(lateDay && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt }
+          ? { ...(lateDay && { taken_on: lateDay }), dose: dose.trim() || undefined, taken_at: takenAt() }
           : lateDay ? { taken_on: lateDay } : { taken_at: now.toISOString() }, target: supplementId, input: adjusted };
     log.correct(capturedBody);
     void log.submit(capturedBody);
