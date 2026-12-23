@@ -406,6 +406,44 @@ async def test_recovery_holds_that_could_not_be_purged_are_purged_by_the_sweep(c
     assert ((await _row(dev)).status, (await _row(dev)).holds_to_purge) == ("pending", False)
 
 
+async def test_a_purge_for_an_earlier_change_leaves_the_mark_of_a_later_one(client, monkeypatch):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    recovery = AsyncMock()
+    monkeypatch.setattr(recovery_hsm_client, "get_recovery_hsm_client", lambda: recovery)
+    await _set(dev, holds_to_purge=True)
+
+    async def commits_meanwhile(_family_id):  # type: ignore[no-untyped-def]
+        await _set(dev, status="done")
+
+    recovery.purge_family_holds.side_effect = commits_meanwhile
+    await key_change.sweep_key_changes()
+    assert (await _row(dev)).holds_to_purge is True
+    await key_change.sweep_key_changes()
+    assert (await _row(dev)).holds_to_purge is False
+
+
+async def test_a_stopped_attempt_ends_before_any_hold_is_purged(client, monkeypatch):
+    dev = await _owner(client)
+    await _waiting(dev, monkeypatch)
+    long_ago = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
+    await _set(dev, status="running", status_at=long_ago)
+    other = await _owner(client, "key-other")
+    await _waiting(other, monkeypatch)
+    await _set(other, status="done", holds_to_purge=True)
+    seen = []
+
+    async def unreachable(_family_id):  # type: ignore[no-untyped-def]
+        seen.append((await _row(dev)).status)
+        raise OSError("unreachable")
+
+    recovery = AsyncMock()
+    recovery.purge_family_holds.side_effect = unreachable
+    monkeypatch.setattr(recovery_hsm_client, "get_recovery_hsm_client", lambda: recovery)
+    await key_change.sweep_key_changes()
+    assert seen == ["failed"]
+
+
 async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monkeypatch):
     dev = await _owner(client)
     _, job = await _waiting(dev, monkeypatch)

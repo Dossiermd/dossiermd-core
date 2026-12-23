@@ -199,7 +199,7 @@ async def run_key_change(
         if error is None:
             if reindex_ticket is not None:
                 await _queue_reindex(redis, family_id, reindex_ticket)
-            await _purge_holds(family_id)
+            await _purge_holds(family_id, attempt_id, "done")
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
 
@@ -371,25 +371,29 @@ def _failed(which: Any, family_id: uuid.UUID, error: str) -> Any:
     )
 
 
-async def _purge_holds(family_id: uuid.UUID) -> None:
+async def _purge_holds(family_id: uuid.UUID, attempt_id: uuid.UUID, status: str) -> None:
     """Purge the recovery holds that carry the old keys. Repeatable: the sweep runs it again until
-    it has worked."""
+    it has worked. ``attempt_id`` and ``status`` are the row's before the purge: if they have
+    moved on, another change may have committed since, and its holds are still to go."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     try:
         await get_recovery_hsm_client().purge_family_holds(family_id)
+        async with db.SessionLocal() as session:
+            await session.execute(
+                update(FamilyKeyChange)
+                .where(
+                    FamilyKeyChange.family_id == family_id,
+                    FamilyKeyChange.attempt_id == attempt_id,
+                    FamilyKeyChange.status == status,
+                )
+                .values(holds_to_purge=False)
+            )
+            await session.commit()
     except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
         logger.warning(
             "key change hold purge deferred family=%s error=%s", family_id, type(exc).__name__
         )
-        return
-    async with db.SessionLocal() as session:
-        await session.execute(
-            update(FamilyKeyChange)
-            .where(FamilyKeyChange.family_id == family_id)
-            .values(holds_to_purge=False)
-        )
-        await session.commit()
 
 
 async def _clear_tickets(redis: Any | None, attempt_id: uuid.UUID) -> None:
@@ -417,12 +421,16 @@ async def sweep_key_changes() -> int:
             )
         ).all()
         holds = (
-            await session.scalars(
-                select(FamilyKeyChange.family_id).where(FamilyKeyChange.holds_to_purge.is_(True))
+            await session.execute(
+                select(
+                    FamilyKeyChange.family_id, FamilyKeyChange.attempt_id, FamilyKeyChange.status
+                ).where(
+                    FamilyKeyChange.holds_to_purge.is_(True),
+                    # A running change sets the mark again when it commits.
+                    FamilyKeyChange.status != "running",
+                )
             )
         ).all()
-    for family_id in holds:
-        await _purge_holds(family_id)
     for family_id, attempt_id, status in rows:
         async with db.SessionLocal() as session:
             # The job holds the family lock until its commit, so a free lock on a running
@@ -433,4 +441,7 @@ async def sweep_key_changes() -> int:
                     _failed(FamilyKeyChange.attempt_id == attempt_id, family_id, error)
                 )
                 await session.commit()
+    # Last: a recovery service that is down must not keep a stopped attempt's family waiting.
+    for family_id, attempt_id, status in holds:
+        await _purge_holds(family_id, attempt_id, status)
     return len(rows)
