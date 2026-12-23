@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, event, select, update
 
 import app.db as db
+from app.api import me_mcp
 from app.main import app
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
@@ -149,6 +150,25 @@ async def test_a_retried_mint_fits_at_the_connection_limit(client, connector_on,
     assert await _live(again.json()["token"]) and not await _live(first.json()["token"])
     refused = await _mint(client, reg["access_token"], fid, key="mint-cap-0002")
     assert refused.status_code == 409
+
+
+async def test_a_stalled_first_mint_never_ends_the_retrys_token(client, connector_on, monkeypatch):
+    """The first request stalls, the person tries again and copies that token. When the first
+    one finally runs, it must not replace the token in use."""
+    reg, fid = await _account(client, "mcp-mint-stall@example.com")
+    admitted = me_mcp.admit_mcp_manage
+    retried: list = []
+
+    async def stalls_once(*args):
+        monkeypatch.setattr(me_mcp, "admit_mcp_manage", admitted)
+        retried.append(await _mint(client, reg["access_token"], fid, key="mint-stall-01"))
+        return await admitted(*args)
+
+    monkeypatch.setattr(me_mcp, "admit_mcp_manage", stalls_once)
+    stalled = await _mint(client, reg["access_token"], fid, key="mint-stall-01")
+
+    assert retried[0].status_code == 201 and stalled.status_code == 409, stalled.text
+    assert await _live(retried[0].json()["token"])
 
 
 async def test_a_mint_key_is_the_logins_own(client, connector_on):

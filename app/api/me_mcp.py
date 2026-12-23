@@ -15,13 +15,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis, user_can_write
 from app.models.family import Family, Membership
-from app.models.idempotency import IdempotencyKey
 from app.models.mcp_connector import McpClient, McpGrant
 from app.schemas.mcp_connector import (
     McpAuthorizeDecision,
@@ -43,7 +42,7 @@ from app.services.feature_flags import (
     evaluate_target_policy,
     require_target_policy,
 )
-from app.services.idempotency import Replayed, form_endpoint, reserve
+from app.services.idempotency import Replayed, form_endpoint, receipt_for, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.mcp_connector import clients, oauth, tokens
 from app.services.recent_auth import require_sharing_auth
@@ -107,6 +106,10 @@ async def _target_family(session: AsyncSession, user_id: uuid.UUID, family_id: u
         raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
     for feature in _FEATURES:
         await require_target_policy(session, PolicyActor(user_id), family_id, feature, _MINT)
+
+
+def _aware(at: datetime) -> datetime:
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 async def _freeze(session: AsyncSession, current: CurrentUser, family_id: uuid.UUID) -> None:
@@ -198,6 +201,7 @@ async def create_mcp_token(
     redis: Any = Depends(get_redis),
 ) -> McpTokenCreatedOut:
     """Mint a connector token (``dmc_…``) for a local assistant. Shown once."""
+    arrived = datetime.now(UTC)
     await admit_mcp_manage(redis, current.user_id)
     await _target_family(session, current.user_id, req.family_id)
     if req.scope == "write" and not await user_can_write(session, current.user_id, req.family_id):
@@ -210,18 +214,24 @@ async def create_mcp_token(
     # A retry after a lost answer: only the first token's hash is stored, so it cannot be shown
     # again. The retry replaces it, before the connection limit is counted, and one try or ten
     # leave one live connection. ``reserve`` can expire what the request loaded.
-    user_id, principal, now = current.user_id, current.principal, datetime.now(UTC)
+    user_id, principal = current.user_id, current.principal
     endpoint = form_endpoint("mcp_token", req.family_id)
-    reservation = await reserve(session, request, user_id, endpoint)
-    if isinstance(reservation, Replayed):
+    receipt = await reserve(session, request, user_id, endpoint)
+    if isinstance(receipt, Replayed):
+        assert idempotency_key is not None  # noqa: S101 - the header the receipt was found by
+        receipt = await receipt_for(session, idempotency_key.strip(), user_id, endpoint)
+        assert receipt is not None  # noqa: S101 - under the login's lock
+        if _aware(receipt.created_at) > arrived:
+            # A stalled earlier try, overtaken by the retry whose token the person now holds.
+            raise HTTPException(status.HTTP_409_CONFLICT, "a newer request made this token")
         lost = await session.scalar(
             select(McpGrant)
-            .where(McpGrant.id == reservation.resource_id, McpGrant.user_id == user_id)
+            .where(McpGrant.id == receipt.resource_id, McpGrant.user_id == user_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
         if lost is not None and lost.revoked_at is None:
-            await tokens.revoke_grant(session, lost, principal=principal, now=now)
+            await tokens.revoke_grant(session, lost, principal=principal, now=datetime.now(UTC))
     grant, _, raw = await tokens.mint_connector(
         session,
         user_id=user_id,
@@ -230,20 +240,11 @@ async def create_mcp_token(
         scope=req.scope,
         expires_in=req.expires_in,
         principal=principal,
-        now=now,
+        now=datetime.now(UTC),
     )
-    if isinstance(reservation, Replayed):
-        await session.execute(
-            update(IdempotencyKey)
-            .where(
-                IdempotencyKey.user_id == user_id,
-                IdempotencyKey.endpoint == endpoint,
-                IdempotencyKey.resource_id == reservation.resource_id,
-            )
-            .values(resource_id=grant.id)
-        )
-    elif reservation is not None:
-        reservation.resource_id = grant.id
+    if receipt is not None:
+        receipt.resource_id = grant.id
+        receipt.created_at = arrived  # which try holds the token
     await session.commit()
     (out,) = [row for row in await _grant_rows(session, user_id) if row.id == grant.id]
     response.headers.update(_NO_STORE)

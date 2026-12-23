@@ -15,13 +15,14 @@ import zoneinfo
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 import app.db as db
 import app.mcp.writes as core_writes
 from app.main import app
 from app.mcp.shape import FENCE_END, FENCE_START
 from app.models.family import Membership, Role
+from app.models.idempotency import IdempotencyKey
 from app.models.measurement import Measurement
 from app.models.schedule import CalendarEvent
 from app.models.supplement import SupplementIntake
@@ -327,12 +328,61 @@ async def test_late_retry_answers_already_written(client, store, connector_on, m
     assert patched_item.status_code == 200, patched_item.text
     stopped = await _result(client, raw, "log_dose", **cases[1][2])
     assert stopped["already_written"] is True, stopped
-    # An event made private after it was written keeps its text closed to the assistant.
+
+
+async def test_a_repeat_is_compared_with_what_was_confirmed_not_with_the_row(
+    client, store, connector_on
+):
+    """An edit, a move, a privacy mark or a delete in the app since changes no answer, so a
+    genuine retry is never sent off to save a second copy, and nothing about a private event
+    can be guessed through its key."""
+    session_token, fid, member_id, raw = await _writer(client, "mcp-writes-since@example.com")
+    args = {
+        "member_id": str(member_id),
+        "title": "Dentist",
+        "date": "2027-02-01",
+        "time": "09:30",
+        "idempotency_key": "event-entry-since",
+    }
+    token = (await _preview(client, raw, "add_event", args))["preview_token"]
+    written = await _confirm(client, raw, "add_event", args, token)
+    changes: list[Any] = [
+        update(CalendarEvent).values(scheduled_time="11:00"),
+        update(CalendarEvent).values(exclude_from_processing=True),
+        delete(CalendarEvent),
+    ]
+    for change in changes:
+        async with db.SessionLocal() as session:
+            await session.execute(change)
+            await session.commit()
+        repeat = await _result(client, raw, "add_event", **args)
+        assert repeat["already_written"] is True and repeat["id"] == written["id"], repeat
+        for guess in ({"title": "Optician"}, {"time": "11:00"}):
+            answer = await _result(client, raw, "add_event", **{**args, **guess})
+            assert answer["code"] == "idempotency_key_used", (guess, answer)
+
+
+async def test_an_entry_timed_now_repeats_for_a_day(client, store, connector_on):
+    """A key reused for tomorrow's dose or reading must not be told it is already saved."""
+    _, fid, member_id, raw = await _writer(client, "mcp-writes-now@example.com")
+    args = _weight(member_id, idempotency_key="weight-every-day")
+    dated = _weight(
+        member_id, idempotency_key="weight-one-moment", measured_at="2026-11-01T08:00:00Z"
+    )
+    for each in (args, dated):
+        token = (await _preview(client, raw, "log_measurement", each))["preview_token"]
+        assert (await _confirm(client, raw, "log_measurement", each, token))["written"] is True
     async with db.SessionLocal() as session:
-        await session.execute(update(CalendarEvent).values(exclude_from_processing=True))
+        await session.execute(
+            update(IdempotencyKey).values(
+                created_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1, hours=1)
+            )
+        )
         await session.commit()
-    probe = await _result(client, raw, "add_event", **{**cases[2][2], "title": "Optician"})
-    assert probe["already_written"] is True, probe
+    assert (await _result(client, raw, "log_measurement", **args))["code"] == (
+        "idempotency_key_used"
+    )
+    assert (await _result(client, raw, "log_measurement", **dated))["already_written"] is True
 
 
 async def test_two_previews_under_one_key_never_mis_acknowledge(client, store, connector_on):

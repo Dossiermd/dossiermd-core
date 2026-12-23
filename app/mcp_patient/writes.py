@@ -25,9 +25,9 @@ commit (``ToolResult.after_commit``). No soft confirms in v1.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -44,27 +44,25 @@ from app.deps import (
 )
 from app.mcp import shape
 from app.mcp.registry import Tool, ToolContext, ToolRefused, ToolResult
-from app.mcp.writes import preview_signer_for
+from app.mcp.writes import canonical_json, preview_signer_for
 from app.mcp_patient import reads
 from app.models.idempotency import IdempotencyKey
 from app.models.mcp_connector import McpGrant, McpToken
-from app.models.measurement import Measurement, ObservationSource
-from app.models.schedule import CalendarEvent, EventType
-from app.models.supplement import Supplement, SupplementIntake
+from app.models.measurement import ObservationSource
+from app.models.schedule import EventType
+from app.models.supplement import Supplement
 from app.realtime import publish_change
 from app.schemas import ASSISTANT_SOURCE_CONTEXT, DoseTime, EventCreate, MeasurementCreate
 from app.schemas.measurement_reference import measurement_refusal_from_errors
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
 from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import custom_metric_lookup_values
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, queue_endpoint, receipt_for, reserve_key
 from app.services.mcp_connector import tokens
-from app.services.measurement import MeasurementValue, create_measurement, decrypt_measurement
-from app.services.measurement_units import measurement_storage_unit, normalise_unit
+from app.services.measurement import MeasurementValue, create_measurement
+from app.services.measurement_units import normalise_unit
 from app.services.members import get_member
 from app.services.private_egress import source_predicate
 from app.services.profile_sync import (
@@ -73,7 +71,7 @@ from app.services.profile_sync import (
     mirror_measurement,
     require_profile_source_write,
 )
-from app.services.schedule import EventContent, create_event, decrypt_event
+from app.services.schedule import EventContent, create_event
 from app.services.supplement import intake_day, log_intake
 
 INSTRUCTION = (
@@ -96,13 +94,11 @@ Commit = Callable[[], Awaitable[ToolResult]]
 class Prepared:
     """A validated entry: ``entry`` is what the preview token signs (JSON primitives, numbers
     already normalised), ``view`` what the user is shown, ``endpoint`` the receipt's
-    discriminator, ``wrote`` whether the row a receipt names holds this entry (true for a row
-    that is gone), ``commit`` the write itself."""
+    discriminator, ``commit`` the write itself."""
 
     entry: dict[str, Any]
     view: dict[str, Any]
     endpoint: str
-    wrote: Callable[[uuid.UUID], Awaitable[bool]]
     commit: Commit
 
 
@@ -192,76 +188,65 @@ async def _receipt(ctx: ToolContext, endpoint: str, key: str) -> IdempotencyKey 
         raise ToolRefused("idempotency_key_used") from None
 
 
-async def _reserve(ctx: ToolContext, endpoint: str, key: str) -> Any:
+async def _reserve(ctx: ToolContext, endpoint: str, key: str) -> IdempotencyKey | None:
+    """The reservation, or None when a concurrent confirm already used the key."""
     try:
-        return await reserve_key(ctx.session, reads.user(ctx).id, endpoint, key)
+        reserved = await reserve_key(ctx.session, reads.user(ctx).id, endpoint, key)
     except HTTPException as exc:
         if exc.status_code == 409:  # the key already made a different kind of entry
             raise ToolRefused("idempotency_key_used") from None
         raise
+    return None if isinstance(reserved, Replayed) else reserved
 
 
-async def _replayed(prepared: Prepared, resource_id: uuid.UUID) -> ToolResult:
-    """A committed key's answer. The written row is compared with this call's entry: the same
-    entry is ``already_written``; a different one under a reused key (two previews, one key) is
-    ``idempotency_key_used``, so the user is never told an entry they confirmed was saved when
-    it was not. A row deleted since still counts as written."""
-    if not await prepared.wrote(resource_id):
-        return ToolResult(would_fail("idempotency_key_used"))
-    return ToolResult({"written": True, "already_written": True, "id": resource_id})
-
-
-async def _written_row(ctx: ToolContext, model: Any, row_id: uuid.UUID) -> Any:
-    return await ctx.session.scalar(
-        select(model).where(model.id == row_id, model.family_id == reads.family_id(ctx))
-    )
-
-
-def _open_written(ctx: ToolContext) -> AbstractAsyncContextManager[FamilyCipher]:
-    return open_family_cipher(
+async def _fingerprint(ctx: ToolContext, prepared: Prepared, key: str) -> uuid.UUID:
+    """What a key wrote, as a keyed hash of the entry: the written receipt's own id. Keyed with
+    the family's key, so neither the receipt nor the server's secrets can confirm a guessed
+    value. The confirmed entry is what a repeat is compared with, never the row, which the
+    person may have edited, deleted or made private since."""
+    entry = {name: v for name, v in prepared.entry.items() if name not in _NOT_COMPARED}
+    message = canonical_json([str(reads.user(ctx).id), prepared.endpoint, key, entry])
+    async with open_family_cipher(
         ctx.session,
         reads.family_id(ctx),
         reads.principal(ctx),
-        reason="mcp compare repeated entry",
+        reason="mcp repeated entry",
         for_write=False,
-    )
+    ) as cipher:
+        digest = cipher.blind_index("mcp_entry", hashlib.sha256(message.encode()).hexdigest())
+    return uuid.UUID(hex=digest[:32])
 
 
-def _matches(row: Any, identity: dict[str, Any]) -> bool:
-    """Whether a written row's plain columns are this call's entry."""
-    return all(
-        wanted is _ANY or _same(getattr(row, name), wanted) for name, wanted in identity.items()
-    )
+# Facts of the call, not of the entry: the connection's name, the account's time zone, and the
+# day "now" fell on.
+_NOT_COMPARED = frozenset({"source_app", "timezone", "taken_on"})
+# How long an entry timed "now" can still be the same one.
+_NOW_REPEATS_FOR = datetime.timedelta(days=1)
 
 
-_ANY = object()  # an identity part the confirm left to the server (a "now" time)
-
-
-class _OneOf(tuple[Any, ...]):
-    """An identity part any one of whose values is the same entry."""
-
-
-async def _series_name_values(ctx: ToolContext, name: str | None) -> Any:
-    """What the stored column holds for a custom series name: a self-keyed family stores a
-    blind index of the name, folded the way the write folds it."""
-    if name is None:
+async def _replayed(ctx: ToolContext, prepared: Prepared, key: str) -> ToolResult | None:
+    """A committed key's answer, or None for a key that wrote nothing yet. The same entry is
+    ``already_written``; a different one under a reused key (two previews, one key) is
+    ``idempotency_key_used``, so the user is never told an entry they confirmed was saved when
+    it was not."""
+    receipt = await _receipt(ctx, prepared.endpoint, key)
+    if receipt is None:
         return None
-    folded = " ".join(name.split())
-    values = {name, folded}
-    values.update(await custom_metric_lookup_values(ctx.session, reads.family_id(ctx), folded))
-    return _OneOf(sorted(values))
+    timed_now = any(prepared.entry.get(at, "") is None for at in ("measured_at", "taken_at"))
+    if (timed_now and ctx.now - _aware(receipt.created_at) > _NOW_REPEATS_FOR) or (
+        receipt.id != await _fingerprint(ctx, prepared, key)
+    ):
+        return ToolResult(would_fail("idempotency_key_used"))
+    return ToolResult({"written": True, "already_written": True, "id": receipt.resource_id})
 
 
-def _same(stored: Any, wanted: Any) -> bool:
-    if isinstance(wanted, _OneOf):
-        return any(_same(stored, w) for w in wanted)
-    stored = getattr(stored, "value", stored)
-    if isinstance(stored, datetime.datetime):
-        return isinstance(wanted, datetime.datetime) and _aware(stored) == _aware(wanted)
-    if isinstance(stored, str) and isinstance(wanted, str):
-        # A custom series name is folded to the person's existing spelling when written.
-        return " ".join(stored.split()).casefold() == " ".join(wanted.split()).casefold()
-    return bool(stored == wanted)
+async def _record(
+    ctx: ToolContext, prepared: Prepared, key: str, reservation: IdempotencyKey, row_id: uuid.UUID
+) -> None:
+    """Complete the receipt with the row it made and the entry it was."""
+    reservation.resource_id = row_id
+    reservation.id = await _fingerprint(ctx, prepared, key)
+    await ctx.session.flush()
 
 
 # --- Tool plumbing ---------------------------------------------------------------------------
@@ -305,9 +290,9 @@ def write_tool(
                 return ToolResult(prepared)
             signer = preview_signer_for("patient")
             key = args.idempotency_key
-            receipt = await _receipt(ctx, prepared.endpoint, key)
-            if receipt is not None:
-                return await _replayed(prepared, receipt.resource_id)
+            replayed = await _replayed(ctx, prepared, key)
+            if replayed is not None:
+                return replayed
             if not args.confirm:
                 return ToolResult(
                     {
@@ -424,30 +409,8 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
         "source_app": shape.fence(req.source_app),
     }
 
-    fid = reads.family_id(ctx)
-
-    async def wrote(measurement_id: uuid.UUID) -> bool:
-        row = await _written_row(ctx, Measurement, measurement_id)
-        if row is None:
-            return True
-        stored_unit, _ = measurement_storage_unit(req.metric_type, req.unit)
-        if not _matches(
-            row,
-            {
-                "member_id": req.member_id,
-                "metric_type": req.metric_type.value,
-                "custom_metric": await _series_name_values(ctx, req.custom_metric),
-                "unit": stored_unit,
-                "measured_at": _utc(req.measured_at) or _ANY,
-            },
-        ):
-            return False
-        async with _open_written(ctx) as cipher:
-            reading = decrypt_measurement(cipher, row)
-        return (reading.value, reading.value2) == (req.value, req.value2)
-
     async def commit() -> ToolResult:
-        session = ctx.session
+        session, fid = ctx.session, reads.family_id(ctx)
         acting = reads.user(ctx).id
         # app/api/measurement.py log_measurement, in its order, minus the commit and publish.
         await lock_profile_families(session, source_family_ids={fid}, acting_user_id=acting)
@@ -457,8 +420,10 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
         await require_family_member(fid, current, session)
         subject = await get_member(session, fid, req.member_id)
         reservation = await _reserve(ctx, prepared.endpoint, args.idempotency_key)
-        if isinstance(reservation, Replayed):
-            return await _replayed(prepared, reservation.resource_id)
+        if reservation is None:
+            replayed = await _replayed(ctx, prepared, args.idempotency_key)
+            assert replayed is not None  # noqa: S101 - the reservation just found its receipt
+            return replayed
         await lock_measurement_families(
             session, family_id=fid, user_id=subject.user_id if subject.user_id == acting else None
         )
@@ -484,8 +449,7 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
             reading=reading,
             acting_user_id=acting,
         )
-        reservation.resource_id = measurement.id
-        await session.flush()
+        await _record(ctx, prepared, args.idempotency_key, reservation, measurement.id)
         mirror_owner = subject.user_id
 
         async def publish() -> None:
@@ -499,7 +463,9 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
 
         return ToolResult({"written": True, "id": measurement.id}, after_commit=(publish,))
 
-    prepared = Prepared(entry, view, queue_endpoint("mcp_measurement", fid), wrote, commit)
+    prepared = Prepared(
+        entry, view, queue_endpoint("mcp_measurement", reads.family_id(ctx)), commit
+    )
     return prepared
 
 
@@ -590,21 +556,6 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
         "source": ASSISTANT,
     }
 
-    async def wrote(intake_id: uuid.UUID) -> bool:
-        row = await _written_row(ctx, SupplementIntake, intake_id)
-        if row is None:
-            return True
-        # ``taken_on`` is left out: "now" confirmed late can fall on the next day.
-        if not _matches(row, {"supplement_id": args.medication_id, "taken_at": taken_at}):
-            return False
-        if row.dose_ciphertext is None:
-            return dose is None
-        async with _open_written(ctx) as cipher:
-            stored = cipher.decrypt_str(
-                row.dose_ciphertext, context=row.aad_context("dose_ciphertext")
-            )
-        return bool(stored == dose)
-
     async def commit() -> ToolResult:
         session = ctx.session
         # app/api/supplement.py log_supplement, with the v1 route's lock-then-refresh.
@@ -615,8 +566,10 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
         if await _regimen_row(ctx, args) != (kind, True):
             raise ToolRefused("not_found")
         reservation = await _reserve(ctx, prepared.endpoint, args.idempotency_key)
-        if isinstance(reservation, Replayed):
-            return await _replayed(prepared, reservation.resource_id)
+        if reservation is None:
+            replayed = await _replayed(ctx, prepared, args.idempotency_key)
+            assert replayed is not None  # noqa: S101 - the reservation just found its receipt
+            return replayed
         intake = await log_intake(
             session,
             supp=await _get_supplement(session, fid, args.medication_id),
@@ -626,8 +579,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
             taken_at=taken_at,
             dose=dose,
         )
-        reservation.resource_id = intake.id
-        await session.flush()
+        await _record(ctx, prepared, args.idempotency_key, reservation, intake.id)
 
         async def publish() -> None:
             await publish_change(ctx.redis, fid, "supplements")
@@ -636,7 +588,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
 
         return ToolResult({"written": True, "id": intake.id}, after_commit=(publish,))
 
-    prepared = Prepared(entry, view, endpoint, wrote, commit)
+    prepared = Prepared(entry, view, endpoint, commit)
     return prepared
 
 
@@ -692,39 +644,18 @@ async def _prepare_event(ctx: ToolContext, args: EventArgs) -> Answer | Prepared
         "reminder_days_before": req.reminder_days_before,
     }
 
-    fid = reads.family_id(ctx)
-
-    async def wrote(event_id: uuid.UUID) -> bool:
-        row = await _written_row(ctx, CalendarEvent, event_id)
-        if row is None:
-            return True
-        if not _matches(
-            row,
-            {
-                "member_id": req.member_id,
-                "event_type": req.event_type.value,
-                "scheduled_for": req.scheduled_for,
-                "scheduled_time": req.scheduled_time,
-                "reminder_days_before": req.reminder_days_before,
-            },
-        ):
-            return False
-        if row.exclude_from_processing:
-            return True  # made private since: its text is never opened here
-        async with _open_written(ctx) as cipher:
-            content = decrypt_event(cipher, row)
-        return (content.title, content.notes or None) == (req.title, req.notes or None)
-
     async def commit() -> ToolResult:
-        session = ctx.session
+        session, fid = ctx.session, reads.family_id(ctx)
         # app/api/schedule.py _create_calendar_event, minus the commit and publish.
         await acquire_family_crypto_lock(session, fid, blocking=True)
         current = await refreshed_writer(ctx)
         await require_family_member(fid, current, session)
         await get_member(session, fid, req.member_id)
         reservation = await _reserve(ctx, prepared.endpoint, args.idempotency_key)
-        if isinstance(reservation, Replayed):
-            return await _replayed(prepared, reservation.resource_id)
+        if reservation is None:
+            replayed = await _replayed(ctx, prepared, args.idempotency_key)
+            assert replayed is not None  # noqa: S101 - the reservation just found its receipt
+            return replayed
         event = await create_event(
             session,
             family_id=fid,
@@ -740,15 +671,14 @@ async def _prepare_event(ctx: ToolContext, args: EventArgs) -> Answer | Prepared
             record_id=None,
             principal=current.principal,
         )
-        reservation.resource_id = event.id
-        await session.flush()
+        await _record(ctx, prepared, args.idempotency_key, reservation, event.id)
 
         async def publish() -> None:
             await publish_change(ctx.redis, fid, "events")
 
         return ToolResult({"written": True, "id": event.id}, after_commit=(publish,))
 
-    prepared = Prepared(entry, view, queue_endpoint("mcp_event", fid), wrote, commit)
+    prepared = Prepared(entry, view, queue_endpoint("mcp_event", reads.family_id(ctx)), commit)
     return prepared
 
 

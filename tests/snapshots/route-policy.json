@@ -2334,6 +2334,7 @@
         "app.api.me_mcp.create_mcp_token > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.me_mcp._aware",
         "app.api.me_mcp._freeze",
         "app.api.me_mcp._grant_rows",
         "app.api.me_mcp._role_read_only",
@@ -2343,6 +2344,7 @@
         "app.services.cost_admission.admit_mcp_manage",
         "app.services.device_hold.require_settled_device",
         "app.services.idempotency.form_endpoint",
+        "app.services.idempotency.receipt_for",
         "app.services.idempotency.reserve",
         "app.services.mcp_connector.tokens.mint_connector",
         "app.services.mcp_connector.tokens.revoke_grant",
