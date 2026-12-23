@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -289,6 +290,7 @@ class RecordExplanationReadStateTest {
         val ctx = RuntimeEnvironment.getApplication()
         open(DossierMDRepository(held, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
         compose.awaitText("Ask about condition X?")
+        compose.settleFakeApi()
         compose.onNodeWithText("Save question").performScrollTo().performClick()
         compose.waitUntilShowing(10_000) { putting.isCompleted }
 
@@ -375,9 +377,11 @@ class RecordExplanationReadStateTest {
         else api.on("$base/sources/record/$record", case(0)["source_preview"].asJsonObject.deepCopy().apply { add("latest_result_id", com.google.gson.JsonNull.INSTANCE) }.toString())
         api.onMethod(base, "POST", case(0)["explanation"].toString(), 201)
         open()
-        compose.waitUntilShowing(10_000) { exactly("Explain") > 0 && (shown == null || "GET $base/$explanationId" in api.requests) && compose.countOf("Checking access") == 0 }
-        compose.waitForIdle()
-        compose.onNodeWithText("Explain").performScrollTo().performClick()
+        awaitExactly("Explain")
+        // A request the fake server has seen is not an answer the reader has shown: until both the
+        // shown explanation and the capability land, the tap asks for a first one, or is disabled.
+        compose.settleFakeApi()
+        compose.onNodeWithText("Explain").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntilShowing(10_000) { "POST $base" in api.requests }
         return JsonParser.parseString(api.requestBodies.single { it.first == "POST" }.third).asJsonObject["refresh"].asBoolean
     }

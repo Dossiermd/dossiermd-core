@@ -146,6 +146,9 @@ class FakeApi {
     }
 
     private fun trackedClient(): okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
+        // OkHttp's 10 s default fails every read at once ("Couldn't reach DossierMD") when a busy machine
+        // stalls that long. The screens' own deadlines are what a test may want to reach, not this one.
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val id = callSequence.incrementAndGet().toString()
             callsById[id] = chain.call()
@@ -373,10 +376,15 @@ fun ComposeContentTestRule.waitUntilAnswered(timeoutMillis: Long, condition: () 
 /** Every unheld fake-API call answered and its result composed, including the reads it started. The
  *  capture helpers call it; call it before acting on a screen whose other reads would reset the action. */
 fun ComposeContentTestRule.settleFakeApi() {
-    repeat(10) {
+    // A read that opens the vault first is on an IO thread between two calls, where nothing here sees
+    // it, so one idle look is not enough: the API has to stay idle for a moment.
+    var quiet = 0
+    repeat(40) {
         waitUntilShowing(20_000) { FakeApiIdling.idle() }
         waitForIdle()
-        if (FakeApiIdling.idle()) return
+        quiet = if (FakeApiIdling.idle()) quiet + 1 else 0
+        if (quiet == 4) return
+        Thread.sleep(10)
     }
 }
 

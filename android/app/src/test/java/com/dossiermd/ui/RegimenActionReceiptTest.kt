@@ -121,6 +121,8 @@ class RegimenActionReceiptTest {
                 hasAnyAncestor(isDialog()),
         ).performScrollTo().performClick()
 
+        // The form holds Add until the account's privacy default has been read.
+        awaitAddEnabled()
         compose.onNode(dialogAddButton()).performClick()
         compose.waitUntil(5_000) { creates().size == 1 }
         compose.awaitText(KEYED_WRITE_UNKNOWN)

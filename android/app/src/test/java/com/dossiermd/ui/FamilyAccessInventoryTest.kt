@@ -130,6 +130,8 @@ class FamilyAccessInventoryTest {
         val repo = api.repository()
         compose.renderScreen(heightDp = 1_800) { SharingScreen(repo, testSession(role = "admin")) }
         compose.awaitText("sam@example.com")
+        // The logins are a read of their own, and are counted below.
+        compose.settleFakeApi()
         assertEquals(1, invitationReads())
         assertTrue(api.requests.none { it.contains("invitations") && !it.endsWith(invitationsPath()) })
         // Pending and expired keep their distinction.

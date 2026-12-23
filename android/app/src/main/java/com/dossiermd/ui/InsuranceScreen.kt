@@ -310,6 +310,7 @@ fun InsuranceScreen(
     session: Session,
     /** Opens a document by id — the "Attached file" on a claim or expense row. */
     onOpenDocument: (String) -> Unit = {},
+    today: java.time.LocalDate = todayDate(),
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session)
@@ -368,7 +369,7 @@ fun InsuranceScreen(
                     sample = SampleKind.LIST)
             else -> {
                 if (!totalsComplete) MutedText(HISTORY_TOTALS_INCOMPLETE)
-                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList,
+                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList, today.year,
                     totalsComplete = totalsComplete, onOpenDocument = onOpenDocument))
                 HistoryContinuation(policyHistory)
                 HistoryContinuation(claimHistory)
@@ -382,8 +383,8 @@ fun InsuranceScreen(
             ClaimsTab(repo, fid, editable, claimList, policyList, memberList, claims == null, ::memberName, onChanged, claimMemory, onOpenDocument)
         }
         ExpandSection("Expenses & spending") {
-            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, totalsComplete)
-            ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument)
+            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, today.year, totalsComplete)
+            ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument, today)
         }
     }
 
@@ -482,6 +483,7 @@ private fun OverviewTab(
     claims: List<InsuranceClaimOut>,
     expenses: List<MedicalExpenseOut>,
     loading: Boolean,
+    year: Int,
     totalsComplete: Boolean = true,
 ) {
     if (loading) {
@@ -503,7 +505,6 @@ private fun OverviewTab(
         )
         return
     }
-    val year = todayDate().year
     val cur = primaryCurrency(expenses.map { it.currency } + claims.map { it.currency } + policies.map { it.currency })
     val ytd = ytdOutOfPocket(expenses, year)
     val owed = reimbursableOwed(expenses)
@@ -909,6 +910,7 @@ private fun ExpensesTab(
     onChanged: () -> Unit,
     createMemory: CreateFormMemory,
     onOpenDocument: (String) -> Unit,
+    today: java.time.LocalDate,
 ) {
     val scope = rememberCoroutineScope()
     // Held with the attempt: see ClaimsTab.
@@ -992,6 +994,7 @@ private fun ExpensesTab(
         members = members,
         busy = formWrite.busy, error = formWrite.error,
         createWrite = formWrite, visible = addOpen, memory = createMemory,
+        defaultDate = today.toString(),
         onDismiss = { if (!formWrite.busy) addOpen = false },
         onSave = { body ->
             formWrite.runKeyed(repo, fid, "", "medical-expenses", body,
