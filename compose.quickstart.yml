@@ -1,4 +1,4 @@
-# The quick start: DossierMD on one Linux server in three containers (ADR-0071). The install
+# The quick start: DossierMD on one Linux server in four containers (ADR-0071, ADR-0085). The install
 # guide (devdocs: "Quick start on a server") uses it, with COMPOSE_FILE=compose.quickstart.yml
 # in .env so that a plain `docker compose` picks it:
 #
@@ -7,13 +7,11 @@
 #     docker compose exec server dossiermd-server bootstrap-owner
 #
 # `server` runs the key service, the API, the worker and the edge (Caddy, HTTPS on 80 and 443,
-# and on 7402 for the operator console), each as its own user; `db` and `redis` are the same as
-# compose.selfhost.yml's. That file is the full setup, one container per part, with AI, malware
+# and on 7402 for the operator console), each as its own user; `db`, `redis` and `parser-runner`,
+# which checks and reads uploaded files without a network, are the same as compose.selfhost.yml's. That file is the full setup, one container per part, with AI, malware
 # scanning and the 72-hour recovery service; both read the same .env, so you can move to it later.
 #
 # Optional, with COMPOSE_PROFILES in .env:
-#   documents  read the text of uploaded files, in the locked-down parser container
-#              (ADR-0068); also set DM_PARSER_SANDBOX=true
 #   restore    restore a family from an encrypted backup: the locked-down runner checks the
 #              file first (ADR-0072). Start it with `docker compose --profile restore up -d
 #              restore-runner`, then `docker compose exec server dossiermd-server restore
@@ -47,7 +45,6 @@ services:
     extends:
       file: compose.selfhost.yml
       service: parser-runner
-    profiles: ["documents"]
 
   restore-runner:
     extends:
@@ -116,7 +113,7 @@ services:
       DM_AI_SERVICE_URL: ""
       DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?set DM_POSTGRES_PASSWORD in .env}@db:5432/dossiermd
       DM_REDIS_URL: redis://redis:6379/0
-      DM_PARSER_SANDBOX: ${DM_PARSER_SANDBOX:-false}
+      DM_PARSER_SANDBOX: "true"
       DM_PARSER_RUNNER_URL: http://parser-runner:8004
       DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
       DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
