@@ -1076,7 +1076,7 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [], operatorFlags: ["genetics": true])
         defer { shell.close() }
         let vault = shell.fixture.vault
-        vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]")
+        XCTAssertTrue(vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]"), "The vault has no owner yet, so nothing was saved")
         let queue = vault.queue("user-1")
         try queue.enqueueNow(.init(idempotencyKey: "s07-policy-kept", kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1, failureStatus: 409))
