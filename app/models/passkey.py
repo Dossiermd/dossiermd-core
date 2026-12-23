@@ -27,7 +27,6 @@ class WebauthnCredential(UUIDPrimaryKey, Timestamps, Base):
     credential_id: Mapped[str] = mapped_column(String(512), unique=True, index=True)
     public_key: Mapped[bytes] = mapped_column(LargeBinary)  # COSE public key
     sign_count: Mapped[int] = mapped_column(Integer, default=0)
-    transports: Mapped[str | None] = mapped_column(String(128), default=None)  # CSV
     name: Mapped[str] = mapped_column(String(100), default="Passkey")
     last_used_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None

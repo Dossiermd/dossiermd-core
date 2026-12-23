@@ -28,7 +28,6 @@ MAX_AUDIT_EVIDENCE_IDS = 19
 _RESOURCE_PREFIXES = ("device:", "user:", "erasure:", "erasure-side-effect:")
 # Closed, system-authored paths whose security meaning must survive repair.
 _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
-    AuditAction.record_update: ("condition_catalog_tree_nut_v1",),
     AuditAction.rag_query: ("external_ai_disclosure",),
     AuditAction.bulk_egress_download: (
         "Bulk archive download admitted.",
@@ -93,12 +92,6 @@ _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
         # Invalidate-operator-auth --after-db-restore (app/operator_cli.py).
         "restored_operator_auth_invalidated",
     ),
-    # Sleep-semantics repair batches: fixed operational outcomes, never row content.
-    AuditAction.sleep_semantics_repair: (
-        "batch committed",
-        "integrity failure",
-        "batch interrupted",
-    ),
     AuditAction.secops_alert_transition: (
         "acknowledged",
         "assigned",
@@ -131,6 +124,7 @@ _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
     AuditAction.secops_account_secured: ("console", "cli"),
     AuditAction.secops_test_alert: ("cli",),
     AuditAction.secops_after_restore: ("marked",),
+    AuditAction.backup_restore: ("Restored backup",),
     # Patient AI-assistant connector: the kind, never a client's name.
     AuditAction.mcp_grant_create: ("connector", "oauth"),
     AuditAction.mcp_token_create: ("connector",),
@@ -172,7 +166,6 @@ _STORED_ONLY_REASONS: dict[AuditAction, tuple[str, ...]] = {
     AuditAction.rag_query: ("external_ai_disclosure",),
 }
 _COUNT_REASON_TEMPLATES: dict[AuditAction, str] = {
-    AuditAction.backup_restore: "Restored backup; catalogue corrections: {count}",
     AuditAction.api_token_revoke: "revoked all {count} API tokens",
     AuditAction.mcp_grant_revoke: "revoked all {count} assistant connections",
     AuditAction.measurement_create: "bulk create {count} measurements",

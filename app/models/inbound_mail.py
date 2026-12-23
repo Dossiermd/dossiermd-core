@@ -110,9 +110,6 @@ class InboundAddress(UUIDPrimaryKey, Timestamps, Base):
     token_wrapped: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(12))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    disabled_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
     # Operational authority stays with this binding, outside patient backup/export.
     # No default/backfill: an existing enabled row is not evidence of consent.
     processor_consent_version: Mapped[str | None] = mapped_column(String(64))

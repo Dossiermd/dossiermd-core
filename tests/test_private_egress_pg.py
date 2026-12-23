@@ -28,6 +28,7 @@ from tests.capability_client import (
 )
 from tests.policy_assertions import row_of
 from tests.private_egress_helpers import prepare_egress_case
+from tests.record_share_helpers import read_share
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 
 # Report mints bind the validated session (enforce mode).
@@ -50,6 +51,14 @@ class _Public:
     handle: str | None = None
 
 
+@dataclass(frozen=True)
+class _Share:
+    """A record share the recipient reads through the sharing service."""
+
+    recipient_id: uuid.UUID
+    shared_id: uuid.UUID
+
+
 def _public(kind: str, token: str) -> _Public:
     return _Public("report" if kind == "report" else "document", token)
 
@@ -69,6 +78,8 @@ async def _held(client, target):  # type: ignore[no-untyped-def]
 async def _read(client, target, headers=None, *, meta=False):  # type: ignore[no-untyped-def]
     """A session route by path, or a public capability: a held handle acts directly, else a
     fresh open then the action (the uniform 404 when the open is refused)."""
+    if isinstance(target, _Share):
+        return await read_share(target.recipient_id, target.shared_id)
     if not isinstance(target, _Public):
         return await client.get(target + ("/meta" if meta else ""), headers=headers)
     if target.handle is not None:
@@ -137,7 +148,7 @@ async def run_private_release_race(
     payload = created.json()
     shared_id = uuid.UUID(payload["id"])
     if family == "connected":
-        url = f"/families/{case.recipient_id}/shares/incoming/{shared_id}"
+        url = _Share(case.recipient_id, shared_id)
         read_headers = {"Authorization": f"Bearer {case.recipient_token}"}
         if operation == "connected_mint":
             # Retire only this setup copy; manual deliberate reshare is permitted.
@@ -315,7 +326,7 @@ async def run_private_release_race(
         minted = response.json()
         shared_id = uuid.UUID(minted["id"])
         url = (
-            f"/families/{case.recipient_id}/shares/incoming/{shared_id}"
+            _Share(case.recipient_id, shared_id)
             if family == "connected"
             else _public(family, minted["token"])
         )

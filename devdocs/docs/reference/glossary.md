@@ -167,4 +167,4 @@ both are given.
 
 ## W
 
-**Worker.** The background process that runs queued and scheduled jobs: indexing for the assistant, compaction, reminders and repairs. See [background jobs](../explanation/architecture/background-jobs.md).
+**Worker.** The background process that runs queued and scheduled jobs: indexing for the assistant, compaction and reminders. See [background jobs](../explanation/architecture/background-jobs.md).
