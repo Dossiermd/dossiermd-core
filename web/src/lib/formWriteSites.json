@@ -17377,6 +17377,28 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; hubDataRead -> hubData"
     },
     {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt:logFoodBatch:logFoodBatch:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt",
+      "scope": "logFoodBatch",
+      "adapter": "logFoodBatch",
+      "ordinal": 1,
+      "operation": "POST /families/{}/food-entries/batch",
+      "mode": "headless",
+      "reason": "Offline-copy wrapper: passes the caller's body and Idempotency-Key on unchanged, then adds the confirmed rows to the saved food diary. No form; the food estimate editor owns the attempt."
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt:logFoodBatch:logFoodBatch:2",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt",
+      "scope": "logFoodBatch",
+      "adapter": "logFoodBatch",
+      "ordinal": 2,
+      "operation": "POST /families/{}/food-entries/batch",
+      "mode": "headless",
+      "reason": "Offline-copy wrapper: passes the caller's body and Idempotency-Key on unchanged, then adds the confirmed rows to the saved food diary. No form; the food estimate editor owns the attempt."
+    },
+    {
       "id": "android:android/app/src/main/java/com/dossiermd/data/offline/ReplayDispatch.kt:sendReplay:replayQuickLog:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/offline/ReplayDispatch.kt",
@@ -27431,6 +27453,28 @@
       "presenter": "FormActionMessage",
       "testCaseId": "",
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; hubDataRead -> hubData"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:logFoodBatch:logFoodBatch:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/Offline/OfflineFallbackApi.swift",
+      "scope": "logFoodBatch",
+      "adapter": "logFoodBatch",
+      "ordinal": 1,
+      "operation": "POST /families/{}/food-entries/batch",
+      "mode": "headless",
+      "reason": "Offline-copy wrapper: passes the caller's body and Idempotency-Key on unchanged, then adds the confirmed rows to the saved food diary. No form; the food estimate editor owns the attempt."
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:logFoodBatch:logFoodBatch:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/Offline/OfflineFallbackApi.swift",
+      "scope": "logFoodBatch",
+      "adapter": "logFoodBatch",
+      "ordinal": 2,
+      "operation": "POST /families/{}/food-entries/batch",
+      "mode": "headless",
+      "reason": "Offline-copy wrapper: passes the caller's body and Idempotency-Key on unchanged, then adds the confirmed rows to the saved food diary. No form; the food estimate editor owns the attempt."
     },
     {
       "id": "ios:ios/DossierMD/Data/Offline/ReplayWorker.swift:drain:drainOwned:1",
