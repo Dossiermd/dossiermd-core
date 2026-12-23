@@ -293,6 +293,12 @@ import XCTest
         screen.offer(later)
         XCTAssertEqual(shown(read(3000, "f3")), ["f3", "f4"])
         XCTAssertEqual(shown(read(4000, "f5")), ["f5"])
+        // Unless it reaches less far back than the days on screen.
+        var shorter = read(4500, "f6")
+        shorter.start = "2026-09-05"
+        shorter.savedAt = 4600
+        screen.offer(shorter)
+        XCTAssertEqual(shown(read(4000, "f5")), ["f5"])
     }
 
     func testAWindowTheSavedDiaryDoesNotReachIsAFailedRead() throws {

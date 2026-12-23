@@ -89,9 +89,10 @@ internal class FoodProjection {
         }
     }
 
+    /** A later answer that reaches less far back, as a saved copy can, never cuts a longer one short. */
     private fun take(answer: FoodHistoryRead) {
         val current = read
-        if (current == null || answer.asOf >= current.asOf || current.asOf > System.currentTimeMillis()) read = answer
+        if (current == null || current.asOf > System.currentTimeMillis() || (answer.asOf >= current.asOf && answer.start <= current.start)) read = answer
         else if (answer.edits.isNotEmpty()) edits = answer.edits
     }
 

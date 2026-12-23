@@ -106,8 +106,10 @@ final class FoodProjection {
         return answer
     }
 
+    /// A later answer that reaches less far back, as a saved copy can, never cuts a longer one short.
     private func take(_ answer: FoodHistoryRead) {
-        if let current = read, answer.asOf < current.asOf, current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
+        if let current = read, answer.asOf < current.asOf || answer.start > current.start,
+           current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
             if !answer.edits.isEmpty { edits = answer.edits }
         } else {
             read = answer

@@ -325,6 +325,9 @@ class OfflineVaultDomainReadTest {
         screen.offer(read(3500, "f3", "f4").copy(savedAt = 3600))
         assertEquals(listOf("f3", "f4"), ids(screen.adopt(read(3000, "f3"), awaitingIdentity = false)))
         assertEquals(listOf("f5"), ids(screen.adopt(read(4000, "f5"), awaitingIdentity = false)))
+        // Unless it reaches less far back than the days on screen.
+        screen.offer(read(4500, "f6").copy(start = "2026-09-05", savedAt = 4600))
+        assertEquals(listOf("f5"), ids(screen.adopt(read(4000, "f5"), awaitingIdentity = false)))
     }
 
     /** TWIN: iOS testAWaitingSavedMealIsNamedForItsOwnPersonAndDay. */
