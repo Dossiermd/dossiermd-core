@@ -49,8 +49,8 @@ half in parallel, the two halves drift; give both halves of a twin to one agent.
 
 ### The API contract chain
 
-After any change to an endpoint or a request or response model, regenerate `openapi.json`, the web
-types, the admin copy and the Android reference, and update the hand-written Android and iOS DTOs.
+After any change to an endpoint or a request or response model, regenerate `openapi.json` and the web
+types, and update the hand-written Android and iOS DTOs.
 The web and admin type check runs only after merge, so a skipped step is not caught in review.
 See [Change an API endpoint or model](change-the-api.md).
 
@@ -131,7 +131,7 @@ An agent's report is only as good as the commands behind it. Before you say a ch
    git status --short
    ```
 
-   Look for an `openapi.json`, `api.gen.ts`, Android reference or viewer dist that should have
+   Look for an `openapi.json`, `api.gen.ts` or viewer dist that should have
    changed and did not, or changed and is not staged.
 3. Read the diff of every file you changed. Confirm that each changed line traces to the task.
 4. If you changed docs, run `npm run check:links` in `devdocs/`.
