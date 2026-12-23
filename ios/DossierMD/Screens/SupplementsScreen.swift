@@ -213,7 +213,7 @@ private struct RegimenScreenContent: View {
                 } label: {
                     Text(regimenVocabulary(kind).add).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .focusReturnTarget(addAnchor)
             }
 
@@ -1284,7 +1284,7 @@ private struct TodayControl: View {
             // Primary "Log dose" filled (design) + a quiet "Earlier…" backdate.
             HStack(spacing: 8) {
                 Button("Log dose", action: onLogDose)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(doseBlocked)
                 // A real 44 pt hit frame inside the label, not a thin text target.
                 Button(action: onLogEarlier) {

@@ -902,16 +902,22 @@ class DossierMDRepository(
     suspend fun login(
         email: String,
         password: String,
-        @Suppress("UNUSED_PARAMETER") preauthNonce: String? = null,
-        @Suppress("UNUSED_PARAMETER") attemptGrant: String? = null,
+        preauthNonce: String? = null,
+        attemptGrant: String? = null,
         secretKey: String? = null,
     ): LoginOutcome {
         val cleanEmail = email.trim()
         val cleanSk = secretKey?.trim()?.takeIf { it.isNotEmpty() }
-        return opaqueLogin(cleanEmail, password, cleanSk)
+        return opaqueLogin(cleanEmail, password, cleanSk, preauthNonce, attemptGrant)
     }
 
-    private suspend fun opaqueLogin(email: String, password: String, secretKey: String?): LoginOutcome {
+    private suspend fun opaqueLogin(
+        email: String,
+        password: String,
+        secretKey: String?,
+        preauthNonce: String?,
+        attemptGrant: String?,
+    ): LoginOutcome {
         val login = tokens.loginGeneration()
         val state = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
             password = password,
@@ -919,7 +925,12 @@ class DossierMDRepository(
             secretKey = secretKey,
         )
         val startOut = rawApi.opaqueLoginStart(
-            OpaqueLoginStartIn(email = email, ke1 = com.dossiermd.security.TnoCrypto.b64uEncode(state.ke1)),
+            OpaqueLoginStartIn(
+                email = email,
+                ke1 = com.dossiermd.security.TnoCrypto.b64uEncode(state.ke1),
+                preauth_nonce = preauthNonce,
+                attempt_grant = attemptGrant,
+            ),
         )
         val finished = finishOpaqueSignIn(state, startOut.ke2)
         val muk = finished.muk

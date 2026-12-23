@@ -106,7 +106,7 @@ private struct EmailInSettingsContent: View {
                             .toggleStyle(CheckboxToggleStyle())
                             .disabled(busy)
                             Button { act(enableBody) } label: { Text(EMAIL_IN_ENABLE_LABEL).frame(maxWidth: .infinity) }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.brandProminent)
                                 .disabled(enableBody == nil)
                             Button(EMAIL_IN_NOT_NOW) { accepted = nil; dismissed = true }.disabled(busy)
                         }
@@ -116,7 +116,7 @@ private struct EmailInSettingsContent: View {
                             Text("Your address").font(.caption).foregroundStyle(Color.brandMutedFg)
                             Text(value).font(.system(.subheadline, design: .monospaced)).textSelection(.disabled)
                             Button { copyAddress(value) } label: { Text("Copy").frame(maxWidth: .infinity) }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.brandProminent)
                                 .accessibilityLabel("Copy Your address")
                                 .disabled(busy)
                         }

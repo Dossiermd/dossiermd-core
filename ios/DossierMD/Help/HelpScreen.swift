@@ -60,7 +60,7 @@ struct HelpScreen: View {
                 ScreenColumn(HELP_NOT_FOUND) {
                     MutedText(HELP_UNAVAILABLE)
                     Button(HELP_SEARCH) { openSlug = nil; query = ""; focusSearch = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                     Button(HELP_BROWSE) { openSlug = nil; query = "" }
                         .buttonStyle(.bordered)
                 }
@@ -314,7 +314,7 @@ private struct BlockView: View {
                     .buttonStyle(.bordered)
             } else {
                 Button(label) { onNavigate(route) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
             }
         case .Matrix(let rows):
             MatrixView(rows: rows)

@@ -856,8 +856,8 @@ object VaultCustody {
      * Build a request-bound `X-Vault-Grant` header for the family addressed by [rawPath].
      *
      * Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
-     * blind-ingest seeds (`0x02`) are attached only on an explicit single-retry after a matching
-     * `428` (`vault_private_key_required` / `vault_pending_batches`).
+     * blind-ingest seeds (`0x02`) are attached only on a re-send of the same request after a matching
+     * `428` (`vault_private_key_required` / `vault_pending_batches`), added up when one request gets both.
      */
     fun grantHeaderForRequest(
         rawPath: String,

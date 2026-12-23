@@ -20,7 +20,7 @@ struct RecoveryPhrasePromptCard: View {
         if showsRecoveryPhrasePrompt(session) {
             SectionCard(RECOVERY_PROMPT_TITLE) {
                 MutedText(RECOVERY_PROMPT_BODY)
-                Button(RECOVERY_PROMPT_ACTION, action: onOpenSecurity).buttonStyle(.borderedProminent)
+                Button(RECOVERY_PROMPT_ACTION, action: onOpenSecurity).buttonStyle(.brandProminent)
             }
         }
     }

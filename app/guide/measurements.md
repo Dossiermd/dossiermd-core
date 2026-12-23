@@ -110,7 +110,10 @@ verifies every chunk in memory before commit, takes the per-family advisory cryp
 `rotate_family_dek` also takes (`app/security/locks.py` — never interleave chunking with DEK
 rotation), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
 through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
+the audit trail). The cron leaves `tno_v3` families out: `pack_on_read` packs theirs inside a keyed
+`GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
+login that may write, under the same worker principal and audit rows. A group too small to pack is
+left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
 verbatim, ids preserved), in `ENCRYPTED_MODELS` (DEK rotation), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader

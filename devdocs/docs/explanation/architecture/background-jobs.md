@@ -94,8 +94,10 @@ rules follow.
   reindex, a share refresh, a propagation, a parse or a record explanation the worker logs a line
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
   retry cannot help, because the same ticket will not open later; a later request from a member
-  leaves a new one. Scheduled jobs that read content, such as the nightly reindex and measurement
-  compaction, have no ticket for a family nobody is using, so they leave that family as it is.
+  leaves a new one. Scheduled jobs that read content, such as the nightly reindex, have no ticket
+  for a family nobody is using, so they leave that family as it is. Measurement compaction never
+  takes a ticket: a chart read [packs the old days](../design/measurements.md#compaction-packing-old-device-history)
+  with its own keys instead.
 - **Jobs that only add data need no key.** A connector sync and the Email in pipeline encrypt
   what they bring in to the family's public key. The worker cannot read it back. The next request
   that carries a key folds those batches into ordinary rows.

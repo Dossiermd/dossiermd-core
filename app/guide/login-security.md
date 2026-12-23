@@ -173,6 +173,9 @@
 - **Owner sign-in admission** (`auth_links.py`, `ratelimit.py`): verified inbox links/codes
   exchange only on explicit user action for one process-local nonce-bound attempt grant.
   They admit a password plus enrolled-factor attempt, never create a session themselves.
+  At sign-in the grant goes with `/auth/opaque/login/start`, which claims it; the stored
+  ceremony carries the admission to `/finish` (`owner_ceremony` / `resume_owner`), so
+  neither step waits. The attempt is charged like any other.
   Primary factor continuation is in the signed challenge; clients do not resend a consumed
   grant or send an unpaired nonce on factor verification. Reauth proof stays scoped to the
   current session. Web `authLinkMemory.ts` strips the new `/signin-link` fragment before
