@@ -91,7 +91,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"(web|admin|viewer|shared/src)/",
         r"shared/(tno-pins|package-lock)\.json$",
         r"android/(README\.md|gradle\.properties)$",
-        r"android/([^/]+/src|generated|gradle)/",
+        r"android/([^/]+/src|gradle)/",
         r"android/([^/]+/)?[^/]+\.gradle(\.kts)?$",
         r"ios/(project\.yml|known-test-failures\.txt)$",
         _IOS_APP,

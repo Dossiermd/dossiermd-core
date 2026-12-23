@@ -22,6 +22,3 @@ def test_committed_contract_reference_and_refusals():
             "MeasurementRefusalResponse",
             "MeasurementSchemaValidationResponse",
         }
-    assert (
-        Path("web/src/lib/api.gen.ts").read_bytes() == Path("admin/src/lib/api.gen.ts").read_bytes()
-    )

@@ -48,12 +48,8 @@ def test_the_serialized_name_is_the_one_compared(tmp_path: Path) -> None:
 _LOGIN_UNION = "data class PasskeyFactorChallengeOut(val passkey_required: Boolean)\n"
 
 
-def _check_models(tmp_path: Path, handwritten: str, generated: str) -> int:
-    hand_path = tmp_path / "ApiModels.kt"
-    gen_path = tmp_path / "ApiModels.generated.kt"
-    hand_path.write_text(handwritten)
-    gen_path.write_text(generated + _LOGIN_UNION)
-    return check_android_dtos.main(hand_path, gen_path)
+def _check_models(tmp_path: Path, handwritten: str, contract: str) -> int:
+    return check_android_dtos.main(*_write_pair(tmp_path, handwritten, contract))
 
 
 @pytest.mark.parametrize("name", ["TokenPair", "LoginResult"])
@@ -203,9 +199,14 @@ def test_hosted_dtos_are_checked_against_the_full_contract(tmp_path: Path, capsy
     )
 
 
-def _write_pair(tmp_path: Path, handwritten: str, generated: str) -> tuple[Path, Path]:
+def _write_pair(tmp_path: Path, handwritten: str, contract: str) -> tuple[Path, Path]:
+    """The hand-written file, and an OpenAPI document with the classes ``contract`` declares."""
     hand_path = tmp_path / "ApiModels.kt"
-    gen_path = tmp_path / "ApiModels.generated.kt"
+    spec_path = tmp_path / "openapi.json"
+    schemas = {
+        name: {"properties": {field: {} for field in fields}}
+        for name, fields in _fields(tmp_path, contract + _LOGIN_UNION).items()
+    }
     hand_path.write_text(handwritten)
-    gen_path.write_text(generated + _LOGIN_UNION)
-    return hand_path, gen_path
+    spec_path.write_text(json.dumps({"components": {"schemas": schemas}}))
+    return hand_path, spec_path
