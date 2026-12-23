@@ -427,7 +427,15 @@ private fun VoiceAssistantContent(
         val sealAuthors = capturedRows.map { voiceJournalSealAuthor(it.memberId, members, session.me.id, session.selfMemberId) }
         fun send(actions: List<com.dossiermd.data.VoiceApplyRequest>) {
             write.runKeyed(repo, fid, "voice-batch", "voice-intent/apply-batch", VoiceApplyBatch(actions),
-                write = { frozen -> repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody()) },
+                write = { frozen ->
+                    try {
+                        repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody())
+                    } catch (refused: retrofit2.HttpException) {
+                        // The whole batch was refused and no receipt was spent.
+                        if (isJournalConflict(refused)) throw LocalWriteRefusal(VOICE_JOURNAL_DAY_CHANGED)
+                        throw refused
+                    }
+                },
                 onSuccess = { out ->
                     saved = out
                     if (!out.idempotent_replay) capturedRows.forEach { row ->
@@ -557,7 +565,8 @@ private fun VoiceAssistantContent(
         onDismissRequest = requestClose,
         confirmButton = {
             FormActionMessage(write.error, networkFormBlockReason(OfflineState.offline),
-                onRetry = if (write.canRetry) ({ write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+                // A journal day that changed is read and sealed again: the refused note replaces an old version.
+                onRetry = if (write.canRetry) ({ if (write.lastFailure is LocalWriteRefusal) confirm() else write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
             val done = saved
             when {
                 done != null -> Button(onClick = { close() }) { Text("Done") }

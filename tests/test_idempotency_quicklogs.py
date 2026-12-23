@@ -288,7 +288,8 @@ async def test_journal_put_replay_answers_200_and_keeps_the_newer_edit(client):
     first = await client.put(url, json={**base, "text": "First draft."}, headers=key)
     assert first.status_code == 200, first.text
     row_id = first.json()["id"]
-    edit = await client.put(url, json={**base, "text": "Second thoughts."}, headers=_auth(token))
+    body = {**base, "text": "Second thoughts.", "expected_updated_at": first.json()["updated_at"]}
+    edit = await client.put(url, json=body, headers=_auth(token))
     assert edit.status_code == 200 and edit.json()["id"] == row_id
     replay = await client.put(url, json={**base, "text": "First draft."}, headers=key)
     # The receipt carries the ORIGINAL status — a PUT upsert answers 200, not 201.
@@ -366,7 +367,8 @@ async def test_upsert_cannot_re_apply_a_stale_body_after_the_legacy_window(clien
     first = await client.put(url, json={**base, "text": "Queued on the plane."}, headers=headers)
     assert first.status_code == 200, first.text
     row_id = first.json()["id"]
-    edit = await client.put(url, json={**base, "text": "Rewritten at home."}, headers=_auth(token))
+    body = {**base, "text": "Rewritten at home.", "expected_updated_at": first.json()["updated_at"]}
+    edit = await client.put(url, json=body, headers=_auth(token))
     assert edit.status_code == 200 and edit.json()["id"] == row_id
 
     assert await _age_and_prune() == 0

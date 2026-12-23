@@ -1177,6 +1177,9 @@ export interface JournalEntry {
   // Linked condition/record ids — resolved to names client-side from the member's records.
   // Stored inside the encrypted payload, never a cleartext join.
   record_ids: string[];
+  /** The entry's revision, sent back as `expected_updated_at`. An opaque string: parsing it to a
+   * Date would drop its microseconds. */
+  updated_at?: string | null;
 }
 
 // One row per person, lazily created. drug_use_notes is the most sensitive field in

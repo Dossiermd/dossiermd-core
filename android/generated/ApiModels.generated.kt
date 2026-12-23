@@ -3333,11 +3333,13 @@ data class JournalEntryOut(
     val record_ids: List<String>? = null,
     val tags: List<String>? = null,
     val text: String,
+    val updated_at: String? = null,
 )
 
 data class JournalEntryUpsert(
     val encrypted_text: String? = null,
     val entry_date: String,
+    val expected_updated_at: String? = null,
     val member_id: String,
     val mood: Int? = null,
     val record_ids: List<String>? = null,
@@ -7589,6 +7591,7 @@ data class VoiceApplyRequest(
     val encrypted_text: String? = null,
     val food_items: List<VoiceFoodItemIn>? = null,
     val intake_dose: String? = null,
+    val journal_expected_updated_at: String? = null,
     val journal_tags: List<String>? = null,
     val journal_text: String? = null,
     val kind: String,

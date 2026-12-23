@@ -23,6 +23,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.services.day_revision import same_revision, stamp_revision
 from app.services.members import get_member
 
 DEFAULT_WINDOW_DAYS = 90
@@ -290,6 +291,19 @@ async def list_journal_entries(
     return out
 
 
+class JournalEntryConflictError(Exception):
+    """The day changed since the caller read it: its revision is not the one the write named.
+    The route answers 409 ``journal_entry_conflict`` and writes nothing."""
+
+
+async def journal_day_revision(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, entry_date: datetime.date
+) -> datetime.datetime | None:
+    """The saved day's revision, None when no entry is saved. Call under the family crypto lock."""
+    entry = await _select_entry(session, family_id, member_id, entry_date)
+    return entry.updated_at if entry else None
+
+
 async def _select_entry(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -301,11 +315,13 @@ async def _select_entry(
     against the single-connection SQLite harness)."""
     return (
         await session.execute(
-            select(JournalEntry).where(
+            select(JournalEntry)
+            .where(
                 JournalEntry.family_id == family_id,
                 JournalEntry.member_id == member_id,
                 JournalEntry.entry_date == entry_date,
             )
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
 
@@ -318,18 +334,24 @@ async def upsert_journal_entry(
     entry_date: datetime.date,
     payload: dict,
     principal: Principal,
+    expected_updated_at: datetime.datetime | None,
 ) -> JournalEntry:
-    """One entry per person per day — saving again replaces that day's content."""
+    """One entry per person per day — saving again replaces that day's content.
+
+    A replace is only safe over the version the caller saw, so ``expected_updated_at`` must be the
+    stored entry's revision (None: no entry was saved). Anything else raises
+    ``JournalEntryConflictError`` before a write."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _select_entry(session, family_id, member_id, entry_date)
+    if not same_revision(entry.updated_at if entry else None, expected_updated_at):
+        raise JournalEntryConflictError
     if entry is None:
         # The lookup above and this INSERT are not atomic, so two devices saving the same day
         # can both see "no row" and both insert — against a hard UNIQUE(member_id, entry_date)
         # that is an IntegrityError, i.e. a 500 on an ordinary save. Do the INSERT inside a
         # SAVEPOINT so a conflict can be rolled back without poisoning the outer transaction
-        # (which already carries this request's audit rows), then re-read the row the winner
-        # committed and fall through to the normal update path — last write wins, which is
-        # already this endpoint's semantic.
+        # (which already carries this request's audit rows). The caller saw no entry and now
+        # there is one, so this is a conflict like any other.
         #
         # The savepoint MUST be opened before `session.add`: begin_nested() autoflushes, so
         # adding first would fire the INSERT outside the try and raise past this handler.
@@ -345,19 +367,15 @@ async def upsert_journal_entry(
             await session.flush()  # assign the id the AAD binds to
         except IntegrityError:
             await nested.rollback()
-            if entry in session:  # pragma: no cover - depends on how the savepoint unwinds
-                session.expunge(entry)
-            entry = await _select_entry(session, family_id, member_id, entry_date)
-            if entry is None:  # pragma: no cover - the conflict proves a row exists
-                raise
-        else:
-            await nested.commit()
+            raise JournalEntryConflictError from None
+        await nested.commit()
     async with open_family_cipher(session, family_id, principal, reason="write journal") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
             json.dumps(payload),
             context=entry.aad_context("payload_ciphertext"),
             private=cipher.strict_versioned,
         )
+    stamp_revision(entry)
     return entry
 
 
