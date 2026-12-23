@@ -1272,7 +1272,7 @@ final class TokenStore: @unchecked Sendable {
                 if written {
                     clearValue()
                     // Still there, or unreadable: not a session this process may use.
-                    credentialsUnavailable = (try? readItem(credentialKey)) != .some(nil)
+                    do { credentialsUnavailable = try readItem(credentialKey) != nil } catch { credentialsUnavailable = true }
                 }
                 throw error
             }

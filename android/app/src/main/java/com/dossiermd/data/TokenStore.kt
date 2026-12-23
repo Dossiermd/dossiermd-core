@@ -1201,7 +1201,8 @@ class TokenStore(
                 noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
         } catch (error: Exception) {
             // Written but not confirmed: a sign-in that failed must leave no session behind.
-            if (written) clearValue()
+            // One the clean-up could not remove is not a session this process may use.
+            if (written) runCatching { clearValue() }.onFailure { credentialsUnavailable = true }
             throw error
         }
         record = next; installedItem = raw
