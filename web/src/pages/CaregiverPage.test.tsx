@@ -242,3 +242,14 @@ describe("CaregiverPage unavailable", () => {
     expect(api.caregiverOverview).toHaveBeenCalledTimes(3);
   });
 });
+
+it("names each person once, not again on the avatar beside the name", async () => {
+  vi.mocked(api.caregiverOverview).mockResolvedValue({
+    generated_on: "2026-09-09",
+    adherence_window_days: 14,
+    members: [row({ member_name: "Alex" })],
+  });
+  renderPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  expect(await screen.findByRole("link", { name: "Alex" })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "Alex" })).toBeNull();
+});

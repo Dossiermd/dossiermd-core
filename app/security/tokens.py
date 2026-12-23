@@ -12,6 +12,9 @@ import jwt
 
 from app.config import get_settings
 
+# Fixed, never configurable: the one key is a shared secret, and a verifier accepts only this.
+JWT_ALGORITHM = "HS256"
+
 TokenType = Literal["access", "refresh", "reset", "twofa", "passkey_factor", "sse"]
 
 # Password-reset links are short-lived; the token is also bound to the current
@@ -156,9 +159,7 @@ def create_token(
         ):
             if value is not None:
                 payload[key] = str(value) if isinstance(value, UUID) else value
-    return jwt.encode(
-        payload, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm=JWT_ALGORITHM)
 
 
 def decode_token(
@@ -174,7 +175,7 @@ def decode_token(
     payload = jwt.decode(
         token,
         settings.jwt_secret.get_secret_value(),
-        algorithms=[settings.jwt_algorithm],
+        algorithms=[JWT_ALGORITHM],
         # Check timestamp types before time comparisons; PyJWT coerces numeric strings
         # and bools, and implicitly rejects present aud when no audience is passed.
         options={"verify_exp": False, "verify_iat": False, "verify_aud": False},

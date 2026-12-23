@@ -182,7 +182,7 @@ private struct AssistantContent: View {
                 }
                 Button("New") { newChat() }
                 if !turns.isEmpty {
-                    ShareLink(item: assistantShareText(turns, generative: showsAiDisclosure(aiStatus))) {
+                    ShareButton(item: assistantShareText(turns, generative: showsAiDisclosure(aiStatus))) {
                         Text("Share")
                     }
                 }
