@@ -2413,6 +2413,8 @@ class MainViewModel(
         // A sign-in in flight belongs to the previous server. Stopping it BEFORE the switch clears
         // the tokens also means its POST cannot answer afterwards and save them against the new one.
         cancelSignIn()
+        // So does the question about its keys, which would resume that sign-in against the new one.
+        dismissPendingServerPin()
     }
 
     private suspend fun switchServer(env: ApiEnv, customBaseUrl: String?) {
