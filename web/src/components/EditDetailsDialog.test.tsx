@@ -147,14 +147,18 @@ describe("EditDetailsDialog", () => {
     deceased_on: "1990-01-01",
   });
 
-  it("renames a person whose stored dates are impossible, sending only the name", async () => {
+  it("renames a person whose stored dates are impossible, leaving the dates out", async () => {
     state.updateMember.mockResolvedValue(impossible);
     open(impossible);
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rose Ellen" } });
     fireEvent.click(save());
     await waitFor(() =>
-      expect(state.updateMember).toHaveBeenCalledWith("f1", "m1", { display_name: "Rose Ellen" }),
+      expect(state.updateMember).toHaveBeenCalledWith("f1", "m1", {
+        display_name: "Rose Ellen",
+        sex: "female",
+        blood_type: null,
+      }),
     );
   });
 
@@ -163,34 +167,5 @@ describe("EditDetailsDialog", () => {
     fireEvent.change(screen.getByLabelText(/Date of passing/), { target: { value: "1991-01-01" } });
     expect(screen.getByRole("alert").textContent).toMatch(/before the date of birth/);
     expect(save().disabled).toBe(true);
-  });
-
-  it("sends the whole death group when the person is marked alive again", async () => {
-    state.updateMember.mockResolvedValue(member());
-    open(member({ is_deceased: true, deceased_on: "1990-01-01" }));
-    fireEvent.click(screen.getByLabelText("Deceased"));
-    fireEvent.click(save());
-    await waitFor(() =>
-      expect(state.updateMember).toHaveBeenCalledWith("f1", "m1", {
-        is_deceased: false,
-        deceased_on: null,
-        deceased_on_approximate: false,
-      }),
-    );
-  });
-
-  it("sends a field again after a lost answer, even when its old value is typed back", async () => {
-    state.updateMember.mockRejectedValueOnce(new Error("lost")).mockResolvedValueOnce(member());
-    open(member());
-    const name = screen.getByLabelText("Name");
-    fireEvent.change(name, { target: { value: "Aunt Rosa" } });
-    fireEvent.click(save());
-    await waitFor(() => expect(state.updateMember).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(save().disabled).toBe(false));
-    fireEvent.change(name, { target: { value: "Aunt Rose" } });
-    fireEvent.click(save());
-    await waitFor(() =>
-      expect(state.updateMember).toHaveBeenLastCalledWith("f1", "m1", { display_name: "Aunt Rose" }),
-    );
   });
 });

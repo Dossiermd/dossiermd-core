@@ -529,17 +529,16 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
   const qc = useQueryClient();
   const [birthYear, setBirthYear] = useState(self.birth_year ? String(self.birth_year) : "");
   const [sex, setSex] = useState<string>(self.sex ?? "");
-  const yearChanged = birthYear !== (self.birth_year ? String(self.birth_year) : "");
-  const yearProblem = yearChanged ? birthYearProblem(birthYear, today()) : null;
+  const yearProblem = birthYearProblem(birthYear, today());
   // A half-typed year isn't a mistake yet.
   const [yearFocused, setYearFocused] = useState(false);
   const shownYearProblem = yearFocused && birthYear.length < 4 ? null : yearProblem;
-  const setDirty = useReportDirty(yearChanged || sex !== (self.sex ?? ""));
+  const setDirty = useReportDirty(birthYear !== (self.birth_year ? String(self.birth_year) : "") || sex !== (self.sex ?? ""));
   const addRecap = useContext(StarterRecapContext);
   const save = useMutation({
     mutationFn: () =>
       api.updateMember(familyId, self.id, {
-        ...(yearChanged ? { birth_year: birthYear ? Number(birthYear) : null } : {}),
+        birth_year: birthYear ? Number(birthYear) : null,
         ...(sex ? { sex: sex as BiologicalSex } : {}),
       }),
     onSuccess: () => {

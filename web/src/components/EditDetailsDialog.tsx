@@ -20,18 +20,6 @@ import { ApiError, api } from "@/lib/api";
 import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import type { BiologicalSex, Member } from "@/lib/types";
 import { today } from "@/lib/utils";
-import { outcomeUnknown } from "@/lib/writeOutcome";
-
-const birthOf = (m: Member) => ({
-  birth_date: m.birth_date || null,
-  birth_year: m.birth_year || null,
-});
-const deathOf = (m: Member) => ({
-  is_deceased: !!m.is_deceased,
-  deceased_on: (m.is_deceased && m.deceased_on) || null,
-  deceased_on_approximate: !!(m.is_deceased && m.deceased_on && m.deceased_on_approximate),
-});
-const same = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Edit a person's basic profile details (name, sex at birth, birth year, deceased) via
@@ -58,12 +46,6 @@ export function EditDetailsDialog({
     if (controlledOpen !== undefined) onOpenChange?.(next);
     else setUncontrolledOpen(next);
   };
-  // The person as they were when the dialog opened: only what the user changed since is sent, so
-  // impossible dates stored long ago never block a rename.
-  const [opened, setOpened] = useState(member);
-  // Groups sent in a save whose answer was lost. They may be stored, so they are sent again even
-  // when the person has since typed the old value back.
-  const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
   const [name, setName] = useState(member.display_name);
   const [sex, setSex] = useState<BiologicalSex | "">(member.sex ?? "");
   const [birthYear, setBirthYear] = useState(member.birth_year ? String(member.birth_year) : "");
@@ -74,32 +56,23 @@ export function EditDetailsDialog({
   const [bloodType, setBloodType] = useState(member.blood_type ?? "");
   // Cause of death — captured inline when a living person is newly marked deceased, and
   // stored server-side as a (by default hereditary) condition record. Only sent on that
-  // transition (not deceased at open).
+  // transition (member.is_deceased === false at open).
   const [cause, setCause] = useState("");
   const [causeHereditary, setCauseHereditary] = useState(true);
-  const marksNewlyDeceased = !opened.is_deceased && deceased;
+  const marksNewlyDeceased = !member.is_deceased && deceased;
   // "Unknown" birth is for people WITHOUT a login: any row with a login is someone's
   // own row, and they know when they were born. A managed person with no birth on record opens
   // on Unknown, so saving never has to invent one. (BirthDateField remounts on every open.)
   const allowUnknownBirth = !member.user_id;
-  // Each group goes whole: its fields only make sense together.
-  const birth = { birth_date: birthDate || null, birth_year: birthYear ? Number(birthYear) : null };
-  const death = {
+  const lifeDates = {
+    // Edit can set/refine a full DOB too (year-only clears it) — the shared BirthDateField keeps
+    // birth_date and birth_year from drifting.
+    birth_date: birthDate || null,
+    birth_year: birthYear ? Number(birthYear) : null,
     is_deceased: deceased,
     deceased_on: deceased && deceasedOn ? deceasedOn : null,
     deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
   };
-  const birthChanged = unconfirmed.includes("birth") || !same(birth, birthOf(opened));
-  const deathChanged = unconfirmed.includes("death") || !same(death, deathOf(opened));
-  const changed = [
-    ...(unconfirmed.includes("name") || name.trim() !== opened.display_name ? ["name"] : []),
-    ...(unconfirmed.includes("sex") || sex !== (opened.sex ?? "") ? ["sex"] : []),
-    ...(birthChanged ? ["birth"] : []),
-    ...(deathChanged ? ["death"] : []),
-    ...(unconfirmed.includes("blood") || bloodType !== (opened.blood_type ?? "") ? ["blood"] : []),
-  ];
-  // Say what's impossible before Save — the server refuses the same dates (a 422), and like it
-  // only when one of them is changed; this is the assist, not the guard.
   const datesProblem = lifeDatesProblem({
     birthDate,
     birthYear,
@@ -108,12 +81,21 @@ export function EditDetailsDialog({
     deceasedApproximate: deceasedApprox,
     today: today(),
   });
-  const problem = birthChanged || deathChanged ? datesProblem : null;
+  // Impossible dates stored before the server refused them are left alone (and left out of the
+  // save) until someone edits them, so they never block a rename.
+  const leaveDates =
+    !!datesProblem &&
+    lifeDates.birth_date === (member.birth_date || null) &&
+    lifeDates.birth_year === (member.birth_year || null) &&
+    lifeDates.is_deceased === !!member.is_deceased &&
+    lifeDates.deceased_on === (member.deceased_on || null) &&
+    lifeDates.deceased_on_approximate === !!member.deceased_on_approximate;
+  // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
+  // assist, not the guard.
+  const problem = leaveDates ? null : datesProblem;
   const deceasedMin = deceasedMinFor({ birthDate, birthYear, deceasedApproximate: deceasedApprox });
 
   function reset() {
-    setOpened(member);
-    setUnconfirmed([]);
     setName(member.display_name);
     setSex(member.sex ?? "");
     setBirthYear(member.birth_year ? String(member.birth_year) : "");
@@ -129,11 +111,10 @@ export function EditDetailsDialog({
   const mutation = useMutation({
     mutationFn: () =>
       api.updateMember(familyId, member.id, {
-        ...(changed.includes("name") ? { display_name: name.trim() } : {}),
-        ...(changed.includes("sex") ? { sex: sex || null } : {}),
-        ...(birthChanged ? birth : {}),
-        ...(deathChanged ? death : {}),
-        ...(changed.includes("blood") ? { blood_type: bloodType || null } : {}),
+        display_name: name.trim(),
+        sex: sex || null,
+        ...(leaveDates ? {} : lifeDates),
+        blood_type: bloodType || null,
         // Record the cause of death (as a condition) only on the transition to deceased.
         ...(marksNewlyDeceased && cause.trim()
           ? { cause_of_death: cause.trim(), cause_of_death_hereditary: causeHereditary }
@@ -156,10 +137,8 @@ export function EditDetailsDialog({
       toast.success("Details updated");
       setOpen(false);
     },
-    onError: (err) => {
-      if (outcomeUnknown(err)) setUnconfirmed(changed);
-      toast.error(err instanceof ApiError ? err.message : "Could not save these details.");
-    },
+    onError: (err) =>
+      toast.error(err instanceof ApiError ? err.message : "Could not save these details."),
   });
 
   useEffect(() => {
@@ -185,8 +164,8 @@ export function EditDetailsDialog({
       )}
       <DialogContent>
         <form
-          // The pickers' own min/max would also refuse impossible dates nobody touched.
-          noValidate={!!datesProblem && !problem}
+          // The pickers' own min/max would also refuse the dates left alone.
+          noValidate={leaveDates}
           onSubmit={(e) => {
             e.preventDefault();
             mutation.mutate();
