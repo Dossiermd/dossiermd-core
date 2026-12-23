@@ -510,10 +510,6 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
         body["current_password"] = PASSWORD
     if target == "reissue":
         body["password"] = PASSWORD
-    if target == "keys":
-        from tests.key_change_helpers import turn_on_key_changes
-
-        await turn_on_key_changes()
     if target == "enable":
         # Initial enable checks its code against the PENDING secret that setup stores; without
         # one the route answers "start setup first" before the password (and its KDF) is read.

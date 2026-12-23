@@ -86,7 +86,7 @@ Email in, health connectors, intake forms, profile mirroring and write-only acce
 
 ### Changing the keys
 
-When someone who held the keys has left, an owner can change them ([ADR-0078](/adr/0078-an-owner-changes-the-family-keys)). The feature flag `family_key_change` turns this on, and it is off by default. The owner's device makes the new keys and a new recovery phrase, and seals the keys to every member who holds the current ones. A worker job then re-encrypts the family in one transaction ([`app/services/key_change.py`](gh:app/services/key_change.py)). It receives the current and the new keys in two single-use tickets. If anything fails, the family keeps its old keys.
+When someone who held the keys has left, an owner can change them ([ADR-0078](/adr/0078-an-owner-changes-the-family-keys)). The feature flag `family_key_change` controls it, and it is on by default. The owner's device makes the new keys and a new recovery phrase, and seals the keys to every member who holds the current ones. A worker job then re-encrypts the family in one transaction ([`app/services/key_change.py`](gh:app/services/key_change.py)). It receives the current and the new keys in two single-use tickets. If anything fails, the family keeps its old keys.
 
 A stored file is not encrypted again: only its file key is wrapped under the new key. Someone who unwrapped that file key before the change, and has the stored file, can still open it.
 

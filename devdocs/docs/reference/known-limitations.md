@@ -996,7 +996,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - Rotating a legacy family's key drops the assistant's document index for that family; run
   `reindex --family <id> --full` afterwards.
   Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
-  cannot check it. An owner can change a zero-standing-key family's keys only with the feature flag `family_key_change` on, and the master key
+  cannot check it. Only an owner, in the app, can change a zero-standing-key family's keys, and the master key
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
