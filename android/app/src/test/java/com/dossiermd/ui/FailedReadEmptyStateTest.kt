@@ -115,6 +115,7 @@ class FailedReadEmptyStateTest {
         val repo = api.repository()
         compose.renderScreen { PersonScreen(testViewModel(repo), personSession(), "mem-1", {}, today = today) }
 
+        compose.awaitText("Meds")
         compose.onNodeWithText("Meds").performClick()
         compose.awaitText("Couldn't load this list")
         absent("No medications yet.")
@@ -323,6 +324,8 @@ class FailedReadEmptyStateTest {
         api.on("$base/cycle-logs", cycleLog)
         api.on("$base/pregnancies", "{}", 503)
         api.on("$base/cycle-preference", onThePill)
+        // A nutrition card that failed too would offer a second Try again.
+        api.on("$base/nutrition-goal", """{"member_id":"mem-1"}""")
         val repo = api.repository()
         compose.renderScreen { PersonScreen(testViewModel(repo), personSession(), "mem-1", {}, today = today) }
 

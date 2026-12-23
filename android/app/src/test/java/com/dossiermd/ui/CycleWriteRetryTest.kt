@@ -39,6 +39,8 @@ class CycleWriteRetryTest {
             CycleScreen(vm, session, currentDay = day.value)
         }
         compose.awaitText("Cycle tools")
+        // A read that lands later moves the page under a tap.
+        compose.settleFakeApi()
         return vm
     }
     private fun writes(method: String, endpoint: String) = api.requestBodies.filter { it.first == method && it.second == "$base/$endpoint" }
