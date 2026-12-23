@@ -13,6 +13,7 @@ invitation. Only the test's request is translated: the server sees the ceremony 
 
 from __future__ import annotations
 
+import base64
 import functools
 import hashlib
 import inspect
@@ -207,7 +208,6 @@ class DeviceTransport(httpx.ASGITransport):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.logins: dict[str, Device] = {}
-        self.tokens: dict[str, Device] = {}
         self.joins: dict[str, tuple[int, dict[str, Any]]] = {}
         self.join: tuple[int, dict[str, Any]] | None = None
 
@@ -215,7 +215,7 @@ class DeviceTransport(httpx.ASGITransport):
         answer = await self._as_a_ceremony(request)
         if answer is None:
             answer = await self._send_sealed(request)
-        device = self.tokens.get(self._bearer(request))
+        device = self._device(request)
         if device is not None and request.url.path.endswith("/journal-entries"):
             return await self._journal(request, answer, device)
         return answer
@@ -284,7 +284,7 @@ class DeviceTransport(httpx.ASGITransport):
             return await self._start_join(request, body, _INVITE_STARTS[path])
         if path == "/auth/invitations/verify" and isinstance(body.get("password"), str):
             return await self._finish_join(request, body)
-        device = self.tokens.get(self._bearer(request))
+        device = self._device(request)
         if device is None:
             return None
         if path == "/auth/change-password" and {"current_password", "new_password"} <= body.keys():
@@ -294,34 +294,39 @@ class DeviceTransport(httpx.ASGITransport):
                 return await self._prove(request, body, name, device)
         return None
 
+    def _device(self, request: httpx.Request) -> Device | None:
+        """The device of the login a session token names, however the token was issued."""
+        try:
+            claims = self._bearer(request).split(".")[1]
+            subject = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None  # no session: signed out, an API token or a made-up one
+        return next((d for d in self.logins.values() if str(d.user_id) == subject), None)
+
     @staticmethod
     def _bearer(request: httpx.Request) -> str:
         return request.headers.get("authorization", "").removeprefix("Bearer ")
 
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
-        token = self._bearer(request)
-        device = self.tokens.get(token)
+        device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
             match = _FAMILY_IN_PATH.search(request.url.path)
             family_id = uuid.UUID(match[1]) if match else next(iter(device.families), None)
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
-                request.headers["x-vault-grant"] = self._grant(request, device, token, family_id)
-        response = await super().handle_async_request(request)
-        if request.url.path.startswith("/auth/") and response.status_code in (200, 201):
-            await self._learn_tokens(request, response, device)
-        return response
+                request.headers["x-vault-grant"] = self._grant(request, device, family_id)
+        return await super().handle_async_request(request)
 
     @staticmethod
-    def _grant(request: httpx.Request, device: Device, token: str, family_id: uuid.UUID) -> str:
+    def _grant(request: httpx.Request, device: Device, family_id: uuid.UUID) -> str:
         from app.security.grant_context import EPOCH_STORE
         from app.security.vault_grant import seal_vault_grant
 
         return seal_vault_grant(
             epoch=EPOCH_STORE.current_epoch(),
             bundle=device.bundle(family_id),
-            bearer_token=token,
+            bearer_token=DeviceTransport._bearer(request),
             method=request.method,
             path=request.url.path,
             timestamp=int(time.time()),
@@ -374,26 +379,6 @@ class DeviceTransport(httpx.ASGITransport):
         elif (holder := _family_devices.get(family_id)) is not None:
             device.families[family_id] = holder.families[family_id]
 
-    async def _learn_tokens(
-        self, request: httpx.Request, response: httpx.Response, device: Device | None
-    ) -> None:
-        await response.aread()
-        try:
-            body = response.json()
-        except ValueError:
-            return
-        if not isinstance(body, dict):
-            return
-        if device is None and request.url.path == "/auth/refresh":
-            device = self.tokens.get(json.loads(request.content or b"{}").get("refresh_token"))
-        if device is not None:
-            self._remember(device, body)
-
-    def _remember(self, device: Device, body: dict[str, Any]) -> None:
-        for name in ("access_token", "refresh_token"):
-            if isinstance(body.get(name), str):
-                self.tokens[body[name]] = device
-
     # --- the older password calls, run as ceremonies ---------------------------------------
 
     async def _register(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
@@ -429,9 +414,7 @@ class DeviceTransport(httpx.ASGITransport):
         )
         device.hold(family_id, 1, kept["vk"])
         self.logins[email.lower()] = device
-        answer = finished.json()
-        self._remember(device, answer)
-        older = {**answer, "recovery_code": phrase}
+        older = {**finished.json(), "recovery_code": phrase}
         return httpx.Response(201, json=older, headers=_kept(finished), request=request)
 
     async def _login(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
@@ -449,16 +432,12 @@ class DeviceTransport(httpx.ASGITransport):
             return started
         ke3 = proof_finish(state, started.json()["ke2"])
         rest = {k: v for k, v in body.items() if k not in ("email", "password")}
-        finished = await self._call(
+        return await self._call(
             request,
             "POST",
             "/auth/opaque/login/finish",
             {**rest, "ceremony_id": started.json()["ceremony_id"], "ke3": ke3},
         )
-        device = self.logins.get(email.lower())
-        if finished.status_code == 200 and device is not None:
-            self._remember(device, finished.json())
-        return finished
 
     async def _prove(
         self, request: httpx.Request, body: dict[str, Any], name: str, device: Device
@@ -533,7 +512,6 @@ class DeviceTransport(httpx.ASGITransport):
         )
         if finished.status_code == 200:
             device.password = password
-            self._remember(device, finished.json())
         return finished
 
     async def _start_join(
@@ -607,13 +585,11 @@ class DeviceTransport(httpx.ASGITransport):
             },
         )
         if finished.status_code == 201:
-            device = Device(
+            self.logins[email.lower()] = Device(
                 email,
                 password,
                 uuid.UUID(start["user_id"]),
                 credential["xwing_seed"],
                 credential["ed_seed"],
             )
-            self.logins[email.lower()] = device
-            self._remember(device, finished.json())
         return finished
