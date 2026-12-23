@@ -125,6 +125,13 @@ describe("FamilyAccessInventory — who sees what", () => {
     expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
   });
 
+  it("names each person once, not again on the avatar beside the name", async () => {
+    mount();
+    // No linked person, so this row is plain text rather than a labelled link.
+    expect(await screen.findByText("Me Myself")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Me Myself" })).toBeNull();
+  });
+
   it("an owner keeps every existing control, including owner-target invitations", async () => {
     vi.mocked(api.listMemberships).mockResolvedValue([self, login({ role: "admin" })]);
     vi.mocked(api.listInvitations).mockResolvedValue([invite({ role: "owner" })]);

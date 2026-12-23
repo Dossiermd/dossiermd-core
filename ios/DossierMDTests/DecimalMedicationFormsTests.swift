@@ -13,6 +13,8 @@ import UIKit
         "6,,2", "6..2", "1e3", "1E-7", "0x10", "NaN", "Infinity", "+", ",", "−6", "６.２"]
     private var nutrientKeys: [String] { ["protein_g", "fiber_g"] + MICRO_KEYS }
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
@@ -165,6 +167,10 @@ import UIKit
                 XCTAssertEqual(row.value, expected); XCTAssertEqual(row.ref_low, expected); XCTAssertEqual(row.ref_high, expected)
                 XCTAssertEqual(saves.last?.member_id, "m1")
                 if source == "extraction" { XCTAssertEqual(saves.last?.document_id, "doc") }
+                // A saved create clears the form back to what it opened on.
+                let opened = source == "extraction" ? "0.0000001" : ""
+                try await host.waitFor { host.fields.first { $0.placeholder == "Value" || $0.accessibilityLabel == "Value" }?.text == opened }
+                if source == "custom" { try await host.paste("Synthetic", into: host.field("Analyte name")) }
             }
             host.close()
         }
@@ -264,8 +270,25 @@ import UIKit
     }
 
     // DECIMAL_FORM_CASE D07.defaultDose
-    func testCustomCatalogAndRegimenShareTheParsedDefaultDose() async throws {
-        for locale in ["en_US", "de_DE"] { for kind in ["supplement", "medication"] { for (raw, expected) in valid {
+    // One test per kind and locale: every nutrient × every vector takes minutes on a CI simulator.
+    func testCustomSupplementAndCatalogShareTheParsedDefaultDose() async throws {
+        try await customCatalogAndRegimen(kind: "supplement", locale: "en_US")
+    }
+
+    func testCustomSupplementAndCatalogShareTheParsedDefaultDoseInGerman() async throws {
+        try await customCatalogAndRegimen(kind: "supplement", locale: "de_DE")
+    }
+
+    func testCustomMedicationAndCatalogShareTheParsedDefaultDose() async throws {
+        try await customCatalogAndRegimen(kind: "medication", locale: "en_US")
+    }
+
+    func testCustomMedicationAndCatalogShareTheParsedDefaultDoseInGerman() async throws {
+        try await customCatalogAndRegimen(kind: "medication", locale: "de_DE")
+    }
+
+    private func customCatalogAndRegimen(kind: String, locale: String) async throws {
+        for (raw, expected) in valid {
             let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: "f1", memberId: "m1", kind: kind,
                 onDismiss: {}, onSaved: {}).environment(\.locale, Locale(identifier: locale)))
             defer { host.close() }
@@ -299,7 +322,7 @@ import UIKit
                 }
             }
             host.close()
-        } } }
+        }
     }
 
     // Twin: Android DecimalMedicationFormsTest; saving locks the draft and both writes keep 500 mg.

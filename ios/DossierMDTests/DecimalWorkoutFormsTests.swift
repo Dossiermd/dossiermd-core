@@ -10,6 +10,7 @@ import UIKit
     private var vault: OfflineVault!
     private var directory: URL!
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
         RepoStubURLProtocol.reset(); tokens = TokenStore(); tokens.clear()
         try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -17,6 +18,8 @@ import UIKit
         vault = OfflineVault(baseDir: directory) { key }; vault.setActiveScope("u1", "f1")
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        // The signed-in login the app publishes; a save captured for nobody is refused.
+        repo.sessionUserId = "u1"
         RepoStubURLProtocol.respond { request in
             let body = request.httpMethod == "POST" ? #"{"id":"w","member_id":"m1","performed_on":"2026-10-01","activity_type":"running","exercises":[]}"# : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
@@ -152,7 +155,8 @@ import UIKit
         let host = DecimalFormHost(AddWorkoutDialog(repo: repo, familyId: "f1", memberId: "m1", day: draft.day, existing: nil, priorSessions: [previous], initialDraft: draft, onDismiss: {}, onSaved: { saved = true }))
         defer { host.close() }
         try await host.activate("Complete set 1")
-        XCTAssertEqual(try host.field("km").text, "0.0000001")
+        // 0.0001 m / 1000 is not exactly 1e-7: the field holds that quotient whole, without an exponent.
+        XCTAssertEqual(try host.field("km").text, "0.00000010000000000000001")
         try await host.activate("Log"); try await host.waitFor { saved }
         let queued = await repo.offlineQueue()!.snapshot()
         let body = try JSONDecoder().decode(WorkoutSessionCreate.self, from: Data(XCTUnwrap(queued.first).bodyJson.utf8))

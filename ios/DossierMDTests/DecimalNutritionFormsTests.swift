@@ -14,6 +14,8 @@ import UIKit
     private var allKeys: [String] { MACRO_KEYS + MICRO_KEYS }
     private var targetKeys: [String] { Array(MACRO_KEYS.dropFirst(4)) + MICRO_KEYS }
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset(); tokens = TokenStore(); OfflineState.shared.markOnline()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
@@ -104,8 +106,17 @@ import UIKit
 
     // DECIMAL_FORM_CASE D11.quantity
     // DECIMAL_FORM_CASE D11.nutrients
-    func testCustomFoodCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksBothWrites() async throws {
-        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+    // Two halves: every nutrient × every vector takes minutes on a CI simulator.
+    func testCustomFoodFirstNutrientsReachBothWritesAndMalformedNonblankBlocksThem() async throws {
+        try await customFoodNutrients(allKeys.prefix(allKeys.count / 2))
+    }
+
+    func testCustomFoodOtherNutrientsReachBothWritesAndMalformedNonblankBlocksThem() async throws {
+        try await customFoodNutrients(allKeys.dropFirst(allKeys.count / 2))
+    }
+
+    /// A custom food that is also saved to the catalog.
+    private func fillCustomFood(_ host: DecimalFormHost<AddFoodDialog>) async throws {
         try await host.activate("Custom"); try await host.paste("Synthetic lunch", into: host.field("Food name"))
         try await host.activate("Micronutrients (optional)")
         let toggleLabel = "Save to my foods for next time"
@@ -113,8 +124,13 @@ import UIKit
         let toggle = try XCTUnwrap(host.accessibleObjects.first { $0.accessibilityLabel == toggleLabel })
         XCTAssertTrue(toggle.accessibilityActivate())
         try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == toggleLabel && $0.accessibilityValue == "1" } }
+    }
+
+    private func customFoodNutrients(_ keys: ArraySlice<String>) async throws {
+        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+        try await fillCustomFood(host)
         try await host.paste("1,5", into: host.field("Number of servings"))
-        for key in allKeys {
+        for key in keys {
             for raw in invalid {
                 try await host.paste(raw, into: host.field(label(key))); try await disabled(host, "Add to diary")
                 XCTAssertEqual(count("food-catalog"), completed); XCTAssertEqual(count("food-entries"), completed)
@@ -130,6 +146,11 @@ import UIKit
             }
             try await host.paste("", into: host.field(label(key)))
         }
+    }
+
+    func testCustomFoodServingsReachTheRealSaveAndMalformedNonblankBlocksIt() async throws {
+        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+        try await fillCustomFood(host)
         for raw in invalid {
             try await host.paste(raw, into: host.field("Number of servings")); try await disabled(host, "Add to diary")
         }
@@ -164,6 +185,7 @@ import UIKit
 
     // DECIMAL_FORM_CASE D14.nutrientTargets
     func testTargetsCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksTheRealSave() async throws {
+        executionTimeAllowance = 900 // every nutrient × every vector
         var saves: [NutritionGoalUpdate] = []
         let host = DecimalFormHost(NutritionTargetsDialog(goal: nil, country: "GB", defaultTab: "micros", onDismiss: {}, onSave: { saves.append($0) }))
         defer { host.close() }
@@ -296,11 +318,14 @@ import UIKit
     private func requestEstimate<C: View>(_ host: DecimalFormHost<C>) async throws {
         try await host.waitFor { host.accessibleObjects.contains { $0 is UITextView } }
         let description = try XCTUnwrap(host.accessibleObjects.compactMap { $0 as? UITextView }.first)
-        XCTAssertTrue(description.becomeFirstResponder())
+        // A text view shown this instant refuses focus until its first layout.
+        try await host.waitFor { description.isFirstResponder || description.becomeFirstResponder() }
         UIPasteboard.general.string = "Synthetic oats"
         description.paste(nil)
         try await host.waitFor { description.text == "Synthetic oats" }
+        try await host.settle()
         description.resignFirstResponder()
+        try await host.settle()
         try await host.activate("Estimate")
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Amount" } }
     }

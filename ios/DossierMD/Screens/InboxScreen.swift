@@ -1224,7 +1224,7 @@ private struct InboxItemContent: View {
         case .share(let url):
             SectionCard("Preview") {
                 MutedText("This file type can't be previewed in-app.")
-                ShareLink(item: url) {
+                ShareButton(item: url) {
                     Label("Download / share the original file", systemImage: "square.and.arrow.up")
                 }
             }

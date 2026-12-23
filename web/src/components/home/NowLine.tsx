@@ -295,7 +295,8 @@ export function NowLine({
   selectedId: string | null;
   onSelect: (marker: TimelineMarker | null) => void;
   laneStatus: (lane: TimelineLane) => LaneStatus | null;
-  laneAvatar: (lane: TimelineLane, size: number) => ReactNode;
+  /** `decorative` when the lane's name is written beside it. */
+  laneAvatar: (lane: TimelineLane, size: number, decorative: boolean) => ReactNode;
   /** A sweep read failed — "nothing in this window" would be an absence claim. */
   incomplete: boolean;
   /** Rendered under the line (the page's "see it below" hint, say). */
@@ -512,7 +513,7 @@ export function NowLine({
             className="absolute left-0 flex items-center gap-2.5"
             style={{ top: laneTop[i], height: geometry[i].height, width: gutter - 8 }}
           >
-            {laneAvatar(lane, compact ? 30 : 30)}
+            {laneAvatar(lane, 30, !compact)}
             {!compact && (
               <div className="min-w-0 leading-tight">
                 <p className="truncate text-[14px] font-bold">{lane.label}</p>
