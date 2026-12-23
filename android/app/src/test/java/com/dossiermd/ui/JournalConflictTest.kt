@@ -62,7 +62,7 @@ class JournalConflictTest {
 
     @Before fun setup() {
         ActivePerson.memberId = null
-        VaultCustody.storeJournalKey("user-1", ByteArray(32) { 9 })
+        storeJournalKey()
         OfflineState.markOnline()
         api = FakeApi()
         members("family")
@@ -74,6 +74,11 @@ class JournalConflictTest {
     @After fun teardown() {
         OfflineState.markOnline(); api.stop(); ActivePerson.memberId = null; VaultCustody.lockInMemory()
     }
+
+    private fun storeJournalKey() = VaultCustody.storeJournalKey("user-1", ByteArray(32) { 9 })
+
+    /** A sign-in clears the keys an earlier one stored, so this one's come after it. */
+    private fun signedIn() = api.signedInRepository(vault).also { storeJournalKey() }
 
     private fun json(body: String, code: Int = 200) =
         MockResponse().setResponseCode(code).setHeader("content-type", "application/json").setBody(body)
@@ -110,7 +115,7 @@ class JournalConflictTest {
     @Test fun aLateReadNeverReplacesTypedWords() {
         val release = CountDownLatch(1)
         api.onMethodResponse("$base/journal-entries", "GET") { release.await(20, TimeUnit.SECONDS); json(entry("Written on the laptop.", "r1")) }
-        render(api.signedInRepository(vault))
+        render(signedIn())
         compose.awaitText("How was your day?")
         type("Typed before it loaded.")
         release.countDown()
@@ -129,7 +134,7 @@ class JournalConflictTest {
     @Test fun theSavedEntryCanReplaceTypedWords() {
         val release = CountDownLatch(1)
         api.onMethodResponse("$base/journal-entries", "GET") { release.await(20, TimeUnit.SECONDS); json(entry("Written on the laptop.", "r1")) }
-        render(api.signedInRepository(vault))
+        render(signedIn())
         compose.awaitText("How was your day?")
         type("Typed before it loaded.")
         release.countDown()
@@ -142,7 +147,7 @@ class JournalConflictTest {
     @Test fun aRefusedSaveIsHeldAndKeepMineReplacesTheVersionShown() {
         stored = entry("Version one.", "r1")
         savesAre { stored = entry("Someone else's words.", "r2"); json(refusal, 409) }
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         render(repo)
         holds("Version one.")
         type("My words.")
@@ -167,7 +172,7 @@ class JournalConflictTest {
     @Test fun aReplayedStaleSaveOfAnEarlierDayIsHeldForThePerson() {
         val day = "2026-09-05"
         stored = entry("Written on the laptop.", "r2", day)
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         runBlocking {
             repo.offlineQueue()!!.apply {
                 enqueue(OfflineQueue.PendingWrite("stale-key", "journal_entry", FAMILY_ID, "journal-entries",
@@ -190,7 +195,7 @@ class JournalConflictTest {
         api.onMethodResponse("$base/journal-entries", "GET") { request ->
             json(if (request.requestUrl!!.queryParameter("start") == day) entry("Written on the laptop.", "r2", day) else "[]")
         }
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         runBlocking {
             repo.offlineQueue()!!.apply {
                 enqueue(OfflineQueue.PendingWrite("stale-key", "journal_entry", FAMILY_ID, "journal-entries",
@@ -210,7 +215,7 @@ class JournalConflictTest {
 
     @Test fun aDayIsSavableAgainAfterItsSavedEntryWasDeleted() {
         // The save lands and the entry is deleted elsewhere before this device reads it back.
-        render(api.signedInRepository(vault))
+        render(signedIn())
         compose.awaitText("How was your day?")
         type("First words.")
         tap("Save today's entry")
@@ -259,7 +264,7 @@ class JournalConflictTest {
                 .asJsonObject["journal_expected_updated_at"]?.asString
             if (sent.size == 1) { stored = entry("Version two.", "r2", now); json(refusal, 409) } else json("""{"results":[]}""")
         }
-        compose.renderScreen { VoiceAssistant(api.signedInRepository(vault), session, {}, initialMemberId = "mem-1") }
+        compose.renderScreen { VoiceAssistant(signedIn(), session, {}, initialMemberId = "mem-1") }
         compose.awaitText("Type instead"); compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextReplacement("felt tired")
         compose.onNodeWithText("Parse").performClick()
@@ -274,7 +279,7 @@ class JournalConflictTest {
 
     @Test fun anUnsavedPrivateDraftIsKeptSealedAndComesBack() {
         members("private")
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         val day = "2026-09-05"
         val dataset = VaultDatasets.journalDraft("mem-1", day)
         val kept = StoredJournalDraft.of(JournalDraft("Half a thought", 4, listOf("work")), null, "user-1", day)!!
@@ -301,7 +306,7 @@ class JournalConflictTest {
 
     @Test fun aRestoredDraftOfAnotherVersionAsksWhichToKeep() {
         stored = entry("Written on the laptop.", "r2")
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Started yesterday", base = "r1"))
         render(repo)
         compose.awaitText(JournalConflictCopy.CHANGED)
@@ -310,7 +315,7 @@ class JournalConflictTest {
 
     @Test fun aSavedEntryLeavesNoDraft() {
         savesAre { stored = entry("All done.", "r1"); json("""{"id":"j1"}""") }
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         render(repo)
         compose.awaitText("How was your day?")
         type("All done.")
@@ -385,7 +390,7 @@ class JournalConflictTest {
         api.onMethodResponse("$base/journal-entries", "GET") {
             if (reads.incrementAndGet() == 1) json("""{"detail":"busy"}""", 503) else json(entry("Saved.", "r1"))
         }
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         runBlocking { repo.saveJournalEntry(FAMILY_ID, JournalEntryUpsert("mem-1", today.toString(), "Saved.")) }
         until { vault.read("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES)?.first?.contains("r1") == true }
         assertEquals(2, reads.get())
