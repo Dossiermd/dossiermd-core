@@ -346,7 +346,7 @@ private struct DataPortabilityCard: View {
                         try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
                     }
                 }
-                message = "Archive ready — choose where to save or share it."
+                message = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil)
             } catch {
                 message = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
             }

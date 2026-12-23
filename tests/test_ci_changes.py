@@ -82,7 +82,7 @@ def on(changed: list[str]) -> set[str]:
         (["shared/tno-pins.json"], {"backend", "docs", "ios", "sharing", "viewer", "web", "app"}),
         (
             ["shared/dossiermd-unlock.html"],
-            {"android", "docs", "ios", "sharing", "viewer", "web", "app"},
+            {"android", "backend", "docs", "ios", "sharing", "viewer", "web", "app"},
         ),
         (["NOTICE"], {"backend", "ios", "app"}),
         (["scripts/ios_test_report.py"], {"android", "backend", "docs", "ios", "web", "app"}),

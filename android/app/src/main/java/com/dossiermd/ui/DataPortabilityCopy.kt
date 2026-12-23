@@ -11,6 +11,8 @@ internal object DataPortabilityCopy {
     const val offline = "The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file."
     const val unlockAction = "Save the unlock page"
     const val unlockReminder = "It needs the unlock page to open, so save that page too."
+    fun archiveReady(isProtected: Boolean) =
+        "Archive ready — choose where to save or share it." + if (isProtected) " $unlockReminder" else ""
     const val advancedTitle = "Advanced — JSON and FHIR"
     const val advancedIntro = "Your archive includes structured JSON files and a FHIR bundle. For a simpler feed without original files, self-hosters and developers can use the export API or CLI."
     const val json = "JSON includes people, relationships, medical records and document metadata, without original file bytes."

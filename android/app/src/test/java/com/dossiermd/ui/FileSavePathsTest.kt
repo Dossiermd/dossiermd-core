@@ -96,7 +96,8 @@ class FileSavePathsTest {
 
     @Test fun theUnlockPageIsSharedAsBuilt() = runBlocking {
         assertEquals("Save the unlock page", DataPortabilityCopy.unlockAction)
-        assertEquals("It needs the unlock page to open, so save that page too.", DataPortabilityCopy.unlockReminder)
+        assertEquals("Archive ready — choose where to save or share it. It needs the unlock page to open, so save that page too.", DataPortabilityCopy.archiveReady(true))
+        assertEquals("Archive ready — choose where to save or share it.", DataPortabilityCopy.archiveReady(false))
         val context = activity()
         val page = java.io.File("../../shared/dossiermd-unlock.html").readBytes()
         try {

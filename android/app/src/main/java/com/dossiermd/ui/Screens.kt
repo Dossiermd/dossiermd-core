@@ -1560,10 +1560,7 @@ private fun DataPortabilityCard(
                         }
                         busy = false
                         message = r.fold(
-                            onSuccess = {
-                                "Archive ready — choose where to save or share it." +
-                                    if (capturedPassphrase != null) " " + DataPortabilityCopy.unlockReminder else ""
-                            },
+                            onSuccess = { DataPortabilityCopy.archiveReady(capturedPassphrase != null) },
                             // Carry through the friendly rate-limit message; else a generic one.
                             onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.") },
                         )

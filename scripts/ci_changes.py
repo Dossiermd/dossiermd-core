@@ -90,7 +90,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)",
         r"devdocs/src/components/(generator|playground)/",
         r"(web|admin|viewer|shared/src)/",
-        r"shared/(tno-pins|package-lock)\.json$",
+        r"shared/((tno-pins|package-lock)\.json|dossiermd-unlock\.html)$",
         r"android/(README\.md|gradle\.properties)$",
         r"android/([^/]+/src|gradle)/",
         r"android/([^/]+/)?[^/]+\.gradle(\.kts)?$",
