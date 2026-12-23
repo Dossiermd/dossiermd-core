@@ -770,6 +770,9 @@ export interface ReportMeasurement extends Pick<Measurement, "canonical_value" |
   measured_at: string;
   value: number | null;
   value2: number | null;
+  /** False: another source supplies that day's total (ADR-0076), so the chart leaves this
+   *  reading out of it. Absent on an older payload. */
+  counted_in_day_total?: boolean;
 }
 export interface ReportLabResult {
   analyte: string;
@@ -1079,8 +1082,12 @@ export interface CalendarEvent {
   treatment_cycle_id?: string | null;
   readonly exclude_from_processing?: boolean;
   event_type: EventType;
+  is_reminder?: boolean;
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
+  timezone?: string | null; // IANA zone scheduled_time is in
+  readonly reminder_due_at?: string | null; // UTC instant, resolved by the server
+  readonly reminder_due_on?: string | null; // YYYY-MM-DD
   status: EventStatus;
   completed_on: string | null;
   recurrence_interval: number | null;
@@ -1183,6 +1190,9 @@ export interface JournalEntry {
   // Linked condition/record ids — resolved to names client-side from the member's records.
   // Stored inside the encrypted payload, never a cleartext join.
   record_ids: string[];
+  /** The entry's revision, sent back as `expected_updated_at`. An opaque string: parsing it to a
+   * Date would drop its microseconds. */
+  updated_at?: string | null;
 }
 
 // One row per person, lazily created. drug_use_notes is the most sensitive field in

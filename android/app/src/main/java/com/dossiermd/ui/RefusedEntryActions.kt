@@ -58,7 +58,8 @@ internal fun RefusedEntryActions(
     Row {
         // TWIN: iOS RefusedCaptureReceipt. The shell owns measurement Retry, including
         // document-review and timeline rows; keep their local Discard action.
-        if (current?.kind?.let { it != "measurement" } == true) TextButton(
+        // A journal save refused for a changed day would be refused again: the journal asks which to keep.
+        if (current?.let { it.kind != "measurement" && !isJournalConflict(it) } == true) TextButton(
             enabled = current?.let { it.retryBlockedReason == null && it.confirmedId == null } == true, onClick = {
             scope.launch {
                 runCatching {

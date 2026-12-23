@@ -166,6 +166,14 @@ class MeasurementConsumersTest {
         assertNull(holisticSleepQualityFromReadings(night,rejected,emptyList()))
         assertEquals(999.0,rejected.single().value,0.0)
     }
+    @Test fun water_and_calories_burned_count_one_source_per_day() {
+        val burned=row("calories_burned",2400.0,unit="kcal").copy(source="health_app",source_app=null)
+        assertEquals(2500.0,expendedDailyKcal(listOf(burned,burned.copy(source="device",source_app="Fitbit",value=2500.0,canonical_value=2500.0)))!!,0.0)
+        val water=row("other",900.0,unit="ml",custom="hydration").copy(source="health_app",source_app=null)
+        val typed=row("other",250.0,unit="ml",custom="hydration").copy(source="manual",source_app=null)
+        assertEquals(1150.0,hydrationDailyMl(listOf(water,typed))!!,0.0)
+        assertEquals(250.0,hydrationDailyMl(listOf(water.copy(source="device",source_app="Fitbit",unit="l"),typed))!!,0.0)
+    }
     @Test fun hydration_history_preserves_unavailable_days_and_average_denominator() {
         val ml=row("other",500.0,unit="ml",custom="hydration")
         val cups=row("other",999.0,unit="cups",custom="hydration")

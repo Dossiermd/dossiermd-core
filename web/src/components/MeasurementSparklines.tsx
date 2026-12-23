@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
+import { dailyTotals } from "@/lib/analytics";
 import { api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
 import {
@@ -193,13 +194,7 @@ export function MeasurementSparklines({
       // shows the day's total. Aggregate per local day for both the value and the trend.
       const cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric);
       if (cumulative) {
-        const byDay = new Map<string, number>();
-        for (const m of windowed) {
-          const d = new Date(m.measured_at);
-          const dk = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-          byDay.set(dk, (byDay.get(dk) ?? 0) + (m.value ?? 0));
-        }
-        const totals = [...byDay.values()];
+        const totals = dailyTotals(windowed).map((d) => d.total);
         return {
           key,
           label: tileLabel(key, latest),

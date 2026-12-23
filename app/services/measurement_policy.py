@@ -431,10 +431,20 @@ def measurement_urgency(
 
 
 def measurement_range_code(
-    metric: MetricType, value: float, value2: float | None, range_: ResolvedRangeOut
+    metric: MetricType,
+    value: float,
+    value2: float | None,
+    range_: ResolvedRangeOut,
+    *,
+    minor: bool = False,
 ) -> str | None:
-    """Reading/mean assertions, never a diagnosis. BP stages have fixed canonical edges."""
-    if metric == MetricType.blood_pressure:
+    """Reading/mean assertions, never a diagnosis. BP stages have fixed canonical edges.
+
+    The stages are adults' cut-points: a ``minor``'s blood pressure is judged only against
+    their own range, like every other metric.
+    """
+    bp = metric == MetricType.blood_pressure
+    if bp and not minor:
         if value >= 140 or (value2 is not None and value2 >= 90):
             return "stage_2_range"
         if value >= 130 or (value2 is not None and value2 >= 80):
@@ -444,5 +454,5 @@ def measurement_range_code(
         if value >= 120 and value2 < 80:
             return "elevated_range"
         return "normal_range"
-    result = classify_range(value, value2, range_)
+    result = classify_range(value, value2, range_, paired=True if bp else None)
     return f"{result}_range" if result is not None else None

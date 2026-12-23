@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app import db
+from app.config import get_settings
 from app.models.document import Document
 from app.models.exercise import WorkoutSession
 from app.models.family import Family, FamilyMember, Membership
@@ -288,6 +289,9 @@ async def test_route_replacement_refusal_keeps_old_bytes(client, backend, tmp_pa
     assert shrunk.status_code == 200, shrunk.text
     assert await _usage(fid) == _route_bytes(5)
     if backend == "fs":
+        from app.services.blob_mutation import run_due_blob_deletes
+
+        await run_due_blob_deletes()
         remaining = [p for p in (tmp_path / "blobs").rglob("*") if p.is_file()]
         assert len(remaining) == 1 and str(remaining[0]) not in files_before
 
@@ -336,14 +340,17 @@ async def _stage(session, store, ref, data):
 
 
 @pytest.mark.asyncio
-async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
+async def test_blob_mutation_savepoint_and_root_semantics(client, tmp_path, monkeypatch):
     from app.services.blob_mutation import (
         defer_blob_delete,
         mark_settle_owner,
+        run_due_blob_deletes,
         settle_blob_writes,
     )
     from app.services.blobstore import FsBlobStore
 
+    tmp_path = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "blob_fs_root", str(tmp_path))
     store = FsBlobStore(str(tmp_path))
     await store.put("old.bin", b"old")
     async with db.SessionLocal() as s:
@@ -353,27 +360,30 @@ async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
             try:
                 async with s.begin_nested():
                     await _stage(s, store, "a.bin", b"a")
-                    defer_blob_delete(s, store=store, ref="old.bin")
+                    defer_blob_delete(s, backend="fs", ref="old.bin")
                     raise RuntimeError("refused")
             except RuntimeError:
                 pass
             await _stage(s, store, "b.bin", b"b")
         await settle_blob_writes(s)
+        await run_due_blob_deletes()
         names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
         assert names == ["b.bin", "old.bin"]
         # A root rollback deletes the new ref and keeps the old one.
         await s.begin()
         await _stage(s, store, "c.bin", b"c")
-        defer_blob_delete(s, store=store, ref="old.bin")
+        defer_blob_delete(s, backend="fs", ref="old.bin")
         await s.rollback()
         await settle_blob_writes(s)
+        await run_due_blob_deletes()
         names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
         assert names == ["b.bin", "old.bin"]
-        # A root commit releases the old ref.
+        # A root commit lets the old ref go.
         await s.begin()
-        defer_blob_delete(s, store=store, ref="old.bin")
+        defer_blob_delete(s, backend="fs", ref="old.bin")
         await s.commit()
         await settle_blob_writes(s)
+        await run_due_blob_deletes()
         assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["b.bin"]
 
 
@@ -807,7 +817,7 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
     from dataclasses import replace
 
     from app.config import get_settings
-    from app.services.blob_mutation import drain_scheduled_settlements
+    from app.services.blob_mutation import run_due_blob_deletes
     from app.services.connector_activity import upsert_pulled_workout
     from tests.test_connector_activity import ids, workout
 
@@ -819,7 +829,6 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
     async with db.SessionLocal() as session:
         assert await upsert_pulled_workout(session, workout=first, **ids(fid, self_id)) == "created"
         await session.commit()
-    await drain_scheduled_settlements()
     before = sorted(p for p in root.rglob("*") if p.is_file())
     assert len(before) == 1
     changed = replace(first, title="Changed upstream", route_points=_route(25))
@@ -828,7 +837,7 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
             await upsert_pulled_workout(session, workout=changed, **ids(fid, self_id)) == "updated"
         )
         await session.commit()
-    await drain_scheduled_settlements()
+    await run_due_blob_deletes()
     after = sorted(p for p in root.rglob("*") if p.is_file())
     assert len(after) == 1 and after != before  # old ciphertext gone, only the new one left
     assert await _usage(fid) == _route_bytes(25)

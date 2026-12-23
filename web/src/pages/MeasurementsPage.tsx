@@ -959,13 +959,15 @@ export function MeasurementsPage() {
         </div>
       )}
 
-      <div className="mt-4">
-        <ChartNotes
-          annotations={seriesAnnotations}
-          familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
-          onDelete={(id) => delNote.mutate(id)}
-        />
-      </div>
+      {seriesKnown && (
+        <div className="mt-4">
+          <ChartNotes
+            annotations={seriesAnnotations}
+            familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
+            onDelete={(id) => delNote.mutate(id)}
+          />
+        </div>
+      )}
 
       {recent.length > 0 && (
         <div className="mt-4">

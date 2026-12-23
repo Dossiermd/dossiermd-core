@@ -80,7 +80,13 @@ async def test_voice_journal_keeps_and_accepts_sealed_prose(client, monkeypatch)
         client,
         token,
         fid,
-        {"kind": "journal", "member_id": me, "encrypted_text": resealed, "tz": "UTC"},
+        {
+            "kind": "journal",
+            "member_id": me,
+            "encrypted_text": resealed,
+            "journal_expected_updated_at": entry["updated_at"],
+            "tz": "UTC",
+        },
     )
     assert resp.status_code == 200, resp.text
     entry = await _entry(client, token, fid, me)

@@ -52,7 +52,7 @@ the stream consumes it. A logged ticket is useless once the real client has used
 
 We admit the live-update stream only with a one-use, session-bound ticket.
 
-- [`POST /events/ticket`](gh:app/api/events.py#L115-L140), authenticated with the normal bearer,
+- [`POST /events/ticket`](gh:app/api/events.py#L119-L144), authenticated with the normal bearer,
   returns a random ticket (`secrets.token_urlsafe(32)`). The server stores only its hash and the
   session authority it was issued under, and commits before answering.
 - `GET /events?ticket=…` consumes the ticket at most once, within 60 seconds of issue, and only

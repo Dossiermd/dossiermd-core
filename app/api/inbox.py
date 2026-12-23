@@ -46,7 +46,6 @@ from app.services.inbound_mail.actions import (
     accept_item,
     discard_item,
     owned_item,
-    purge_inbound_blobs,
     retry_item,
 )
 from app.services.inbound_mail.constants import PENDING_CAP_PER_FAMILY
@@ -370,7 +369,6 @@ async def discard_inbox_item(
         principal=current.principal,
     )
     await session.commit()
-    await purge_inbound_blobs(session)
     await publish_change(redis, family_id, "inbox")
     await publish_change(redis, family_id, "notifications")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

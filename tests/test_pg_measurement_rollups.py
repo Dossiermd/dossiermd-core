@@ -259,7 +259,7 @@ async def test_pg_rollup_rebuilding_visible_to_restricted_role(pg_client, monkey
                 assert visible == f"dm-rollup:{fid}"
                 assert await svc._rollup_rebuild_active(observer, fid) is True
                 cov = await svc.rollup_coverage(observer, fid)
-                assert cov["version"] == 3
+                assert cov["version"] == 4
                 assert cov["rebuilding"] is True and cov["complete"] is False
     finally:
         async with db.SessionLocal() as admin:
@@ -556,7 +556,7 @@ async def test_dead_rebuild_connection_is_not_perpetually_rebuilding(pg_client, 
     await rebuild()
     async with db.SessionLocal() as s:
         cov = await rollup_coverage(s, fid)
-        assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
+        assert cov["version"] == 4 and cov["complete"] and not cov["rebuilding"]
 
 
 async def test_rotation_between_rollup_windows_uses_current_key(pg_client, monkeypatch):
@@ -672,7 +672,7 @@ async def test_rollup_insert_and_stale_marker_races(pg_client, monkeypatch):
             )
             assert sum(p["count"] for _, p in buckets) == 2
             assert sum(p["sum"] for _, p in buckets) == 15
-    # Hold the actual finalization transaction after it has written version 3.
+    # Hold the actual finalization transaction after it has written version 4.
     finalized, finish, owner, stale_ready = asyncio.Event(), asyncio.Event(), {}, asyncio.Event()
     real_commit = db.SessionLocal.class_.commit
 
@@ -685,7 +685,7 @@ async def test_rollup_insert_and_stale_marker_races(pg_client, monkeypatch):
             ),
             None,
         )
-        if s.info.get("finalize-holder") and state is not None and state.version == 3:
+        if s.info.get("finalize-holder") and state is not None and state.version == 4:
             await s.flush()
             owner["pid"] = await s.scalar(text("SELECT pg_backend_pid()"))
             finalized.set()

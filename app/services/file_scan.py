@@ -14,8 +14,8 @@ the verdict:
   removed); ``rescan`` queues it again once a scanner is configured.
 
 **The row is the queue**: ``pending`` rows are the durable record, so ``enqueue_due_scans``
-repairs a lost ARQ job or one that ran out of tries. An external blob is deleted only AFTER
-the tombstone commits (``purge_blocked_blobs``), never before.
+repairs a lost ARQ job or one that ran out of tries. An external blob is queued for deletion in
+the tombstone's own transaction (``defer_blob_delete``).
 """
 
 from __future__ import annotations
@@ -30,9 +30,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import ColumnElement, delete, event, func, select, true
+from sqlalchemy import ColumnElement, delete, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, SessionTransaction
 
 from app.audit.log import record_audit
 from app.config import get_settings
@@ -44,10 +43,11 @@ from app.models.family_key import FamilyKey
 from app.models.schedule import Notification
 from app.realtime import publish_change
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock, transaction_scopes
+from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.blob_codec import decompress_blob
-from app.services.blobstore import BACKEND_DB, blob_store_for
+from app.services.blob_mutation import defer_blob_delete
+from app.services.blobstore import BACKEND_DB
 from app.services.documents import load_document_blob
 from app.services.malware import (
     MalwareFound,
@@ -99,7 +99,6 @@ _INTERRUPT_TTL_SECONDS = 24 * 3600
 _REDIS_TIMEOUT_S = 2.0
 SCAN_PRINCIPAL = Principal.worker("malware-scan")
 NOTIFY_FILE_BLOCKED = "file_blocked"
-_STALE_REFS = "file_scan_stale_refs"
 _SWEEP_BATCH = 500
 _ALARM_EVERY_SECONDS = 3600
 # Last "pending too long" alarm per kind (monotonic seconds): one ERROR an hour, not one per
@@ -117,55 +116,6 @@ class _Loaded:
     filename: str
     read_plaintext: Callable[[], Awaitable[bytes]]
     tombstone: Callable[[], Awaitable[None]]
-
-
-def _stale_refs(session: AsyncSession) -> set[tuple[str, str]]:
-    """``(backend, ref)`` pairs: a blob is deleted from the store its row recorded."""
-    refs: set[tuple[str, str]] = session.info.setdefault(_STALE_REFS, set())
-    return refs
-
-
-def defer_file_blob_delete(session: AsyncSession, backend: str, ref: str) -> None:
-    _stale_refs(session).add((backend, ref))
-    session.info.setdefault("file_ref_scopes", {})[(backend, ref)] = transaction_scopes(
-        session.sync_session
-    )
-
-
-async def delete_stale_blob(backend: str, ref: str) -> None:
-    """Best-effort removal after commit; physical deletion cannot be rolled back."""
-    try:
-        await blob_store_for(backend).delete(ref)
-    except Exception:  # noqa: BLE001 - never fail a purge on the object store
-        log.warning("could not delete a replaced or blocked file blob")
-
-
-@event.listens_for(Session, "after_commit")
-def _commit_blob_refs(session: Session) -> None:
-    if not session.in_nested_transaction():
-        refs = session.info.pop(_STALE_REFS, set())
-        if refs:
-            session.info.setdefault("committed_file_refs", set()).update(refs)
-
-
-@event.listens_for(Session, "after_transaction_end")
-def _end_blob_refs(session: Session, transaction: SessionTransaction) -> None:
-    if transaction.parent is None:
-        session.info.pop(_STALE_REFS, None)
-        session.info.pop("file_ref_scopes", None)
-
-
-@event.listens_for(Session, "after_soft_rollback")
-def _discard_rolled_back_refs(session: Session, transaction: SessionTransaction) -> None:
-    scopes = session.info.get("file_ref_scopes", {})
-    if transaction.parent is None:
-        session.info.pop(_STALE_REFS, None)
-        session.info.pop("file_ref_scopes", None)
-    else:
-        for ref, owners in list(scopes.items()):
-            if transaction in owners:
-                session.info.get(_STALE_REFS, set()).discard(ref)
-                del scopes[ref]
 
 
 async def _load(
@@ -244,8 +194,7 @@ async def _load(
                 return cipher.decrypt(blob, context=doc.aad_context("content_ciphertext"))
 
         async def tombstone_document() -> None:
-            if doc.storage_backend != BACKEND_DB and doc.storage_ref:
-                _stale_refs(session).add((doc.storage_backend, doc.storage_ref))
+            defer_blob_delete(session, backend=doc.storage_backend, ref=doc.storage_ref)
             doc.content_ciphertext = b""
             doc.storage_backend = BACKEND_DB
             doc.storage_ref = None
@@ -303,8 +252,9 @@ async def _load(
                 return cipher.decrypt(blob, context=member.photo_aad("photo_ciphertext"))
 
     async def tombstone_photo() -> None:
-        if member.photo_storage_backend != BACKEND_DB and member.photo_storage_ref:
-            _stale_refs(session).add((member.photo_storage_backend, member.photo_storage_ref))
+        defer_blob_delete(
+            session, backend=member.photo_storage_backend, ref=member.photo_storage_ref
+        )
         member.photo_ciphertext = None
         member.photo_storage_backend = BACKEND_DB
         member.photo_storage_ref = None
@@ -585,36 +535,13 @@ async def _block(
         )
     )
     if commit:
-        await commit_and_purge(session)
+        from app.tasks import commit_and_run_followups
+
+        await commit_and_run_followups(session)
         await publish_change(redis, loaded.family_id, _resource(kind))
         await publish_change(redis, loaded.family_id, "notifications")
     await _forget_interruptions(redis, kind, loaded.row.id)
     return "blocked"
-
-
-async def commit_and_purge(session: AsyncSession) -> None:
-    """Commit a transaction that may hold a tombstone, then purge the blocked blobs. Every
-    upload that dispatched an inline scan commits through this. A failed commit drops the
-    queued refs: the tombstone did not land, the rolled-back row still points at those bytes,
-    and nothing may purge them later."""
-    try:
-        from app.tasks import commit_and_run_followups
-
-        await commit_and_run_followups(session)
-    except BaseException:
-        session.info.pop(_STALE_REFS, None)
-        raise
-    await purge_blocked_blobs(session)
-
-
-async def purge_blocked_blobs(session: AsyncSession) -> None:
-    """Best-effort delete of the external blobs of files blocked in this session. Call it
-    ONLY after the tombstone transaction commits (the ``purge_inbound_blobs`` precedent): a
-    blob deleted before a commit that then fails would leave a pending row pointing at
-    missing bytes. A crash between the two leaves an orphaned ciphertext blob nothing reads."""
-    session.info.pop("file_ref_scopes", None)
-    for backend, ref in session.info.pop("committed_file_refs", set()):
-        await delete_stale_blob(backend, ref)
 
 
 _KINDS: tuple[tuple[ScanKind, Any, Any], ...] = (

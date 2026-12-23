@@ -595,9 +595,11 @@ it("does not chart another series in place of one a refused index could not name
   expect(screen.queryByRole("img", { name: /^Weight over time/ })).toBeNull();
   // Nor offers to write to it: the late answer would change what the form is about.
   expect(screen.queryByRole("button", { name: "Enter several readings" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
   act(() => { qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [reading(1, 1)] }); });
   expect(await screen.findByRole("tabpanel", { name: "Mood details" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Enter several readings" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
 });
 
 it("keeps the chart on screen when a refresh of the index is refused", async () => {

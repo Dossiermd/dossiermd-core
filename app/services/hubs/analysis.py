@@ -62,6 +62,7 @@ from app.services.hubs.metrics import (
 from app.services.hubs.series import (
     POINT_LOADERS,
     Reading,
+    counted_by_local_day,
     coverage,
     decimate,
     load_measurement,
@@ -198,9 +199,10 @@ async def _measurement_days(ctx: ResolveContext, ref: SeriesRef, win: Win) -> Da
     if win.grain_days <= RAW_MAX_DAYS or not usable:
         readings = await read_raw(ctx, metric, custom, win.start, win.end)
         require_single_unit(metric, (r.unit for r in readings))
+        counted = await counted_by_local_day(ctx, metric, custom, win) if cumulative else readings
         pairs = [
             (ctx.local_date(r.at), cast(float, r.value2 if second else r.value), 1)
-            for r in readings
+            for r in counted
             if (r.value2 if second else r.value) is not None
         ]
         return DayValues(
