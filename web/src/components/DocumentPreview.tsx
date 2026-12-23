@@ -7,7 +7,7 @@ import { FILE_UNAVAILABLE_ERROR, SCAN_BLOCKED_ERROR, SCAN_BLOCKED_HINT, SCAN_PEN
 import * as pendingUploads from "@/lib/pendingUploads";
 import { LoadingScreen } from "@/components/ui/feedback";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, MALWARE_DETECTED_MESSAGE, MALWARE_SCANNER_UNAVAILABLE_MESSAGE } from "@/lib/api";
-import { renderDicomToPng } from "@/lib/dicom";
+import { renderDicom } from "@/lib/dicomRender";
 import { PREVIEW_SHORTENED_NOTE, cappedPreviewText, cdaToHtml, decodeCdaText, parseEmail, rtfToText, type ViewerKind } from "@/lib/documents";
 import { downloadBlob } from "@/lib/utils";
 import { classifyBlob, isSafeFileId, newFileId, safeFileName, UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
@@ -226,11 +226,11 @@ export function DocumentPreview({
             if (!allowDicom) {
               kind = "unsupported"; // imaging viewer gated — the download prompt shows
             } else {
-              const png = await renderDicomToPng(await blob.arrayBuffer());
-              if (png) {
-                ownUrl(png);
+              const image = await renderDicom(blob);
+              if (image) {
                 kind = "image";
-                url = png;
+                url = URL.createObjectURL(image);
+                ownUrl(url);
               } else {
                 kind = "unsupported";
               }

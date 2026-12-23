@@ -9,10 +9,10 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -30,7 +30,6 @@ import com.dossiermd.data.ExplanationReason
 import com.dossiermd.data.ExplanationStatement
 import com.dossiermd.data.ExplanationStatementSection
 import com.dossiermd.data.SAVED_EXPLANATION_BANNER
-import com.dossiermd.data.explanationReasonCopy
 import com.dossiermd.data.SavedQuestionsPage
 import com.dossiermd.data.SavedQuestionsUpdate
 import com.dossiermd.data.SourceKind
@@ -368,7 +367,7 @@ class RecordExplanationReadStateTest {
     /** Explain after a failed explanation asks for a new one: without `refresh` the server answers with
      *  the same failed one. A first explanation is not a refresh. Twin: iOS generate ↔ web startCreate. */
     @Test fun explainingAgainAfterAFailedExplanationAsksForANewOne() {
-        assertTrue(explainSendsRefresh(ExplanationOut(id = explanationId, state = ExplanationOutState.failed, reason = ExplanationReason.provider_unavailable)))
+        assertTrue(explainSendsRefresh(ExplanationOut(id = explanationId, state = ExplanationOutState.failed)))
     }
     @Test fun aFirstExplanationIsNotARefresh() { assertFalse(explainSendsRefresh(null)) }
     private fun explainSendsRefresh(shown: ExplanationOut?): Boolean {
@@ -377,13 +376,11 @@ class RecordExplanationReadStateTest {
         else api.on("$base/sources/record/$record", case(0)["source_preview"].asJsonObject.deepCopy().apply { add("latest_result_id", com.google.gson.JsonNull.INSTANCE) }.toString())
         api.onMethod(base, "POST", case(0)["explanation"].toString(), 201)
         open()
-        // Explain is off until the capability read lands, and the failed explanation counts once it is on
-        // screen: a request that was only sent proves neither.
-        compose.waitUntilShowing(10_000) {
-            compose.onAllNodes(hasText("Explain") and isEnabled()).fetchSemanticsNodes().isNotEmpty() &&
-                (shown == null || compose.countOf(explanationReasonCopy(shown.reason)) > 0) && compose.countOf("Checking access") == 0
-        }
-        compose.onNodeWithText("Explain").performScrollTo().performClick()
+        awaitExactly("Explain")
+        // A request the fake server has seen is not an answer the reader has shown: until both the
+        // shown explanation and the capability land, the tap asks for a first one, or is disabled.
+        compose.settleFakeApi()
+        compose.onNodeWithText("Explain").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntilShowing(10_000) { "POST $base" in api.requests }
         return JsonParser.parseString(api.requestBodies.single { it.first == "POST" }.third).asJsonObject["refresh"].asBoolean
     }

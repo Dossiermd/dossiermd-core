@@ -216,8 +216,12 @@ class IdleLockVaultPlaintextTest {
         model.unlockWithPin(pin)
         waitFor(20_000) { !model.unlocking && !model.locked }
 
-        vault.read("user-1", FAMILY_ID, VaultDatasets.ME)
-        assertTrue("the unlock left the cache sealed", vault.openedCount() >= 1)
+        // The lock empties the cache off the main thread, so that may still land after a first read here;
+        // a cache left sealed stays empty however often it is read.
+        waitFor(5_000) {
+            vault.read("user-1", FAMILY_ID, VaultDatasets.ME)
+            vault.openedCount() >= 1
+        }
     }
 
     /**

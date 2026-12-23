@@ -45,7 +45,10 @@ class MetricPinRetryTest {
         compose.awaitText(FAVORITE_FAILED)
         api.onMethod(path, "PUT", "{}", 200)
         tapStar()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(FAVORITE_FAILED).fetchSemanticsNodes().isEmpty() }
+        // The failure goes as soon as the star is tapped, so wait for the write itself too.
+        compose.waitUntilShowing(20_000) {
+            api.requests.count { it == "PUT $path" } == 2 && compose.countOf(FAVORITE_FAILED) == 0
+        }
         val writes = api.requestBodies.filter { it.first == "PUT" && it.second == path }
         assertEquals(2, writes.size)
         assertEquals(writes[0].third, writes[1].third)
