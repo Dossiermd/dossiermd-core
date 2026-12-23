@@ -145,6 +145,10 @@ class FakeApi {
         request.getHeader(CALL_HEADER)?.let(callsById::get)?.let(heldCalls::add)
     }
 
+    /** A form locks its fields while it saves, which takes the focus off them. A refusal that beats the frame that
+     *  locks them leaves the focus ring on, so a capture of the refused form would depend on the machine's speed. */
+    private fun letTheFormLock() = Thread.sleep(100)
+
     private fun trackedClient(): okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
         // OkHttp's 10 s default fails every read at once ("Couldn't reach DossierMD") when a busy machine
         // stalls that long. The screens' own deadlines are what a test may want to reach, not this one.
@@ -259,7 +263,10 @@ class FakeApi {
                 requestBodies.add(Triple(request.method.orEmpty(), path, request.body.clone().readUtf8()))
                 val methodKey = request.method.orEmpty() to path
                 lostResponses[methodKey]?.let { left ->
-                    if (left.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) return MockResponse().setResponseCode(504)
+                    if (left.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) {
+                        letTheFormLock()
+                        return MockResponse().setResponseCode(504)
+                    }
                 }
                 methodHandlers[methodKey]?.let { markHeld(request); return it(request) }
                 val matchedBody = methodRoutes[methodKey] ?: queryRoutes.lastOrNull { (candidate, query, _) ->
@@ -275,8 +282,10 @@ class FakeApi {
                 val body = matchedBody ?: "[]"
                 val bodyDelay = methodResponseDelays[methodKey] ?: responseDelays[path] ?: 0
                 if (bodyDelay > 0) markHeld(request)
+                val status = methodResponseCodes[methodKey] ?: responseCodes[path] ?: 200
+                if (status >= 400 && request.method != "GET") letTheFormLock()
                 val response = MockResponse()
-                    .setResponseCode(methodResponseCodes[methodKey] ?: responseCodes[path] ?: 200)
+                    .setResponseCode(status)
                     .setBodyDelay(bodyDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
                     .setHeader("Content-Type", if (binary == null) responseContentTypes[path] ?: "application/json" else "application/octet-stream")
                 return if (binary == null) response.setBody(body) else response.setBody(okio.Buffer().write(binary))

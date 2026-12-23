@@ -108,6 +108,8 @@ class SleepShellHeaderParityTest {
         compose.waitUntilShowing(20_000) {
             compose.onAllNodes(hasText("Overview", substring = false) and isSelectable()).fetchSemanticsNodes().isNotEmpty()
         }
+        // A read that lands during the tap redraws the header, and the tap is lost.
+        compose.settleFakeApi()
         compose.onNode(hasText("Overview", substring = false) and isSelectable()).assertIsSelected()
         compose.onNode(hasText("Strength", substring = false) and isSelectable()).assertIsNotSelected().performClick()
         compose.waitUntilShowing(20_000) {
