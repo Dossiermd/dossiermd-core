@@ -33,8 +33,10 @@ of the boundary or stash it on long-lived state.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import hashlib
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -112,6 +114,11 @@ FOLD_ROW_ERROR_COUNT = 0
 FOLD_MAX_FAILURES = 3
 _FOLD_FAILURES: dict[uuid.UUID, int] = {}
 _FOLD_FAILURES_MAX_ENTRIES = 10_000
+#: Rows of one transaction share its start time; the slack is for databases that stamp each row.
+_SAME_ARRIVAL = datetime.timedelta(minutes=1)
+#: A fold holds the family's lock: after this long on failed calls to one store it stops asking
+#: that store, and leaves the emails that need it, and their batches, for a later fold.
+_FOLD_STORE_WAIT_S = 10.0
 #: Pending one-way batches a family may hold before a keyless writer is refused with 428
 #: ``vault_pending_batches`` (unlock to fold them). Each open loads every capsule (~1.1 KB),
 #: so the set must stay bounded. Generous: weeks of 15-minute background syncs. Any keyed
@@ -1503,7 +1510,7 @@ async def _fold_vault_batches_with_cipher(
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
-    from app.services.inbound_mail.storage import load_raw_ciphertext, replace_raw
+    from app.services.inbound_mail.storage import load_raw_ciphertext, put_raw
     from app.services.measurement import (
         decrypt_measurement,
         mark_rollups_stale,
@@ -1701,17 +1708,48 @@ async def _fold_vault_batches_with_cipher(
             )
         ).scalars()
     )
+    # Seconds lost on failed calls, per store: a dead one costs its timeouts on every try.
+    waited: dict[str, float] = {}
+    active_backend = get_settings().blob_backend
     for msg in offloaded_msgs:
-        raw_blob = await load_raw_ciphertext(session, msg)
+        raw_blob = None
+        error: Exception = LookupError("the stored email is missing or its store is down")
+        if waited.get(msg.raw_storage_backend, 0.0) <= _FOLD_STORE_WAIT_S:
+            started = time.monotonic()
+            try:
+                raw_blob = await load_raw_ciphertext(session, msg)
+            except Exception as exc:  # noqa: BLE001 — an unreadable file must not lose its batch
+                lost = time.monotonic() - started
+                waited[msg.raw_storage_backend] = waited.get(msg.raw_storage_backend, 0.0) + lost
+                error = exc
+        if raw_blob is None:
+            # Only the file names its batch. An email and its batch are stored in one
+            # transaction, so keep the outsider batches opened when it arrived.
+            possible = tuple(
+                b.id
+                for b in batches
+                if b.outsider and abs(b.created_at - msg.created_at) <= _SAME_ARRIVAL
+            )
+            still_referenced_batch_ids.update(possible)
+            _note_fold_failure("InboundMessage.raw_storage_ref", msg.id, family_id, possible, error)
+            continue
         bid = _v3_batch_uuid(raw_blob)
         if bid is None:
             continue
-        assert raw_blob is not None  # noqa: S101
         priv = len(raw_blob) >= 2 and raw_blob[1] == SLOT_PRIVATE
         try:
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
-            await replace_raw(session, msg, cipher.encrypt(plain, context=ctx, private=priv))
+            sealed = cipher.encrypt(plain, context=ctx, private=priv)
+            if waited.get(active_backend, 0.0) > _FOLD_STORE_WAIT_S:
+                raise OSError("the active file store is down")
+            started = time.monotonic()
+            try:
+                await put_raw(session, msg, sealed)
+            except Exception:
+                lost = time.monotonic() - started
+                waited[active_backend] = waited.get(active_backend, 0.0) + lost
+                raise
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold
             still_referenced_batch_ids.add(bid)

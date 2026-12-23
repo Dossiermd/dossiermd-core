@@ -20,48 +20,20 @@ from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.blob_codec import decompress_blob
 from app.services.blob_mutation import defer_blob_delete, stage_blob
-from app.services.blobstore import BACKEND_DB, BlobNotFound, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.inbound_mail.constants import INBOUND_PRINCIPAL
 
 logger = logging.getLogger("mm.inbound_mail")
 
 
-async def put_raw(msg: InboundMessage, ciphertext: bytes) -> None:
-    """Place already-encrypted bytes. The caller flushed ``msg`` (its id is the AAD)."""
-    store = get_blob_store()
-    if store.backend != BACKEND_DB:
-        ref = new_ref(msg.family_id)
-        # Track the new ref before I/O so a write-then-failure can be cleaned up.
-        msg.raw_storage_ref = ref
-        # Cancelling a to_thread-backed store doesn't stop its physical write. Drain
-        # it before receive rolls back/deletes the ref, or it can recreate the blob.
-        write = asyncio.create_task(store.put(ref, ciphertext))
-        try:
-            await asyncio.shield(write)
-        except asyncio.CancelledError:
-            await write
-            raise
-        msg.raw_storage_backend = store.backend
-        msg.raw_ciphertext = None
-    else:
-        msg.raw_ciphertext = ciphertext
-        msg.raw_storage_backend = store.backend
-        msg.raw_storage_ref = None
-
-
-async def replace_raw(session: AsyncSession, msg: InboundMessage, ciphertext: bytes) -> None:
-    """Store a re-encrypted original in place of the old one. The row changes only once the new
-    file is written, and the old file is queued for deletion."""
+async def put_raw(session: AsyncSession, msg: InboundMessage, ciphertext: bytes) -> None:
+    """Place already-encrypted bytes. The caller flushed ``msg`` (its id is the AAD). The row
+    changes only once the new file is written; a file it replaces is queued for deletion."""
     store = get_blob_store()
     old_backend, old_ref = msg.raw_storage_backend, msg.raw_storage_ref
     if store.backend != BACKEND_DB:
         msg.raw_storage_ref = await stage_blob(
-            session,
-            store=store,
-            ref=new_ref(msg.family_id),
-            data=ciphertext,
-            family_id=msg.family_id,
-            column=InboundMessage.raw_storage_ref,
+            session, store=store, ref=new_ref(msg.family_id), data=ciphertext
         )
         msg.raw_ciphertext = None
     else:
@@ -77,7 +49,7 @@ async def load_raw_ciphertext(session: AsyncSession, msg: InboundMessage) -> byt
         if not msg.raw_storage_ref:
             return None
         try:
-            return await get_blob_store().get(msg.raw_storage_ref)
+            return await blob_store_for(msg.raw_storage_backend).get(msg.raw_storage_ref)
         except BlobNotFound:
             return None
     return (
@@ -144,16 +116,6 @@ async def decrypt_raw(
         return await asyncio.to_thread(
             lambda: decompress_blob(cipher.decrypt(blob, context=msg.aad_context("raw_ciphertext")))
         )
-
-
-async def delete_blob_ref(ref: str | None) -> None:
-    """Best-effort cleanup of a new ref whose row never committed."""
-    if not ref:
-        return
-    try:
-        await get_blob_store().delete(ref)
-    except Exception:  # noqa: BLE001 - never fail a purge on the object store
-        logger.warning("could not delete an inbound-mail blob")
 
 
 async def delete_raw(msg: InboundMessage) -> None:

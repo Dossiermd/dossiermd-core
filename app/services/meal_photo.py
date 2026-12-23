@@ -31,7 +31,7 @@ from app.models.nutrition import FoodEntry, Meal, MealPhoto
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, blob_store_for, get_blob_store, new_ref
 from app.services.image_sanitize import SanitizedImage
 
 #: Uploads we accept. Narrower than the member-photo set on purpose: an animated GIF of a meal
@@ -134,8 +134,6 @@ async def apply_prepared_meal_photo(
             store=store,
             ref=new_ref(family_id),
             data=ciphertext,
-            family_id=family_id,
-            column=MealPhoto.image_storage_ref,
         )
         photo.image_storage_ref = ref
         photo.image_storage_backend = store.backend
@@ -166,7 +164,7 @@ async def load_meal_photo_ciphertext(session: AsyncSession, photo: MealPhoto) ->
         ref = photo.image_storage_ref
         if not ref:  # offloaded row with no ref = nothing to read
             return None
-        return await get_blob_store().get(ref)
+        return await blob_store_for(photo.image_storage_backend).get(ref)
     return (
         await session.execute(select(MealPhoto.image_ciphertext).where(MealPhoto.id == photo.id))
     ).scalar_one_or_none()

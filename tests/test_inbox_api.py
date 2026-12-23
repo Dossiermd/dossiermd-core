@@ -565,6 +565,7 @@ async def test_discard_deletes_external_blob_only_after_commit(client, monkeypat
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _item(client, monkeypatch, "discard-blob@example.com")
     ref = msg.raw_storage_ref
@@ -604,6 +605,7 @@ async def test_discard_failed_commit_keeps_external_payload(client, monkeypatch,
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     ctx, msg = await _item(client, monkeypatch, "discard-rollback@example.com")
     ref = msg.raw_storage_ref
     ciphertext = await store.get(ref)

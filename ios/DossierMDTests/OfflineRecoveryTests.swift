@@ -233,6 +233,30 @@ final class OfflineRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryURLProtocol.peakMeRequests, 1)
     }
 
+    // TWIN: Android MainViewModelOfflineRecoveryTest.aReloadEndedByAnotherReadIsTriedAgain.
+    @MainActor func testAReloadEndedByAnotherReadIsTriedAgain() async throws {
+        for offline in [true, false] {
+            try await openOffline()
+            if !offline { OfflineState.shared.markOnline() }
+            let gate = RecoveryResponseGate()
+            defer { gate.release() }
+            RecoveryURLProtocol.configure(status: 200)
+            RecoveryURLProtocol.route("/feature-flags", .init(body: "{}", gate: gate), .init(body: "{}"))
+            vm.onAppForegrounded(); vm.reloadSession()
+            try await waitUntil { gate.isPending }
+            repository.invalidateFeatureFlags()
+            gate.release()
+            try await waitUntil {
+                guard case .LoggedIn(let live) = self.vm.auth else { return false }
+                return !OfflineState.shared.offline && live.me.display_name == "Live account"
+            }
+            vm.onAppBackgrounded()
+            fixture.tearDown()
+            await RecoveryURLProtocol.cancelAll()
+            RecoveryURLProtocol.reset()
+        }
+    }
+
     @MainActor func testMissingAccessIsMintedBeforeRecoveryRead() async throws {
         try await openOffline()
         try NativeRefreshFixtures.armPinSession(repository.tokens, pair: TokenPair(access_token: "access", refresh_token: "sealed-refresh"))

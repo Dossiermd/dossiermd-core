@@ -5693,8 +5693,9 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"It re-encrypts the data under the target unit's key, so it works across versions.\n\n"
         f"An optional archive passphrase protects the downloaded archive; it is separate "
         f"from your recovery phrase. A forgotten archive passphrase cannot be recovered.\n\n"
-        f"Keep an unprotected ZIP in a secure location for direct offline viewing; the "
-        f"protected download cannot be opened directly in the offline viewer.\n\n"
+        f"The protected download is an encrypted .enc file. To open it, use the unlock page "
+        f"on a computer: it gives you back the ZIP, with no internet and no DossierMD server. "
+        f"Save the page from Your data and keep it with the file.\n\n"
         f"This copy can contain authorised private records. Private journals are limited "
         f"to those the requester can access. Store it securely.\n"
     )

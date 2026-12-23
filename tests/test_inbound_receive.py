@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import datetime
 import io
-import threading
 import uuid
 
 import pytest
@@ -225,6 +224,7 @@ async def test_fs_backend_keeps_the_raw_email_off_the_row(client, monkeypatch, t
     ctx, address = await _address(client, monkeypatch, "fs@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
@@ -238,14 +238,11 @@ async def test_fs_backend_keeps_the_raw_email_off_the_row(client, monkeypatch, t
         assert column is None
         assert await storage.decrypt_raw(session, msg, reason="test") == raw
     assert any(tmp_path.rglob("*.bin"))
-    ref = msg.raw_storage_ref
     async with _db.SessionLocal() as session:
         msg = await session.get(InboundMessage, msg.id)
         await storage.delete_raw(msg)
-        assert any(tmp_path.rglob("*.bin"))  # physical deletion cannot roll back
         await session.commit()
-    await storage.delete_blob_ref(ref)
-    assert not any(tmp_path.rglob("*.bin"))
+    assert any(tmp_path.rglob("*.bin"))  # queued for the worker, after the commit
     assert msg.raw_storage_ref is None
     async with _db.SessionLocal() as session:
         with pytest.raises(LookupError):
@@ -324,6 +321,7 @@ async def test_unique_constraint_handles_a_delivery_that_loses_the_insert_race(
     """Enter the insert path after the winner committed, bypassing the optimistic check."""
     ctx, address = await _address(client, monkeypatch, "race@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [winner] = await _messages(ctx["unit_id"])
@@ -344,7 +342,7 @@ async def test_unique_constraint_handles_a_delivery_that_loses_the_insert_race(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["put", "enqueue", "audit", "commit", "cancel"])
-async def test_failed_receive_transaction_removes_new_blob_and_rolls_back(
+async def test_failed_receive_transaction_rolls_back(
     client, monkeypatch, tmp_path, failure, caplog
 ) -> None:
     from app.services import ai_queue
@@ -352,6 +350,7 @@ async def test_failed_receive_transaction_removes_new_blob_and_rolls_back(
     ctx, address = await _address(client, monkeypatch, "failure@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     error = asyncio.CancelledError if failure == "cancel" else RuntimeError
 
     async def fail(*args, **kwargs):
@@ -392,7 +391,6 @@ async def test_failed_receive_transaction_removes_new_blob_and_rolls_back(
                 .where(AuditLog.action == AuditAction.inbound_received)
             )
         ) == 0
-    assert not any(tmp_path.rglob("*.bin"))
     assert "untrusted error detail" not in caplog.text
 
 
@@ -403,6 +401,7 @@ async def test_raw_purge_rollback_keeps_the_committed_blob_readable(
 ) -> None:
     ctx, address = await _address(client, monkeypatch, "rollback@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
@@ -475,6 +474,7 @@ async def test_db_raw_stays_readable_after_switching_to_fs(client, monkeypatch, 
     assert (await _receive(raw, [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     async with _db.SessionLocal() as session:
         assert await storage.decrypt_raw(session, msg, reason="test") == raw
 
@@ -484,6 +484,7 @@ async def test_missing_offloaded_blob_reports_purged(client, monkeypatch, tmp_pa
     ctx, address = await _address(client, monkeypatch, "missing@example.com")
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     assert (await _receive(plain_trusted_forward(sender=SENDER), [address])).accepted == 1
     [msg] = await _messages(ctx["unit_id"])
     await store.delete(msg.raw_storage_ref)
@@ -510,41 +511,6 @@ async def test_cli_stdin_feeds_the_core_without_printing_content(
 
 
 @pytest.mark.asyncio
-async def test_cancellation_during_threaded_blob_put_cleans_up_after_the_write(
-    client, monkeypatch, tmp_path
-) -> None:
-    """A cancelled to_thread await does not stop the underlying filesystem write."""
-    from app.services import blobstore
-
-    ctx, address = await _address(client, monkeypatch, "putcancel@example.com")
-    store = FsBlobStore(str(tmp_path))
-    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
-    started, release, finished = threading.Event(), threading.Event(), threading.Event()
-    original_replace = blobstore.os.replace
-
-    def blocked_replace(src, dst):
-        started.set()
-        assert release.wait(2)
-        original_replace(src, dst)
-        finished.set()
-
-    monkeypatch.setattr(blobstore.os, "replace", blocked_replace)
-    task = asyncio.create_task(_receive(plain_trusted_forward(sender=SENDER), [address]))
-    try:
-        assert await asyncio.wait_for(asyncio.to_thread(started.wait, 2), timeout=3)
-        task.cancel()
-        await asyncio.sleep(0.05)
-        release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert await asyncio.wait_for(asyncio.to_thread(finished.wait, 2), timeout=3)
-        assert not any(tmp_path.rglob("*.bin"))
-        assert await _messages(ctx["unit_id"]) == []
-    finally:
-        release.set()
-
-
-@pytest.mark.asyncio
 async def test_other_integrity_failure_is_not_acknowledged_as_a_duplicate(
     client, monkeypatch, tmp_path
 ) -> None:
@@ -552,6 +518,7 @@ async def test_other_integrity_failure_is_not_acknowledged_as_a_duplicate(
 
     ctx, address = await _address(client, monkeypatch, "integrity@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
 
     async def failed_commit():
         raise IntegrityError("commit", {}, RuntimeError("other constraint"))
@@ -562,7 +529,6 @@ async def test_other_integrity_failure_is_not_acknowledged_as_a_duplicate(
             await receive_message(
                 session, None, plain_trusted_forward(sender=SENDER), [address], InboundVia.cli
             )
-    assert not any(tmp_path.rglob("*.bin"))
     assert await _messages(ctx["unit_id"]) == []
 
 
@@ -631,6 +597,7 @@ async def test_receipt_requires_current_write_membership(client, monkeypatch, tm
 
     ctx, address = await _address(client, monkeypatch, "revoked@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     async with _db.SessionLocal() as session:
         member = (
             await session.execute(
@@ -661,6 +628,7 @@ async def test_real_commit_then_exception_keeps_readable_committed_blob(
 ):
     ctx, address = await _address(client, monkeypatch, "committed@example.com")
     monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: FsBlobStore(str(tmp_path)))
     raw = plain_trusted_forward(sender=SENDER)
     async with _db.SessionLocal() as session:
         original_commit = session.commit
@@ -678,30 +646,6 @@ async def test_real_commit_then_exception_keeps_readable_committed_blob(
         assert await storage.decrypt_raw(session, msg, reason="test ambiguous commit") == raw
         assert (await session.scalar(select(func.count()).select_from(AiJob))) == 1
     assert (await _receive(raw, [address])) == receive.ReceiveResult(duplicates=1)
-
-
-@pytest.mark.asyncio
-async def test_unknown_commit_outcome_keeps_blob_when_fresh_read_fails(
-    client, monkeypatch, tmp_path
-):
-    ctx, address = await _address(client, monkeypatch, "unknowncommit@example.com")
-    monkeypatch.setattr(storage, "get_blob_store", lambda: FsBlobStore(str(tmp_path)))
-
-    def unreadable_session():
-        raise RuntimeError("verification unavailable")
-
-    async with _db.SessionLocal() as session:
-
-        async def failed_commit():
-            monkeypatch.setattr(_db, "SessionLocal", unreadable_session)
-            raise RuntimeError("commit failed")
-
-        monkeypatch.setattr(session, "commit", failed_commit)
-        with pytest.raises(RuntimeError):
-            await receive_message(
-                session, None, plain_trusted_forward(sender=SENDER), [address], InboundVia.cli
-            )
-    assert len(list(tmp_path.rglob("*.bin"))) == 1
 
 
 @pytest.mark.asyncio

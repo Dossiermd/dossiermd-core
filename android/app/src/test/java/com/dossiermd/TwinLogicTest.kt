@@ -2731,9 +2731,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     @Test
     fun session_duration_prefill_preserves_known_zero() {
         // TWIN: web CatalogueTypeahead.test.tsx / iOS TwinLogicTests.swift.
-        assertEquals("0:00", sessionDurationInputW(0.0))
-        assertEquals("", sessionDurationInputW(null))
-        assertEquals("30:30", sessionDurationInputW(30.5))
+        assertEquals("0:00", sessionDurationInputW(null, null, 0.0, "manual"))
+        assertEquals("", sessionDurationInputW(null, null, null, "manual"))
+        assertEquals("30:30", sessionDurationInputW(null, null, 30.5, "manual"))
     }
 
     @Test
