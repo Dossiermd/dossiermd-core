@@ -1574,7 +1574,7 @@ private fun DataPortabilityCard(
                         }
                         busy = false
                         message = r.fold(
-                            onSuccess = { "Archive ready — choose where to save or share it." },
+                            onSuccess = { DataPortabilityCopy.archiveReady(capturedPassphrase != null) },
                             // Carry through the friendly rate-limit message; else a generic one.
                             onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.") },
                         )
@@ -1603,6 +1603,21 @@ private fun DataPortabilityCard(
     }
 
     MutedText(DataPortabilityCopy.offline)
+    OutlinedButton(
+        onClick = {
+            scope.launch {
+                message = try {
+                    shareUnlockPage(context)
+                    null
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    "Could not save the unlock page."
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(DataPortabilityCopy.unlockAction) }
     SectionCard("Encrypted backup") {
         MutedText(
             DataPortabilityCopy.recovery,
@@ -1728,6 +1743,22 @@ internal suspend fun downloadZip(
         if (e is retrofit2.HttpException && e.code() == 429) error("You can export up to 6 times per hour — try again shortly.")
         throw e
     } finally { temp?.delete() }
+}
+
+/** Hand the bundled page that opens a protected download to the save/share sheet. It is built from
+ *  viewer/unlock/ and holds no personal data. */
+internal suspend fun shareUnlockPage(context: android.content.Context) {
+    val name = "dossiermd-unlock.html"
+    val page = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        java.io.File(LocalPhi.cacheDir(context, "exports"), name).also { file ->
+            context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+        }
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", page)
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = "text/html"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(share, DataPortabilityCopy.unlockAction))
 }
 
 // --- shared list/row rendering -------------------------------------------

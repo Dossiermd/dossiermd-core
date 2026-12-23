@@ -774,16 +774,56 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
-        // The unlock also starts one reconnect. Its session read and the poll's would cancel each
-        // other, so stop it: the app goes to the background with time left before it locks.
-        vm.setLockTimeout(5)
-        vm.onAppBackgrounded()
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
         // A refresh joins one already on the wire, which may still get the 503.
         var refreshed = await f.repo.refreshAccess(deadline: 30)
         if refreshed == .offline { refreshed = await f.repo.refreshAccess(deadline: 30) }
         XCTAssertEqual(refreshed, .ok)
         await assertFreshProductionPoll(f)
+    }
+
+    // Coming back online starts a reconnect, and opening the app starts a reminder check. Whichever
+    // read begins first is held at its last request until the other has finished.
+    @MainActor
+    func testReconnectDuringAReminderCheckLeavesBothWorking() async {
+        let f = fixture()
+        let vm = await f.viewModel()
+        vm.onAppForegrounded()
+        ReminderLifecycleURLProtocol.reply("/notifications", body: "[\(Self.note("fresh-owned"))]")
+        let held = Parked<Void>("reminder check's session read")
+        ReminderLifecycleURLProtocol.park("/usage", held)
+        Reminders.pollNow()
+        await fulfillment(of: [held.entered], timeout: 5)
+        OfflineState.shared.markOffline(1_234)
+        vm.reloadSession()
+        await waitFor("the app came back online") { !OfflineState.shared.offline }
+        held.release(())
+        await waitFor("the reminder was posted") { f.deliveredIds == ["fresh-owned"] }
+    }
+
+    @MainActor
+    func testReminderCheckDuringAReconnectLeavesBothWorking() async {
+        let f = fixture()
+        let vm = await f.viewModel()
+        vm.onAppForegrounded()
+        ReminderLifecycleURLProtocol.reply("/notifications", body: "[\(Self.note("fresh-owned"))]")
+        let held = Parked<Void>("reconnect's session read")
+        ReminderLifecycleURLProtocol.park("/usage", held)
+        OfflineState.shared.markOffline(1_234)
+        vm.reloadSession()
+        await fulfillment(of: [held.entered], timeout: 5)
+        Reminders.pollNow()
+        await waitFor("the reminder was posted") { f.deliveredIds == ["fresh-owned"] }
+        XCTAssertTrue(OfflineState.shared.offline)
+        held.release(())
+        await waitFor("the app came back online") { !OfflineState.shared.offline }
+    }
+
+    @MainActor
+    private func waitFor(_ what: String, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(15)
+        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), what)
     }
 
     @MainActor

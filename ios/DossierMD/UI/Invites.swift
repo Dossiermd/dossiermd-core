@@ -88,7 +88,7 @@ struct InviteLinkResult: View {
                     Button("Copy link") { copyShareText(link, sensitive: true) }
                         .fixedSize()
                 }
-                ShareLink(item: link) { Text("Share") }.font(.subheadline)
+                ShareSecretButton(value: link).font(.subheadline)
             } else {
                 MutedText(inviteReplayMessage(email: invite.email))
             }

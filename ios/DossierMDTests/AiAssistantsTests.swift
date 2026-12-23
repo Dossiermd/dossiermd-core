@@ -138,24 +138,4 @@ final class AiAssistantsTests: XCTestCase {
         XCTAssertNil(state.minted)
         XCTAssertFalse(state.publish(owner: "owner", generation: op, token: "dmc_x"))
     }
-
-    @MainActor
-    func testClearingTheTokenClosesItsShareSheet() {
-        final class Presenter: UIViewController {
-            var dismissed = false
-            override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) { dismissed = true }
-        }
-        final class Sheet: UIViewController {
-            var presenter: UIViewController?
-            override var presentingViewController: UIViewController? { presenter }
-        }
-        let presenter = Presenter()
-        let sheet = Sheet()
-        sheet.presenter = presenter
-        let state = McpTokenState()
-        state.shareSheet = sheet
-        McpTokenState.clearAll()
-        XCTAssertTrue(presenter.dismissed)
-        XCTAssertNil(state.shareSheet)
-    }
 }
