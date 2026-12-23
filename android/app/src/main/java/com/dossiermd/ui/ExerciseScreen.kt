@@ -2386,7 +2386,8 @@ internal fun WorkoutEditorDialog(
     // Session duration — "27:35" (mm:ss) or plain minutes; live, the real length of a clock that
     // ran on. Editing an existing session prefills the length its card shows (web
     // AddWorkoutDialog parity) so it can be corrected on Android too.
-    val existingDuration = existing?.let { sessionDurationInputW(it.started_at, it.ended_at, it.duration_min, it.source) } ?: ""
+    // Kept as opened: a refresh behind the editor is not something typed here.
+    val existingDuration = rememberSaveable { existing?.let { sessionDurationInputW(it.started_at, it.ended_at, it.duration_min, it.source) } ?: "" }
     var durationInput by rememberSaveable {
         mutableStateOf(
             initialDraft?.durationInput
@@ -2888,12 +2889,14 @@ internal fun WorkoutEditorDialog(
         if (dirty) confirmDiscard = true else closeNow(clearDraft = isDraftable)
     }
 
+    val editedSeconds = existing?.let { editedWorkoutSeconds(it.started_at, it.ended_at, it.moving_seconds, durationInput) }
     val saveRequirement = if (invalidNumbers()) "Correct the highlighted numbers before saving." else workoutSaveRequirement(
         activity,
         when {
             live -> ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt()
-            existing?.moving_seconds != null -> existing.moving_seconds
-            existing != null && durationInput.isBlank() -> recordedSpanSeconds(existing.started_at, existing.ended_at).toInt()
+            // A route's length is its own moving time, even a zero one: nothing can be typed for it.
+            existing?.moving_seconds != null -> 1
+            existing != null -> editedSeconds
             else -> parseDurationToSecondsW(durationInput)
         },
         exercises.map { it.sets.size },
@@ -3295,7 +3298,7 @@ internal fun WorkoutEditorDialog(
         WorkoutFinishSummary(
             live = live,
             elapsedSec = if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0) else null,
-            durationInput = durationInput,
+            durationInput = editedSeconds?.let(::formatMmSsW) ?: durationInput,
             onRealLengthChange = if (askRealLength(nowMs)) { text -> durationInput = filterDurationInput(text) } else null,
             captured = submissionBody != null,
             exercises = exercises,
@@ -3303,7 +3306,8 @@ internal fun WorkoutEditorDialog(
             priorPRsFor = ::priorPRsFor,
             weekMinutesBefore = weekMinutesBefore,
             weekMinutesTarget = weekMinutesTarget,
-            weekCounts = summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
+            // An edited workout is already in the week's total.
+            weekCounts = existing == null && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
             busy = busy,
             error = saveError,
             write = sessionWrite,

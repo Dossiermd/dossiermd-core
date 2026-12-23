@@ -40,6 +40,11 @@ internal fun sessionDurationInputW(startedAt: String?, endedAt: String?, duratio
     return durationMin?.let { if (it == 0.0) "0:00" else formatMmSsW(Math.round(it * 60).toInt()) } ?: ""
 }
 
+/** The length an edited workout will show: a route's moving time, else the typed length, else (an
+ *  empty field) the recorded span; null for an unreadable one. */
+internal fun editedWorkoutSeconds(startedAt: String?, endedAt: String?, movingSeconds: Int?, typed: String): Int? =
+    movingSeconds ?: if (typed.isBlank()) recordedSpanSeconds(startedAt, endedAt).toInt() else parseDurationToSecondsW(typed)
+
 /** The end to save with an edit: a typed length moves it, because the recorded span is what every
  *  surface shows; Strava's own duration already wins over its span, which is kept.
  *  Twin: web lib/workouts.ts sessionSpanForSave. */

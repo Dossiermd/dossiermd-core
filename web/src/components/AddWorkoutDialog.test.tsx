@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
@@ -323,9 +323,31 @@ it("a duration typed on an edit replaces the recorded clock, and an untouched on
   replace("Duration (mm:ss or minutes, optional)", "");
   expect(await saved()).toMatchObject({ ended_at: session.ended_at });
   // A route's moving time always wins, so no duration is offered beside it.
-  editor({ session: { ...session, moving_seconds: 1800 } as never });
-  expect(screen.queryByLabelText("Duration (mm:ss or minutes, optional)")).toBeNull();
-  expect(button("Save changes").disabled).toBe(false);
+  for (const moving_seconds of [1800, 0]) {
+    editor({ session: { ...session, moving_seconds } as never });
+    expect(screen.queryByLabelText("Duration (mm:ss or minutes, optional)")).toBeNull();
+    expect(button("Save changes").disabled).toBe(false);
+    cleanup();
+  }
+});
+
+it("keeps a length corrected elsewhere while the edit was open", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const session = { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], source: "manual", duration_min: null as number | null,
+    started_at: "2026-10-01T18:00:00Z", ended_at: "2026-10-02T17:00:00Z" };
+  const corrected: typeof session = { ...session, ended_at: "2026-10-01T18:45:00Z", duration_min: 45 };
+  let refetched!: () => void;
+  function Host() {
+    const [current, setCurrent] = useState(session);
+    refetched = () => setCurrent(corrected);
+    return <AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open session={current as never} />;
+  }
+  mount(<Host />);
+  act(refetched);
+  replace("Class name", "Flow");
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).toMatchObject({ title: "Flow", ended_at: corrected.ended_at, duration_min: 45 });
 });
 
 it("asks for the real length when a live clock ran on overnight", async () => {

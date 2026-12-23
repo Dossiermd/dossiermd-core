@@ -243,6 +243,8 @@ struct AddWorkoutDialog: View {
     @State private var instructor: String
     // Retrospective session duration — "27:35" (mm:ss) or plain minutes.
     @State private var durationInput: String
+    /// The Duration as the editor opened: a refresh behind it is not something typed here.
+    @State private var openedDuration: String
     @State private var exercises: [EditExercise]
     @State private var query = ""
     // In-flight, failed and answered kept apart (UI/CatalogueSearch.swift).
@@ -364,6 +366,7 @@ struct AddWorkoutDialog: View {
         _studio = State(initialValue: initialDraft?.studio ?? existing?.studio ?? "")
         _instructor = State(initialValue: initialDraft?.instructor ?? existing?.instructor ?? "")
         // Editing an existing session prefills the length its card shows, so it can be corrected.
+        _openedDuration = State(initialValue: Self.existingDuration(existing))
         _durationInput = State(initialValue:
             initialDraft?.durationInput
                 ?? Self.existingDuration(existing)
@@ -420,11 +423,12 @@ struct AddWorkoutDialog: View {
     }
     private var requirementSeconds: Int? {
         if live { return Int(clockSeconds(nowMs)) }
-        if let existing {
-            if let moving = existing.moving_seconds { return moving }
-            if durationInput.isBlank { return Int(recordedSpanSeconds(existing.started_at, existing.ended_at)) }
-        }
-        return parseDurationToSecondsW(durationInput)
+        // A route's length is its own moving time, even a zero one: nothing can be typed for it.
+        if existing?.moving_seconds != nil { return 1 }
+        return existing == nil ? parseDurationToSecondsW(durationInput) : editedSeconds
+    }
+    private var editedSeconds: Int? {
+        existing.flatMap { editedWorkoutSeconds($0.started_at, $0.ended_at, $0.moving_seconds, durationInput) }
     }
     private var isClass: Bool { activityView(activity) == "classes" }
     private var isDraftable: Bool { existing == nil && routineEdit == nil }
@@ -702,7 +706,7 @@ struct AddWorkoutDialog: View {
             WorkoutFinishSummary(
                 live: live,
                 elapsedSec: live ? max((nowMs - startedAtMs) / 1000, 0) : nil,
-                durationInput: durationInput,
+                durationInput: editedSeconds.map { formatMmSsW($0) } ?? durationInput,
                 realLength: askRealLength(nowMs) ? Binding(
                     get: { durationInput },
                     set: { durationInput = filterDurationInput($0) }
@@ -715,7 +719,8 @@ struct AddWorkoutDialog: View {
                 weekMinutesTarget: weekMinutesTarget,
                 // The weekly before→after line only applies when this session lands in the
                 // CURRENT ISO week — a backdated log doesn't move this week's ring.
-                weekCounts: summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
+                // An edited workout is already in the week's total.
+                weekCounts: existing == nil && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
                 busy: busy || sessionSubmit.saving,
                 error: saveError ?? sessionSubmit.error,
                 onDone: { saveSession() },
@@ -1028,7 +1033,7 @@ struct AddWorkoutDialog: View {
     // --- shared save / routine plumbing ---------------------------------------------
 
     private func buildBody() -> WorkoutSessionCreate {
-        let durationTyped = durationInput != Self.existingDuration(existing)
+        let durationTyped = durationInput != openedDuration
         let now = currentMillisW()
         var liveEnd = now
         if clockSeconds(now) > liveClockCheckSeconds, let seconds = liveWorkoutSeconds(clockSeconds(now), durationInput) {

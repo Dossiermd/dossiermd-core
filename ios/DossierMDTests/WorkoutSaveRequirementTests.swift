@@ -55,4 +55,13 @@ final class WorkoutSaveRequirementTests: XCTestCase {
         XCTAssertEqual(correctedEndedAt(start, end, "manual", nil), end)
         XCTAssertNil(correctedEndedAt(start, nil, "manual", 2700))
     }
+
+    func testAnEditShowsTheRoutesMovingTimeThenTheTypedLengthThenTheSpan() {
+        let start = "2026-07-19T18:00:00Z", end = "2026-07-19T19:00:00Z"
+        XCTAssertEqual(editedWorkoutSeconds(start, end, 1800, ""), 1800)
+        XCTAssertEqual(editedWorkoutSeconds(start, end, 0, "45"), 0)
+        XCTAssertEqual(editedWorkoutSeconds(start, end, nil, "45"), 2700)
+        XCTAssertEqual(editedWorkoutSeconds(start, end, nil, ""), 3600)
+        XCTAssertEqual(editedWorkoutSeconds(start, end, nil, "abc"), nil)
+    }
 }

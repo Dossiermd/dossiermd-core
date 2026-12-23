@@ -53,4 +53,13 @@ class WorkoutSaveRequirementTest {
         assertEquals(end, correctedEndedAt(start, end, "manual", null))
         assertNull(correctedEndedAt(start, null, "manual", 2700))
     }
+
+    @Test fun anEditShowsTheRoutesMovingTimeThenTheTypedLengthThenTheSpan() {
+        val start = "2026-07-19T18:00:00Z"; val end = "2026-07-19T19:00:00Z"
+        assertEquals(1800, editedWorkoutSeconds(start, end, 1800, ""))
+        assertEquals(0, editedWorkoutSeconds(start, end, 0, "45"))
+        assertEquals(2700, editedWorkoutSeconds(start, end, null, "45"))
+        assertEquals(3600, editedWorkoutSeconds(start, end, null, ""))
+        assertEquals(null, editedWorkoutSeconds(start, end, null, "abc"))
+    }
 }

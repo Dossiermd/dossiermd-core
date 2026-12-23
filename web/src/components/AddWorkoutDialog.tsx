@@ -267,9 +267,9 @@ export function AddWorkoutDialog({
   const isClass = activityView(activity) === "classes";
   const [exercises, setExercises] = useState<WorkoutDraftExercise[]>(seedExercises);
   // Session duration ("27:35" mm:ss or plain minutes); live, the real length of a clock that ran on.
-  const [durationText, setDurationText] = useState(
-    sessionDurationInput(session),
-  );
+  // `openedDuration` is what it opened on: a refetch behind the dialog is not something typed here.
+  const [openedDuration, setOpenedDuration] = useState(() => sessionDurationInput(session));
+  const [durationText, setDurationText] = useState(openedDuration);
   const [query, setQuery] = useState("");
   // Custom-exercise config: shown after "Add …" — measurement type + muscle + save.
   const [customDraft, setCustomDraft] = useState<{
@@ -379,6 +379,7 @@ export function AddWorkoutDialog({
     setStudio(draft?.studio ?? session?.studio ?? "");
     setInstructor(draft?.instructor ?? session?.instructor ?? "");
     setExercises(seedExercises());
+    setOpenedDuration(sessionDurationInput(session));
     setDurationText(sessionDurationInput(session));
     setQuery("");
     setCustomDraft(null);
@@ -619,7 +620,7 @@ export function AddWorkoutDialog({
   const invalidDraft = invalidDuration || exercises.some((ex) => ex.sets.some((s) =>
     Object.entries(s.inputs ?? {}).some(([field, text]) => invalidSetInput(field as WorkoutInputField, text)),
   ));
-  const durationTyped = durationText !== sessionDurationInput(session);
+  const durationTyped = durationText !== openedDuration;
   const durationMin = session && !durationTyped
     ? (session.duration_min ?? null)
     : !liveMode && durationSeconds != null && durationSeconds > 0
@@ -806,8 +807,9 @@ export function AddWorkoutDialog({
     : workoutSaveRequirement(
         activity,
         // An edit carries a recorded span through, which is the duration when the field is empty.
-        liveMode ? elapsed : session?.moving_seconds
-          ?? (session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds),
+        // A route's length is its own moving time, even a zero one: nothing can be typed for it.
+        liveMode ? elapsed : session?.moving_seconds != null ? 1
+          : (session && !durationText.trim() ? sessionElapsedSeconds(session) : durationSeconds),
         setCounts,
         !!routineEdit,
       );
