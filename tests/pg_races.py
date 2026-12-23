@@ -157,6 +157,7 @@ SECOPS_PG_NODES = frozenset(
         "tests/test_secops_alerts_pg.py::test_a_reopen_beside_a_newer_fire_answers_409_on_postgres",
         "tests/test_secops_alerts_pg.py::test_racing_mute_ends_land_once",
         "tests/test_secops_api_pg.py::test_racing_lifts_land_once",
+        "tests/test_secops_audit_rules.py::test_the_signal_scan_uses_its_partial_index",
         "tests/test_secops_kms_tripwires_pg.py::test_a_settle_racing_an_overlapping_reading_keeps_its_delta",
     }
 )

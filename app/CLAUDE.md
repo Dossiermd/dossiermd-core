@@ -3395,13 +3395,15 @@ Two complementary mechanisms, each the right tool for its case:
   `BATCH_SECONDS` (80) of `LOCK_SECONDS` (120) are left, on the monotonic `_clock`. At-least-once; `_FIELDS` is the closed list of what leaves. `prune_audit_log` keeps pending rows up
   to `SINK_PENDING_GRACE_DAYS` (90) past their window. Metric `audit_sink_failed`. See
   `devdocs/docs/explanation/security/operator-access.md`.
-- **Detection** (`app/services/security_detection.py`): the minute `security_detect` cron runs five
-  rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100). `_alert` writes
-  the `security_alert` row, then `_notify_operator` (`security_alert_webhook_url`,
-  `security_alert_email`) and, for two rules, `spawn_credential_alert`. `ip_stuffing` groups on
+- **Detection** (`app/services/secops/audit_rules.py`, ADR-0082): the minute `secops_audit_rules` cron
+  runs five rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100),
+  whatever `DM_SECOPS_ENABLED` says. `_alert` writes the `security_alert` row and, for two rules,
+  calls `spawn_credential_alert`; `_notify_operator` then sends one message a run through the secops
+  webhook and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
+  mutes, closures and caps never reach it: keep it so. `ip_stuffing` groups on
   `ratelimit.network_bucket` (IPv4 /32, IPv6 /64) in Python over at most `STUFFING_ROW_CAP` rows, so
-  its `Finding.key` is that opaque bucket; keys never leave the module and `label` is what an alert
-  shows (`masked_ip`). One alert per rule and key per hour in Redis, none suppressed without it; the
+  its `Finding.key` is that opaque bucket; keys never leave the module, and a message holds rule
+  names and counts. One alert per rule and key per hour in Redis, none suppressed without it; the
   owner's `account_failures` mail has its own day-long key (`OWNER_MAIL_COOL_DOWN_SECONDS`). Metric
   `security_alert_failed`.
 - **New-device hold** (`app/services/device_hold.py`): call `require_settled_device` straight after
@@ -4051,6 +4053,7 @@ Postgres catalogs ---- DB sensors ---------------------------------+  single fli
 tick --> off-host heartbeat        API _snapshot_loop --> dead-man if the tick stops
 kms GET /tripwires --> tick --> exfil.key_canary (an extension may add exfil.key_sweep)
 kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switch)
+audit_logs --> secops_audit_rules (own job, ignores the switch) --> owner mail, webhook, listed mailboxes
 ```
 
 **Layout** (`app/services/secops/`, one service layer under the console and the CLI):
@@ -4068,7 +4071,7 @@ kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switc
   `detectors/` (`threshold.py`, and `ato`, `exfil`, `database`, `insider`, `platform`),
   `engine.py`, `alerts.py`, `mutes.py`.
 - Delivery: `notify.py`, `deadman.py`, `kms_alarm.py`. Response: `blocks.py` (`NetworkBlockMiddleware`),
-  `response.py`, `entities.py`, `actors.py`. Reads: `queries.py`, `posture.py`, `views.py`.
+  `response.py`, `entities.py`, `actors.py`. Always on: `audit_rules.py`. Reads: `queries.py`, `posture.py`, `views.py`.
   Upkeep: `prune.py`, `erasure.py` (`scrub_login`, called from the login sweep), `jobs.py`.
   Numbers: `constants.py`.
 - Surfaces: `app/api/admin_secops.py` (`/admin/secops`, gates `secops_health_gate`,
@@ -4079,8 +4082,9 @@ kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switc
 
 **Jobs** (`jobs.py`, registered unconditionally in `app/worker/main.py`, so each stops at the flag):
 `secops_tick` and `secops_notify` every minute (`timeout=55`, `max_tries=1`), `secops_feeds` every
-6 hours, `secops_prune` nightly at 04:05. `secops_prune` is the exception: it runs with the switch
-off, and first runs `alerts.auto_resolve`, because the tick that normally does is stopped. The
+6 hours, `secops_prune` nightly at 04:05. Two are exceptions and run with the switch off:
+`secops_audit_rules` (every minute, see Detection under account-takeover defences), and
+`secops_prune`, which first runs `alerts.auto_resolve`, because the tick that normally does is stopped. The
 flusher loop runs per process (API lifespan, worker `on_startup`, a synchronous flush at CLI exit).
 The API's loop also refreshes blocks every 15 s, and every loop reloads feeds every 300 s.
 

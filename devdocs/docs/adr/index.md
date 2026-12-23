@@ -192,6 +192,7 @@ or address.
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
+| 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
 
 ### All records in number order
 
@@ -275,3 +276,4 @@ or address.
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 | 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
+| 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |

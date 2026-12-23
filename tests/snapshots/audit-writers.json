@@ -3886,7 +3886,7 @@
     "classification": "D"
   },
   {
-    "path": "app/services/security_detection.py",
+    "path": "app/services/secops/audit_rules.py",
     "function": "_alert",
     "action": "AuditAction.security_alert",
     "arguments": {

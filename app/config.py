@@ -207,10 +207,6 @@ class Settings(BaseSettings):
     audit_sink_s3_access_key: str | None = None
     audit_sink_s3_secret_key: SecretStr | None = None
     audit_sink_object_lock_days: int = 400
-    # Operator alerts (app/services/security_detection.py): a Slack-compatible webhook and/or
-    # one mailbox. Either, both or neither; every alert is also a security_alert audit row.
-    security_alert_webhook_url: SecretStr | None = None
-    security_alert_email: str = ""
 
     @property
     def audit_sink_enabled(self) -> bool:

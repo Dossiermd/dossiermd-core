@@ -163,7 +163,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 The cron list is long; these are the groups. Times are UTC.
 
 - **Every minute:** erasure sweeps, security notices, release of password-reset holds, the audit
-  sink flush (when configured), account-takeover detection, expiry of live-update tickets,
+  sink flush (when configured), the account-takeover rules, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick
   (when `DM_SECOPS_ENABLED` is on).
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and

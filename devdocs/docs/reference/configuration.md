@@ -383,20 +383,18 @@ A nightly worker job can dump the whole database and copy every stored file into
 | `DM_AUDIT_SINK_S3_ENDPOINT_URL`, `DM_AUDIT_SINK_S3_REGION` | string | empty | Endpoint and region of that bucket. |
 | `DM_AUDIT_SINK_S3_ACCESS_KEY`, `DM_AUDIT_SINK_S3_SECRET_KEY` | string, secret | empty | Its credentials. |
 | `DM_AUDIT_SINK_OBJECT_LOCK_DAYS` | int | `400` | Object Lock retention of each copied entry. |
-| `DM_SECURITY_ALERT_WEBHOOK_URL` | secret | empty | A Slack-compatible webhook for operator security alerts. |
-| `DM_SECURITY_ALERT_EMAIL` | string | empty | One mailbox for operator security alerts. |
-
-Every alert is also written to the audit log.
 
 ## Security operations
 
 The security operations console collects privacy-preserving security signals and runs detection rules. It is off by default; when off, it collects nothing.
 
+Five account-takeover rules over the audit log always run. They use the webhook and the extra recipients below, and write every alert to the audit log.
+
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_SECOPS_ENABLED` | bool | `false` | Turns security operations on. |
 | `DM_SECOPS_FEEDS` | comma-separated | empty | Threat feeds to pull: `feodo`, `drop`, `tor`. `feodo` and `drop` require `tor` beside them, so a Tor exit is never tagged as a threat. Check each feed's licence first. |
-| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. |
+| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. The account-takeover rules mail only these. |
 | `DM_SECOPS_WEBHOOK_URL` | secret | empty | A signed off-host alert webhook. **Startup check:** `https://` with a host and no credentials. |
 | `DM_SECOPS_WEBHOOK_SECRET` | secret | empty | Signs each webhook alert. **Startup check:** at least 32 bytes when the URL is set. |
 | `DM_SECOPS_HEARTBEAT_URL` | secret | empty | A dead-man URL pinged after each detection run. **Startup check:** `https://`. |
