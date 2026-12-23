@@ -130,6 +130,8 @@ class FamilyAccessInventoryTest {
         val repo = api.repository()
         compose.renderScreen(heightDp = 1_800) { SharingScreen(repo, testSession(role = "admin")) }
         compose.awaitText("sam@example.com")
+        // The logins are a read of their own, and are counted below.
+        compose.settleFakeApi()
         assertEquals(1, invitationReads())
         assertTrue(api.requests.none { it.contains("invitations") && !it.endsWith(invitationsPath()) })
         // Pending and expired keep their distinction.
@@ -171,6 +173,7 @@ class FamilyAccessInventoryTest {
         compose.awaitText(INVITATIONS_READ_HEADING)
         compose.awaitText("Shared access could not be loaded")
         // The memberships group landed and stays usable beside the two failures.
+        compose.awaitText("Maya Ellison")
         compose.onNodeWithText("Maya Ellison").assertExists()
         compose.onNodeWithText("No users yet.").assertDoesNotExist()
         compose.onNodeWithText("No pending invitations", substring = true).assertDoesNotExist()
