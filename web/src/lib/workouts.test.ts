@@ -81,6 +81,7 @@ import {
   workoutStreak,
   zoneDistribution,
   zoneForBpm,
+  workoutSaveRequirement,
 } from "./workouts";
 import type {
   ExerciseCatalogItem,
@@ -1535,4 +1536,26 @@ describe("elapsed span is UTC, never device-local (review r2)", () => {
 describe("decimal duration entry", () => {
   it.each([["6,2",372],["6.2",372],["2:29",149],["1:02:10",3730],["35791394:07",2147483647],["596523:14:07",2147483647]] as const)("keeps seconds for %s", (raw,n) => expect(parseMinSec(raw)).toBe(n));
   it.each(["1e3","1,234,5","1 234","Infinity", ...["35791394.2", "35791394,2", "2147483647:00", "596523:14:08", "9223372036854775807:00", "0:9223372036854775807", "9".repeat(308) + ".5", "9".repeat(308) + ",5", "9".repeat(308) + ":00"]])("refuses overflow or malformed %s without throwing", raw => { expect(() => parseMinSec(raw)).not.toThrow(); expect(parseMinSec(raw)).toBeNull(); });
+});
+
+// TWIN: Android WorkoutSaveRequirementTest.kt ↔ iOS WorkoutSaveRequirementTests.swift, same cases.
+describe("workoutSaveRequirement", () => {
+  it("lets a duration stand alone outside the strength view", () => {
+    for (const a of ["walking", "running", "cycling", "swimming", "rowing", "hiit", "yoga", "pilates", "sport", "other"]) {
+      expect(workoutSaveRequirement(a, 60, [])).toBeNull();
+    }
+  });
+  it("still needs sets for strength workouts, routines and any exercise added", () => {
+    expect(workoutSaveRequirement("strength_training", 60, [])).toBe("Add an exercise with at least one set.");
+    expect(workoutSaveRequirement("walking", 60, [], true)).toBe("Add an exercise with at least one set.");
+    expect(workoutSaveRequirement("walking", 60, [0])).toBe("Add at least one set to each exercise.");
+    expect(workoutSaveRequirement("walking", 60, [1, 0])).toBe("Add at least one set to each exercise.");
+    expect(workoutSaveRequirement("strength_training", null, [1])).toBeNull();
+  });
+  it("asks for a duration when there is nothing else", () => {
+    for (const seconds of [null, 0, -1]) {
+      expect(workoutSaveRequirement("walking", seconds, []))
+        .toBe("Enter a duration greater than zero or add an exercise with a set.");
+    }
+  });
 });

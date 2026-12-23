@@ -29,6 +29,7 @@ import {
 } from "@/lib/schedule";
 import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
 import { cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
 
@@ -268,17 +269,21 @@ export function MeasurementChart({
   }, []);
 
   // For cumulative metrics, collapse readings to one synthetic per calendar day (the
-  // day's sum), stamped at local midday, so the chart shows daily totals not raw points.
+  // day's sum, from one source per day), stamped at local midday, so the chart shows daily totals not raw points.
   const prepared = useMemo(() => {
     const members = measurementWindow ? data.filter(m => measurementContains(Date.parse(m.measured_at), measurementWindow)) : data;
     if (!cumulative) return members;
     const byDay = new Map<string, BucketPoint>();
-    for (const m of members) {
+    const dayKey = (m: BucketPoint) => {
       const d = new Date(m.measured_at);
-      const key = measurementWindow
+      return (measurementWindow
         ? isoDateInZone(d.getTime(), measurementWindow.tz)
-        : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      if (key == null) continue;
+        : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`) ?? "";
+    };
+    for (const m of countedInDayTotal(members.filter((m) => m.value != null), dayKey)) {
+      const d = new Date(m.measured_at);
+      const key = dayKey(m);
+      if (!key) continue;
       const existing = byDay.get(key);
       if (existing) {
         existing.value += m.value ?? 0;

@@ -24,13 +24,14 @@
  * A report is about ONE person, as on the server. Several people are several reports.
  */
 import { analyzeCycles, detectPeriodStarts } from "@/lib/cycle";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { describeSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { type FoodEvidence, isApprox } from "@/lib/nutrition";
 import { normalizeSleepEntry, summarise } from "@/lib/sleep";
+import { isCumulativeMetric } from "@/lib/schedule";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
-import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
 import { isFileServable } from "@/lib/fileScan";
 import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
@@ -58,7 +59,7 @@ import type { BootPayload } from "./contract";
 import { archiveMeasurement, archiveMeasurementPolicy } from "./measurement";
 import { archivedReference, foodInterpretationFor } from "./nutrientReference";
 import {
-  archivePolicies, archiveSummaryState, policyFor, reduceMeasurementSummary, seriesKeyOf, type SummaryWindow,
+  archivePolicies, archiveSummaryState, isKnownMinor, policyFor, reduceMeasurementSummary, seriesKeyOf, type SummaryWindow,
 } from "./measurementSummary";
 
 /** Per-series cap on charted readings, mirroring the backend's downsample budget: enough
@@ -163,6 +164,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
   const measurementRows = want("measurements") && opts.measurementsComplete !== false ? ofPerson(rows.measurements, memberId).filter(m =>
     measurementContains(m.measured_at)) : [];
   const policy = archiveMeasurementPolicy(opts.archive);
+  const minor = !!member && isKnownMinor(member, reportDay);
   const included = measurementRows.filter(m => archiveMeasurement(m, policy) !== null).length;
 
   return {
@@ -176,14 +178,13 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
     measurement_window,
     profile: want("profile") ? profileOf(member, reportDay) : null,
     records: records.map(toReportRecord),
-    measurements: measurementsOf(measurementRows, policy),
+    measurements: measurementsOf(measurementRows, policy, zone),
     measurement_summaries: opts.measurementsComplete === false ? [] : measurementSummariesOf(measurementRows, {
-      archive: opts.archive ?? null, policy, generatedAt,
+      archive: opts.archive ?? null, policy, generatedAt, minor,
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
-    adult_bmi_bands: !(member && measurementRows.some((m) => m.metric_type === "bmi") &&
-      isKnownMinor(member, reportDay)),
+    adult_bmi_bands: !(minor && measurementRows.some((m) => m.metric_type === "bmi")),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
@@ -217,17 +218,6 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
 /** The rows filed for this person. A row that names nobody belongs to no report. */
 function ofPerson<T extends { member_id?: string | null }>(list: T[] | undefined, memberId: string): T[] {
   return (list ?? []).filter((row) => row.member_id === memberId);
-}
-
-/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
- *  Either one is enough, because an edit can leave the other stale. TWIN: `is_underage` as
- *  `app/services/report_share.py` calls it. */
-function isKnownMinor(m: MemberRow, day: string): boolean {
-  const on = (m.is_deceased && m.deceased_on) || day;
-  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
-    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
-    return age != null && age.years < ADULT_BMI_MIN_AGE;
-  });
 }
 
 // --- sections ---------------------------------------------------------------------
@@ -281,7 +271,7 @@ function toReportImmunization(
  */
 function measurementSummariesOf(
   rows: NonNullable<LoadedRows["measurements"]>,
-  context: { archive: BootPayload | null; policy: ReturnType<typeof archiveMeasurementPolicy>; generatedAt: string; window: SummaryWindow },
+  context: { archive: BootPayload | null; policy: ReturnType<typeof archiveMeasurementPolicy>; generatedAt: string; window: SummaryWindow; minor: boolean },
 ): NonNullable<Report["measurement_summaries"]> {
   const policies = archivePolicies(context.archive);
   if (policies.status !== "ready") return [];
@@ -296,15 +286,31 @@ function measurementSummariesOf(
     if (!policy) continue;
     const state = archiveSummaryState(() => reduceMeasurementSummary(rows, {
       scope: { key, window: context.window }, policy, generatedAt: context.generatedAt, complete: true, archive: context.policy,
+      minor: context.minor,
     }));
     if (state.status === "ready") out.push(state.summary as NonNullable<Report["measurement_summaries"]>[number]);
   }
   return out;
 }
 
+/** A series split as on the server (`report_share.py` `_by_day_source`): the readings the report's
+ *  chart adds up, then the per-day amounts another source already supplies for the day. */
+function byDaySource(
+  list: NonNullable<LoadedRows["measurements"]>,
+  policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
+): NonNullable<LoadedRows["measurements"]>[] {
+  if (!isCumulativeMetric(list[0].metric_type, list[0].custom_metric)) return [list, []];
+  const usable = new Set(list.filter((m) => archiveMeasurement(m, policy) !== null));
+  const counted = new Set(countedInDayTotal([...usable], (m) => isoDateInZone(m.measured_at, zone) ?? ""));
+  const leftOut = (m: (typeof list)[number]) => usable.has(m) && !counted.has(m);
+  return [list.filter((m) => !leftOut(m)), list.filter(leftOut)];
+}
+
 function measurementsOf(
   kept: NonNullable<LoadedRows["measurements"]>,
   policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
 ): ReportMeasurement[] {
   // Per series, oldest→newest, thinned to a chartable number of points.
   const series = new Map<string, typeof kept>();
@@ -317,7 +323,10 @@ function measurementsOf(
   const out: ReportMeasurement[] = [];
   for (const list of series.values()) {
     list.sort(byAsc((m) => m.measured_at));
-    for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
+    // Thinned apart: one source must not push the other's days off the chart.
+    const [counted, leftOut] = byDaySource(list, policy, zone).map((part) => thin(part, MAX_POINTS_PER_SERIES));
+    const drawn = new Set(counted);
+    for (const m of [...counted, ...leftOut]) {
       const checked = archiveMeasurement(m, policy);
       out.push({
         metric_type: m.metric_type,
@@ -331,6 +340,7 @@ function measurementsOf(
         canonical_unit: checked?.canonical_unit ?? null,
         canonical_status: checked?.canonical_status ?? "unconvertible",
         canonical_version: checked?.canonical_version ?? null,
+        counted_in_day_total: drawn.has(m),
       });
     }
   }

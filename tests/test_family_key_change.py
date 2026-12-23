@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 
 from app import db
 from app.models.family import Membership, Role
@@ -18,7 +18,6 @@ from app.models.family_key_change import FamilyKeyChange
 from app.models.feature_flag import FeatureFlag
 from app.models.schedule import Notification
 from app.models.user import User
-from app.security import rotation
 from app.security.grant_context import EPOCH_STORE
 from app.security.locks import (
     FamilyKeyChangeRunning,
@@ -33,9 +32,7 @@ from app.security.worker_ticket import (
     open_vault_ticket,
     seal_vault_ticket,
 )
-from app.services import key_change
-from app.services.blobstore import get_blob_store
-from app.services.erasure import sweep
+from app.services import key_change, recovery_hsm_client
 from app.worker import main as worker
 from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys
 from tests.outward_helpers import Device, device_member
@@ -175,7 +172,7 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
     assert [r["title"] for r in records.json()] == [TITLE]
     assert (await dev.get(f"/families/{dev.fid}/records")).status_code >= 400
     row = await _row(dev)
-    assert (row.payload, row.stale_refs) == (None, None)
+    assert (row.payload, row.holds_to_purge) == (None, False)
     async with db.SessionLocal() as session:
         kinds = await session.scalars(
             select(Notification.kind).where(Notification.family_id == dev.fid)
@@ -392,33 +389,59 @@ async def test_the_sweep_ends_what_a_stopped_worker_left(client, monkeypatch):
     assert (await dev.get(f"/families/{dev.fid}/records")).status_code == 200
 
 
-async def test_an_unfinished_clean_up_is_done_by_the_sweep(client, monkeypatch):
+async def test_recovery_holds_that_could_not_be_purged_are_purged_by_the_sweep(client, monkeypatch):
     dev = await _owner(client)
     _, job = await _waiting(dev, monkeypatch)
-    with monkeypatch.context() as patch:
-        patch.setattr(key_change, "delete_blob_refs", AsyncMock(side_effect=OSError("disk")))
-        await key_change.run_key_change(**job)
-    row = await _row(dev)
-    assert row.status == "done" and row.stale_refs is not None
+    recovery = AsyncMock()
+    recovery.purge_family_holds.side_effect = OSError("unreachable")
+    monkeypatch.setattr(recovery_hsm_client, "get_recovery_hsm_client", lambda: recovery)
+    await key_change.run_key_change(**job)
+    assert ((await _row(dev)).status, (await _row(dev)).holds_to_purge) == ("done", True)
     assert await _epoch(dev) == 2
-    deleted = AsyncMock(return_value=["still-there"])
-    monkeypatch.setattr(key_change, "delete_blob_refs", deleted)
+    # Also when another change has been asked for since.
+    await _set(dev, status="pending")
+    recovery.purge_family_holds.side_effect = None
     await key_change.sweep_key_changes()
-    deleted.assert_awaited_once_with(row.stale_refs)
-    assert (await _row(dev)).stale_refs == ["still-there"]
-    deleted.return_value = []
-    await key_change.sweep_key_changes()
-    assert (await _row(dev)).stale_refs is None
+    recovery.purge_family_holds.assert_awaited_with(dev.fid)
+    assert ((await _row(dev)).status, (await _row(dev)).holds_to_purge) == ("pending", False)
 
 
-async def test_no_new_change_while_old_files_are_still_to_be_deleted(client, monkeypatch):
+async def test_a_purge_for_an_earlier_change_leaves_the_mark_of_a_later_one(client, monkeypatch):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    recovery = AsyncMock()
+    monkeypatch.setattr(recovery_hsm_client, "get_recovery_hsm_client", lambda: recovery)
+    await _set(dev, holds_to_purge=True)
+
+    async def commits_meanwhile(_family_id):  # type: ignore[no-untyped-def]
+        await _set(dev, status="done")
+
+    recovery.purge_family_holds.side_effect = commits_meanwhile
+    await key_change.sweep_key_changes()
+    assert (await _row(dev)).holds_to_purge is True
+    await key_change.sweep_key_changes()
+    assert (await _row(dev)).holds_to_purge is False
+
+
+async def test_a_stopped_attempt_ends_before_any_hold_is_purged(client, monkeypatch):
     dev = await _owner(client)
     await _waiting(dev, monkeypatch)
-    await _set(dev, status="done", stale_refs=["old"])
-    response = await dev.post(_path(dev), await _body(dev, new_keys(dev.reg)[1]))
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "key_change_in_progress"
-    assert (await _row(dev)).stale_refs == ["old"]
+    long_ago = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
+    await _set(dev, status="running", status_at=long_ago)
+    other = await _owner(client, "key-other")
+    await _waiting(other, monkeypatch)
+    await _set(other, status="done", holds_to_purge=True)
+    seen = []
+
+    async def unreachable(_family_id):  # type: ignore[no-untyped-def]
+        seen.append((await _row(dev)).status)
+        raise OSError("unreachable")
+
+    recovery = AsyncMock()
+    recovery.purge_family_holds.side_effect = unreachable
+    monkeypatch.setattr(recovery_hsm_client, "get_recovery_hsm_client", lambda: recovery)
+    await key_change.sweep_key_changes()
+    assert seen == ["failed"]
 
 
 async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monkeypatch):
@@ -435,22 +458,6 @@ async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monke
     assert await _epoch(dev) == 1
 
 
-async def test_files_written_for_a_change_that_failed_late_are_deleted(client, monkeypatch):
-    dev = await _owner(client)
-    _, job = await _waiting(dev, monkeypatch)
-    deleted = AsyncMock(return_value=[])
-    monkeypatch.setattr(key_change, "take_new_blob_refs", lambda _session: ["new-file"])
-    monkeypatch.setattr(key_change, "delete_blob_refs", deleted)
-    monkeypatch.setattr(key_change, "_notify", AsyncMock(side_effect=RuntimeError("no")))
-    await key_change.run_key_change(**job)
-    deleted.assert_awaited_once_with(["new-file"])
-
-    # A commit that worked although its answer was lost keeps its files.
-    await _set(dev, status="done")
-    await key_change._discard_files(dev.fid, job["attempt_id"], ["new-file"])
-    deleted.assert_awaited_once()
-
-
 async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client):
     dev = await _owner(client)
     bundle = bundle_of(new_keys(dev.reg)[0], 2)
@@ -465,21 +472,6 @@ async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client
     await key_change._queue_reindex(redis, dev.fid, ticket)
     redis.enqueue_job.assert_awaited_once()
     assert redis.enqueue_job.await_args.args == ("reindex_family_job", str(dev.fid))
-
-
-async def test_erasing_the_family_also_deletes_files_still_to_be_cleaned_up(client, monkeypatch):
-    dev = await _owner(client)
-    await _waiting(dev, monkeypatch)
-    await _set(dev, status="done", stale_refs=["old-1", "old-2"])
-    queued = AsyncMock()
-    monkeypatch.setattr(sweep, "enqueue_side_effect", queued)
-    async with db.SessionLocal() as session:
-        gone = delete(FamilyKeyChange.__table__).where(FamilyKeyChange.family_id == dev.fid)
-        assert await sweep.delete_rows(session, gone, request_id=uuid.uuid4()) == 1
-    assert [call.args[2:] for call in queued.await_args_list] == [
-        ("blob_delete", {"backend": get_blob_store().backend, "ref": ref})
-        for ref in ("old-1", "old-2")
-    ]
 
 
 async def test_one_familys_change_does_not_stop_the_others_reminders(client, monkeypatch):
@@ -509,13 +501,6 @@ async def test_a_request_that_cannot_be_queued_says_so_at_once(client, monkeypat
     )
     pool.enqueue_job.assert_not_awaited()
     assert ((await _row(dev)).status, (await _row(dev)).error) == ("failed", "busy")
-
-
-async def test_files_that_could_not_be_deleted_are_returned(monkeypatch):
-    store = AsyncMock()
-    store.delete.side_effect = [None, OSError("disk"), None]
-    monkeypatch.setattr(rotation, "get_blob_store", lambda: store)
-    assert await rotation.delete_blob_refs(["a", "b", "c"]) == ["b"]
 
 
 async def test_a_72_hour_copy_of_the_wrong_length_is_refused(client):

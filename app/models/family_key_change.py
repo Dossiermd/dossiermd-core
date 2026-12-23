@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps
@@ -37,7 +37,7 @@ class FamilyKeyChange(Timestamps, Base):
     target_epoch: Mapped[int] = mapped_column(Integer)
     # The members' copies, signatures and recovery copies; cleared when the attempt ends.
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
-    # Files under the old keys, still to delete after ``done``; null once the clean-up is over.
-    stale_refs: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # Set with ``done`` until the recovery service has dropped the holds that carry the old keys.
+    holds_to_purge: Mapped[bool] = mapped_column(Boolean, default=False)
     # A fixed code, never exception text.
     error: Mapped[str | None] = mapped_column(String(40), default=None)

@@ -11,6 +11,8 @@ import type { Claim, Expense } from "@/lib/insurance";
 import type { Schemas } from "@/lib/schema";
 import type { DocumentType, EventDraft, Supplement } from "@/lib/types";
 
+export { proposalZoneNote } from "@/lib/zoneNote";
+
 export type InboxItem = Schemas["InboxItemOut"];
 export type InboxPart = Schemas["InboxPartOut"];
 // The server always sends `parts` (a default-empty list, at most 201), which the
@@ -115,12 +117,6 @@ export function proposalKindLabel(kind: string): string {
     default:
       return kind;
   }
-}
-
-/** TWIN: Android ui/Inbox.kt ↔ iOS UI/Inbox.swift ↔ this file. */
-export function proposalZoneNote(tz: string | null, accountTz: string | null): string | null {
-  if (!tz?.trim() || !accountTz?.trim() || tz === accountTz) return null;
-  return `${tz.substring(tz.lastIndexOf("/") + 1).replace(/_/g, " ")} time`;
 }
 
 /** TWIN — the Home "Waiting on you" line; null when nothing is waiting. */

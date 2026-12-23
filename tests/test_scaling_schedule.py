@@ -23,7 +23,6 @@ from app.services import questionnaire_catalog as qcatalog
 from app.services.audit_retention import AUDIT_RETENTION_KEY, prune_audit_log
 from app.services.instance_settings import set_setting
 from app.services.schedule import (
-    SELF_LOG_REMINDER_TYPES,
     advance_due_reminders,
     expire_stale_reminder_notifications,
     families_with_reminder_work,
@@ -572,9 +571,7 @@ async def test_prefilter_and_roll_agree_on_series_end(
     assert await families_with_reminder_work(db_session, today, now) == (
         {family_id} if next_date else set()
     )
-    assert await advance_due_reminders(
-        db_session, family_id, today, SELF_LOG_REMINDER_TYPES, now=now
-    ) is bool(next_date)
+    assert await advance_due_reminders(db_session, family_id, today, now=now) is bool(next_date)
     assert reminder.scheduled_for.isoformat() == (next_date or scheduled_for)
     if next_date is None:
         assert reminder.reminder_generated is True
@@ -606,12 +603,7 @@ async def test_prefilter_ended_series_uses_local_day(
     assert await families_with_reminder_work(db_session, now.date(), now) == (
         {family_id} if selected else set()
     )
-    assert (
-        await advance_due_reminders(
-            db_session, family_id, now.date(), SELF_LOG_REMINDER_TYPES, now=now
-        )
-        is selected
-    )
+    assert await advance_due_reminders(db_session, family_id, now.date(), now=now) is selected
 
 
 async def test_living_reminder_consumes_count_and_stops_on_last_occurrence(db_session):
@@ -696,9 +688,9 @@ async def test_reminder_prefilter_series_ends_on_postgres(pg_client):
         await session.flush()
         assert await families_with_reminder_work(session, now.date(), now) & families == selected
         for family_id in families:
-            assert await advance_due_reminders(
-                session, family_id, now.date(), SELF_LOG_REMINDER_TYPES, now=now
-            ) is (family_id in selected)
+            assert await advance_due_reminders(session, family_id, now.date(), now=now) is (
+                family_id in selected
+            )
 
 
 # --- (d) dispatcher: enqueue failure degrades inline, never fails the write ----------

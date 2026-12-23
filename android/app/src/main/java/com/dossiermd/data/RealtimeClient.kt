@@ -37,7 +37,7 @@ import kotlin.random.Random
  * `Data/RealtimeClient.swift`, web `components/RealtimeBridge.tsx` (its `onerror` backoff).
  */
 class RealtimeClient(private val api: ApiService) {
-    // Long-lived but never silent: the server writes ": ping" every 20 s. A read timeout of 0
+    // Long-lived but never silent: the server sends a `ping` event every 20 s. A read timeout of 0
     // disabled the only detector of a dead half-open connection — it waited for ever, and the
     // app simply stopped hearing about changes. See [STREAM_READ_TIMEOUT_MS].
     // One-use URLs: OkHttp must never resend a spent ticket by itself (a transparent retry or a

@@ -65,9 +65,11 @@ internal class DoseLogState(
     /** Starts one committed dose's keyed send: the host calls [FormWriteState.runKeyed] on the
      *  dose's own attempt with the frozen snapshot and its sender (MainViewModel.doseLogFor), so
      *  Retry resends exactly that attempt. Defaults to [onSend] through the same runner. */
-    private val dispatch: (attempt: FormWriteState, frozen: WriteSnapshot, onSuccess: (QuickLogOutcome) -> Unit) -> Unit =
-        { attempt, frozen, onSuccess -> attempt.runKeyed(frozen, write = requireNotNull(onSend) { "a dose sender" }, onSuccess = onSuccess) },
+    dispatch: ((attempt: FormWriteState, frozen: WriteSnapshot, onSuccess: (QuickLogOutcome) -> Unit) -> Unit)? = null,
 ) {
+    private val dispatch: (FormWriteState, WriteSnapshot, (QuickLogOutcome) -> Unit) -> Unit = dispatch
+        ?: { attempt, frozen, onSuccess -> attempt.runKeyed(frozen, write = requireNotNull(onSend) { "a dose sender" }, onSuccess = onSuccess) }
+
     // TWIN: iOS UI/DoseLogState.swift. These are the same captures later handed to the queue.
     private var provisional by mutableStateOf(emptyMap<String, ProvisionalDose>())
     val provisionalCounts: Map<String, Int> get() = provisional.values.groupingBy { it.regimen.id }.eachCount()

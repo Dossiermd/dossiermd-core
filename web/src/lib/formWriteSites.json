@@ -21040,6 +21040,20 @@
       "reason": "Q journal_entry"
     },
     {
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/JournalDraft.kt:RefusedJournalCapture:saveJournalEntry:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/ui/JournalDraft.kt",
+      "scope": "RefusedJournalCapture",
+      "adapter": "saveJournalEntry",
+      "ordinal": 1,
+      "operation": "PUT /families/{}/journal-entries",
+      "mode": "headless",
+      "primitive": "runKeyed",
+      "presenter": "FormActionMessage",
+      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/JournalDraft.kt:RefusedJournalCapture:saveJournalEntry:1",
+      "reason": "Keep mine on a refused capture: recaptureReviewed replaces that capture with a corrected one under its own key; no form."
+    },
+    {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/LabsScreen.kt:LabsScreen:PersistedLabPanelDialog:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/LabsScreen.kt",
@@ -24824,10 +24838,10 @@
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:MedChangeCard:1"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:EditSupplementDialog:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenEditor:EditSupplementDialog:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-      "scope": "RegimenContent",
+      "scope": "RegimenEditor",
       "adapter": "EditSupplementDialog",
       "ordinal": 1,
       "operation": "HOST EditSupplementDialog",
@@ -24835,8 +24849,8 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:logSupplementIntake:1"
       ],
-      "reason": "Saving host RegimenContent / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:EditSupplementDialog:1"
+      "reason": "Saving host RegimenEditor / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenEditor:EditSupplementDialog:1"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt:RegimenContent:logSupplementIntake:1",
@@ -29870,18 +29884,32 @@
       "reason": "X-ingest; completePendingOauth -> completeOauth"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2",
+      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/JournalScreen.swift",
-      "scope": "JournalScreen",
+      "scope": "JournalDayEditor",
       "adapter": "saveJournalEntry",
       "ordinal": 2,
       "operation": "PUT /families/{}/journal-entries",
       "mode": "queue",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2",
+      "testCaseId": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2",
       "reason": "Q journal_entry (PUT); today's entry -> one retained keyed whole-day PUT behind journalSaveEnabled (closure sender)."
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:keepMine:saveJournalEntry:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/JournalScreen.swift",
+      "scope": "keepMine",
+      "adapter": "saveJournalEntry",
+      "ordinal": 2,
+      "operation": "PUT /families/{}/journal-entries",
+      "mode": "headless",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "ios:ios/DossierMD/Screens/JournalScreen.swift:keepMine:saveJournalEntry:2",
+      "reason": "Keep mine on a refused capture: recaptureReviewed replaces that capture with a corrected one under its own key; no form."
     },
     {
       "id": "ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:AddLabPanelDialog:1",
@@ -31802,7 +31830,7 @@
       "mode": "local-only",
       "reason": "Local EditSupplementDialog field editor delegates to its explicitly listed saving hosts.",
       "editors": [
-        "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1"
+        "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1"
       ],
       "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:DialogSheet:1"
     },
@@ -31822,10 +31850,10 @@
       "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:AddSupplementDialog:1"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1",
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
-      "scope": "content",
+      "scope": "RegimenEditor",
       "adapter": "EditSupplementDialog",
       "ordinal": 1,
       "operation": "HOST EditSupplementDialog",
@@ -31833,8 +31861,8 @@
       "editors": [
         "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2"
       ],
-      "reason": "Saving host content / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1"
+      "reason": "Saving host RegimenEditor / EditSupplementDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenEditor:EditSupplementDialog:1"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2",
@@ -34117,10 +34145,24 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:1",
+      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/JournalScreen.swift",
-      "scope": "JournalScreen",
+      "scope": "JournalDayEditor",
+      "adapter": "saveJournalEntry",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/JournalScreen.swift:keepMine:saveJournalEntry:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/JournalScreen.swift",
+      "scope": "keepMine",
       "adapter": "saveJournalEntry",
       "ordinal": 1,
       "operation": "POST /auth/refresh",

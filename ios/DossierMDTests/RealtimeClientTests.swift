@@ -137,7 +137,7 @@ final class RealtimeClientTests: XCTestCase {
     }
 
     func testADeadStreamIsDetectedByTheServerHeartbeat() async throws {
-        // app/api/events.py writes ": ping" every _HEARTBEAT_SECONDS = 20. A timeout of a day
+        // app/api/events.py sends a `ping` event every _HEARTBEAT_SECONDS = 20. A timeout of a day
         // waits for ever on a half-open socket, so the stream dies silently and never reconnects.
         let heartbeat: TimeInterval = 20
         XCTAssertEqual(60, RealtimeClient.streamReadTimeout)
@@ -496,11 +496,12 @@ final class RealtimeClientTests: XCTestCase {
 
     func testAnEventReachesTheCallback() async throws {
         // The reconnect loop must not have lost the stream's one job: a `data:` frame's resource
-        // reaches the shell; comments (the heartbeat) and frames without one do not.
+        // reaches the shell; comments and the server's `ping` event do not, and the frame after a
+        // ping still does.
         StreamStubURLProtocol.respond { _ in
             .init(
                 status: 200, contentType: "text/event-stream",
-                body: ": connected\n\ndata: {\"resource\":\"notifications\",\"family_id\":\"f-1\"}\n\n: ping\n\ndata: {}\n\n"
+                body: ": connected\n\ndata: {\"resource\":\"notifications\",\"family_id\":\"f-1\"}\n\nevent: ping\ndata: {}\n\ndata: {\"resource\":\"profile\"}\n\n"
             )
         }
         let received = Received()
@@ -509,7 +510,7 @@ final class RealtimeClientTests: XCTestCase {
         client.connect { received.append($0) }
         try await settle(client)
 
-        XCTAssertEqual(["notifications"], received.values)
+        XCTAssertEqual(["notifications", "profile"], received.values)
     }
 
     func testAStreamReopenedAfterADropResyncsEveryResource() async throws {

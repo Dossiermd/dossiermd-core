@@ -72,7 +72,7 @@ async def set_member_photo(
         ciphertext = cipher.encrypt(
             compress_blob(data), context=member.photo_aad("photo_ciphertext")
         )
-    from app.services.file_scan import defer_file_blob_delete
+    from app.services.blob_mutation import defer_blob_delete
 
     old_ref, old_backend = member.photo_storage_ref, member.photo_storage_backend
     if store.backend != BACKEND_DB:
@@ -81,8 +81,6 @@ async def set_member_photo(
             store=store,
             ref=new_ref(member.family_id),
             data=ciphertext,
-            family_id=member.family_id,
-            column=FamilyMember.photo_storage_ref,
         )
         member.photo_storage_ref = ref
         member.photo_storage_backend = store.backend
@@ -95,7 +93,7 @@ async def set_member_photo(
     member.photo_size_bytes = len(data)
     member.has_photo = True
     if old_ref:
-        defer_file_blob_delete(session, old_backend, old_ref)
+        defer_blob_delete(session, backend=old_backend, ref=old_ref)
     # A new photo has no verdict yet; the caller dispatches the scan when this is pending.
     member.photo_scan_status = initial_scan_status(get_settings())
     await record_audit(
@@ -127,7 +125,7 @@ async def load_photo_ciphertext(session: AsyncSession, member: FamilyMember) -> 
 async def clear_member_photo(
     session: AsyncSession, member: FamilyMember, principal: Principal
 ) -> None:
-    from app.services.file_scan import defer_file_blob_delete
+    from app.services.blob_mutation import defer_blob_delete
 
     with session.no_autoflush:
         await acquire_family_crypto_lock(session, member.family_id, blocking=True)
@@ -139,8 +137,7 @@ async def clear_member_photo(
                 .execution_options(populate_existing=True)
             )
         ).scalar_one()
-    if member.photo_storage_ref:
-        defer_file_blob_delete(session, member.photo_storage_backend, member.photo_storage_ref)
+    defer_blob_delete(session, backend=member.photo_storage_backend, ref=member.photo_storage_ref)
     member.photo_ciphertext = None
     member.photo_storage_ref = None
     member.photo_storage_backend = "db"

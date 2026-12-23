@@ -909,7 +909,7 @@ struct WearablesCard: View {
             let day = today()
             let weekWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: startOfWeekW(day), end: day))
             let week = synced.filter { measurementContains($0.measured_at, weekWindow) }
-            let totals=wearableMeasurementTotals(week)
+            let totals=wearableMeasurementTotals(week, TimeZone(identifier: weekWindow.tz) ?? displayZone())
             let steps=totals.steps
             let calories=totals.calories
             let avgHr=totals.averageHr.map { Int($0.rounded()) }
@@ -1354,11 +1354,14 @@ struct WearableMeasurementTotals { var steps: Double?; var calories: Double?; va
 func checkedHeartRateRows(_ rows: [MeasurementOut]) -> [MeasurementOut] {
     rows.filter { $0.metric_type == "heart_rate" }.compactMap { measurementForComputation($0) }
 }
-func wearableMeasurementTotals(_ rows: [MeasurementOut]) -> WearableMeasurementTotals {
+func wearableMeasurementTotals(_ rows: [MeasurementOut], _ zone: TimeZone = displayZone()) -> WearableMeasurementTotals {
     let checked=rows.compactMap { measurementForComputation($0) }
-    let steps=checked.filter { $0.metric_type == "steps" }.map { $0.value }
+    // One source per day: the phone and a cloud wearable both report the same steps.
+    let dayOf = { (m: MeasurementOut) in measuredDay(m, in: zone) }
+    let steps=countedInDayTotal(checked.filter { $0.metric_type == "steps" }, dayOf).map { $0.value }
     // Total calories already include activity; keep active_calories separate, as on web.
-    let calories=checked.filter { $0.metric_type == "calories_burned" || ($0.metric_type == "other" && $0.custom_metric == "calories_burned" && $0.unit == "kcal") }.map { $0.value }
+    let calorieRows=checked.filter { $0.metric_type == "calories_burned" || ($0.metric_type == "other" && $0.custom_metric == "calories_burned" && $0.unit == "kcal") }
+    let calories=countedInDayTotal(calorieRows, dayOf).map { $0.value }
     let hr=checked.filter { $0.metric_type == "heart_rate" }.map { $0.value }
     return WearableMeasurementTotals(steps:steps.isEmpty ? nil : steps.reduce(0,+),calories:calories.isEmpty ? nil : calories.reduce(0,+),averageHr:hr.isEmpty ? nil : hr.reduce(0,+)/Double(hr.count),hrSamples:hr,excluded:rows.count-checked.count)
 }

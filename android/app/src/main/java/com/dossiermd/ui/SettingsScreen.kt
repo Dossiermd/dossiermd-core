@@ -34,11 +34,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import com.dossiermd.licences.OpenSourceLicencesActivity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AccountPolicyOut
 import com.dossiermd.data.ApiEnvironment
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.Session
@@ -102,6 +104,10 @@ fun SettingsScreen(
     } }
     if (confirmSignOut) SignOutConfirmDialog(vm, queuedOnSignOut,
         onDismiss = { confirmSignOut = false }, onConfirm = { vm.logout() })
+    var policy by remember { mutableStateOf<AccountPolicyOut?>(null) }
+    LaunchedEffect(OfflineState.recoveryVersion) {
+        boundedRead { vm.repo.accountPolicy() }.onSuccess { policy = it }
+    }
     val selected = settingsSectionForArg(panel)
     if (selected == null) {
         val unitName = session.me.units.find { it.id == session.activeFamilyId }?.name ?: "Your unit"
@@ -114,6 +120,7 @@ fun SettingsScreen(
             RecordListBody(listOf(RecordSection("Settings sections", SETTINGS_SECTIONS.map { section ->
                 RecordRow(section.label, "", RowTrail.Chevron, onClick = { panel = section.id })
             })))
+            LegalLinks(policy)
         }
     } else {
         val back = { guard.requestLeave { panel = null } }
@@ -126,6 +133,21 @@ fun SettingsScreen(
             onReplaySetup = onReplaySetup, onSignOut = signOut)
     }
     SettingsDraftPrompt(guard)
+}
+
+/** The end of Settings: this server's own privacy policy and terms. A document the server doesn't
+ *  name has no row, and with neither (or a failed read) there is no group.
+ *  Twins: web components/AccountAcceptanceFields.tsx `LegalLinks` ↔ iOS Screens/SettingsScreen.swift `LegalLinks`. */
+@Composable
+private fun LegalLinks(policy: AccountPolicyOut?) {
+    val uri = LocalUriHandler.current
+    val rows = listOf("Privacy policy" to policy?.privacy_url, "Terms" to policy?.terms_url).mapNotNull { (label, raw) ->
+        raw?.let(::safeAuthorizeUrl)?.let { url ->
+            // A phone with no browser has nothing to open the page with.
+            RecordRow(label, trail = RowTrail.Chevron, onClick = { runCatching { uri.openUri(url) } })
+        }
+    }
+    if (rows.isNotEmpty()) RecordListBody(listOf(RecordSection("Legal", rows)))
 }
 
 /** Same real source list on Settings and Import; source permissions remain owned by Health Connect. */

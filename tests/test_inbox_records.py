@@ -1336,6 +1336,8 @@ async def test_a_kms_outage_once_a_blob_is_stored_cannot_fail_the_filing(
 @pytest.mark.asyncio
 async def test_manual_appointment_links_the_email(client, monkeypatch):
     ctx, msg = await _ready(client, monkeypatch, "rec-appt@example.com")
+    zone = await client.patch("/me", json={"timezone": "America/New_York"}, headers=auth(ctx.token))
+    assert zone.status_code == 200, zone.text
     resp = await _file(
         client,
         ctx,
@@ -1354,6 +1356,7 @@ async def test_manual_appointment_links_the_email(client, monkeypatch):
     )
     assert event["event_type"] == "appointment" and event["reminder_days_before"] == 7
     assert event["document_id"] == str(email_doc.id)
+    assert event["timezone"] == "America/New_York"  # the zone of the person who typed the time
 
 
 @pytest.mark.asyncio

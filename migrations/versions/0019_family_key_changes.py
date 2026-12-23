@@ -3,8 +3,8 @@
 ``family_key_changes`` holds each family's latest key change and how it ended.
 ``family_keys.rotation_recommended_at`` is set when somebody who held the keys leaves.
 
-Revision ID: 0020_family_key_changes
-Revises: 0016_one_stored_reading_value
+Revision ID: 0019_family_key_changes
+Revises: 0018_custom_reminders
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0020_family_key_changes"
-down_revision = "0016_one_stored_reading_value"
+revision = "0019_family_key_changes"
+down_revision = "0018_custom_reminders"
 branch_labels = None
 depends_on = None
 
@@ -33,7 +33,7 @@ def upgrade() -> None:
         "status_at TIMESTAMP WITH TIME ZONE NOT NULL, "
         "target_epoch INTEGER NOT NULL, "
         "payload JSON, "
-        "stale_refs JSON, "
+        "holds_to_purge BOOLEAN NOT NULL, "
         "error VARCHAR(40), "
         "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "
         "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now())"

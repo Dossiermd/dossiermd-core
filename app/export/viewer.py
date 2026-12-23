@@ -85,7 +85,9 @@ from app.schemas import (
     WorkoutSessionOut,
 )
 from app.schemas.hubs import HubOut
+from app.services.day_total_sources import counted_in_day_total
 from app.services.hubs.archive import HUB_DATA_KEY
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.measurement_units import MEASUREMENT_REGISTRY_VERSION, canonical_unit
 from app.services.output_encoding import ZipEntries, markup_text
 
@@ -369,7 +371,9 @@ VIEWER_DATASETS: dict[str, DatasetSpec] = {
     "pregnancies": DatasetSpec("pregnancies", PregnancyOut),
     "pregnancy_logs": DatasetSpec("pregnancy_logs", PregnancyLogOut),
     "immunizations": DatasetSpec("immunizations", ImmunizationOut),
-    "journal_entries": DatasetSpec("journal_entries", JournalEntryOut),
+    "journal_entries": DatasetSpec(
+        "journal_entries", JournalEntryOut, lenient_fields=frozenset({"updated_at"})
+    ),
     "social_histories": DatasetSpec("social_histories", SocialHistoryOut),
     "intake_submissions": DatasetSpec("intake_submissions", IntakeSubmissionOut),
     "weight_goals": DatasetSpec("weight_goals", WeightGoalOut),
@@ -404,6 +408,15 @@ def _utc_moment(measured_at: str) -> datetime.datetime | None:
     if moment.tzinfo is None:
         return moment.replace(tzinfo=datetime.UTC)
     return moment.astimezone(datetime.UTC)
+
+
+class _BucketSource:
+    """An export row's value and provenance, as the shared day-total rule reads them."""
+
+    def __init__(self, value: float, row: dict[str, Any]) -> None:
+        self.value = value
+        self.source = row.get("source")
+        self.source_app = row.get("source_app")
 
 
 def daily_buckets(measurement_rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -451,6 +464,10 @@ def daily_buckets(measurement_rows: Iterable[dict[str, Any]]) -> list[dict[str, 
     for (member_id, metric_type, _custom, unit, day), samples in sorted(groups.items()):
         ordered = sorted(samples, key=lambda s: s[0])
         values = [value for _, value, _ in ordered if value is not None]
+        counted = values
+        if is_cumulative_metric(MetricType(metric_type), ordered[0][2].get("custom_metric")):
+            usable = [_BucketSource(v, row) for _, v, row in ordered if v is not None]
+            counted = [s.value for s in counted_in_day_total(usable, lambda _: None)]
         bucket = {
             "member_id": member_id,
             "metric_type": metric_type,
@@ -458,7 +475,7 @@ def daily_buckets(measurement_rows: Iterable[dict[str, Any]]) -> list[dict[str, 
             "unit": unit or None,
             "day": day,
             "count": len(values),
-            "total": sum(values) if values else None,
+            "total": sum(counted) if counted else None,
             "min": min(values) if values else None,
             "max": max(values) if values else None,
             "first": values[0] if values else None,
