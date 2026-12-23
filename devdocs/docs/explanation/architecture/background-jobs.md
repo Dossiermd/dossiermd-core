@@ -20,7 +20,7 @@ The worker is the same image as the API, started with a different command:
 arq app.worker.main.WorkerSettings
 ```
 
-[`WorkerSettings`](gh:app/worker/main.py#L2177) in `app/worker/main.py` lists two kinds of
+[`WorkerSettings`](gh:app/worker/main.py#L1886) in `app/worker/main.py` lists two kinds of
 function: **queued jobs**, which the API enqueues on demand, and **cron jobs**, which the worker
 runs on a schedule. Both come from one Redis-backed arq queue.
 
@@ -45,8 +45,8 @@ Three things about the worker process matter:
 
 Work that follows from a write goes through the dispatch seam in
 [`app/tasks.py`](gh:app/tasks.py), which ties the job to a committed transaction. A few routes
-enqueue directly: operator actions in the console (a catalogue import, a reindex, a compaction
-run) and wake-ups for durable rows that are already committed.
+enqueue directly: an operator's catalogue import in the console and wake-ups for durable rows
+that are already committed.
 
 ```mermaid
 sequenceDiagram

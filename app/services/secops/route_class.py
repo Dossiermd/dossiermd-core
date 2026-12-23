@@ -11,7 +11,6 @@ ROUTE_CLASS_PREFIXES: tuple[tuple[str, RouteClass], ...] = (
     ("/invitations/", RouteClass.auth),
     ("/shared/", RouteClass.public_link),
     ("/capabilities/", RouteClass.public_link),
-    ("/inbound/confirm-sender", RouteClass.public_link),
     ("/families/", RouteClass.family_read),
     ("/units/", RouteClass.family_read),
 )

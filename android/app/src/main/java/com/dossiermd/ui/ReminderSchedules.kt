@@ -34,9 +34,9 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
         blocked -> RowTrail.Tag(REMINDER_BLOCKED, Tone.MUTED)
         else -> RowTrail.Tag(state, Tone.TEAL)
     }
-    val generation by repo.tokens.sessionBoundary.collectAsState()
+    val generation by repo.tokens.formEpoch.collectAsState()
     // The source-name rows refresh alongside the event-display adapter (web/iOS RegimenDisplayOwner).
-    val doseOwner = listOf(repo, session.me.id, fid, session.selfMemberId, generation, authorizationGeneration, unlocked, SupplementsRefresh.version)
+    val doseOwner = listOf(repo, session.me.id, fid, session.selfMemberId, generation, authorizationGeneration, SupplementsRefresh.version)
     val doses by key(doseOwner) {
         load(doseOwner) {
             calendarOwnedRequest(onAuthorizationError) {

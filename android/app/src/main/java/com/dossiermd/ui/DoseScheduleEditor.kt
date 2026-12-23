@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DoseSlotDto
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.design.DropdownMenu
 
 /**
  * The one "when do I take this" editor, used by the add AND edit dialogs for medications AND

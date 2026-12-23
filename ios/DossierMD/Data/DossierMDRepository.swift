@@ -438,45 +438,6 @@ final class DossierMDRepository: @unchecked Sendable {
         return fmt
     }()
 
-    /// Explicit saved-record repair; never queued. Twins: Android repairCatalogRecord / web RecordDetailDialog.
-    @MainActor
-    func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
-        guard !OfflineState.shared.offline else { throw RepositoryError("Catalogue correction needs a connection") }
-        let generation = tokens.displayGeneration()
-        let stamp = vault?.scopeStamp()
-        let publication = withSweepState { vaultPublication }
-        func requireCurrent() throws {
-            try Task.checkCancellation()
-            guard tokens.displayGeneration() == generation, publication.active,
-                  stamp == vault?.scopeStamp(), stamp == nil || stamp?.family == familyId else { throw CancellationError() }
-        }
-        try requireCurrent()
-        let updated = try await rawApi.repairCatalogRecord(familyId, recordId)
-        try requireCurrent()
-        let records = try await rawApi.records(familyId)
-        try requireCurrent()
-        let json = String(decoding: try JSONEncoder().encode(records), as: UTF8.self)
-        try tokens.withSessionGeneration(generation) {
-            var outcome: Result<Void, Error> = .failure(CancellationError())
-            publication.publish {
-                outcome = Result {
-                    try requireCurrent()
-                    if let v = vault, let stamp, let user = stamp.user {
-                        try v.withScope(stamp) {
-                            try RecordExplanationCache(v).removeSource(stamp, SourceRef(id: recordId, kind: .record))
-                            guard v.write(user, familyId, VaultDatasets.RECORDS, json) else {
-                                throw RepositoryError("Couldn't refresh the record")
-                            }
-                        }
-                    }
-                }
-            }
-            try outcome.get()
-        }
-        try requireCurrent()
-        return updated
-    }
-
     func openRecordExplanation(_ family: String, _ source: SourceRef) async throws -> ExplanationOpening { try await RecordExplanationAccess(rawApi, vault).open(family, source) }
     func readRecordExplanation(_ family: String, _ id: String) async throws -> ExplanationRead { try await RecordExplanationAccess(rawApi, vault).read(family, id) }
     func deleteRecordExplanation(_ family: String, _ id: String) async throws { try await RecordExplanationAccess(rawApi, vault).delete(family, id) }
@@ -2572,6 +2533,11 @@ final class DossierMDRepository: @unchecked Sendable {
 
     func cycleLogs(_ familyId: String, _ memberId: String) async throws -> [CycleLogOut] {
         try await api.cycleLogs(familyId, memberId: memberId)
+    }
+
+    /// One day however old, nil when none is saved: `cycleLogs` holds only the latest days.
+    func cycleDay(_ familyId: String, _ memberId: String, _ day: String) async throws -> CycleLogOut? {
+        try await api.cycleLogs(familyId, memberId: memberId, since: day, until: day).first { $0.logged_on == day }
     }
 
     func deleteCycle(_ familyId: String, _ entryId: String) async throws {

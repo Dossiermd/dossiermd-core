@@ -246,3 +246,49 @@ async def test_patch_cycle_preference_merges(client):
     assert r.status_code == 200, r.text
     assert r.json()["expected_cycle_length"] == 31
     assert r.json()["expected_period_length"] == 6
+
+
+async def test_one_day_is_read_however_old_and_saves_under_its_revision(client):
+    """The list holds the latest days only (a two-year window, a row limit). A client opens a day
+    from before it with `since` = `until` = that day, so it can name the revision it replaces."""
+    token, unit, me = await _ctx(client, "cycleoldday@example.com")
+    h = _auth(token)
+    url = f"/families/{unit}/cycle-logs"
+    old = {"member_id": me, "logged_on": _day(-900), "exclude_from_processing": True}
+    for body in (
+        {**old, "flow": "light", "notes": "years ago"},
+        {**old, "logged_on": _day(-901), "flow": "heavy"},
+        {**old, "logged_on": _day(-3), "flow": "medium"},
+    ):
+        assert (await client.post(url, json=body, headers=h)).is_success
+
+    async def read(day: str, extra: str = "") -> list[dict]:
+        resp = await client.get(f"{url}?member_id={me}&since={day}&until={day}{extra}", headers=h)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    [row] = await read(_day(-900))
+    assert (row["logged_on"], row["flow"], row["notes"]) == (_day(-900), "light", "years ago")
+    assert row["exclude_from_processing"] is True
+    assert await read(_day(-899)) == []
+
+    # Saving without having read the day still replaces nothing.
+    edit = {**old, "flow": "spotting", "notes": "corrected"}
+    blind = await client.post(url, json={**edit, "expected_updated_at": None}, headers=h)
+    assert blind.status_code == 409
+    seen = {"expected_updated_at": row["updated_at"]}
+    assert (await client.post(url, json={**edit, **seen}, headers=h)).is_success
+    [saved] = await read(_day(-900))
+    assert (saved["flow"], saved["notes"]) == ("spotting", "corrected")
+    assert saved["exclude_from_processing"] is True
+
+    # `until` alone still starts at the default window; it only takes newer days away.
+    until = (await client.get(f"{url}?member_id={me}&until={_day(-4)}", headers=h)).json()
+    assert until == []
+
+    # Another family's login reads nothing by date either.
+    other, _, _ = await _ctx(client, "cycleolddayother@example.com")
+    denied = await client.get(
+        f"{url}?member_id={me}&since={_day(-900)}&until={_day(-900)}", headers=_auth(other)
+    )
+    assert denied.status_code in (403, 404)

@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -125,6 +124,7 @@ import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
 import com.dossiermd.security.checkRecoveryPhrase
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
@@ -164,11 +164,25 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * banner, `friendlyWriteError`, `OfflinePolicy.isTransportFailure` — reads it as what it is: we
  * could not reach DossierMD.
  *
- * Cancellation still propagates: leaving the screen is not a failure to report. */
+ * Cancellation still propagates: leaving the screen is not a failure to report.
+ *
+ * Behind the app lock ([HiddenShell]) a read waits for the unlock, and one the lock interrupted is
+ * read again then: its failure is not an answer for the screen to come back to. */
 internal suspend fun <T> boundedRead(
     deadlineMs: Long = OfflinePolicy.READ_DEADLINE_MS,
     block: suspend () -> T,
-): Result<T> =
+): Result<T> {
+    while (true) {
+        HiddenShell.awaitShown()
+        val result = boundedAttempt(deadlineMs, block)
+        val failure = result.exceptionOrNull() ?: return result
+        if (failure !is com.dossiermd.data.offline.AppLockedException && !HiddenShell.hidden) return result
+        // The lock refuses a request a moment before the shell is hidden and until the unlock.
+        kotlinx.coroutines.delay(100)
+    }
+}
+
+private suspend fun <T> boundedAttempt(deadlineMs: Long, block: suspend () -> T): Result<T> =
     try {
         val fresh = kotlinx.coroutines.withTimeout(deadlineMs) { block() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -844,7 +858,7 @@ fun SecurityScreen(
     var reissueUnconfirmedUnits by remember { mutableStateOf(setOf<String>()) }
     // Recovery-phrase check (redemption path): read-only, so any member can confirm their saved
     // phrase still unwraps the key.
-    var checkPhrase by remember { mutableStateOf("") }
+    var checkPhrase by rememberUntilLock { "" }
     var checkResult by remember { mutableStateOf<RecoveryVerifyResponse?>(null) }
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
@@ -1403,11 +1417,12 @@ private fun DataPortabilityCard(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
-    // (including relatives) leaving the encryption boundary.
-    var exportAck by remember { mutableStateOf(false) }
+    // (including relatives) leaving the encryption boundary. Asked again after a lock, which clears
+    // the passphrase: a protected export must not turn into a plain one.
+    var exportAck by rememberUntilLock { false }
     // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
-    var exportPassphrase by remember { mutableStateOf("") }
-    var importPassphrase by remember { mutableStateOf("") }
+    var exportPassphrase by rememberUntilLock { "" }
+    var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
@@ -1478,8 +1493,8 @@ private fun DataPortabilityCard(
     // octet-stream for .zip still let it through.
     val importPicker = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null) return@afterUnlock
         busy = true
         message = "Importing…"
         scope.launch {
@@ -1514,7 +1529,7 @@ private fun DataPortabilityCard(
                 runImport(bytes, force = false)
             }
         }
-    }
+    })
 
     SectionCard("Portable archive") {
         MutedText(
@@ -1949,11 +1964,11 @@ fun ChangePasswordDialog(
     var signInAgain by remember { mutableStateOf(false) }
     val latestSignInAgain by rememberUpdatedState(onSignInAgain)
     val dismissOwner: () -> Unit = { if (!signInAgain) { owner.clear(); onDismiss() } }
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf("") }
-    var next by remember { mutableStateOf("") }
+    var current by rememberUntilLock { "" }
+    var next by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
     val passwordFocus = remember { FocusRequester() }
@@ -1961,7 +1976,7 @@ fun ChangePasswordDialog(
     // A password-never-sent login enters its authenticator code here; the sign-in-code entry
     // below is the legacy path's.
     val opaque = remember(repo) { repo.zeroKnowledgeAccount() }
-    var factorCode by remember { mutableStateOf("") }
+    var factorCode by rememberUntilLock { "" }
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
         if (passwordError != null) passwordFocus.requestFocus()
@@ -1977,6 +1992,10 @@ fun ChangePasswordDialog(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
                 onClick = {
                     if (busy || owner.busy || (!owner.ready && !retries.canRetry("password"))) return@TextButton
+                    // Read once: a lock empties the fields while this runs.
+                    val oldPassword = current
+                    val newPassword = next
+                    val code = factorCode
                     busy = true
                     scope.launch {
                         error = null
@@ -1986,9 +2005,9 @@ fun ChangePasswordDialog(
                         val r = runCatching {
                             if (opaque) {
                                 val email = me?.email ?: repo.api.me().email
-                                repo.changeOpaquePassword(email, current, next) { reauth.secondFactor(familyId, factorCode) }
+                                repo.changeOpaquePassword(email, oldPassword, newPassword) { reauth.secondFactor(familyId, code) }
                             } else {
-                                owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(current, next, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) }
+                                owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(oldPassword, newPassword, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) }
                             }
                         }
                         val failure = r.exceptionOrNull()
@@ -2070,10 +2089,10 @@ internal fun EmailCodeField(
     onBack: (() -> Unit)? = null,
     onIssued: () -> Unit = {},
 ) {
-    val retries = rememberAuthRetryState(listOf(repo.tokens.sessionOwnerGeneration(), email))
+    val retries = rememberAuthRetryState(listOf(formEpoch(repo), email))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
-    var code by remember(email) { mutableStateOf("") }
+    var code by rememberUntilLock(email) { "" }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(false) }
@@ -2195,11 +2214,11 @@ fun ChangeEmailDialog(
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
-    var current by remember { mutableStateOf("") }
+    var current by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(pendingEmail) }
@@ -2216,12 +2235,13 @@ fun ChangeEmailDialog(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("email", retryNow)),
                 onClick = {
                     if (!valid || busy || owner.busy || (!owner.ready && !retries.canRetry("email"))) return@TextButton
+                    val password = current // read once: a lock empties the field while this runs
                     busy = true
                     error = null
                     scope.launch {
                         try {
                             val response = reauth.send(familyId) { passkey -> owner.attempt { proof ->
-                                val body = ChangeEmailRequest(email.trim(), current, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null },
+                                val body = ChangeEmailRequest(email.trim(), password, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null },
                                     passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion)
                                 // A login whose password is never sent proves it and rebuilds its
                                 // record under the new address on this device.
@@ -2483,20 +2503,22 @@ private fun recoveryStepOf(answer: com.dossiermd.data.TwoFAEnableResponse?): Rec
 @Composable
 internal fun TwoFactorSettings(repo: DossierMDRepository) {
     val owner = rememberSigninCodeState(repo)
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     val status by load(refresh) { repo.api.twofaStatus() }
     val enabled = status?.getOrNull()?.enabled == true
+    // Kept at a lock: the person leaves for their authenticator app with it, and it does nothing
+    // until the password confirms it.
     var setup by remember { mutableStateOf<com.dossiermd.data.TwoFASetupResponse?>(null) }
-    var code by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var code by rememberUntilLock { "" }
+    var password by rememberUntilLock { "" }
     // ↔ web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift: codes and generation live
     // only here, after the replacement session published.
     var recovery by remember { mutableStateOf<RecoveryStep?>(null) }
-    var reissueCode by remember { mutableStateOf("") }
+    var reissueCode by rememberUntilLock { "" }
     var acknowledging by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     val write = rememberFormWrite(repo)
@@ -2787,18 +2809,19 @@ internal fun ZeroKnowledgeCustodyCard(
     val totpStatus by load(familyId) { repo.api.twofaStatus() }
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    var factorCode by remember { mutableStateOf("") }
+    var factorCode by rememberUntilLock { "" }
     var busy by remember { mutableStateOf(false) }
+    // Waits for the unlock: the person saves this key in another app before activating it.
     var previewSecretKey by remember { mutableStateOf<String?>(null) }
     // An activation of that key has no known outcome: the account may already need it.
     var keyUnconfirmed by remember { mutableStateOf(false) }
-    var currentSecretKey by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    var currentSecretKey by rememberUntilLock { "" }
+    var confirmPassword by rememberUntilLock { "" }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     // The strict-mode value being confirmed in the password prompt; null = prompt closed.
     var strictPrompt by remember { mutableStateOf<Boolean?>(null) }
-    var strictPassword by remember { mutableStateOf("") }
-    var strictSecretKey by remember { mutableStateOf("") }
+    var strictPassword by rememberUntilLock { "" }
+    var strictSecretKey by rememberUntilLock { "" }
     var strictError by remember { mutableStateOf<String?>(null) }
     val vaultKeys by load(familyId to refreshTick) { repo.api.vaultKeys() }
     val epochState by load("epoch-$familyId" to refreshTick) { repo.api.vaultEpoch() }
@@ -2899,18 +2922,23 @@ internal fun ZeroKnowledgeCustodyCard(
                     (!totpEnabled || factorCode.isNotBlank()) &&
                     (!vk.has_secret_key || currentSecretKey.isNotBlank()),
                 onClick = {
+                    // Read once: a lock empties the fields while this runs, and an empty password
+                    // here would become the account's password.
+                    val password = confirmPassword
+                    val oldSecretKey = currentSecretKey.trim()
+                    val code = factorCode
                     busy = true
                     errorMsg = null
                     scope.launch {
                         var activating = false
                         runCatching {
                             val st = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
-                                password = confirmPassword,
+                                password = password,
                                 userIdentity = userEmail.trim().lowercase(java.util.Locale.ROOT),
-                                secretKey = if (vk.has_secret_key) currentSecretKey.trim() else null,
+                                secretKey = if (vk.has_secret_key) oldSecretKey else null,
                             )
                             val (blindScalar, blindedElem) = com.dossiermd.security.TnoCrypto.oprfBlind(
-                                confirmPassword,
+                                password,
                                 secretKey = sk,
                             )
                             val step1 = repo.api.setStrictTno(
@@ -2952,7 +2980,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                 familyId = familyId,
                                 strictTno = fk.strict_tno,
                                 oldMuk = oldMuk,
-                                password = confirmPassword,
+                                password = password,
                                 email = userEmail,
                                 newSecretKey = sk,
                                 blindScalar = blindScalar,
@@ -2963,7 +2991,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                 rebindCeremonyId = rebindCeremonyId,
                                 rebindKe3 = rebindKe3,
                             )
-                            val body = reauth.secondFactor(familyId, factorCode).on(rebindBody)
+                            val body = reauth.secondFactor(familyId, code).on(rebindBody)
                             activating = true
                             repo.activateSecretKey(body)
                         }.onSuccess {
@@ -3058,6 +3086,9 @@ internal fun ZeroKnowledgeCustodyCard(
                         (!vk.has_secret_key || strictSecretKey.isNotBlank()),
                     onClick = {
                         if (busy) return@TextButton
+                        val password = strictPassword
+                        val oldSecretKey = strictSecretKey
+                        val code = factorCode
                         busy = true
                         strictError = null
                         scope.launch {
@@ -3066,14 +3097,14 @@ internal fun ZeroKnowledgeCustodyCard(
                                     familyId = familyId,
                                     nextStrict = nextStrict,
                                     email = userEmail,
-                                    password = strictPassword,
+                                    password = password,
                                     hasSecretKey = vk.has_secret_key,
-                                    currentSecretKey = strictSecretKey,
+                                    currentSecretKey = oldSecretKey,
                                     keysUnlocked = { com.dossiermd.security.VaultCustody.hasBundle(familyId) },
                                     challenge = { body -> repo.api.setStrictTno(body) },
                                     sealRecoveryCopy = sealRecoveryCopy,
                                     apply = { body -> repo.setStrictTno(body) },
-                                    secondFactor = { reauth.secondFactor(familyId, factorCode) },
+                                    secondFactor = { reauth.secondFactor(familyId, code) },
                                 )
                                 closePrompt()
                                 refreshTick++

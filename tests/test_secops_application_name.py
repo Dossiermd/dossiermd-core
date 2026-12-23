@@ -11,8 +11,6 @@ from app import db
 from app.db import application_name, connect_args
 from app.services.secops.constants import EXPECTED_DB_APPS
 
-REPAIR = "app.worker.main.AuthorityRepairWorkerSettings"
-
 
 def test_role_names():
     assert application_name("api", main_module=None, argv=[]) == "dm-api"
@@ -22,16 +20,6 @@ def test_role_names():
 def test_cli():
     assert application_name("api", main_module="app.cli", argv=[]) == "dm-cli"
     assert application_name("api", main_module=None, argv=["/usr/bin/dossiermd"]) == "dm-cli"
-
-
-def test_repair_worker():
-    argv = ["/usr/local/bin/arq", REPAIR]
-    assert application_name("worker", main_module=None, argv=argv) == "dm-repair"
-
-
-def test_ordinary_worker_is_not_mistaken_for_repair():
-    argv = ["/usr/local/bin/arq", "app.worker.main.WorkerSettings"]
-    assert application_name("worker", main_module=None, argv=argv) == "dm-worker"
 
 
 def test_unknown_role_is_bounded():
@@ -52,7 +40,6 @@ def test_connect_args_carry_it(monkeypatch):
     [
         (SimpleNamespace(__spec__=SimpleNamespace(name="app.cli")), ["x"], "dm-cli"),
         (SimpleNamespace(__spec__=None), ["/usr/bin/dossiermd", "rescan"], "dm-cli"),
-        (SimpleNamespace(__spec__=None), ["/usr/local/bin/arq", REPAIR], "dm-repair"),
     ],
 )
 def test_process_identity_comes_from_main_and_argv(monkeypatch, main, argv, expected):
@@ -75,7 +62,6 @@ def test_values_are_in_the_allowlist():
         application_name("api", main_module=None, argv=[]),
         application_name("worker", main_module=None, argv=[]),
         application_name("api", main_module="app.cli", argv=[]),
-        application_name("worker", main_module=None, argv=[REPAIR]),
         "dm-migrate",
     }
     assert produced == EXPECTED_DB_APPS

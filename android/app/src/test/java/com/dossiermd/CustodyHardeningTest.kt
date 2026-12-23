@@ -93,6 +93,20 @@ class CustodyHardeningTest {
         "signature" to ep.signatureB64u,
     )
 
+    /** The fields are emptied by an app lock while the activation runs; the server cannot see that the
+     *  new record was made from an empty password. */
+    @Test fun aSecretKeyIsNeverBoundToAnEmptyPassword() {
+        val refused = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            VaultCustody.buildSecretKeyRebind(
+                familyId = "family-1", strictTno = false, oldMuk = ByteArray(32), password = "",
+                email = "a@example.test", newSecretKey = "KEY", blindScalar = java.math.BigInteger.ONE,
+                evaluatedElementB64 = "", serverPublicKeyB64 = "", credVersion = 2,
+                vaultKeys = com.dossiermd.data.VaultKeysOut("user-1", false, wrapped_user_keys = "AAAA", vault_epoch = emptyMap()),
+            )
+        }
+        org.junit.Assert.assertEquals("No password", refused.message)
+    }
+
     @Test
     fun alwaysOpaqueLoginAndSignupNeverSendPassword() {
         val secretPassword = "SuperSecret-Custody-Password-99!"

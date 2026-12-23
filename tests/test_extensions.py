@@ -359,7 +359,7 @@ def test_start_up_logs_the_loaded_set() -> None:
 _PROBE = """
 import json
 from fastapi import FastAPI
-from app.api import api_router, public
+from app.api import api_router
 from app.models.base import Base
 from app.services.feature_flags import KNOWN_FLAGS
 from app.worker.main import WorkerSettings
@@ -379,11 +379,9 @@ def name(fn):
 app = FastAPI()
 app.include_router(api_router)
 paths = app.openapi()["paths"]
-included = [r.original_router for r in api_router.routes]
 
 print(json.dumps({
     "route": "/sample-extension/ping" in paths,
-    "wildcards_last": included[-1] is public.router,
     "table": "sample_extension_notes" in Base.metadata.tables,
     "flag": [f for f in KNOWN_FLAGS if f[0] == "sample_extension_flag"],
     "job": "sample_extension_job" in [name(f) for f in WorkerSettings.functions],
@@ -408,8 +406,6 @@ def _probe(dm_extensions: str) -> dict[str, object]:
 
 def test_the_application_uses_every_extension_point() -> None:
     with_extension = _probe(SAMPLE)
-    # Extension routers sit before the core's wildcard routes, never after them.
-    assert with_extension.pop("wildcards_last") is True
     assert with_extension == {
         "route": True,
         "table": True,
@@ -422,7 +418,6 @@ def test_the_application_uses_every_extension_point() -> None:
 
 def test_the_application_is_unchanged_without_an_extension() -> None:
     without = _probe("")
-    without.pop("wildcards_last")
     assert without == {
         "route": False,
         "table": False,

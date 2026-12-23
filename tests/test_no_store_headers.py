@@ -124,10 +124,6 @@ async def test_unauthenticated_public_paths_keep_their_own_no_store(client):
     )
     assert r.status_code == 404
     assert "no-store" in r.headers.get("cache-control", "")
-    # The retired token URL is a fixed refusal, still never cached.
-    r = await client.get("/shared/report/definitely-not-a-real-token")
-    assert r.status_code == 410
-    assert "no-store" in r.headers.get("cache-control", "")
 
 
 async def test_http_schema_is_absent_but_direct_codegen_still_works(client):

@@ -17,16 +17,6 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 --
 
 --
--- Name: vector; Type: EXTENSION; Schema: -; Owner: -
---
-
-CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
-
---
--- Name: EXTENSION vector; Type: COMMENT; Schema: -; Owner: -
---
-
---
 -- Name: actortype; Type: TYPE; Schema: public; Owner: -
 --
 

@@ -131,7 +131,7 @@ Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml
 - **Scope:** runs whenever the backend runs its full suite; a pull request that selects only the
   client-reading test files skips it.
 
-- **Runs:** on a real PostgreSQL 16 (the pgvector image) and a real Redis, after `python -m app.cli migrate`:
+- **Runs:** on a real PostgreSQL 16 and a real Redis, after `python -m app.cli migrate`:
   the tests marked `pg_race`, `foundation_redis`, `security_foundation` and `parser_runtime`. They
   cover synchronised PostgreSQL race interleavings, Redis admission scripts, route-policy
   evidence, migration proofs and the isolated document parser runtime. The selection is split
@@ -153,7 +153,8 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   `app/services/health_import.py`, `app/services/integration_registry.py`) or the Android
   workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
-  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
+  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter, no dialog,
+  sheet or menu the app lock cannot hide),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
   contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
