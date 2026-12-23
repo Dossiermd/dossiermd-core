@@ -74,6 +74,7 @@ const warningTemplates = [
   "refused {} implausible reading(s)",
   "only the first {} readings were imported",
   "skipped {} reading(s) already imported",
+  "left out {} reading(s) from a time when stored readings can't be read",
 ];
 const warningPatterns = warningTemplates.map((template) =>
   // nosemgrep: detect-non-literal-regexp -- templates are fixed strings and are regex-escaped

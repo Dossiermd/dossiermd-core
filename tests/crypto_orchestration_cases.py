@@ -23,6 +23,16 @@ class OrchestrationCase:
 # real runtime/PG suites execute them separately.
 ORCHESTRATION_CASES = (
     OrchestrationCase(
+        ("app.api.me_mcp.create_mcp_token",),
+        ("row_lock",),
+        "the login's sorted family locks and its credential lock precede the row lock on the "
+        "connection a retry replaces, as in every other connection revoke",
+        (
+            "tests/test_mcp_tokens.py::test_a_retried_mint_replaces_the_token_whose_answer_was_lost",
+            "tests/test_mcp_tokens.py::test_a_stalled_first_mint_never_ends_the_retrys_token",
+        ),
+    ),
+    OrchestrationCase(
         ("app.services.password_reset_hold._release_one",),
         ("multi_family", "row_lock", "batch_commit"),
         "a zero-knowledge reset writes family-key wraps: the sorted crypto locks of every family "
@@ -606,15 +616,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
-        (
-            "app.backup.archive.restore_backup",
-            "app.backup.archive.restore_backup_zip",
-            "app.backup.archive.restore_backup_archive",
-        ),
+        ("app.backup.archive.restore_backup_archive",),
         ("kdf", "row_lock", "restore"),
         "retain restore recovery preparation before key reconstruction; hostile-input runner policy belongs to Tasks 4–6",
         (
-            "tests/test_scaling_backup.py::test_backup_v1_json_still_restores",
+            "tests/test_scaling_backup.py::test_backup_restores_no_sign_in_state",
             "tests/test_scaling_backup.py::test_backup_v2_zip_round_trip",
         ),
     ),

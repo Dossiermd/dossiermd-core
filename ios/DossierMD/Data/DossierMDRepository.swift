@@ -730,44 +730,240 @@ final class DossierMDRepository: @unchecked Sendable {
             throw VaultUnlockError(underlying: error)
         }
         onVaultUnlocked()
-        // An email change left a 72-hour recovery copy under the old address: seal it again now
-        // the keys are open. Twin of Android `unlockVaultAfterSignIn` and web
-        // `resealRecoveryCopiesInBackground` (lib/api.ts).
-        if (keys.family_keys ?? []).contains(where: { $0.recovery_escrow_stale == true }) {
-            let api = rawApi
-            let baseURL = rawApi.resolvedBaseURL
-            let tokens = tokens
-            Task.detached {
-                await VaultCustody.resealStaleRecoveryCopies(
-                    keys,
-                    baseURL: baseURL,
-                    email: { try await api.me().email },
-                    // The address and the keys are this login's only while it lasts.
-                    pubRecovery: { try await api.vaultEpoch().pub_recovery },
-                    send: {
-                        try tokens.withLogin(login)
-                        _ = try await api.setStrictTno($0)
-                    }
-                )
+        resealRecoveryCopiesInBackground(keys, login: login)
+    }
+
+    /// An email change left a 72-hour recovery copy under the old address: seal it again now
+    /// the keys are open, for as long as `login` lasts. Twin of Android and web
+    /// `resealRecoveryCopiesInBackground` (lib/api.ts).
+    private func resealRecoveryCopiesInBackground(_ keys: VaultKeysOut, login: Int) {
+        guard (keys.family_keys ?? []).contains(where: { $0.recovery_escrow_stale == true }) else { return }
+        let api = rawApi
+        let baseURL = rawApi.resolvedBaseURL
+        let tokens = tokens
+        Task.detached {
+            await VaultCustody.resealStaleRecoveryCopies(
+                keys,
+                baseURL: baseURL,
+                email: { try await api.me().email },
+                // The address and the keys are this login's only while it lasts.
+                pubRecovery: { try await api.vaultEpoch().pub_recovery },
+                send: {
+                    try tokens.withLogin(login)
+                    _ = try await api.setStrictTno($0)
+                }
+            )
+        }
+    }
+
+    private var appLockArmed: Bool { tokens.biometricEnabled() || tokens.pinLockEnabled() }
+
+    /// Throws unless `epochOut` is signed by this server's confirmed keys and this device's clock
+    /// can use it.
+    private func requireServerKeysVerified(_ epochOut: VaultEpochOut) throws {
+        if let epoch = VaultCustody.parseEpochDict(epochOut.epoch), VaultCustody.deviceClockRefusesEpoch(epoch) {
+            throw VaultCustody.DeviceClockWrongError()
+        }
+        switch try VaultCustody.evaluateEpochOut(epochOut, baseURL: rawApi.resolvedBaseURL) {
+        case .verified: return
+        case .mismatch(let message): throw VaultPinError.mismatch(message)
+        case .needsConfirmation(let origin, let fingerprint, _, _, _):
+            throw VaultPinError.unconfirmed(origin: origin, fingerprint: fingerprint)
+        }
+    }
+
+    /// Open this login's keys again with the password, keeping the session: a family's keys changed
+    /// (`VaultUnlockPrompt`). Nothing here ends the session, whatever fails: signing out would
+    /// delete the entries waiting to be sent. False when the server has no copy of `familyId`'s
+    /// keys for this login; a stored copy settles the prompt itself.
+    /// TWIN: web `api.unlockVaultInPlace` ↔ Android `unlockVaultInPlace`.
+    func unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?) async throws -> Bool {
+        let login = tokens.loginGeneration()
+        let generation = tokens.displayGeneration()
+        // What can fail without the password comes first: a started proof is charged as an attempt.
+        let keys = try await rawApi.vaultKeys()
+        try requireServerKeysVerified(VaultEpochOut(epoch: keys.vault_epoch))
+        let (proof, muk) = try await OpaqueAccount.reauthProofAndKey(email: email, password: password, secretKey: secretKey) {
+            [rawApi] in try await rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1: $0))
+        }
+        // Clears the charged attempt. The keys open without it.
+        try? await rawApi.opaqueReauthFinish(OpaqueLoginFinishIn(ceremony_id: proof.ceremonyId, ke3: proof.ke3))
+        try Task.checkCancellation()
+        // Storing the keys closes the sheet that started this, so the rest must not end with it.
+        try await Task.detached { [self] in
+            // Not into a phone that was locked, or a login that ended, while this ran.
+            try tokens.withSessionGeneration(generation) {
+                _ = try VaultCustody.unlockFromVaultKeys(
+                    keys, muk: muk, appLockEnabled: appLockArmed, baseURL: rawApi.resolvedBaseURL)
             }
+            await keepNewVaultKeys()
+            resealRecoveryCopiesInBackground(keys, login: login)
+        }.value
+        guard let copy = keys.family_keys?.first(where: { $0.family_id.lowercased() == familyId.lowercased() }),
+              let held = VaultCustody.heldKeyEpoch(familyId) else { return false }
+        return held >= copy.key_epoch
+    }
+
+    /// New family keys are in memory: put them behind the app lock too, and let what waited go on.
+    /// A failed seal costs one more password prompt after the next app unlock, nothing else.
+    private func keepNewVaultKeys() async {
+        if appLockArmed { _ = try? await tokens.resealVaultCustody() }
+        onVaultUnlocked()
+        await MainActor.run { OfflineState.shared.refreshReads() }
+    }
+
+    /// Ask for a key change of `familyId` (`FamilyKeyChange`). The password opens the owner's own
+    /// keys here (they sign the new copies) and its proof rides the request; the password itself is
+    /// never sent. Afterwards the attempt is `FamilyKeyChange.pending`, also when the answer was
+    /// lost: the next status read tells which.
+    /// TWIN: web lib/familyKeyChange.ts `requestKeyChange` ↔ Android `requestFamilyKeyChange`.
+    func requestFamilyKeyChange(
+        familyId: String, email: String, password: String, secretKey: String?,
+        secondFactor: @MainActor () async throws -> SecondFactor
+    ) async throws {
+        let login = tokens.loginGeneration()
+        let generation = tokens.displayGeneration()
+        let refusal = OpaqueAccount.Refusal(message: KeyChangeCopy.NOT_PREPARED)
+        let baseURL = rawApi.resolvedBaseURL
+
+        // Everything that can fail without the password comes before it: a started proof is
+        // charged as an attempt until the request that carries it is accepted.
+        let keys = try await rawApi.vaultKeys()
+        let roster = try await rawApi.memberPublicKeys(familyId)
+        var server = try await rawApi.vaultEpoch()
+        guard let family = keys.family_keys?.first(where: { $0.family_id == familyId }) else { throw refusal }
+        if keys.has_secret_key, secretKey?.isEmpty != false {
+            throw OpaqueAccount.Refusal(message: "This account also needs its Secret Key to confirm your password.")
+        }
+        if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
+            try tokens.withSessionGeneration(generation) {
+                VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+            }
+            throw FamilyKeyChange.OldKeysError()
+        }
+        // A family without a 72-hour copy does not gain one here.
+        if server.pub_recovery?.isEmpty == true || !family.recovery_escrow_active || family.strict_tno {
+            server.pub_recovery = nil
+        }
+        try requireServerKeysVerified(server)
+        let recoveryKey = try server.pub_recovery.map { try TnoCrypto.b64uDecode($0) }
+        if let recoveryKey { try VaultCustody.verifyRecoveryKeyAgainstPin(recoveryKey, baseURL: baseURL) }
+
+        let (proof, muk) = try await OpaqueAccount.reauthProofAndKey(email: email, password: password, secretKey: secretKey) {
+            [rawApi] in try await rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1: $0))
+        }
+        let made: FamilyKeyChange.Made
+        do {
+            let own = try OpaqueAccount.openUserKeys(keys, muk: muk)
+            made = try FamilyKeyChange.build(
+                familyId: familyId, userId: keys.user_id, email: email, keyEpoch: family.key_epoch + 1,
+                roster: roster, xwingSeed: own.xwingSeed, edSeed: own.edSeed, pubRecovery: recoveryKey)
+        } catch {
+            throw refusal
+        }
+
+        let factor = try await secondFactor()
+        // Both sealed headers name the access token, so it is renewed now and not on the way.
+        guard await refreshAccess(reusePublished: false) == .ok, let bearer = tokens.accessToken() else {
+            throw URLError(.notConnectedToInternet)
+        }
+        let path = "/families/\(familyId)/key-change"
+        guard let grant = VaultCustody.grantHeaderForRequest(
+            rawPath: path, method: "POST", bearerToken: bearer, baseURL: baseURL, includePrivate: true, includeBlindSeeds: true
+        ), let newKeys = VaultCustody.sealForServer(
+            made.bundle, rawPath: path, method: "POST", bearerToken: bearer, baseURL: baseURL
+        ) else { throw refusal }
+        let mine = FamilyKeyChange.Pending(
+            familyId: familyId, attemptId: UUID().uuidString.lowercased(), recoveryPhrase: made.recoveryPhrase,
+            done: false, userId: keys.user_id, bundle: made.bundle)
+        let body = FamilyKeyChangeIn(
+            attempt_id: mine.attemptId,
+            new_keys: newKeys,
+            new_pub_vault_sig: made.pubVaultSig,
+            new_pub_vault_private_sig: made.pubVaultPrivateSig,
+            member_copies: made.copies,
+            recovery_wrapped: made.recoveryWrapped,
+            recovery_hsm_wrapped: made.recoveryHsmWrapped,
+            opaque_ceremony_id: proof.ceremonyId,
+            opaque_ke3: proof.ke3,
+            totp_code: factor.totpCode,
+            passkey_handle: factor.passkey?.handle,
+            passkey_assertion: factor.passkey?.assertion
+        )
+        try Task.checkCancellation()
+        try tokens.withLogin(login) { FamilyKeyChange.shared.publish(mine) }
+        // Detached: leaving the screen must not lose the phrase of a change the server may
+        // already be making.
+        try await Task.detached { [self] in
+            var knownBy: TimeInterval?
+            do {
+                _ = try await rawApi.requestFamilyKeyChange(familyId, grant: grant, body)
+            } catch {
+                if !outcomeUnknown(error) || error is VaultKeysChangedError {
+                    FamilyKeyChange.shared.advance(mine, nil)
+                    throw error
+                }
+                knownBy = ProcessInfo.processInfo.systemUptime + FamilyKeyChange.lostAnswerGraceSeconds
+            }
+            Task.detached { [knownBy] in await self.followFamilyKeyChange(mine, login: login, knownBy: knownBy) }
+        }.value
+    }
+
+    /// Follow the attempt to its end, whichever screen is showing. The phrase is dropped only on the
+    /// server's word: the attempt failed, or the server no longer tells about it and the family's
+    /// keys are not the ones made here. `knownBy` is set when the request's answer was lost.
+    /// Nothing is read or adopted while the app is locked.
+    private func followFamilyKeyChange(_ mine: FamilyKeyChange.Pending, login: Int, knownBy: TimeInterval?) async {
+        let state = FamilyKeyChange.shared
+        var refusedSince: TimeInterval?
+        while state.pending === mine {
+            try? await Task.sleep(nanoseconds: UInt64(FamilyKeyChange.pollSeconds * 1_000_000_000))
+            guard tokens.loginGeneration() == login else { state.advance(mine, nil); return }
+            let generation = tokens.displayGeneration()
+            let readAt = ProcessInfo.processInfo.systemUptime
+            func end(_ message: String) { state.advance(mine, nil, .init(familyId: mine.familyId, message: message)) }
+            guard tokens.accessToken() != nil else { continue }
+            var attempt: FamilyKeyChangeAttempt?
+            do {
+                attempt = try await rawApi.familyKeyChange(mine.familyId).attempt
+                refusedSince = nil
+            } catch {
+                guard OfflinePolicy.isApiRejection(error, statusCodes: [403, 404]) else { continue }
+                refusedSince = refusedSince ?? readAt
+            }
+            let own = attempt?.attempt_id == mine.attemptId ? attempt : nil
+            if own?.status == "failed" { end(KeyChangeCopy.failure(own?.error)); return }
+            if own == nil {
+                // Another attempt may have replaced a finished one: the keys themselves tell.
+                guard let used = try? mine.isUsed(try await rawApi.vaultKeys()) else { continue }
+                if !used {
+                    if let refusedSince {
+                        if readAt - refusedSince >= FamilyKeyChange.refusedReadsSeconds { end(KeyChangeCopy.failure("owner_changed")) }
+                    } else if let knownBy {
+                        if readAt >= knownBy { end(KeyChangeCopy.NOT_RECEIVED) }
+                    } else {
+                        end(KeyChangeCopy.failure(nil))
+                    }
+                    continue
+                }
+            } else if own?.status != "done" {
+                continue
+            }
+            do {
+                try tokens.withSessionGeneration(generation) {
+                    // This phone then doesn't ask for the password again; if it fails, the prompt does.
+                    try? VaultCustody.adoptChangedFamilyKeys(
+                        userId: mine.userId, bundle: mine.bundle, appLockEnabled: appLockArmed,
+                        baseURL: rawApi.resolvedBaseURL)
+                }
+            } catch { continue } // locked meanwhile: again once it is open
+            if state.advance(mine, mine.finished()) { await keepNewVaultKeys() }
         }
     }
 
     private func opaqueLogin(email: String, password: String, secretKey: String?) async throws -> LoginOutcome {
         let login = tokens.loginGeneration()
-        #if DEBUG
-        let fixed = Self.opaqueLoginRandomnessForTest
-        #else
-        let fixed: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)? = nil
-        #endif
-        let state = try TnoCrypto.opaqueClientStartLogin(
-            password: password,
-            userIdentity: email.lowercased(),
-            secretKey: secretKey,
-            detBlind: fixed?.blind,
-            detNonce: fixed?.nonce,
-            detEphPriv: fixed?.ephPriv
-        )
+        let state = try OpaqueAccount.startLogin(email: email.lowercased(), password: password, secretKey: secretKey)
         let startOut = try await rawApi.opaqueLoginStart(
             OpaqueLoginStartIn(email: email, ke1: TnoCrypto.b64uEncode(state.ke1))
         )
@@ -895,6 +1091,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         let me = try await bounded { [rawApi] in try await rawApi.me() }
         try requireCurrent()
+        VaultUnlockPrompt.shared.keepOnly(me.units.map(\.id))
         // First, whatever [refreshVault] says: data held for a signed-out user is claimed or wiped
         // before anything arms the scope for this one (`refreshVaultSoon` does). Twin: Android.
         let held = reconcileHeldVault(me.id, login: login)
@@ -1081,7 +1278,10 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// After a biometric unlock we hold only the refresh token (in memory); mint a fresh
     /// access token so the authed endpoints work.
-    func refreshAccess(deadline: TimeInterval = OfflinePolicy.sessionDeadline) async -> RefreshOutcome {
+    /// `reusePublished: false` renews it even when a newer one is already in hand.
+    func refreshAccess(
+        deadline: TimeInterval = OfflinePolicy.sessionDeadline, reusePublished: Bool = true
+    ) async -> RefreshOutcome {
         let owner: TokenStore.RefreshOwner
         switch tokens.credentialState() {
         case let .present(current), let .refreshOnly(current): owner = current
@@ -1090,7 +1290,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if tokens.requiresRefreshSignIn() { return .signInRequired }
         do {
             guard let result = try await OfflinePolicy.withDeadline(deadline, {
-                [rawApi] in try await rawApi.refreshSession(owner, reusePublishedAccess: true)
+                [rawApi] in try await rawApi.refreshSession(owner, reusePublishedAccess: reusePublished)
             }, scheduler: tokens.deadlineScheduler) else { return .offline }
             try Task.checkCancellation()
             switch result {

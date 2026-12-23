@@ -40,9 +40,9 @@ _NUMERIC_CODE_LINE = re.compile(r"Enter this code to [^\n]+?: (\d{6})")
 _SIGNIN_CODE_LINE = re.compile(r"Sign-in code: ([0-9A-Z]{5}(?:-[0-9A-Z]{5}){4})")
 
 # Purpose -> the CAPABILITY_LANDINGS keys its button may open (see app/services/email.py).
-# "security", "export_notice" and "secops" mails carry no capability, so they never get a
-# button. "gift" is deliberately absent: its claim link sits mid-sentence in its mail, so it can
-# never qualify as a button.
+# "security", "export_notice", "secops" and "takeover_alert" mails carry no capability, so they
+# never get a button. "gift" is deliberately absent: its claim link sits mid-sentence in its mail,
+# so it can never qualify as a button.
 _BUTTON_LANDINGS: dict[str, tuple[str, ...]] = {
     "verification": ("verify_email",),
     "access": ("signin",),
@@ -53,6 +53,7 @@ _BUTTON_LANDINGS: dict[str, tuple[str, ...]] = {
     "security": (),
     "export_notice": (),
     "secops": (),
+    "takeover_alert": (),
 }
 _CODE_PURPOSES = frozenset({"verification", "invitation", "access"})
 
@@ -81,6 +82,7 @@ _WHY = {
         "this address receives DossierMD security notices, as one of this service's operators "
         "or for an account linked to it."
     ),
+    "takeover_alert": "this address is on this DossierMD server's list for security alerts.",
     "ordinary": "this address is linked to activity on DossierMD.",
 }
 

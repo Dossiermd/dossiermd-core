@@ -463,6 +463,8 @@ final class MainViewModel: ObservableObject {
             OpenShareSheets.closeAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
+            // The password this login was asked for.
+            VaultUnlockPrompt.shared.clear()
             self?.stopRecovery()
             self?.healthSyncTask?.cancel()
             self?.cgmSyncTask?.cancel()

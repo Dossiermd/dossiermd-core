@@ -14,25 +14,29 @@ import pytest
 
 import app.db as db
 from app.export.viewer import daily_buckets
+from app.models.integration import Integration
 from app.schemas.hubs import SeriesRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import triggers
 from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
+from app.services.connector_ingest import persist_pulled_samples
 from app.services.day_total_sources import (
     CLOUD_LABELS,
     TYPED_SOURCES,
     counted_in_day_total,
 )
+from app.services.health_import import day_stamp
 from app.services.hubs import analysis, glance
 from app.services.hubs.context import DecryptBudget, ResolveContext
 from app.services.hubs.series import counted_in_buckets, load_measurement
 from app.services.hubs.windows import Win
 from app.services.measurement_summary import _whole_days, summarise_with_cipher
 from app.services.measurement_window import MeasurementWindow, measurement_report_window
-from app.services.oauth_health import PROVIDER_LABELS
+from app.services.oauth_health import PROVIDER_LABELS, map_oura_activity
 from app.services.report_share import _by_day_source, assemble_report
 from tests.hub_helpers import auth, ctx, hub_data
+from tests.test_oauth_sync import _creator_user_id, _make_integration
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "day_total_sources_v1.json").read_text())
 CASES = FIXTURE["cases"]
@@ -514,3 +518,128 @@ async def test_the_doctor_report_marks_a_cut_day_like_its_summary(client):
     assert (len(counted), len(left_out)) == (0, 1)
     daily = batch.summaries[0].daily_totals
     assert (daily.days_logged, daily.total) == (0, 0)
+
+
+# --- a figure for a whole day is stored inside that day ----------------------------------
+
+FAR_ZONES = [
+    "Pacific/Auckland",
+    "Pacific/Chatham",
+    "Pacific/Apia",
+    "Pacific/Tongatapu",
+    "Pacific/Fiji",
+    "Europe/London",
+    "America/Los_Angeles",
+    "America/Adak",
+    "Pacific/Honolulu",
+]
+
+
+@pytest.mark.parametrize("tz", FAR_ZONES)
+def test_a_day_figure_falls_on_its_own_day_all_year(tz):
+    """Every day of a year, so each zone's clock changes are in it."""
+    days = [dt.date(2026, 1, 1) + dt.timedelta(days=i) for i in range(365)]
+    assert [day_stamp(d).astimezone(ZoneInfo(tz)).date() for d in days] == days
+    assert [day_stamp(d).date() for d in days] == days  # and in its own UTC chart bucket
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tz,moved_to,day",
+    [
+        ("Pacific/Auckland", "Europe/London", dt.date(2026, 10, 8)),
+        ("Pacific/Auckland", "America/Los_Angeles", dt.date(2026, 9, 27)),  # clocks go forward
+        ("Pacific/Auckland", "Pacific/Honolulu", dt.date(2026, 4, 5)),  # clocks go back
+        ("Pacific/Honolulu", "Pacific/Auckland", dt.date(2026, 10, 8)),
+        ("America/Los_Angeles", "Pacific/Auckland", dt.date(2026, 11, 1)),  # clocks go back
+    ],
+)
+async def test_a_synced_total_and_the_phones_next_day_stay_apart(
+    client, monkeypatch, tz, moved_to, day
+):
+    token, fid, me = await ctx(client, f"far-{tz[-5:]}-{day}@example.com".lower())
+    next_day = day + dt.timedelta(days=1)
+
+    async def set_zone(zone):
+        r = await client.patch("/me", json={"timezone": zone}, headers=auth(token))
+        assert r.status_code == 200, r.text
+
+    async def sync():
+        """What Oura answers for the day, stored by the real connector path."""
+        async with db.SessionLocal() as session:
+            integration = await session.get(Integration, integration_id)
+            counts = await persist_pulled_samples(
+                session,
+                integration=integration,
+                principal=Principal.worker("test"),
+                provider="oura",
+                samples=map_oura_activity({"data": [{"day": day.isoformat(), "steps": 8000}]}),
+            )
+            await session.commit()
+            return counts.created, counts.unchanged
+
+    monkeypatch.setattr("app.services.oauth_health.is_enabled", lambda provider: True)
+    await set_zone(tz)
+    integration_id = await _make_integration(
+        str(fid),
+        str(me),
+        {"access_token": "AT", "expires_at": "2999-01-01T00:00:00+00:00"},
+        connected_by_user_id=await _creator_user_id(str(fid)),
+    )
+    assert await sync() == (1, 0)
+    # The phone stamps its total at midday where the person is.
+    r = await client.post(
+        f"/families/{fid}/measurements/batch",
+        json={
+            "source": "health_app",
+            "measurements": [
+                {
+                    "member_id": str(me),
+                    "metric_type": "steps",
+                    "value": 9000,
+                    "unit": "steps",
+                    "measured_at": dt.datetime.combine(next_day, dt.time(12), ZoneInfo(tz))
+                    .astimezone(dt.UTC)
+                    .isoformat(),
+                }
+            ],
+        },
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+
+    params = {"member_id": str(me), "metric_type": "steps"}
+    for shown, total in ((day, 8000), (next_day, 9000)):
+        window = {"start": shown.isoformat(), "end": shown.isoformat()}
+        r = await client.get(
+            f"/families/{fid}/measurements/summary",
+            params={**params, **window, "tz": tz},
+            headers=auth(token),
+        )
+        [summary] = r.json()
+        assert (summary["n"], summary["daily_totals"]["total"]) == (1, total), shown
+        ref = {"domain": "measurement", "key": "steps"}
+        out = await hub_data(
+            client,
+            token,
+            fid,
+            me,
+            [
+                {"id": "s", "kind": "stat", "ref": ref, "stat": "max"},
+                {"id": "c", "kind": "chart", "ref": ref},
+            ],
+            window=window,
+            tz=tz,
+        )
+        assert out["s"]["stat"]["value"] == total, (shown, out["s"])
+        [point] = out["c"]["series"]["series"][0]["points"]
+        assert point["v"] == total, shown
+
+    await set_zone(moved_to)
+    assert await sync() == (0, 1)
+    rows = await client.get(
+        f"/families/{fid}/measurements",
+        params={**params, "start": day.isoformat()},
+        headers=auth(token),
+    )
+    assert sorted(m["value"] for m in rows.json()) == [8000, 9000]

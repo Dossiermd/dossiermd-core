@@ -351,6 +351,13 @@ final class TokenStore: @unchecked Sendable {
     /// app lock and new tokens for the same person, so a long health upload still finishes for them.
     func loginGeneration() -> Int { mutation { loginCount } }
 
+    /// Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+    /// may already be the family's only one. Caller holds sessionMutationLock.
+    private func loginEnded() {
+        loginCount += 1
+        FamilyKeyChange.shared.forget()
+    }
+
     /// Runs [publish] only while [expected] is still the login; throws once it has ended.
     func withLogin(_ expected: Int, _ publish: () throws -> Void = {}) throws {
         try mutation {
@@ -505,6 +512,13 @@ final class TokenStore: @unchecked Sendable {
     }
 
     func pendingChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
+
+    /// Put the family keys now in memory behind the app lock too: they are sealed with the login's
+    /// record. False when there is no unlocked login. TWIN: Android `resealVaultCustody`.
+    func resealVaultCustody() async throws -> Bool {
+        guard let owner = refreshOwner() else { return false }
+        return try await editRecord(owner) { _ in }
+    }
 
     /// Rewrite the record of `owner`'s login under its seal. A refresh that rotated it meanwhile
     /// only means "read it again", as in ``publishCredentialPair(before:pair:)``.
@@ -1268,7 +1282,7 @@ final class TokenStore: @unchecked Sendable {
             let next = try CredentialRecord.fromPair(tokens, apiBase: apiBase())
             // "Any" must not come to mean the session about to be stored.
             if condemned == Self.anyCredential { condemned = try readableFingerprint() }
-            loginCount += 1
+            loginEnded()
             // Before the credential: a stop in between leaves the old login with less, never the new
             // one with something of the old.
             wipeLogin(newSignIn: true)
@@ -1316,7 +1330,7 @@ final class TokenStore: @unchecked Sendable {
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
-        loginCount += 1
+        loginEnded()
         record = nil; installedItem = nil
         biometricMode = false
         pinMode = false
@@ -1609,7 +1623,7 @@ final class TokenStore: @unchecked Sendable {
         mutation {
             reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
-            if sessionEnding { loginCount += 1 }
+            if sessionEnding { loginEnded() }
             record = nil
             VaultCustody.lockInMemory()
         }

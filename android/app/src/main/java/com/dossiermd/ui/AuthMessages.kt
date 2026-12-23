@@ -93,6 +93,8 @@ fun securityNoticeCopy(kind: String): Pair<String, String>? = when (kind) {
     "twofa_reissue" -> TWOFA_REISSUE_TITLE to TWOFA_RECOVERY_REISSUE
     "security_reset_hold" -> RESET_HOLD_TITLE to RESET_HOLD_NOTICE
     "security_export" -> EXPORT_ORDERED_TITLE to EXPORT_ORDERED_NOTICE
+    "key_change" -> KeyChangeCopy.NOTICE_TITLE to KeyChangeCopy.NOTICE
+    "emergency_key_change" -> KeyChangeCopy.EMERGENCY_NOTICE_TITLE to KeyChangeCopy.EMERGENCY_NOTICE
     else -> null
 }
 

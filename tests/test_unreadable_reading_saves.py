@@ -244,7 +244,7 @@ async def test_a_sync_saves_the_rest_when_a_copy_in_another_unit_is_unreadable(r
     assert sorted(r["value"] for r in (await _read(rclient, token, unit)).json()) == [60, 91, 92]
 
 
-async def test_an_unreadable_packed_day_keeps_its_times_and_blocks_nothing_else(rclient):  # noqa: F811
+async def test_an_unreadable_packed_day_is_kept_and_blocks_nothing(rclient):  # noqa: F811
     token, unit, member, integration_id = await _connected(rclient, "damaged-packed@example.com")
     at = [OLD + datetime.timedelta(minutes=i) for i in range(24)]
     await put(integration_id, [sample(when, 60) for when in at])
@@ -262,11 +262,12 @@ async def test_an_unreadable_packed_day_keeps_its_times_and_blocks_nothing_else(
         sample(at[3] + datetime.timedelta(seconds=30), 62),  # may or may not be packed
         sample(at[3], 70, MetricType.weight, "kg"),
         sample(late, 63),
+        sample(at[5], 64, unit="/min"),  # would not win over the packed reading
     ]
     counts = await put(integration_id, pull)
-    assert (counts.created, counts.conflicts, counts.refused) == (2, 2, 0)
+    assert (counts.created, counts.conflicts, counts.refused) == (4, 1, 0)
     again = await put(integration_id, pull)
-    assert (again.created, again.unchanged, again.conflicts) == (0, 2, 2)
+    assert (again.created, again.unchanged, again.conflicts) == (0, 4, 1)
     await _save(rclient, token, unit, _body(member, late + datetime.timedelta(minutes=1), 64))
     async with db.SessionLocal() as session:
         kept = await session.execute(
@@ -341,6 +342,219 @@ async def test_a_readable_series_beside_an_unnamed_damaged_one_is_not_held_back(
     corrected = [_named("recovery", 81.0, T1), _named("strain", 41.0, T1)]
     counts = await _pull(integration_id, corrected, _bundle(reg))
     assert (counts.created, counts.updated, counts.conflicts) == (0, 1, 1)
+
+
+async def _damage_chunk(unit) -> bytes:
+    async with db.SessionLocal() as session:
+        chunk = await session.scalar(
+            select(MeasurementChunk).where(MeasurementChunk.family_id == uuid.UUID(unit))
+        )
+        blob = await session.scalar(
+            select(MeasurementChunk.payload_ciphertext).where(MeasurementChunk.id == chunk.id)
+        )
+        damaged = chunk.payload_ciphertext = _flip(blob)
+        await session.commit()
+        return damaged
+
+
+async def _all_stored(unit) -> tuple[list[bytes], list[datetime.datetime]]:
+    async with db.SessionLocal() as session:
+        fid = uuid.UUID(unit)
+        chunks = await session.scalars(
+            select(MeasurementChunk.payload_ciphertext).where(MeasurementChunk.family_id == fid)
+        )
+        times = await session.scalars(
+            select(Measurement.measured_at)
+            .where(Measurement.family_id == fid)
+            .order_by(Measurement.measured_at)
+        )
+        return chunks.all(), [t.replace(tzinfo=None) for t in times]
+
+
+async def test_a_phone_upload_goes_past_an_unreadable_packed_day(rclient):  # noqa: F811
+    token, unit, member = await _register(rclient, "damaged-upload@example.com")
+    url = f"/families/{unit}/measurements/batch"
+    at = [OLD + datetime.timedelta(minutes=i) for i in range(24)]
+
+    async def upload(items):
+        body = {
+            "source": "device",
+            "measurements": [
+                _body(member, t, v, source="device", overwrite=True) for t, v in items
+            ],
+        }
+        r = await rclient.post(url, headers=_auth(token), json=body)
+        assert r.status_code == 201, r.text
+        return [m["value"] for m in r.json()]
+
+    await upload([(t, 60) for t in at])
+    assert (await _compact(unit)).rows_packed == 24
+    damaged = await _damage_chunk(unit)
+    items = [(at[3], 61), (at[-1] + datetime.timedelta(minutes=5), 62), (BASE, 63)]
+    for _ in range(2):  # sending it again adds nothing
+        assert await upload(items) == [61, 62, 63]
+        assert await _all_stored(unit) == ([damaged], [t.replace(tzinfo=None) for t, _ in items])
+
+
+async def test_an_upload_replaces_the_unreadable_reading_it_names(rclient):  # noqa: F811
+    """A sync leaves such a reading as stored; an overwrite names it and brings its value."""
+    token, unit, member = await _register(rclient, "damaged-overwrite@example.com")
+    bad = (await _save(rclient, token, unit, _body(member, BASE, 60)))["id"]
+    await _damage(bad)
+    r = await rclient.post(
+        f"/families/{unit}/measurements/batch",
+        headers=_auth(token),
+        json={"source": "manual", "measurements": [_body(member, BASE, 61, overwrite=True)]},
+    )
+    assert r.status_code == 201, r.text
+    assert await _stored(bad) is None
+    assert [m["value"] for m in (await _read(rclient, token, unit)).json()] == [61]
+
+
+async def test_a_sealed_reading_whose_name_still_reads_is_replaced(client):
+    from tests.test_tno_one_way_measurements import _rows, _sealed_batch
+
+    send, fid = await _sealed_batch("damaged-sealed-note@example.com")
+    await send(client, ("Ketones", 10, 0.1, True))
+    [row] = await _rows(fid)
+    async with db.SessionLocal() as session:
+        (await session.get(Measurement, row.id)).notes_ciphertext = b"damaged"
+        await session.commit()
+    await send(client, ("Ketones", 10, 0.2, True))
+    [new] = await _rows(fid)
+    assert new.id != row.id
+
+
+async def test_a_sealed_series_that_cannot_be_read_is_not_overwritten(client):
+    """Its exact name is only in the ciphertext, so the upload is stored beside it."""
+    from tests.test_tno_one_way_measurements import _rows, _sealed_batch
+
+    send, fid = await _sealed_batch("damaged-sealed-upload@example.com")
+    await send(client, ("Ketones", 10, 0.1, True))
+    [row] = await _rows(fid)
+    damaged = await _damage(row.id)
+    assert await send(client, ("Ketones", 10, 0.2, True)) == [("Ketones", 0.2)]
+    await send(client, ("Ketones", 10, 0.3, True))
+    assert len(await _rows(fid)) == 2
+    assert await _stored(row.id) == damaged
+
+
+@pytest.mark.parametrize("packed", [True, False])
+async def test_a_file_import_leaves_out_what_unreadable_data_may_hold(
+    rclient,  # noqa: F811
+    monkeypatch,
+    packed,
+):
+    from tests.test_import_issue_flow import _commit, _scripted, _upload
+
+    token, unit, member, integration_id = await _connected(rclient, "damaged-import@example.com")
+    at = [OLD + datetime.timedelta(minutes=i) for i in range(24)]
+    await put(integration_id, [sample(t, 60) for t in at])
+    if packed:
+        assert (await _compact(unit)).rows_packed == 24
+        await _damage_chunk(unit)
+    else:
+        async with db.SessionLocal() as session:
+            ids = (await session.scalars(select(Measurement.id))).all()
+        for reading_id in ids:
+            await _damage(reading_id)
+    before = await _all_stored(unit)
+
+    later = [at[-1] + datetime.timedelta(minutes=i) for i in (5, 6)]
+    lines = ["date,metric,value,unit"]
+    lines += [f"{t.isoformat()},heart_rate,61,bpm" for t in (at[3], at[4], *later)]
+    lines.append(f"{at[3].isoformat()},weight,70,kg")
+    data = "\n".join(lines).encode()
+    warning = "left out 2 reading(s) from a time when stored readings can't be read"
+
+    _scripted(monkeypatch, unit, data)
+    preview = await _upload(rclient, token, unit, member, data)
+    assert preview.status_code in (200, 201), preview.text
+    preview = preview.json()
+    assert (preview["staged"], preview["duplicates"], preview["warnings"]) == (3, 0, [warning])
+    assert (preview["rows"], preview["rejected"]) == (5, [])
+    done = await _commit(rclient, token, unit, preview["run_id"])
+    assert done.status_code in (200, 201), done.text
+    chunks, times = await _all_stored(unit)
+    assert chunks == before[0] and len(times) == len(before[1]) + 3
+
+    _scripted(monkeypatch, unit, data)
+    again = await _upload(
+        rclient, token, unit, member, data, path="/measurements/import", form="fmt"
+    )
+    assert again.status_code in (200, 201), again.text
+    assert again.json()["created"] == 0
+    assert again.json()["errors"][-2:] == ["skipped 3 reading(s) already imported", warning]
+
+
+async def test_only_the_unreadable_sealed_series_is_left_out_of_an_import(client, monkeypatch):
+    """A blind index still names its series; the placeholder of a keyless pull may be any."""
+    from app.security.boundary import open_family_cipher
+    from app.security.grant_context import with_vault_bundle
+    from app.services.measurement_import import existing_reading_keys, plan_import
+
+    reg, integration_id = await _oura(client, monkeypatch, "damaged-sealed-import@example.com")
+    await _pull(integration_id, [_named("recovery", 80.0, T1)], _bundle(reg))
+    await _pull(integration_id, [_named("sleep", 80.0, T2)], None)
+    rows = await _tno_rows(reg["family_id"])
+    for row in rows:
+        await _damage(row.id)
+    samples = [_named(name, 50.0, t) for t in (T1, T2) for name in ("recovery", "strain")]
+    family_id = reg["family_id"]
+    async with db.SessionLocal() as session:
+        with with_vault_bundle(_bundle(reg)):
+            async with open_family_cipher(
+                session, family_id, Principal.worker("test"), reason="test"
+            ) as cipher:
+                existing, unreadable = await existing_reading_keys(
+                    session,
+                    family_id=family_id,
+                    member_id=rows[0].member_id,
+                    cipher=cipher,
+                    start=T1,
+                    end=T2,
+                )
+                plan = plan_import(samples, existing=existing, max_rows=9, unreadable=unreadable)
+    assert [(r.custom_metric, r.measured_at) for r in plan.staged] == [("strain", T1)]
+    assert (plan.unreadable, plan.duplicates) == (3, 0)
+
+
+async def test_a_paused_rebuild_is_tried_again_after_a_week(rclient, monkeypatch):  # noqa: F811
+    from app.worker import main as worker
+
+    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
+    token, unit, member = await _register(rclient, "damaged-retry@example.com")
+    fid = uuid.UUID(unit)
+    bad = (await _save(rclient, token, unit, _body(member, BASE, 60)))["id"]
+    await _damage(bad)
+    await _save(rclient, token, unit, _body(member, BASE + datetime.timedelta(minutes=1), 61))
+
+    async def waiting():
+        async with db.SessionLocal() as session:
+            return await svc.families_needing_rollups(session)
+
+    async def a_week_passes():
+        async with db.SessionLocal() as session:
+            await session.execute(
+                update(ClinicalDataRepairState).values(
+                    updated_at=datetime.datetime.now(tz=datetime.UTC) - svc.ROLLUP_PAUSE
+                )
+            )
+            await session.commit()
+
+    await worker.rollup_backfill({})
+    assert await waiting() == []
+    # Still damaged a week later: one more try, and it rests again.
+    await a_week_passes()
+    assert await waiting() == [fid]
+    await worker.rollup_backfill({})
+    assert await waiting() == []
+    assert await _complete(unit) is False
+    r = await rclient.delete(f"/families/{unit}/measurements/{bad}", headers=_auth(token))
+    assert r.status_code == 204, r.text
+    await a_week_passes()
+    await worker.rollup_backfill({})
+    assert await _complete(unit) is True
 
 
 async def test_compaction_still_stops_when_the_family_key_does_not_open(rclient, monkeypatch):  # noqa: F811

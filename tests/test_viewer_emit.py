@@ -648,8 +648,6 @@ def _rebuilt(z: zipfile.ZipFile, *, drop_viewer: bool, extra: dict[str, bytes]) 
                 continue
             if name == "manifest.json":
                 manifest = json.loads(z.read(name))
-                manifest["schema_version"] = 2 if drop_viewer else 3
-                manifest.pop("measurement_units", None)
                 if drop_viewer:
                     manifest.pop("viewer", None)
                 dst.writestr(name, json.dumps(manifest, indent=2))
@@ -661,10 +659,10 @@ def _rebuilt(z: zipfile.ZipFile, *, drop_viewer: bool, extra: dict[str, bytes]) 
 
 
 @pytest.mark.asyncio
-async def test_v3_and_v2_shaped_archives_both_import(client):
+async def test_archive_imports_with_and_without_its_viewer(client):
     z, *_ = await _archive(client, "viewer-import-src@example.com")
-    v3 = _rebuilt(z, drop_viewer=False, extra={"viewer/evil.html": b"<script>alert(1)</script>"})
-    v2 = _rebuilt(z, drop_viewer=True, extra={})
+    full = _rebuilt(z, drop_viewer=False, extra={"viewer/evil.html": b"<script>alert(1)</script>"})
+    bare = _rebuilt(z, drop_viewer=True, extra={})
 
     async def _import(email: str, blob: bytes) -> dict:
         token, unit, _ = await _ctx(client, email)
@@ -677,8 +675,8 @@ async def test_v3_and_v2_shaped_archives_both_import(client):
         docs = (await client.get(f"/families/{unit}/documents", headers=_auth(token))).json()
         return {"counts": resp.json()["counts"], "documents": docs}
 
-    new = await _import("viewer-import-v3@example.com", v3)
-    old = await _import("viewer-import-v2@example.com", v2)
+    new = await _import("viewer-import-full@example.com", full)
+    old = await _import("viewer-import-bare@example.com", bare)
 
     # Nothing under viewer/ is data: only documents.json decides what a document is.
     assert not [d for d in new["documents"] if d["filename"] == "evil.html"]
@@ -919,7 +917,7 @@ async def test_connection_codes_never_enter_portable_or_viewer_payloads(client, 
 
 
 @pytest.mark.asyncio
-async def test_prepackage_archive_roundtrip_keeps_permitted_originals_without_authority(
+async def test_archive_roundtrip_keeps_permitted_originals_without_authority(
     client, frozen_app_clock
 ):
     from pathlib import Path
@@ -939,16 +937,13 @@ async def test_prepackage_archive_roundtrip_keeps_permitted_originals_without_au
     from app.security.principal import Principal
     from app.tasks import InlineDispatcher
 
-    fixture = json.loads(
-        (Path(__file__).parent / "fixtures/legacy_prepackage_archive.json").read_text()
-    )
-    assert fixture["manifest"]["schema_version"] == 3
+    fixture = json.loads((Path(__file__).parent / "fixtures/archive_originals.json").read_text())
     zipped = io.BytesIO()
     with zipfile.ZipFile(zipped, "w") as z:
         z.writestr("manifest.json", json.dumps(fixture["manifest"]))
         for key, rows in fixture["datasets"].items():
             z.writestr(f"data/{key}.json", json.dumps(rows))
-    token, fid, _ = await _ctx(client, "prepackage-archive@example.com")
+    token, fid, _ = await _ctx(client, "originals-archive@example.com")
     uid = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
     async with db.SessionLocal() as session:
         result = await import_portable_archive(

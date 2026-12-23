@@ -63,6 +63,19 @@ object OpaqueAccount {
      * returned pair where it carried the password.
      */
     fun reauthProof(email: String, password: String, secretKey: String?, start: (ke1: String) -> OpaqueProofStartOut): Proof {
+        val (proof, muk) = reauthProofAndKey(email, password, secretKey, start)
+        TnoCrypto.zeroize(muk)
+        return proof
+    }
+
+    /** [reauthProof], keeping the password-derived key that opens this login's own keys. The
+     *  caller zeroizes it. TWIN: web `currentPasswordKey` (lib/api.ts). */
+    internal inline fun reauthProofAndKey(
+        email: String,
+        password: String,
+        secretKey: String?,
+        start: (ke1: String) -> OpaqueProofStartOut,
+    ): Pair<Proof, ByteArray> {
         val state = TnoCrypto.opaqueClientStartLogin(password = password, userIdentity = identity(email), secretKey = secretKey)
         val started = start(TnoCrypto.b64uEncode(state.ke1))
         val finished = try {
@@ -70,10 +83,10 @@ object OpaqueAccount {
         } catch (_: IllegalArgumentException) {
             throw WrongPasswordException()
         }
-        TnoCrypto.zeroize(finished.muk)
         TnoCrypto.zeroize(finished.sessionKey)
         TnoCrypto.zeroize(finished.exportKey)
-        return Proof(started.ceremony_id, TnoCrypto.b64uEncode(finished.ke3)).also { TnoCrypto.zeroize(finished.ke3) }
+        val proof = Proof(started.ceremony_id, TnoCrypto.b64uEncode(finished.ke3)).also { TnoCrypto.zeroize(finished.ke3) }
+        return proof to finished.muk
     }
 
     /** The password field [body] carries for a re-auth, or null when it carries none. */
@@ -98,11 +111,11 @@ object OpaqueAccount {
     }
 
     /** The private keys a login holds, opened with its password-derived key [muk]. */
-    private class UserKeys(val xwingSeed: ByteArray, val edSeed: ByteArray, val vkJournal: ByteArray) {
+    internal class UserKeys(val xwingSeed: ByteArray, val edSeed: ByteArray, val vkJournal: ByteArray) {
         fun wipe() { TnoCrypto.zeroize(xwingSeed); TnoCrypto.zeroize(edSeed); TnoCrypto.zeroize(vkJournal) }
     }
 
-    private fun openUserKeys(vaultKeys: VaultKeysOut, muk: ByteArray): UserKeys {
+    internal fun openUserKeys(vaultKeys: VaultKeysOut, muk: ByteArray): UserKeys {
         val wrapped = requireNotNull(vaultKeys.wrapped_user_keys) { "No user key bundle" }
         val (xwing, ed) = TnoCrypto.unwrapUserPrivateBundle(muk, TnoCrypto.b64uDecode(wrapped), vaultKeys.user_id)
         val journal = vaultKeys.wrapped_vk_journal?.takeIf { it.isNotBlank() }

@@ -28,6 +28,7 @@ import { McpAccessChoice } from "@/components/McpAccessChoice";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useOperatorFlag } from "@/lib/featureFlags";
 import { useFormatPreferences } from "@/lib/formatPreferences";
+import { useCreateKey } from "@/lib/idempotency";
 import { useUnitRole } from "@/lib/roles";
 import type { Schemas } from "@/lib/schema";
 import { withSharingAuth } from "@/lib/useRecentAuth";
@@ -203,6 +204,8 @@ function CreateTokenDialog({ familyId, canWrite, endpointUrl, identity }: {
   const [expiresIn, setExpiresIn] = useState<Expiry>("90d");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One key per open form: a retry after a lost answer replaces the token nobody saw.
+  const createKey = useCreateKey();
   // The raw token: component memory only, cleared on Done and on unmount (the content's key).
   const [minted, setMinted] = useState<string | null>(null);
   const claudeCommand = minted ? claudeCodeCommand(endpointUrl, minted) : null;
@@ -212,6 +215,7 @@ function CreateTokenDialog({ familyId, canWrite, endpointUrl, identity }: {
   const reset = () => {
     generation.current++;
     setName(""); setScope("read"); setExpiresIn("90d"); setError(null); setMinted(null); setBusy(false);
+    createKey.reset();
   };
   const create = async () => {
     const trimmed = name.trim();
@@ -221,7 +225,7 @@ function CreateTokenDialog({ familyId, canWrite, endpointUrl, identity }: {
     setBusy(true); setError(null);
     try {
       const body: Schemas["McpTokenCreate"] = { family_id: familyId, name: trimmed, scope: canWrite ? scope : "read", expires_in: expiresIn };
-      const result = await withSharingAuth(familyId, (stepUp) => api.createMcpToken(body, { stepUp }));
+      const result = await withSharingAuth(familyId, (stepUp) => api.createMcpToken(body, { stepUp, idempotencyKey: createKey.get() }));
       if (!current()) return;
       setMinted(result.token);
     } catch (err) {

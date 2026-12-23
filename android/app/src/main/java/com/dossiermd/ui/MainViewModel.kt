@@ -599,6 +599,7 @@ class MainViewModel(
         val sessionOwner = java.lang.ref.WeakReference(this)
         repo.tokens.onSessionEnding = {
             ActivePerson.clear()
+            com.dossiermd.data.VaultUnlockPrompt.clear()
             sessionOwner.get()?.let {
                 it.unlockLifecycle.lock()
                 // The restore may itself be clearing an absent session. Let it finish that
@@ -651,6 +652,7 @@ class MainViewModel(
             }
         }
         restoreJob = viewModelScope.launch { restore() }
+        clearOldFiles()
         viewModelScope.launch {
             themeMode = runCatching { repo.tokens.themeMode()?.let { ThemeMode.valueOf(it) } }
                 .getOrNull() ?: ThemeMode.SYSTEM
@@ -2110,6 +2112,13 @@ class MainViewModel(
         viewModelScope.launch { runCatching { repo.tokens.setLockTimeoutMinutes(minutes) } }
     }
 
+    /** Off Main, and also when this view model is already going (see [lockNow]). */
+    private fun clearOldFiles() {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable + Dispatchers.IO) { LocalPhi.clearOldFiles(getApplication()) }
+        }
+    }
+
     /** Drop the in-memory session and show the lock screen (used by the idle timeout). */
     private fun lockNow() {
         if (!repo.tokens.lockMode) return
@@ -2143,6 +2152,7 @@ class MainViewModel(
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable + Dispatchers.IO) { repo.forgetOfflineVaultPlaintext() }
         }
+        clearOldFiles()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = null
         if (!locked) lockedOverShell = auth is AuthState.LoggedIn

@@ -204,8 +204,7 @@ if TYPE_CHECKING:
     from app.tasks import TaskDispatcher
 
 ARCHIVE_FORMAT = "dossiermd.archive.v2"
-# 4 added dataset omissions, 5 hub privacy ancestry; 6 adds canonical measurements and the
-# measurement-unit registry snapshot (written as "4" before it met the other two).
+# The one schema an import accepts.
 SCHEMA_VERSION = 6
 _EVENT_SOURCE_PRIVACY_VERSION = 1
 
@@ -1190,7 +1189,6 @@ async def _collect(
                     "id": str(r.id),
                     "member_id": str(r.member_id),
                     "record_type": r.record_type.value,
-                    # Optional for old archives (absent reads as day/unknown).
                     "date_precision": r.date_precision,
                     "occurred_on": r.occurred_on.isoformat() if r.occurred_on else None,
                     "occurred_year": r.occurred_year,
@@ -1206,7 +1204,6 @@ async def _collect(
                     "code_system": r.code_system,
                     **rec_concept,
                     "details": details,
-                    # Optional typed onset (old archives omit it → unknown).
                     **onset_fields(details),
                 }
             )
@@ -1690,7 +1687,6 @@ async def _collect(
                     "name": c.name,
                     "document_type": c.document_type.value,
                     "collection_date": c.collection_date.isoformat() if c.collection_date else None,
-                    # Optional: older archives omit it (imports as no links).
                     "linked_record_ids": links_by_collection.get(str(c.id), []),
                     # A private file this export had no key for is missing above. The viewer's
                     # doctor report then keeps the study's name out, as the server's does.
@@ -2330,6 +2326,7 @@ async def _collect(
                 "member_id": str(cp.member_id),
                 "expected_cycle_length": cp.expected_cycle_length,
                 "expected_period_length": cp.expected_period_length,
+                "suppresses_ovulation": cp.suppresses_ovulation,
             }
             for cp in cycle_preferences
         ],
@@ -3342,17 +3339,17 @@ async def _prepare_portable_import_zip(
         manifest = json.loads(read_archive_member(z, "manifest.json"))
     except KeyError as exc:
         raise ValueError("archive is missing manifest.json") from exc
-    fmt = str(manifest.get("format", ""))
-    schema_version = manifest.get("schema_version", 1)
-    if type(schema_version) is not int or not 1 <= schema_version <= SCHEMA_VERSION:
-        raise UnsupportedArchive("Unsupported archive schema version.")
-    source_privacy_version = manifest.get("event_source_privacy")
-    preserves_source_privacy = (
-        type(source_privacy_version) is int
-        and source_privacy_version == _EVENT_SOURCE_PRIVACY_VERSION
-    )
-    if not fmt.startswith("dossiermd.archive"):
-        raise UnsupportedArchive(f"unsupported archive format {fmt!r}")
+    if manifest.get("format") != ARCHIVE_FORMAT:
+        raise UnsupportedArchive("Unsupported archive format.")
+    # `event_source_privacy` is the exporter's promise that an event whose private source was
+    # left out is itself marked private. Without it an import could show what was private.
+    for key, supported in (
+        ("schema_version", SCHEMA_VERSION),
+        ("event_source_privacy", _EVENT_SOURCE_PRIVACY_VERSION),
+    ):
+        version = manifest.get(key)
+        if type(version) is not int or version != supported:
+            raise UnsupportedArchive("Unsupported archive schema version.")
 
     members = _read_json(z, "data/members.json")
     relationships = _read_json(z, "data/relationships.json")
@@ -3509,7 +3506,6 @@ async def _prepare_portable_import_zip(
                 "workout_goals": workout_goals,
                 "hubs_in": hubs_in,
                 "manifest": manifest,
-                "preserves_source_privacy": preserves_source_privacy,
                 "explanations": explanations,
                 "explanations_skipped": explanations_skipped,
                 "scan_status": scan_status,
@@ -3601,7 +3597,6 @@ async def apply_portable_import(
     weight_goals = prepared.rows["weight_goals"]
     workout_goals = prepared.rows["workout_goals"]
     hubs_in = prepared.rows["hubs_in"]
-    preserves_source_privacy = prepared.rows["preserves_source_privacy"]
     manifest = prepared.rows["manifest"]
     explanations = prepared.rows["explanations"]
     explanations_skipped = prepared.rows["explanations_skipped"]
@@ -3911,6 +3906,7 @@ async def apply_portable_import(
                     member_id=member_id,
                     expected_cycle_length=cp.get("expected_cycle_length"),
                     expected_period_length=cp.get("expected_period_length"),
+                    suppresses_ovulation=bool(cp.get("suppresses_ovulation", False)),
                 )
             )
             counts["cycle_preferences"] += 1
@@ -4286,15 +4282,8 @@ async def apply_portable_import(
                 ("record_id", record_id),
                 ("treatment_cycle_id", treatment_cycle_id),
             ):
-                if (
-                    ev.get(key)
-                    and mapped_id is None
-                    and source_privacy[key].get(ev[key], not preserves_source_privacy)
-                ):
+                if ev.get(key) and mapped_id is None and source_privacy[key].get(ev[key], False):
                     private = True
-            if not preserves_source_privacy and ev.get("supplement_id"):
-                # Supplement links are not restored on events.
-                private = True
             raw_ev_cm = ev.get("custom_metric")
             raw_ev_qk = ev.get("questionnaire_key")
             event = CalendarEvent(
@@ -4458,11 +4447,7 @@ async def apply_portable_import(
                 if not sp.get("started_on"):
                     continue
                 # Preserve creation-time ties, including uncertain paused histories.
-                # Older archives only carried the ambiguity flag: keep their newest
-                # pair tied rather than inventing a uniquely current period.
                 group = sp.get("creation_group", ordinal)
-                if "creation_group" not in sp and sup.get("period_order_ambiguous"):
-                    group = min(ordinal, max(0, len(periods) - 2))
                 session.add(
                     SupplementSpan(
                         id=uuid.uuid4(),
@@ -5325,7 +5310,7 @@ async def apply_portable_import(
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(
-                old_doc_id, not preserves_source_privacy
+                old_doc_id, False
             ):
                 was_private = bool(linked_event.exclude_from_processing)
                 linked_event.exclude_from_processing = True
@@ -5413,14 +5398,12 @@ async def apply_portable_import(
                 collected_on=datetime.date.fromisoformat(p["collected_on"]),
                 fasting=p.get("fasting", False),
                 source=_enum(ObservationSource, p.get("source")) or ObservationSource.lab_import,
-                # A panel read from a private document is private too, whatever an
-                # older archive wrote for the panel itself.
+                # A panel read from a private document is private too, whatever the
+                # archive says of the panel itself.
                 exclude_from_processing=bool(p.get("exclude_from_processing", False))
                 or bool(
                     p.get("document_id")
-                    and source_privacy["document_id"].get(
-                        p["document_id"], not preserves_source_privacy
-                    )
+                    and source_privacy["document_id"].get(p["document_id"], False)
                 ),
                 panel_name_ciphertext=b"",
             )

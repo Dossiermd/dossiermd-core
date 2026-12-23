@@ -31,6 +31,7 @@ from app.security.grant_context import with_vault_bundle
 from app.security.principal import Principal
 from app.security.vault_grant import SignedGrantEpoch, VaultKeyBundle, seal_vault_grant
 from tests.hub_helpers import enable_flag
+from tests.restore_helpers import backup_bytes, unpack_backup
 from tests.test_mcp_tokens import McpStore
 from tests.test_tno_opaque_auth import _opaque_register_helper
 
@@ -401,8 +402,7 @@ async def test_patient_mcp_shows_names_not_blind_indexes(client, mcp_store):
     assert again.get("already_written") is True, again
 
 
-async def test_lookups_by_plain_key_find_blinded_rows_and_inline_v3_backup_admits(client):
-    from app.backup.archive import create_backup
+async def test_lookups_by_plain_key_find_blinded_rows_and_v3_backup_admits(client):
     from app.backup.validation import normalize_backup, restore_descriptor
     from app.services.assessment import satisfied_assessment_days
     from restore_runner.graph import check_graph
@@ -414,9 +414,11 @@ async def test_lookups_by_plain_key_find_blinded_rows_and_inline_v3_backup_admit
     async with _appdb.SessionLocal() as db:
         with with_vault_bundle(v.bundle()):
             assert await satisfied_assessment_days(db, {taken}, family_id=v.fid) == {taken}
-            manifest = await create_backup(db, v.fid, Principal.user(str(v.uid)))
+            manifest, blobs = unpack_backup(
+                await backup_bytes(db, v.fid, Principal.user(str(v.uid)))
+            )
 
-    # The single-file v3 backup keeps the inline shape: both validators admit it.
-    assert manifest["format"] == "dossiermd.backup.v3" and "tables" not in manifest
-    check_graph(manifest, set(), restore_descriptor())
-    normalize_backup(manifest, member_names=frozenset())
+    # Both validators admit the v3 backup.
+    assert manifest["format"] == "dossiermd.backup.v3"
+    check_graph(manifest, set(blobs), restore_descriptor())
+    normalize_backup(manifest, member_names=frozenset(blobs))
