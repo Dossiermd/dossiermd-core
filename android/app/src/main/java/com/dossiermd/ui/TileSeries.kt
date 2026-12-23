@@ -71,6 +71,23 @@ internal fun lineDays(rows: List<MeasurementOut>, days: List<MeasurementDailyOut
     return own.takeUnless { it.sumOf { d -> d.n_total } in 1..rows.size }
 }
 
+/** Where a card's chart may stamp its buckets. A UTC day's midday can fall past the account's next
+ *  midnight, where the chart stops, so the newest day would not be drawn. TWIN: iOS UI/TileSeries.swift. */
+internal fun cardBucketWindow(zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementWindow =
+    measurementFetchBounds(TimeRangeSel(preset = "1y"), zone, now)
+
+/** One dense series' hour buckets over a short [window], where day buckets are too few points to show
+ *  a trend; null when they cannot draw it. TWIN: iOS UI/TileSeries.swift. */
+internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: MeasurementOut, window: MeasurementWindow): List<MeasurementDailyOut>? {
+    val daily = measurementsDaily(
+        familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour",
+        start = window.startInstant.atOffset(ZoneOffset.UTC).toLocalDate().toString(),
+        end = window.endExclusiveInstant.minusMillis(1).atOffset(ZoneOffset.UTC).toLocalDate().toString(),
+    )
+    val key = measurementComputationKey(latest)
+    return daily.days.filter { tileSeriesKey(it) == key }.takeIf { it.isNotEmpty() && tileBucketsDraw(daily.coverage, it) }
+}
+
 /** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
 internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
 /** A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines. */

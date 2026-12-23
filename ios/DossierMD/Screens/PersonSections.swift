@@ -1499,6 +1499,9 @@ private struct MeasurementsBody: View {
 
     @State private var selected: String? = nil
     @State private var editRangeOpen = false
+    // The chart's window is held here only for a bucketed line: a short one is drawn by the hour.
+    @State private var range = TimeRangeSel(preset: "14d")
+    @State private var hours: (key: String, buckets: [MeasurementDailyOut]?)? = nil
     // The visible span's complete label summary — the SERVER-RESOLVED band and the
     // policy each row is judged against (no local resolution).
     @State private var policy: ScopedSummaryState? = nil
@@ -1545,9 +1548,22 @@ private struct MeasurementsBody: View {
     private var cumulative: Bool { isCumulativeMetric(activeMetric, activeCustom) }
     /// The shown series' day buckets in its display unit, or nil when its readings draw the chart.
     private var buckets: [MeasurementDailyOut]? {
-        lineDays(originals, days)?.sorted { $0.day < $1.day }
+        (shownHours ?? lineDays(originals, days))?.sorted { ($0.day, $0.hour) < ($1.day, $1.hour) }
             .compactMap { d in isOther ? d : unit.map { measurementDailyForDisplay(d, $0) } ?? d }
     }
+
+    /// The window to draw by the hour: a short one over a bucketed line, whose days are too few points.
+    private var shortWindow: MeasurementWindow? {
+        guard !cumulative, lineDays(originals, days)?.isEmpty == false, let window = editableMeasurementWindow(range),
+              let count = window.calendarDays, count <= rawMaxDays else { return nil }
+        return window
+    }
+    private var hoursKey: String {
+        guard let shortWindow else { return "" }
+        return "\(familyId)|\(memberId)|\(effSelected ?? "")|\(shortWindow.start)|\(shortWindow.end)|\(originals.last?.id ?? "")|"
+            + "\((days ?? []).reduce(0) { $0 + $1.n_total })"
+    }
+    private var shownHours: [MeasurementDailyOut]? { hours?.key == hoursKey ? hours?.buckets : nil }
 
     private var isOther: Bool { (effSelected ?? "").hasPrefix("other:") }
     private var activeMetric: String { originals.first?.metric_type ?? "" }
@@ -1569,7 +1585,8 @@ private struct MeasurementsBody: View {
         let personal = resolved?.label == "Personal target"
         let ownDays = lineDays(originals, days)
         let buckets = self.buckets
-        let points = buckets?.compactMap { bucketToPoint($0, cumulative: cumulative) } ?? personCardSeries(originals, activeMetric, me).points
+        let stampWindow = cardBucketWindow()
+        let points = buckets?.compactMap { bucketToPoint($0, cumulative: cumulative, within: stampWindow) } ?? personCardSeries(originals, activeMetric, me).points
 
         ChipRow(
             options: series.map { key, rows in
@@ -1582,6 +1599,13 @@ private struct MeasurementsBody: View {
                 let key = policyKey
                 let state = await repo.measurementSummaryState(familyId, scope)
                 if !Task.isCancelled { policy = ScopedSummaryState(key: key, state: state) }
+            }
+            .task(id: hoursKey) {
+                guard let window = shortWindow, let latest = originals.last else { return }
+                let key = hoursKey
+                // Without the hours, the day buckets already read are drawn and named as days.
+                let read = try? await hourBuckets(repo.api, familyId, latest, window)
+                if !Task.isCancelled { hours = (key, read) }
             }
 
         HStack(alignment: .center) {
@@ -1602,6 +1626,7 @@ private struct MeasurementsBody: View {
         }
 
         if let note = ownDays.map({ measurementExclusionNote(excluded: $0.reduce(0) { $0 + $1.excluded_unconvertible }) }) ?? measurementExclusionNote(originals) { MutedText(note) }
+        if ownDays?.isEmpty == false { TimeRangeChips(value: range, onChange: { range = $0 }) }
         if ownDays?.isEmpty == true { MutedText(LINE_UNAVAILABLE) }
         else if points.isEmpty && !originals.isEmpty { MutedText("Measurement chart unavailable — retained readings need review.") } else { MeasurementChart(
             points: points,
@@ -1612,8 +1637,8 @@ private struct MeasurementsBody: View {
             cumulative: cumulative,
             // A unitless custom metric used to get no Y-axis title at all.
             yLabel: effSelected.map { seriesAxisTitle($0.components(separatedBy:"\u{001f}")[0], unit) },
-            grain: buckets == nil ? .raw : .day,
-            bands: (buckets ?? []).compactMap { bucketToBand($0, cumulative: cumulative) },
+            grain: buckets == nil ? .raw : shownHours != nil ? .hour : .day,
+            bands: (buckets ?? []).compactMap { bucketToBand($0, cumulative: cumulative, within: stampWindow) },
             // The person's own diastolic band (else the built-in), as web MeasurementsCard passes
             // it. Labelled init order: after `domain`, so after every argument passed here.
             ref2Low: eff.value2Low,

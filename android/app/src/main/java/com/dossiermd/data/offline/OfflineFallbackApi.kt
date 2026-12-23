@@ -731,14 +731,16 @@ class OfflineFallbackApi(
     ) { delegate.standTests(f, m) }
 }
 
-/** The live index read, or the plain read while the server's limiter is down. A window too dense for
+/** The live index read, or the plain read while the server's limiter is down or on an older server without it. A window too dense for
  *  either is refused (`raw_window_too_large`), and each caller answers that. TWIN: iOS OfflineFallbackApi. */
 internal suspend fun liveMeasurementIndex(api: ApiService, familyId: String, memberId: String): MeasurementIndexOut =
     try {
         api.measurementIndex(familyId, memberId)
     } catch (error: HttpException) {
         // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
-        if (error.code() != 503 || com.dossiermd.ui.httpDetailCode(error) != "security_store_unavailable") throw error
+        val limiterDown = error.code() == 503 && com.dossiermd.ui.httpDetailCode(error) == "security_store_unavailable"
+        // An older self-hosted server has no index route: 405, because the path reads as a measurement's ID.
+        if (!limiterDown && error.code() != 405) throw error
         // Thinned, so never whole: the series on screen is still read on its own.
         MeasurementIndexOut(false, api.measurements(familyId, memberId, maxPoints = 1000))
     }

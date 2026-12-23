@@ -65,6 +65,25 @@ struct PersonReadings: Equatable {
     var days: [MeasurementDailyOut]? = nil
 }
 
+/// Where a card's chart may stamp its buckets. A UTC day's midday can fall past the account's next
+/// midnight, where the chart stops, so the newest day would not be drawn. TWIN: Android ui/TileSeries.kt.
+func cardBucketWindow(zone: TimeZone = displayZone(), now: Date = Date()) -> MeasurementWindow {
+    measurementFetchBounds(TimeRangeSel(preset: "1y"), zone: zone, now: now)
+}
+
+/// One dense series' hour buckets over a short `window`, where day buckets are too few points to show
+/// a trend; nil when they cannot draw it. TWIN: Android ui/TileSeries.kt.
+func hourBuckets(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _ window: MeasurementWindow) async throws -> [MeasurementDailyOut]? {
+    let utc = TimeZone(identifier: "UTC")!
+    let daily = try await api.measurementsDaily(
+        familyId, memberId: latest.member_id, metricType: latest.metric_type, customMetric: latest.custom_metric, grain: "hour",
+        start: isoDate(window.startInstant, in: utc), end: isoDate(window.endExclusiveInstant.addingTimeInterval(-0.001), in: utc)
+    )
+    let key = measurementComputationKey(latest)
+    let own = daily.days.filter { tileSeriesKey($0) == key }
+    return !own.isEmpty && tileBucketsDraw(daily.coverage, own) ? own : nil
+}
+
 /// The buckets a series' line needs, or nil when `rows` already holds every one of its readings.
 /// TWIN: Android ui/TileSeries.kt.
 func lineDays(_ rows: [MeasurementOut], _ days: [MeasurementDailyOut]?) -> [MeasurementDailyOut]? {

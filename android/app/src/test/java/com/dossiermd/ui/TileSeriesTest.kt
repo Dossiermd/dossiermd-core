@@ -126,10 +126,26 @@ class TileSeriesTest {
         assertEquals(403, (runCatching { read() }.exceptionOrNull() as? retrofit2.HttpException)?.code())
     }
 
+    @Test fun theNewestDayStaysOnTheChartWhereItsUtcMiddayIsTomorrow() {
+        for ((zoneId, at, day) in listOf(
+            Triple("America/New_York", "2026-11-06T01:00:00Z", "2026-11-06"), // 20:00 the evening before
+            Triple("Pacific/Auckland", "2026-11-06T02:00:00Z", "2026-11-06"), // 15:00 the same day
+        )) {
+            val zone = java.time.ZoneId.of(zoneId)
+            val now = Instant.parse(at)
+            val shown = measurementFetchBounds(TimeRangeSel(preset = "14d"), zone, now)
+            assertFalse(zoneId, measurementContains(bucketToPoint(bucket(day))!!.measured_at, shown))
+            assertTrue(zoneId, measurementContains(bucketToPoint(bucket(day), within = cardBucketWindow(zone, now))!!.measured_at, shown))
+        }
+    }
+
     @Test fun theIndexFallsBackWhereTheServerCannotGiveIt() = runBlocking {
         val service = api.service()
         api.on("$base/measurements/index", """{"detail":{"code":"security_store_unavailable"}}""", 503)
         api.on("$base/measurements", com.google.gson.Gson().toJson(listOf(newest)))
+        assertEquals(MeasurementIndexOut(false, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
+        // A server from before the index existed.
+        api.on("$base/measurements/index", """{"detail":"Method Not Allowed"}""", 405)
         assertEquals(MeasurementIndexOut(false, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
         api.on("$base/measurements/index", """{"detail":{"code":"raw_window_too_large"}}""", 422)
         assertTrue(runCatching { com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m") }.exceptionOrNull()?.let(::isRawWindowRefusal) == true)

@@ -297,7 +297,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }
     }
 
-    /// The index read, or the plain read while the server's limiter is down. A window too dense for
+    /// The index read, or the plain read while the server's limiter is down or on an older server without it. A window too dense for
     /// either is refused (`raw_window_too_large`), and each caller answers that.
     /// TWIN: Android OfflineFallbackApi `measurementIndex` / `liveMeasurementIndex`.
     override func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
@@ -308,7 +308,9 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                 return SavedIndex(try await super.measurementIndex(familyId, memberId: memberId))
             } catch let error as ApiError {
                 // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
-                guard error.status == 503, error.structuredDetail?["code"] as? String == "security_store_unavailable" else { throw error }
+                let limiterDown = error.status == 503 && error.structuredDetail?["code"] as? String == "security_store_unavailable"
+                // An older self-hosted server has no index route: 405, because the path reads as a measurement's ID.
+                guard limiterDown || error.status == 405 else { throw error }
                 let bounds = try measurementRequestBounds()
                 // Thinned, so never whole: the series on screen is still read on its own.
                 return SavedIndex(MeasurementIndexOut(complete: false, readings: try await super.measurements(

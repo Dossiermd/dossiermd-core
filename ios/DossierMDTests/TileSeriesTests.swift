@@ -178,11 +178,41 @@ final class TileSeriesTests: XCTestCase {
         } catch { XCTAssertEqual(403, (error as? ApiError)?.status) }
     }
 
+    func testAShortWindowOfADenseSeriesIsReadByTheHour() async throws {
+        let window = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: TimeZone(identifier: "UTC")!,
+                                            now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-05T09:00:00Z")))
+        let hour = #"{"member_id":"m","metric_type":"blood_glucose","day":"2026-11-05","grain":"hour","hour":8,"count":12,"n_total":12,"mean":6,"min":5,"max":7,"total":72,"unit":"mmol/L"}"#
+        respond([dailyPath: (200, #"{"coverage":{"complete":true},"days":[\#(hour)]}"#)])
+        let drawn = try await hourBuckets(vaultedApi(), "family-1", reading(), window)
+        XCTAssertEqual([8], drawn?.map(\.hour))
+        respond([dailyPath: (200, #"{"coverage":{"complete":false},"days":[\#(hour)]}"#)])
+        let unbuilt = try await hourBuckets(vaultedApi(), "family-1", reading(), window)
+        XCTAssertNil(unbuilt)
+    }
+
+    func testTheNewestDayStaysOnTheChartWhereItsUtcMiddayIsTomorrow() throws {
+        for (zoneId, at) in [("America/New_York", "2026-11-06T01:00:00Z"), // 20:00 the evening before
+                             ("Pacific/Auckland", "2026-11-06T02:00:00Z")] { // 15:00 the same day
+            let zone = try XCTUnwrap(TimeZone(identifier: zoneId))
+            let now = try XCTUnwrap(ISO8601DateFormatter().date(from: at))
+            let shown = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: zone, now: now)
+            let day = try bucket("2026-11-06")
+            let plain = try XCTUnwrap(bucketToPoint(day))
+            let kept = try XCTUnwrap(bucketToPoint(day, within: cardBucketWindow(zone: zone, now: now)))
+            XCTAssertFalse(measurementContains(plain.measured_at, shown), zoneId)
+            XCTAssertTrue(measurementContains(kept.measured_at, shown), zoneId)
+        }
+    }
+
     func testTheIndexFallsBackWhereTheServerCannotGiveIt() async throws {
         let rows = (200, try json([reading()]))
         respond([indexPath: (503, #"{"detail":{"code":"security_store_unavailable"}}"#), rawPath: rows])
         let thinned = try await vaultedApi().measurementIndex("family-1", memberId: "m")
         XCTAssertEqual(MeasurementIndexOut(complete: false, readings: [reading()]), thinned)
+        // A server from before the index existed.
+        respond([indexPath: (405, #"{"detail":"Method Not Allowed"}"#), rawPath: rows])
+        let older = try await vaultedApi().measurementIndex("family-1", memberId: "m")
+        XCTAssertEqual(thinned, older)
         respond([indexPath: tooLarge, rawPath: rows])
         // The person page cannot name the other series then, so it says the read failed.
         do {
