@@ -12208,7 +12208,7 @@ export interface components {
             relationship_label: string | null;
             /**
              * Relationships Not Kept
-             * @description Family links that keeping the other unit's people had to leave out, between people who are still in the tree: someone in the link stays through another connected unit, or the link contradicts the unit's own. 0 when nobody was asked to be kept.
+             * @description Family links that keeping the other unit's people had to leave out, between people who are still in the tree: someone in the link stays through another connected unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept.
              */
             relationships_not_kept: number;
             status: components["schemas"]["ConnectionStatus"];
