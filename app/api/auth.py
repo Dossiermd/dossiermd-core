@@ -237,6 +237,7 @@ from app.services.passkeys import (
 )
 from app.services.password_screening import check_new_password, screen_new_password
 from app.services.ratelimit import (
+    AuthOutcome,
     AuthPurpose,
     AuthReservation,
     StoreBudget,
@@ -750,7 +751,12 @@ async def admit_authenticated(
     *,
     enrollment: bool = False,
     owner_proof: OwnerProofRequest | None = None,
+    charged_at_start: bool = False,
 ) -> AuthReservation:
+    """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited
+    out the account's delay and charged one attempt, so this step does not wait again. Pass it
+    only where no authenticator code is checked before that KE3 is spent and valid, and count
+    no failure for a request whose KE3 is not valid."""
     async with auth_store_transaction():
         if owner_proof is not None and owner_proof.attempt_grant is not None:
             await admission._admit_global(redis)
@@ -777,6 +783,7 @@ async def admit_authenticated(
                 identity=client_identity(request),
                 account_key=auth_account_key(current.user.email),
                 session_key=auth_key("access-session", session_identity),
+                charged_at_start=charged_at_start,
             )
         )
         if enrollment:
@@ -884,14 +891,12 @@ async def verify_reauth(
             mail_reservation = await reserve_auth_email(mail_intent, redis=redis)
         if valid_password and valid_factor and enrollment:
             await auth_enrollment_start(redis, account_key=auth_account_key(user.email))
-        outcome: Literal["failed", "passed", "complete", "cancelled"] = (
-            "passed" if valid_password and valid_factor else "failed"
-        )
+        outcome: AuthOutcome = "passed" if valid_password and valid_factor else "failed"
         if opaque_proof is not None:
             if not valid_password:
                 outcome = "cancelled"  # charged once, at /auth/opaque/reauth/start
             elif valid_factor and not reservation.protected:
-                outcome = "complete"
+                outcome = "refunded" if user.totp_enabled and not factor_needed else "complete"
         if not await auth_finish(redis, reservation, outcome=outcome):
             raise security_store_unavailable()
     if not valid_password:
@@ -980,7 +985,14 @@ async def prepare_reauth(
     if degraded:
         raise security_store_unavailable()
     reservation = await admit_authenticated(
-        redis, current, request, purpose, owner_proof=owner_proof
+        redis,
+        current,
+        request,
+        purpose,
+        owner_proof=owner_proof,
+        charged_at_start=require_password
+        and current.user.opaque_record is not None
+        and reauth_opaque(owner_proof) is not None,
     )
     if reservation.protected:
         require_password = True
@@ -1021,24 +1033,25 @@ async def prepare_reauth(
     return proof if verified_passkey is None else replace(proof, passkey=verified_passkey)
 
 
-async def prepare_second_factor(
+async def check_second_factor(
     redis: Any,
     current: CurrentUser,
     request: Request,
     session: AsyncSession,
-    purpose: AuthPurpose,
+    reservation: AuthReservation,
     totp_code: str | None,
     passkey: ReauthPasskey | None,
 ) -> VerifiedReauth | None:
     """The enrolled second factor of a route whose password is proved by its own OPAQUE
     ceremony (a password change, strict mode): that KE3 proves the password, never the
     factor. A TOTP account sends its code, a passkey-only account a ``reauth`` assertion.
-    None when no factor is enrolled. Spend the proof under the mutation's account lock with
-    ``recheck_reauth``, before the credential it was checked against changes."""
+    None when no factor is enrolled. Call it only after that KE3 is spent and valid, so each
+    charged start allows one guess. A refusal settles ``reservation``; on success the caller
+    settles it, which clears the account's ledger. Spend the proof under the mutation's account
+    lock with ``recheck_reauth``, before the credential it was checked against changes."""
     user = current.user
     if not user.totp_enabled and not await passkey_is_only_factor(session, user):
         return None
-    reservation = await admit_authenticated(redis, current, request, purpose)
     proof = VerifiedReauth(
         user.id,
         user.token_version,
@@ -1057,9 +1070,6 @@ async def prepare_second_factor(
         verified = await _verify_reauth_passkey(
             session, redis, current, request, reservation, passkey
         )
-        async with auth_store_transaction():
-            if not await auth_finish(redis, reservation, outcome="passed"):
-                raise security_store_unavailable()
         return replace(proof, passkey=verified)
     if not totp_code:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
@@ -1074,11 +1084,9 @@ async def prepare_second_factor(
         source="enabled",
         now=datetime.now(UTC),
     )
-    async with auth_store_transaction():
-        outcome: Literal["passed", "failed"] = "passed" if factor is not None else "failed"
-        if not await auth_finish(redis, reservation, outcome=outcome):
-            raise security_store_unavailable()
     if factor is None:
+        if not await auth_finish(redis, reservation, outcome="failed"):
+            raise security_store_unavailable()
         raise HTTPException(400, "invalid two-factor code")
     return replace(proof, recovery_hash=factor.recovery_hash, factor_proof=factor)
 
@@ -1091,7 +1099,8 @@ async def _verify_reauth_passkey(
     reservation: AuthReservation,
     passkey: ReauthPasskey,
 ) -> VerifiedStepUpPasskey:
-    """A wrong or replayed assertion spends the reservation as a failed proof."""
+    """A wrong or replayed assertion spends the reservation as a failed proof, unless the start
+    of the OPAQUE proof beside it already charged the attempt."""
     from app.services import passkeys as passkey_service
 
     try:
@@ -1108,7 +1117,8 @@ async def _verify_reauth_passkey(
     except HTTPException as exc:
         if exc.status_code == 400:
             async with auth_store_transaction():
-                if not await auth_finish(redis, reservation, outcome="failed"):
+                outcome: AuthOutcome = "cancelled" if reservation.charged_at_start else "failed"
+                if not await auth_finish(redis, reservation, outcome=outcome):
                     raise security_store_unavailable() from None
         raise
 
@@ -1151,14 +1161,15 @@ async def prepare_mutation_reauthentication(
         raise session_refused("revoked", "session expired, please sign in again")
     if redis_degraded:
         raise security_store_unavailable()
+    opaque_proof = reauth_opaque(owner_proof) if user.opaque_record is not None else None
     reservation = await admit_authenticated(
         redis,
         current,
         request,
         "claim_grant" if purpose == "claim_grant" else "account_close",
         owner_proof=owner_proof,
+        charged_at_start=opaque_proof is not None,
     )
-    opaque_proof = reauth_opaque(owner_proof) if user.opaque_record is not None else None
     # Outside protection a passkey stands in for an unsent KE3; protection needs the proof.
     passkey_for_proof = (
         not reservation.protected
