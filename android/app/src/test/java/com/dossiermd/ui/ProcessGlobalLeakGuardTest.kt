@@ -25,9 +25,7 @@ import org.junit.Test
  *
  * [DateFormatPrefs] is in the list for a second, subtler reason. Its three fields drive EVERY
  * rendered date and time, so a class that leaves one set decides how a later class's goldens
- * render their clocks — and a one-hour difference is 0.025–0.111% of a 412×900 frame, under
- * Roborazzi's 1% threshold. That produces the same moving-victim symptom as `ActivePerson`, only
- * silently: the suite stays green while the committed image shows the wrong time. (The JVM's own
+ * render their clocks. That produces the same moving-victim symptom as `ActivePerson`. (The JVM's own
  * default zone is pinned to UTC in `build.gradle.kts` for the same reason; this guard is about
  * the account-level override on top of it.)
  */

@@ -35,7 +35,7 @@ class OperationalListsRedesignTest {
         // `import-list-redesign-dark` captures a clock ("HTTP 503 · 11:55 PM") rendered from a fixed
         // UTC instant through displayZone(), which falls back to the HOST's default zone. Recording
         // on a BST machine wrote "12:55 AM" into the committed golden while CI (UTC) renders
-        // "11:55 PM" — a one-hour drift too small for Roborazzi's 1% threshold to catch. Pin the
+        // "11:55 PM". Pin the
         // zone so the golden is the same on every machine (the ApiKeySuccessParityTest precedent).
         previousTimeZone = DateFormatPrefs.timeZone
         DateFormatPrefs.timeZone = "UTC"

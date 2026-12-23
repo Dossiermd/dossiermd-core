@@ -34,7 +34,7 @@ export function CycleCard({ familyId, member }: { familyId: string; member: Memb
   const header = (
     <CardHeader className="flex flex-row flex-wrap items-center justify-between space-y-0">
       <CardTitle className="flex items-center gap-2">
-        <DropletIcon className="size-4 text-rose-500" /> Cycle
+        <DropletIcon className="size-4 text-clay" /> Cycle
       </CardTitle>
       <Link to={`/cycle?member=${member.id}`} className="text-sm text-primary hover:underline">
         Open

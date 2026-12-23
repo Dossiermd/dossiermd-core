@@ -91,7 +91,7 @@ export function SupplementsCard({
                   <span
                     className={cn(
                       "ml-2 text-xs font-normal",
-                      overall >= 80 ? "text-success" : overall >= 50 ? "text-amber-600" : "text-rose-600",
+                      overall >= 80 ? "text-success" : overall >= 50 ? "text-ochre" : "text-destructive",
                     )}
                   >
                     {overall}% over 30 days

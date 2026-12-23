@@ -718,6 +718,8 @@ class IntegrationsReadStateTest {
         val repo = repository(api, controls)
         runBlocking { repo.tokens.clear() }
         val vm = testViewModel(repo)
+        // The tokenless cold start ends in a session boundary, which would clear the sync under test.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
         val actionOwner = owner(vm, session())
         val rejection = CompletableDeferred<Throwable>()
         compose.renderScreen {

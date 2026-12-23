@@ -1472,7 +1472,7 @@ function ImpactList({
       <p
         className={cn(
           "mb-1.5 flex items-center gap-1 text-xs font-semibold",
-          tone === "up" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400",
+          tone === "up" ? "text-success" : "text-destructive",
         )}
       >
         <Icon className="size-3.5" aria-hidden /> {title}

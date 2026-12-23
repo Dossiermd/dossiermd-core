@@ -127,7 +127,7 @@ export function MeasurementDayRow(props: {
       </fieldset>
       {error && <p id={errorId} className="text-sm text-destructive" role="alert">{error.message}</p>}
       {softPrompt && !error && !attempted && (
-        <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">{softPrompt}</p>
+        <p role="status" className="text-[13px] text-ochre">{softPrompt}</p>
       )}
       {!confirmed && (
         <div className="[&_button]:min-h-11 [&_button]:min-w-11">
