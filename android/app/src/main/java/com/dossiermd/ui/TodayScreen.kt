@@ -320,7 +320,9 @@ private fun TodayScreenContent(
             OfflineHomeContent(queuedProjection, roster.orEmpty())
         } else {
             GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
-                measurements?.getOrNull(), documents?.getOrNull(),
+                measurements?.getOrNull(),
+                // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
+                if (session.flag("documents") || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) documents?.getOrNull() else emptyList(),
                 if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen)
         }
         // Nothing below renders until the person's own edits are known: a hidden card must never

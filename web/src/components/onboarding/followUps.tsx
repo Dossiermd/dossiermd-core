@@ -77,7 +77,7 @@ export const FOLLOW_UP_STEPS: Record<FollowUpKey, FollowUpDef> = {
   },
   targets: {
     title: "Set your targets",
-    description: "Pick daily goals for steps, sleep, calories and weight. All optional.",
+    description: "Pick a few daily goals. All optional.",
     icon: <Target />,
     Form: TargetsStep,
   },
