@@ -35,7 +35,8 @@ item says what does not work or is simplified and, where there is one, the worka
   sharing link.
 - Seat counts include people without a login.
 - Each login can add at most 20 new people per UTC day, across all families. Deleting people does
-  not give the allowance back.
+  not give the allowance back. Disconnecting from a family and keeping more than 20 of its people
+  works only on a day you have added nobody, and uses the whole day.
 - A sole owner cannot claim an imported "suggested self" person alone; another confirmed owner or
   admin must grant permission first.
 - Claiming yourself works only on a fresh account. A login that joined through a named invitation is
@@ -673,13 +674,14 @@ item says what does not work or is simplified and, where there is one, the worka
   seconds in total for rate limits; after that it is partial and the next run retries. A reading
   that conflicts with a stored one is left out and the stored one stays as it is. There is no
   per-reading review of conflicts.
-- When stored readings can't be decrypted, a cloud sync leaves out what it brings for the same
-  times, because it can't tell whether that is already stored. It does not ask for it again.
+- When a stored reading can't be decrypted, a cloud sync leaves out its own version of that reading
+  and does not ask for it again. A file import leaves out the file's readings from the same times,
+  because it can't tell whether they are already stored, and says how many.
 - A stored reading that can't be decrypted does not block other readings on its day, but it keeps
-  the family's prepared chart totals switched off. After you delete it, an operator has to run
-  `python -m app.cli backfill-rollups --family <id>` to switch them on again. For a
-  zero-standing-key family the server can't do that: its long charts keep showing single readings
-  over a shorter period.
+  the family's prepared chart totals switched off. After you delete it, the server switches them
+  on again within about a week, or at once when an operator runs
+  `python -m app.cli backfill-rollups --family <id>`. For a zero-standing-key family the server
+  can't do that: its long charts keep showing single readings over a shorter period.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
@@ -1003,7 +1005,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - Rotating a legacy family's key drops the assistant's document index for that family; run
   `reindex --family <id> --full` afterwards.
   Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
-  cannot check it. A zero-standing-key family's keys cannot be rotated yet, and the master key
+  cannot check it. Only an owner, in the app, can change a zero-standing-key family's keys, and the master key
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).

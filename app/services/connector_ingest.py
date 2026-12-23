@@ -161,10 +161,13 @@ async def _strict_existing(
 ]:
     """What is stored at the samples' keys: values, raw rows, and the keys whose stored reading
     a pull can neither match nor safely correct (another unit, two readings, or one that can't be
-    read; for an unreadable packed day, every key within its times). Last, the conflicts that are
-    only possible: what can't be read does not say whether it holds the sample's own reading (a
-    packed day, or a row whose custom name is only in its ciphertext and whose id is not the one
-    ``ledger_key`` derives for a sample)."""
+    read). Last, the conflicts that are only possible: a row that can't be read does not say
+    whether it is the sample's own reading (its custom name is only in its ciphertext, and its id
+    is not the one ``ledger_key`` derives for a sample).
+
+    A packed day that can't be read holds nothing back: a sample in its times is stored as a row,
+    which wins over a packed reading of the same source, unit and instant should the day ever
+    become readable. In another unit it would not win, so there the sample is a conflict."""
     validate_family_cipher(session, family_id, cipher)
     if not samples:
         return {}, {}, set(), set()
@@ -245,7 +248,11 @@ async def _strict_existing(
             exploded = explode_chunk(cipher, chunk)
         except MeasurementDataUnreadable:
             start, end = _utc(chunk.start_at), _utc(chunk.end_at)
-            within = [key for key in requested_units if start <= key[3] <= end]
+            within = [
+                key
+                for key, unit in requested_units.items()
+                if start <= key[3] <= end and unit != chunk.unit
+            ]
             possible |= _keys_in_series(chunk, within, stored_names)
             continue
         for reading, value in exploded:

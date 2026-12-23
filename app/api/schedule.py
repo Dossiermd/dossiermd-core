@@ -481,7 +481,7 @@ async def update_calendar_event(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> EventOut:
-    # Read only after the lock: an edit must serialize with a privacy flip or repair.
+    # Read only after the lock: an edit must serialize with a privacy flip.
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     event = await _get_event(session, family_id, event_id)
     locked = await lock_event(session, event_id)

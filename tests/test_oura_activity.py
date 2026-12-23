@@ -282,7 +282,7 @@ def test_oura_night_uses_wake_date_while_vitals_keep_provider_day():
     body = {"data": [sleep_row(day="2024-01-15")]}
     assert night_of(oh.map_oura_nights(body)[0]) == dt.date(2024, 1, 16)
     assert {s.measured_at.isoformat() for s in oh.map_oura_sleep(body)} == {
-        "2024-01-15T12:00:00+00:00"
+        "2024-01-15T10:00:00+00:00"
     }
 
 

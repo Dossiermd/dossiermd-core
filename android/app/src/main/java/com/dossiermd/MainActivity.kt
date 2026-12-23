@@ -2,6 +2,7 @@ package com.dossiermd
 
 import android.app.Application
 import android.content.Intent
+import android.content.IntentSender
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dossiermd.data.TokenStore
 import com.dossiermd.ui.AppRoot
 import com.dossiermd.ui.AuthState
+import com.dossiermd.ui.HiddenShell
 import com.dossiermd.ui.HubShortcutSync
 import com.dossiermd.ui.HubShortcutsRefresh
 import com.dossiermd.ui.LocalHubProfileUpdated
@@ -102,6 +104,29 @@ class MainActivity : FragmentActivity() {
                 com.dossiermd.ui.PendingOAuth.deliver(code, state)
             }
         }
+    }
+
+    // Every startActivity and activity-result launch from a screen ends here. Work a screen started
+    // before the app locked (a download, say) must not open another app over the lock screen.
+    // While an update is required no shell is hidden, so its store link still opens.
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (!HiddenShell.hidden) @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int) {
+        if (!HiddenShell.hidden) @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode)
+    }
+
+    // The document scanner opens through an intent sender instead.
+    @Deprecated("Deprecated in Java")
+    override fun startIntentSenderForResult(
+        intent: IntentSender, requestCode: Int, fillInIntent: Intent?,
+        flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?,
+    ) {
+        if (!HiddenShell.hidden) @Suppress("DEPRECATION") super.startIntentSenderForResult(
+            intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
     }
 
     companion object {

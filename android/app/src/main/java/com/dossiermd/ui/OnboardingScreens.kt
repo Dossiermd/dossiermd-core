@@ -122,6 +122,10 @@ internal fun GettingStartedCard(
     // A retained save can be confirmed after the wizard was left and reopened: it must move the
     // wizard on screen, not the one it was sent from.
     var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
+    // Fixed once the first screen is left: the document step going away later would drop a chosen
+    // file and move every screen after it. TWIN: iOS `documentsPage`.
+    var documentsPage by remember(fid) { mutableStateOf<Boolean?>(null) }
+    val documentsOn = documentsPage ?: session.flag("documents")
     // Fixed once the goal question is left: a page switched off later must not take away a step the
     // person is typing in, or one that holds an unconfirmed save. TWIN: iOS `stepCtx`.
     var stepCtx by remember(fid) { mutableStateOf<GoalContext?>(null) }
@@ -132,6 +136,7 @@ internal fun GettingStartedCard(
         emailInEnabled = session.flag("email_in"),
         medicationsEnabled = session.flag("medications"),
         labsEnabled = session.flag("labs"),
+        documentsEnabled = documentsOn,
     )
     // Replay setup pre-ticks the stored goals.
     var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
@@ -148,16 +153,18 @@ internal fun GettingStartedCard(
     if (session.me.disclaimer_acknowledged_at == null) return
 
     // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-    if (members == null || records == null || measurements == null || documents == null || medications == null) return
+    if (members == null || records == null || measurements == null) return
+    // A page switched on while the wizard is open starts a read: that must not close it.
+    if (!begun && (documents == null || medications == null)) return
 
     val self = members.firstOrNull { it.is_self }
     val profileDone = self != null && (self.has_photo || self.birth_year != null || self.sex != null)
     val membersDone = members.size > 1
     // The record step saves a medication as a real one, so a medication completes it too.
-    val recordDone = records.isNotEmpty() || medications.isNotEmpty()
+    val recordDone = records.isNotEmpty() || medications.orEmpty().isNotEmpty()
     val medicationsOn = session.flag("medications")
     val measurementDone = measurements.isNotEmpty()
-    val documentDone = documents.isNotEmpty()
+    val documentDone = documents.orEmpty().isNotEmpty()
 
     // An account with any real health activity is clearly already in use — auto-open is for
     // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay
@@ -202,14 +209,16 @@ internal fun GettingStartedCard(
                 measurementDone, "Log a reading",
             ),
         )
-        add(
-            StartStep(
-                "document",
-                "Upload a document",
-                "A lab report, prescription or scan, kept encrypted.",
-                documentDone, "Upload",
-            ),
-        )
+        if (documentsOn) {
+            add(
+                StartStep(
+                    "document",
+                    "Upload a document",
+                    "A lab report, prescription or scan, kept encrypted.",
+                    documentDone, "Upload",
+                ),
+            )
+        }
     }
     val doneCount = baseSteps.count { it.done }
     // Nothing left to do — quietly retire it (unless replaying, where the recap still shows).
@@ -241,12 +250,15 @@ internal fun GettingStartedCard(
         else -> followUpWrites.entries.firstOrNull { it.value.snapshot != null }?.key
     }
     var step by remember { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
+    val started = step > 0 // read here, so leaving the first screen recomposes and runs the effect
+    androidx.compose.runtime.SideEffect { if (started && documentsPage == null && session.flagResolution == com.dossiermd.data.FlagResolution.RESOLVED) documentsPage = documentsOn }
     // Replay setup starts over with no leftovers from the last run (TWIN: iOS `onChange(of: forceOpen)`):
     // the recap, the goals (back to the stored ones), any goals error, and the first screen.
     LaunchedEffect(forceOpen) {
         if (forceOpen) {
             recapItems.clear()
             if (followUpWrites.values.none { it.snapshot != null }) stepCtx = null
+            if (heldStep == null) documentsPage = null
             goals = gateSelection(session.me.goals.orEmpty(), goalCtx)
             goalsError = null
             step = replayStartStep(steps.map { it.key }, heldStep)
@@ -333,7 +345,7 @@ internal fun GettingStartedCard(
             if (target == androidx.compose.material3.SheetValue.Hidden && hideBlocked) { dismissGuard(); false } else true
         },
     )
-    androidx.compose.material3.ModalBottomSheet(
+    com.dossiermd.ui.design.ModalBottomSheet(
         onDismissRequest = requestDismiss,
         sheetState = sheetState,
         // Opaque scrim (theme background, not the default dimmed black) so the empty app
@@ -405,7 +417,7 @@ internal fun GettingStartedCard(
 /** "Discard what you've typed?" — the wizard's guard over unsaved input. TWIN: web DiscardConfirm. */
 @Composable
 internal fun DiscardConfirmation(open: Boolean, onKeep: () -> Unit, onDiscard: () -> Unit) {
-    if (open) androidx.compose.material3.AlertDialog(
+    if (open) com.dossiermd.ui.design.AlertDialog(
         onDismissRequest = onKeep,
         title = { Text(DISCARD_TITLE) },
         confirmButton = { TextButton(onClick = onDiscard) { Text(DISCARD_CONFIRM) } },
@@ -724,7 +736,7 @@ internal fun OnboardDocumentForm(vm: MainViewModel, session: Session, memberId: 
                 // carry the real one: uploadSnapshot's blank owner is never current and Save sent nothing.
                 uploadSnapshot(write.snapshot, "documents", DocumentUploadFields(memberId, type, display_name = docName.trim().ifBlank { null }),
                     listOf(readUploadPart(context, uri, "file"))).let {
-                    it.copy(owner = WriteOwner(vm.repo.tokens.refreshOwner()?.generation,
+                    it.copy(owner = WriteOwner(vm.repo.tokens.formEpoch.value,
                         vm.repo.offlineScope()?.first.orEmpty(), session.activeFamilyId, memberId, "documents"))
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

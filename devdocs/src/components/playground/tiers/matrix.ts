@@ -119,7 +119,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
-      { path: "app/backup/archive.py", from: 476, to: 492, contains: "return select(model).where(model.family_id == family_id)" },
+      { path: "app/backup/archive.py", from: 474, to: 490, contains: "return select(model).where(model.family_id == family_id)" },
       { path: "app/api/data.py", from: 304, to: 308, contains: "Depends(require_family_admin)" },
     ],
   },
@@ -136,8 +136,8 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
-      { path: "app/export/portable.py", from: 1201, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/services/records.py", from: 784, to: 785, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/export/portable.py", from: 1199, contains: '"excluded_from_processing": r.exclude_from_processing' },
+      { path: "app/services/records.py", from: 771, to: 772, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   {
@@ -170,7 +170,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/services/moveout.py", from: 238, to: 242, contains: "build_portable_archive(" },
-      { path: "app/services/records.py", from: 784, to: 785, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/records.py", from: 770, to: 771, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   // ---------------------------------------------------------------- outward
@@ -220,7 +220,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/models/breakglass.py", from: 54, contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
-      { path: "app/services/breakglass.py", from: 531, contains: "include_tier2=grant.include_private" },
+      { path: "app/services/breakglass.py", from: 530, contains: "include_tier2=grant.include_private" },
       { path: "app/services/report_share.py", from: 807, to: 811, contains: 'if include_tier2 and section in {"records", "documents"}' },
       { path: "app/api/breakglass.py", from: 133, to: 139, contains: "member.user_id is not None and member.user_id != user_id" },
     ],
@@ -239,7 +239,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/services/sharing.py", from: 86, to: 87, contains: "if record.exclude_from_processing:" },
       { path: "app/services/sharing.py", from: 150, to: 168, contains: '"record_type": record.record_type.value' },
-      { path: "app/services/records.py", from: 500, to: 506, contains: "retire_source_egress(" },
+      { path: "app/services/records.py", from: 493, to: 499, contains: "retire_source_egress(" },
       { path: "app/services/private_egress.py", from: 941, to: 948, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
     ],
   },
@@ -274,7 +274,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/api/v1/records.py", from: 36, contains: "read_records_for_egress(" },
-      { path: "app/services/records.py", from: 582, to: 585, contains: 'source_predicate("medical_records", family_id=family_id),' },
+      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", from: 97, contains: '"public_api"' },
     ],
   },
@@ -291,7 +291,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/mcp_patient/reads.py", from: 908, contains: "read_records_for_egress(" },
-      { path: "app/services/records.py", from: 582, to: 585, contains: 'source_predicate("medical_records", family_id=family_id),' },
+      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", from: 100, contains: '"mcp_connector"' },
     ],
   },
@@ -310,7 +310,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/rag/indexer.py", from: 163, to: 172, contains: "source_predicate(model.__tablename__, family_id=family_id)" },
       { path: "app/rag/indexer.py", from: 152, to: 155, contains: 'type_label = record.record_type.value.replace("_", " ")' },
-      { path: "app/services/records.py", from: 519, to: 523, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
+      { path: "app/services/records.py", from: 508, to: 512, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
       { path: "app/rag/indexer.py", from: 300, to: 313, contains: "Purge chunks whose parent is now Tier-2" },
     ],
   },
@@ -327,7 +327,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/rag/retrieval.py", from: 131, to: 154, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/config.py", from: 483, contains: "ai_external_enabled: bool = False" },
+      { path: "app/config.py", from: 479, contains: "ai_external_enabled: bool = False" },
     ],
   },
 ];
@@ -344,10 +344,10 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/models/record.py", from: 109, to: 145, contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", from: 334, to: 338, contains: "if not self.strict_versioned:" },
     { path: "app/security/boundary.py", from: 1181, to: 1187, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
-    { path: "app/security/grant_context.py", from: 747, contains: "raise vault_locked_exception(family_id=family_id)" },
+    { path: "app/security/grant_context.py", from: 743, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 55, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 555, contains: "allow_private is restricted to exports and key changes" },
-    { path: "app/cli.py", from: 1967, contains: 'sub.add_parser("export"' },
+    { path: "app/cli.py", from: 1791, contains: 'sub.add_parser("export"' },
   ],
 };
 

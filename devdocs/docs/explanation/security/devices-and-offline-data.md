@@ -56,11 +56,18 @@ them. How the app keeps them depends on the app lock
   use them while the phone is locked. Anyone who can run code as the app can use them too.
 - **App lock on.** That device key is deleted, the keys are sealed under the app lock's own key,
   and they are dropped from memory when the app locks. Background work that needs them waits until
-  the app is unlocked.
+  the app is unlocked. One exception: while an owner [changes the family's
+  keys](encryption-model.md#changing-the-keys), the new keys and recovery phrase stay in memory
+  until the owner has saved the phrase, because no other copy of the phrase exists.
 
 The keys are deleted when the session ends. Removing a person from the family stops the server
-answering their requests, but it does not take back keys their phone already held, and the family
-cannot yet be given new keys.
+answering their requests, but it does not take back keys their phone already held. An owner can
+then [change the family's keys](encryption-model.md#changing-the-keys), so that the old ones do not
+open later data.
+
+After such a change, the phone apps ask every other member for their password once, because the
+phone keeps nothing that opens the new copy. The person stays signed in, so entries that are still
+waiting to be sent are not lost.
 
 The web app keeps the keys in the memory of a shared worker. To survive a page reload it splits
 the key that protects them in two: one share in session storage, the other a non-extractable key
@@ -75,19 +82,26 @@ encrypted with its own Android Keystore key
 Documents, photos and exports the person opens or saves are written decrypted to the app's cache
 so another app can show them. All of these are cleared when the session ends and by the duress
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L65),
-[`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)).
+[`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
+is also deleted when its preview closes and when the app locks. On Android another app may still be
+reading the file, so files older than an hour are deleted when the app locks and when it starts.
 
 ### The snapshot
 
 The snapshot covers what a person might need at a pharmacy counter or in a clinic basement: people,
 records, medications and supplements with recent intakes and doses, measurements (the server's
-default 90-day window, downsampled), calendar events, sleep, notifications and the condition-hub views
-last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
+default 90-day window, downsampled), calendar events, sleep, notifications, the food diary for the last
+30 days and the condition-hub views last opened. On Android it also holds recent entries from the daily trackers (journal, cycle,
 check-ins and others); the iOS snapshot does not yet
 ([`VaultSync.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/VaultSync.kt),
 [`VaultSync.swift`](gh:ios/DossierMD/Data/Offline/VaultSync.swift)). Documents, photos, workouts
 and GPS routes are not in the snapshot. Anything that needs server work, such as the
 assistant, search, reports, sharing and connections, is unavailable offline.
+
+The food diary (meal names, amounts and nutrients, for everyone in the family) is stored with the
+days it covers. Offline, those days show their entries and totals, with food still waiting to be
+sent added once. Any other day says that its food could not be loaded, never that nothing was
+logged.
 
 The snapshot never expires. An old copy beats no copy at a pharmacy counter, so the app always
 shows its age instead of discarding it.
@@ -165,6 +179,18 @@ Keychain, available only on this device. Someone who controls the unlocked devic
 guess faster than the screen allows, and would learn whether a duress PIN is set. Biometric unlock
 is rate limited by the operating system's biometric lockout instead.
 
+**The screen behind the lock (Android).** Locking does not close the screen a person was on. It
+stays in memory with any text they had typed, so unlocking returns them to the same place. Typed
+passwords and codes are cleared. While the lock screen is up, that screen is not drawn, is hidden
+from screen readers, cannot take focus or Back, and stops its timers and reads. Its open dialogs and
+menus are hidden as well, and a request it tries to make is refused on the phone
+([`HiddenShell.kt`](gh:android/app/src/main/java/com/dossiermd/ui/HiddenShell.kt),
+[`AppWindows.kt`](gh:android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt)). The duress
+PIN and "Use password instead" remove the screen and its text before anything else is shown. If
+Android closes the app while it is locked, unlocking opens the first screen. So the lock protects a
+phone someone else picks up, not one on which they can read the app's memory. The iOS app closes its
+screens when it locks.
+
 Without either lock, tokens sit in the app's private storage and rely on the operating system's
 sandbox and device encryption.
 
@@ -176,7 +202,7 @@ when the server refuses a refresh with `revoked`, `device_revoked`, `invalid` or
 code
 ([`SessionEnd.kt`](gh:android/app/src/main/java/com/dossiermd/data/SessionEnd.kt),
 [`SessionEnd.swift`](gh:ios/DossierMD/Data/SessionEnd.swift),
-[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1210)).
+[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1406)).
 A wipe also deletes the device's vault key. Switching to another family of
 the same person keeps both: each family's files stay bound to that family by their associated
 data, and the queue belongs to the person.
@@ -185,7 +211,7 @@ One refusal keeps them: `refresh_expired`, which means the session was otherwise
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
 ([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L487),
-[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1269)). If the same person signs in again, the data becomes active and
+[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1465)). If the same person signs in again, the data becomes active and
 the queue replays. If someone else signs in, it is wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
@@ -199,7 +225,7 @@ After every successful live read of `/me`, the app also checks that the vault's 
 one of the person's memberships. If it is not, because the person left or the family was erased
 on another device, the whole vault (the unsent queue included) and the app's temporary exports
 are wiped
-([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1226)). A failed or offline read
+([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1422)). A failed or offline read
 cannot prove removal and never triggers this. A phone that stays offline therefore keeps its copy
 until it next reaches the server; files the person copied elsewhere are out of the app's reach.
 
@@ -252,7 +278,13 @@ signing out still warns that it deletes them. When the file or some entries are 
 phone offers to discard them after a confirmation, and every entry it can still read stays queued
 ([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
 offers nothing while the phone is locked, while its key store does not answer, or when a newer
-version of the app wrote the file.
+version of the app wrote the file. On Android the vault's own key can also be damaged for good while
+nothing is waiting. New entries cannot be saved then, so the phone says so and offers to discard the
+unreadable copy.
+
+Unsaved journal words follow the same rule. When a day's words are on the phone but cannot be opened,
+the journal says so and never writes over them. It offers to discard them, after a confirmation, only
+when they can never be opened again.
 
 ## Only DossierMD can end a session
 
@@ -273,7 +305,7 @@ everything in place.
 The same reasoning reaches the server. When an operator blocks a network in the security console,
 the API answers `503 network_blocked`, never 401 or 403, so that the block does not wipe the phones
 of every patient behind that network
-([`block_refusal`](gh:app/services/secops/blocks.py#L238-L242); see
+([`block_refusal`](gh:app/services/secops/blocks.py#L236-L240); see
 [What an operator can see and do](operator-access.md)).
 
 Requests are bounded so the app never hangs waiting: a cold start waits at most 4 seconds before

@@ -173,26 +173,6 @@ async def repair_private_reminder_title_batch(
     return changed, rows[-1][0].id
 
 
-async def backfill_private_reminder_titles(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    principal: Principal,
-    *,
-    batch_size: int = 200,
-) -> int:
-    """Idempotent family repair with a bounded commit after each batch."""
-    after: uuid.UUID | None = None
-    changed = 0
-    while True:
-        count, after = await repair_private_reminder_title_batch(
-            session, family_id, principal, batch_size=batch_size, after=after
-        )
-        changed += count
-        await session.commit()
-        if after is None:
-            return changed
-
-
 _ADHERENCE_WINDOW = 30
 
 #: An adherence figure needs enough history to mean anything. Without these, a medication created

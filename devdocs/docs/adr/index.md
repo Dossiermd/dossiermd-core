@@ -90,7 +90,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0011 | [Native mobile apps instead of a cross-platform toolkit](/adr/0011-native-mobile-apps) | 2026-06-29 |
 | 0012 | [Progressive disclosure over one shared core](/adr/0012-progressive-disclosure-one-core) | 2026-06-29 |
@@ -105,6 +105,7 @@ or address.
 | 0063 | [Public core in two repositories, with the public one canonical](/adr/0063-public-core-in-two-repositories) (licence set by [ADR-0065](/adr/0065-source-available-under-polyform-shield)) | 2026-12-08 |
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
+| 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |
 
 ### Encryption and privacy
 
@@ -126,6 +127,7 @@ or address.
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
+| 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
 
 ### Accounts and access
 
@@ -167,10 +169,11 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0013 | [Backup and export are first-class](/adr/0013-backup-and-export-are-first-class) | 2026-06-29 |
-| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
+| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only)) | 2026-07-06 |
 | 0024 | [A person can leave a family with a copy of their record, and chooses what stays](/adr/0024-leaving-a-family-with-a-copy) | 2026-07-06 |
 | 0033 | [Every archive embeds an offline viewer, and its build is committed](/adr/0033-offline-viewer-in-every-archive) | 2026-08-17 |
 | 0039 | [Erasure cuts access at once, deletes asynchronously, and survives a restore](/adr/0039-asynchronous-erasure-engine) | 2026-10-06 |
+| 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
 
 ### Operations and hardening
 
@@ -192,13 +195,14 @@ or address.
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
+| 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
 
 ### All records in number order
 
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0001 | [One API-first FastAPI backend serves every client](/adr/0001-api-first-fastapi-backend) | 2026-06-29 |
-| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) | 2026-06-29 |
+| 0002 | [PostgreSQL with pgvector, Redis, and an arq worker](/adr/0002-postgres-redis-and-a-worker) (without pgvector since [ADR-0080](/adr/0080-standard-postgres-image)) | 2026-06-29 |
 | 0003 | [The family is the unit of tenancy and encryption](/adr/0003-family-as-the-tenancy-boundary) | 2026-06-29 |
 | 0004 | [Per-family data keys wrapped by a master key](/adr/0004-per-family-envelope-encryption) | 2026-06-29 |
 | 0005 | [Keys are held by the server, not end to end](/adr/0005-server-held-keys-not-end-to-end) | 2026-06-29 |
@@ -218,7 +222,7 @@ or address.
 | 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0021 | [List reads are bounded by default](/adr/0021-bounded-reads-by-default) | 2026-07-06 |
-| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
+| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only)) | 2026-07-06 |
 | 0023 | [Wide chart windows read hourly and daily rollup buckets](/adr/0023-rollup-buckets-for-charts) | 2026-07-06 |
 | 0024 | [A person can leave a family with a copy of their record, and chooses what stays](/adr/0024-leaving-a-family-with-a-copy) | 2026-07-06 |
 | 0025 | [Envelope v2 with per-record subkeys, and RAG vectors are encrypted too](/adr/0025-envelope-v2-and-encrypted-vectors) | 2026-07-07 |
@@ -274,4 +278,8 @@ or address.
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
+| 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
 | 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
+| 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |
+| 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
+| 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |

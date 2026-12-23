@@ -80,7 +80,7 @@ class CycleImportReadFailureTest {
         useHealthConnect()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
-            override suspend fun cycleLogs(familyId: String, memberId: String?, since: String?, limit: Int?, intimacyOnly: Boolean?): List<CycleLogOut> {
+            override suspend fun cycleLogs(familyId: String, memberId: String?, since: String?, limit: Int?, intimacyOnly: Boolean?, until: String?): List<CycleLogOut> {
                 readFailure?.let { throw it }
                 onRead()
                 return existing.map { it.copy(logged_on = day) }

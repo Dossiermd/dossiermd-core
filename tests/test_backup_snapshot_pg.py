@@ -27,7 +27,7 @@ async def test_backup_refreshes_cached_key_and_rows_in_one_snapshot(
 ):
     import asyncio
 
-    seed, cells, _, _, _ = await prepare_case(pg_race, "v2", remove_source=False)
+    seed, cells, _, _, _ = await prepare_case(pg_race, remove_source=False)
     with await recovery.prepare_recovery_wrap(seed.family_id) as prepared:
         async with AsyncSession(pg_race.engine, expire_on_commit=False) as cached:
             old_key = await cached.scalar(
@@ -116,7 +116,7 @@ async def test_backup_snapshot_has_exactly_one_copy_across_compaction(
     )
     from tests.crypto_measurement_cases import prepare_raw
 
-    seed, _, _, _, _ = await prepare_case(pg_race, "v2", remove_source=False)
+    seed, _, _, _, _ = await prepare_case(pg_race, remove_source=False)
     async with pg_race.observer() as source:
         await prepare_raw(source, seed)
         await source.commit()

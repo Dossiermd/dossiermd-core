@@ -157,6 +157,7 @@ SECOPS_PG_NODES = frozenset(
         "tests/test_secops_alerts_pg.py::test_a_reopen_beside_a_newer_fire_answers_409_on_postgres",
         "tests/test_secops_alerts_pg.py::test_racing_mute_ends_land_once",
         "tests/test_secops_api_pg.py::test_racing_lifts_land_once",
+        "tests/test_secops_audit_rules.py::test_the_signal_scan_uses_its_partial_index",
         "tests/test_secops_kms_tripwires_pg.py::test_a_settle_racing_an_overlapping_reading_keeps_its_delta",
     }
 )
@@ -184,9 +185,7 @@ REQUIRED_REPLAY_NODES = frozenset(
         # Liveness, SIGKILL/restart (B), commit gap (C), side session, readiness.
         "tests/test_restore_replay_pg.py::test_exclusive_wait_is_bounded_and_retried",
         "tests/test_restore_replay_pg.py::"
-        "test_sigkill_after_restore_commit_cannot_serve_before_replay[v1]",
-        "tests/test_restore_replay_pg.py::"
-        "test_sigkill_after_restore_commit_cannot_serve_before_replay[v2]",
+        "test_sigkill_after_restore_commit_cannot_serve_before_replay",
         "tests/test_restore_replay_pg.py::test_commit_gap_restore_is_refused_at_the_next_dispatch[http]",
         "tests/test_restore_replay_pg.py::"
         "test_commit_gap_restore_is_refused_at_the_next_dispatch[worker]",
@@ -207,7 +206,6 @@ REQUIRED_REPLAY_NODES = frozenset(
                 "invitation",
                 "migration",
                 "packed_bigint",
-                "repair",
             )
         ),
     }

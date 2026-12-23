@@ -115,7 +115,6 @@ async def enqueue_document_parse(session: AsyncSession, document: Document) -> t
         job.error = None
         job.scheduled_at = _utcnow()
         job.started_at = None
-        job.finished_at = None
         return job, True
     return job, False
 
@@ -189,7 +188,6 @@ async def _adopt_legacy_job(
         .values(
             status=STATUS_DONE,
             error="superseded",
-            finished_at=_utcnow(),
             payload={"document_id": str(document.id)},
         )
         .execution_options(synchronize_session="fetch")

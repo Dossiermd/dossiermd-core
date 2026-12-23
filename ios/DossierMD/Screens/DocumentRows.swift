@@ -43,7 +43,7 @@ struct DocumentRow: View {
     // falls back to the system download/Quick Look path (with a small note).
     @State private var dicomOpen = false
     // The downloaded decrypted file, presented in Quick Look (the ACTION_VIEW substitution).
-    @State private var previewURL: URL?
+    @State private var previewFile: DecryptedFile?
     @State private var toast: String?
     @State private var preparation = DocumentPreparationAction()
 
@@ -151,7 +151,7 @@ struct DocumentRow: View {
                             // "downloaded" only when it was: this toast used to show after a
                             // download that failed too, so an offline user was told they had a file.
                             do {
-                                previewURL = try await openDocument(repo: repo, familyId: familyId, doc: doc)
+                                previewFile = try await openDocument(repo: repo, familyId: familyId, doc: doc)
                                 toast = "Can't preview — downloaded."
                             } catch {
                                 toast = readFailureMessage(error, "Couldn't open this document.")
@@ -162,7 +162,7 @@ struct DocumentRow: View {
                 }
             )
         }
-        .decryptedQuickLookPreview($previewURL)
+        .decryptedQuickLookPreview($previewFile)
         .toast(message: $toast)
     }
 
@@ -203,7 +203,7 @@ struct DocumentRow: View {
             busy = true
             Task {
                 do {
-                    previewURL = try await openDocument(repo: repo, familyId: familyId, doc: doc)
+                    previewFile = try await openDocument(repo: repo, familyId: familyId, doc: doc)
                 } catch {
                     // The sheet has already closed: say so rather than nothing.
                     toast = readFailureMessage(error, "Couldn't open this document.")
@@ -1035,33 +1035,28 @@ struct CollectionRow: View {
 // MARK: - System open (the ACTION_VIEW substitution)
 
 extension View {
-    /// Every Quick Look presentation of a decrypted temp uses the same dismissal cleanup.
-    func decryptedQuickLookPreview(_ url: Binding<URL?>) -> some View {
-        sheet(isPresented: Binding(get: { url.wrappedValue != nil }, set: { if !$0 { url.wrappedValue = nil } })) {
-            if let file = url.wrappedValue {
+    /// Every Quick Look presentation of a decrypted temp. Closing it lets the file go.
+    func decryptedQuickLookPreview(_ file: Binding<DecryptedFile?>) -> some View {
+        sheet(isPresented: Binding(get: { file.wrappedValue != nil }, set: { if !$0 { file.wrappedValue = nil } })) {
+            if let url = file.wrappedValue?.url {
                 VStack {
                     Text(UNSUPPORTED_PREVIEW_COPY)
-                    ShareButton(item: file) { Label("Save or share original", systemImage: "square.and.arrow.up") }
-                    Button("Close") { url.wrappedValue = nil }
+                    ShareButton(item: url) { Label("Save or share original", systemImage: "square.and.arrow.up") }
+                    Button("Close") { file.wrappedValue = nil }
                 }.padding()
             }
-        }.onChange(of: url.wrappedValue) { old, new in
-            if let old, old != new { try? FileManager.default.removeItem(at: old) }
         }
     }
 }
 
 /// Write decrypted bytes to the caches dir under a sanitised name — Quick Look picks its
 /// renderer from the extension, so the original filename is preserved.
-func writeDocumentToCache(doc: DocumentOut, bytes: Data, generation: UInt64 = LocalPHI.generation) throws -> URL {
-    let dir = LocalPHI.documents
+func writeDocumentToCache(doc: DocumentOut, bytes: Data, generation: UInt64 = LocalPHI.documentsGeneration) throws -> DecryptedFile {
     let prepared = try prepareDocumentDownload(doc: doc, bytes: bytes)
-    let out = dir.appendingPathComponent(prepared.filename)
-    try LocalPHI.write(bytes, to: out, generation: generation)
-    return out
+    return try DecryptedFile(name: prepared.filename, bytes: bytes, generation: generation)
 }
 
-/// Download the decrypted bytes to the cache and return the file URL for the system
+/// Download the decrypted bytes to the cache and return the file for the system
 /// viewer (Quick Look — the Android download + ACTION_VIEW chooser substitution).
 ///
 /// A whole document, so bounded by `OfflinePolicy.longRequestDeadline` (twin of Android
@@ -1069,8 +1064,8 @@ func writeDocumentToCache(doc: DocumentOut, bytes: Data, generation: UInt64 = Lo
 /// trickling bytes held "Opening…" until the session's 10-minute resource cap. Past the deadline
 /// this throws `URLError(.timedOut)`, which every caller already reports as a failed open.
 @discardableResult
-func openDocument(repo: DossierMDRepository, familyId: String, doc: DocumentOut) async throws -> URL {
-    let generation = LocalPHI.generation
+func openDocument(repo: DossierMDRepository, familyId: String, doc: DocumentOut) async throws -> DecryptedFile {
+    let generation = LocalPHI.documentsGeneration
     guard isFileServable(doc.scan_status, fileAvailable: doc.file_available) else { throw RepositoryError("File unavailable") }
     let documentId = doc.id
     guard let bytes = try await OfflinePolicy.withDeadline(OfflinePolicy.longRequestDeadline, { [repo] in

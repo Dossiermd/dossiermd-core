@@ -154,7 +154,7 @@ fun SharingScreen(
     val familyId = session.activeFamilyId
     val manageable = canManage(session)
     val callbacks = SharingCallbacks(onOpenPerson, onOpenHelp, onOpenSecurity, vm)
-    key(repo, repo.tokens.refreshOwner()?.generation, session.me.id, familyId, session.role, manageable) {
+    key(repo, sessionGeneration(repo), session.me.id, familyId, session.role, manageable) {
         SharingAuthorizationOwner(repo, session, manageable, onBack, callbacks)
     }
 }
@@ -297,6 +297,7 @@ private fun SharingProtectedContent(
     var clearAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
+    var notKept by remember { mutableStateOf<String?>(null) }
     var disconnectFor by remember { mutableStateOf<ConnectionOut?>(null) }
     var cancelRequestFor by remember { mutableStateOf<ConnectionOut?>(null) }
     val tokenGeneration = remember { repo.tokens.refreshOwner()?.generation }
@@ -498,6 +499,7 @@ private fun SharingProtectedContent(
             if (disconnectFor == null && cancelRequestFor == null && pending.isEmpty()) {
                 actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
+            LinksNotKeptNotice(notKept)
             // 3. Logins and invitations — the same canonical rows and mutations as Users.
             FamilyAccessInventory(
                 repo,
@@ -562,14 +564,18 @@ private fun SharingProtectedContent(
                 if (!busy && canDispatchConnectionAction()) {
                     busy = true
                     actionError = null
+                    notKept = null
                     scope.launch {
                         try {
-                            kotlinx.coroutines.withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+                            val ended = kotlinx.coroutines.withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
                                 sharingOwnedRequest(onAuthorizationError) {
                                     repo.api.revokeConnection(connection.id, mode, revokeShares)
                                 }
                             }
-                            if (currentConnectionOwner()) { disconnectFor = null; overviewRefresh++ }
+                            if (currentConnectionOwner()) {
+                                notKept = linksNotKeptMessage(ended.relationships_not_kept)
+                                disconnectFor = null; overviewRefresh++
+                            }
                         } catch (failure: kotlinx.coroutines.TimeoutCancellationException) {
                             if (currentConnectionOwner()) {
                                 actionError = UNCONFIRMED_WRITE_MESSAGE

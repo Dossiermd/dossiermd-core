@@ -19,9 +19,9 @@ import type { Nutrients } from "@/lib/types";
 /** Status → pill copy + tone. "Not tracked" is deliberately not a failure colour: it means
  *  the foods logged carry no data for this nutrient, which is not the user's doing. */
 const STATUS_META: Record<NutrientStatus, { label: string; pill: string; bar: string }> = {
-  over: { label: "Over", pill: "bg-amber-500/15 text-amber-700 dark:text-amber-400", bar: "bg-amber-500" },
-  met: { label: "On target", pill: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400", bar: "bg-primary" },
-  partial: { label: "Partial", pill: "bg-sky-500/15 text-sky-700 dark:text-sky-400", bar: "bg-primary" },
+  over: { label: "Over", pill: "bg-ochre-tint text-ochre", bar: "bg-amber-500" },
+  met: { label: "On target", pill: "bg-sage-tint text-sage", bar: "bg-primary" },
+  partial: { label: "Partial", pill: "bg-steel-tint text-steel", bar: "bg-primary" },
   low: { label: "Low", pill: "bg-muted text-muted-foreground", bar: "bg-primary/60" },
   untracked: { label: "Not tracked", pill: "bg-muted text-muted-foreground", bar: "bg-muted-foreground/20" },
 };
@@ -32,7 +32,7 @@ const STATUS_META: Record<NutrientStatus, { label: string; pill: string; bar: st
 const MICRO_MET_META = { label: NUTRIENT_COPY.microMet, pill: "bg-muted text-muted-foreground", bar: "bg-primary/60" };
 const ABOVE_META = {
   label: "Above upper limit",
-  pill: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  pill: "bg-ochre-tint text-ochre",
   bar: "bg-amber-500",
 };
 
@@ -51,7 +51,7 @@ function LimitNote({ limit }: { limit: UpperLimitAssessment | undefined }) {
   if (!note) return null;
   const above = limit?.status === "above";
   return (
-    <span className={`mt-1 block text-[11.5px] ${above ? "font-semibold text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
+    <span className={`mt-1 block text-[11.5px] ${above ? "font-semibold text-ochre" : "text-muted-foreground"}`}>
       {note}
     </span>
   );

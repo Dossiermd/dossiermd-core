@@ -246,7 +246,7 @@ export function ReportReview({
             )}
           </div>
           {needsAck && (
-            <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
               <input
                 id={`${ackId}-ack`}
                 type="checkbox"

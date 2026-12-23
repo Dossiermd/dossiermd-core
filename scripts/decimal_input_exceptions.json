@@ -53,7 +53,7 @@
   },
   "E01: Integer birth year, same control as the profile step.": {
     "web/src/components/onboarding/RelativesStep.tsx": {
-      "RelativesStep": ["< Input id = \"ob-rel-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1960\" value = { birthYear } aria - invalid = { ! yearOk || undefined } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"]
+      "RelativesStep": ["< Input id = \"ob-rel-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1960\" value = { birthYear } aria - invalid = { ! ! shownYearProblem || undefined } onFocus = { ( ) => setYearFocused ( true ) } onBlur = { ( ) => setYearFocused ( false ) } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"]
     }
   },
   "E01: Integer birth year.": {
@@ -61,7 +61,7 @@
       "AddMemberDialog.buildBody": ["Number ( birthYear )"]
     },
     "web/src/components/EditDetailsDialog.tsx": {
-      "EditDetailsDialog.mutation": ["Number ( birthYear )"]
+      "EditDetailsDialog.lifeDates": ["Number ( birthYear )"]
     }
   },
   "E01: Integer birth year; not a decimal amount.": {
@@ -71,6 +71,7 @@
   },
   "E01: Integer birth/death year validation from profile or ISO calendar year.": {
     "web/src/lib/lifeDates.ts": {
+      "birthYearProblem": ["Number ( birthYear )", "Number ( birthYear )", "Number ( today . slice ( 0 , 4 ) )"],
       "lifeDatesProblem": ["Number ( v . today . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.beforeBirth": ["Number ( v . birthDate . slice ( 0 , 4 ) )"],
       "lifeDatesProblem.birthYear": ["Number ( v . birthYear )"],
@@ -116,7 +117,7 @@
   },
   "E01: Integer profile birth year; reading form uses DecimalInput.": {
     "web/src/components/GettingStartedWizard.tsx": {
-      "ProfileForm": ["< Input id = \"ob-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1990\" value = { birthYear } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"],
+      "ProfileForm": ["< Input id = \"ob-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1990\" aria - invalid = { ! ! shownYearProblem || undefined } onFocus = { ( ) => setYearFocused ( true ) } onBlur = { ( ) => setYearFocused ( false ) } value = { birthYear } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"],
       "ProfileForm.save": ["Number ( birthYear )"]
     }
   },
@@ -906,7 +907,6 @@
       "sleepSchedule.wakes": ["it . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt": {
-      "AdherenceLine.frac": ["adherence . toFloat ( )"],
       "AdherenceRing.frac": ["adherence . toFloat ( )"],
       "supplementAdherenceLabel.pct": ["adherence . toFloat ( )"],
       "trimDose": ["Long . MAX_VALUE . toDouble ( )", "Long . MIN_VALUE . toDouble ( )"],

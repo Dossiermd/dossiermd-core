@@ -79,8 +79,8 @@ object LocalPhi {
      *
      * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
      * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
-     * audit JSON; `previews/` holds the document preview temp files. NOTHING prunes any of them, so
-     * before this list they survived sign-out, session rejection AND the duress decoy. That is the
+     * audit JSON; `previews/` holds the document preview temp files. Before this
+     * list they survived sign-out, session rejection AND the duress decoy. That is the
      * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
      * outliving its session is the exact failure the encryption model exists to prevent. The
      * `exports/` case is the sharpest — it holds the whole portable archive of a family record.
@@ -97,6 +97,26 @@ object LocalPhi {
     fun cacheDir(context: Context, name: String): java.io.File {
         require(name in CACHE_DIR_NAMES) { "$name is not a registered PHI cache directory" }
         return java.io.File(context.cacheDir, name).apply { mkdirs() }
+    }
+
+    /** How long a file opened in another app stays: that app may still be reading it (an email draft
+     *  with the attachment), so a lock can't delete every file. */
+    const val OPENED_FILE_MS = 60 * 60 * 1000L
+
+    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
+     *  starts. A date over an hour ahead counts as old too: the clock was changed.
+     *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
+    fun clearOldFiles(context: Context) {
+        for (name in CACHE_DIR_NAMES) {
+            java.io.File(context.cacheDir, name).listFiles()?.forEach { file ->
+                // One step with the lock: a new download can be renamed over an old file.
+                synchronized(publicationLock) {
+                    if (kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) > OPENED_FILE_MS) {
+                        file.deleteRecursively()
+                    }
+                }
+            }
+        }
     }
 
     /** Drop every entry in [KEY_NAMES]. Never throws: a session must end even if the store is

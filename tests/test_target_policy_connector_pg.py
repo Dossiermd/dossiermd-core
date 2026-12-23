@@ -28,6 +28,7 @@ from app.schemas import MembershipUpdate
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.services.export_jobs import create_export_job
+from tests.archive_helpers import archive_manifest
 from tests.policy_assertions import no_policy_effects
 from tests.test_oauth_sync import _make_integration
 from tests.test_profile_sync_permissions import mirror_case
@@ -176,7 +177,7 @@ async def test_import_policy_denial_survives_worker_process_restart(
     with zipfile.ZipFile(archive, "w") as source:
         source.writestr(
             "manifest.json",
-            json.dumps({"format": "dossiermd.archive.v1", "family": {"id": str(family)}}),
+            json.dumps(archive_manifest(family)),
         )
         source.writestr(
             "data/members.json",

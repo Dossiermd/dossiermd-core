@@ -84,7 +84,6 @@
           "record:0a0b0101-0000-4000-8000-000000000101/code/0",
           "record:0a0b0101-0000-4000-8000-000000000101/code_display/0",
           "record:0a0b0101-0000-4000-8000-000000000101/details/0",
-          "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
           "supplement:0a0b0701-0000-4000-8000-000000000701/name/0"
         ],
         "refresh": false,
@@ -110,7 +109,6 @@
         "record:0a0b0101-0000-4000-8000-000000000101/code/0",
         "record:0a0b0101-0000-4000-8000-000000000101/code_display/0",
         "record:0a0b0101-0000-4000-8000-000000000101/details/0",
-        "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
         "supplement:0a0b0701-0000-4000-8000-000000000701/name/0"
       ],
       "revisions": [
@@ -269,8 +267,7 @@
             "code_system": "icd10",
             "code": "J45.909",
             "code_display": "Unspecified asthma, uncomplicated",
-            "details": null,
-            "catalog_repair_status": null
+            "details": null
           },
           "revision": "fixture-record",
           "blocks": [
@@ -443,16 +440,6 @@
               "label": "details",
               "field_path": "/details",
               "text": "details: null"
-            },
-            {
-              "id": "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
-              "source": {
-                "kind": "record",
-                "id": "0a0b0101-0000-4000-8000-000000000101"
-              },
-              "label": "catalog repair status",
-              "field_path": "/catalog_repair_status",
-              "text": "catalog_repair_status: null"
             }
           ],
           "coverage": {

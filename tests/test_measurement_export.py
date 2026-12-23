@@ -627,16 +627,16 @@ async def test_excluded_row_owns_csv_and_archive_before_chunk_exclusion(client):
     from app.services.measurement_codec import ChunkSample
     from tests.test_portable import (
         fixed_measurement_archive,
-        schema3_measurement_entries,
+        measurement_archive_entries,
         zip_entries,
     )
 
     token, family, _ = await _ctx(client, "csv-excluded-owner@example.com")
-    entries = schema3_measurement_entries()
+    entries = measurement_archive_entries()
     response = await client.post(
         f"/families/{family}/archive/import",
         headers=_auth(token),
-        files={"file": ("legacy.zip", zip_entries(entries), "application/zip")},
+        files={"file": ("archive.zip", zip_entries(entries), "application/zip")},
     )
     assert response.status_code == 200, response.text
     async with db.SessionLocal() as session:

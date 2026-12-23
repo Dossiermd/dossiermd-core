@@ -894,6 +894,20 @@ it("draws one source per day when a phone and a cloud wearable both report it", 
   expect(container.textContent).not.toContain("17000");
 });
 
+it("draws a cloud day total on its own day in New Zealand, beside the phone's next day", () => {
+  const range = {preset: "custom", start: "2026-10-08", end: "2026-10-09"};
+  const win = measurementFetchBounds(range, "Pacific/Auckland");
+  const ring = {...mood(Date.parse("2026-10-08T10:00:00Z"), 8000), id: "ring", source: "device", source_app: "Oura"} as Measurement;
+  const phone = {...mood(Date.parse("2026-10-08T23:00:00Z"), 9000), id: "phone", source: "health_app"} as Measurement;
+  setUserTimeZone("Pacific/Auckland");
+  try {
+    const {container} = render(<MeasurementChart data={[ring, phone]} cumulative measurementWindow={win} range={range} showControls={false} />);
+    const titles = [...container.querySelectorAll("svg title")].map(t => t.textContent ?? "");
+    expect(titles.find(t => t.includes("8000"))).toContain(formatDate("2026-10-08"));
+    expect(titles.find(t => t.includes("9000"))).toContain(formatDate("2026-10-09"));
+  } finally {setUserTimeZone(undefined);}
+});
+
 // The legend's band and target print like a reading — whole numbers as is,
 // else one decimal — so a °F band reads "97.0–99.0" and a lb target "154.3", on the same rule as
 // the tiles and the card (the legend used Math.round(v*10)/10, which dropped the ".0").

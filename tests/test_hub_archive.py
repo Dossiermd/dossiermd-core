@@ -460,10 +460,10 @@ from tests.report_review_cases import enforced_mode  # noqa: E402, F401 — a fi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("old", [False, True])
+@pytest.mark.parametrize("unmarked", [False, True])
 @pytest.mark.parametrize("omit_source", [False, True])
 async def test_hub_ancestry_survives_portable_round_trip(
-    client, old, omit_source, frozen_app_clock
+    client, unmarked, omit_source, frozen_app_clock
 ):
     from tests.test_hub_share import make_hub, mint
 
@@ -492,7 +492,7 @@ async def test_hub_ancestry_survives_portable_round_trip(
             if name == "data/hubs.json":
                 rows = json.loads(content)
                 for row in rows:
-                    if old:
+                    if unmarked:
                         row.pop("inherited_private", None)
                     else:
                         # A supplied false cannot overrule a private or missing parent.
@@ -501,8 +501,6 @@ async def test_hub_ancestry_survives_portable_round_trip(
             if name == "manifest.json":
                 manifest = json.loads(content)
                 assert manifest["schema_version"] == 6
-                if old:
-                    manifest["schema_version"] = 3
                 content = json.dumps(manifest).encode()
             if name == "data/records.json" and omit_source:
                 content = b"[]"

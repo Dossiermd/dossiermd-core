@@ -91,6 +91,7 @@ QUEUE_KINDS: frozenset[str] = frozenset(
         # with the same key, as the offline queue does.
         "mcp_measurement",
         "mcp_dose",
+        "mcp_event",
     }
 )
 
@@ -150,7 +151,7 @@ FORM_KINDS: frozenset[str] = frozenset(
         "route_import",
         "supply_stock",
         "supplement_edit",
-        "mcp_event",
+        "mcp_token",
     }
 )
 
@@ -193,12 +194,14 @@ async def _receipt(
     key = _header_key(request)
     if key is None:
         return None
-    return await _receipt_for(session, key, user_id, endpoint)
+    return await receipt_for(session, key, user_id, endpoint)
 
 
-async def _receipt_for(
+async def receipt_for(
     session: AsyncSession, key: str, user_id: uuid.UUID, endpoint: str
 ) -> IdempotencyKey | None:
+    """The receipt this key already left for ``endpoint``, or None. A key that made something
+    else is 409."""
     row = (
         await session.execute(
             select(IdempotencyKey).where(
@@ -294,7 +297,7 @@ async def _reserve(
     status_code: int,
     resource: type[UUIDPrimaryKey] | None = None,
 ) -> IdempotencyKey | Replayed:
-    row = await _receipt_for(session, key, user_id, endpoint)
+    row = await receipt_for(session, key, user_id, endpoint)
     if row is not None:
         if not await _resource_deleted(session, row, endpoint, resource):
             return Replayed(row.resource_id, row.response_status)
@@ -329,7 +332,7 @@ async def _reserve(
             session.expire_all()
         else:
             await session.rollback()
-        row = await _receipt_for(session, key, user_id, endpoint)
+        row = await receipt_for(session, key, user_id, endpoint)
         if row is None:
             raise  # A different integrity failure must not be mistaken for a replay.
         return Replayed(row.resource_id, row.response_status)

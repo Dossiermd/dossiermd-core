@@ -31,9 +31,10 @@ struct GoalContext: Equatable {
     let soloUsers: Bool
     /// The `email_in` operator flag.
     let emailInEnabled: Bool
-    /// The `medications` and `labs` flags: each step needs its own page switched on.
+    /// The `medications`, `labs` and `documents` flags: each step needs its own page switched on.
     let medicationsEnabled: Bool
     let labsEnabled: Bool
+    let documentsEnabled: Bool
 }
 
 struct GoalCopy: Equatable {
@@ -71,6 +72,7 @@ private func stepAllowed(_ key: String, _ ctx: GoalContext) -> Bool {
     switch key {
     case FollowUpKey.medication: return ctx.medicationsEnabled
     case FollowUpKey.lab: return ctx.labsEnabled
+    case FollowUpKey.moreDocuments: return ctx.documentsEnabled
     case FollowUpKey.device: return ctx.canManage
     case FollowUpKey.invite: return ctx.canManage && !ctx.soloUsers
     case FollowUpKey.emailIn: return ctx.canManage && ctx.emailInEnabled

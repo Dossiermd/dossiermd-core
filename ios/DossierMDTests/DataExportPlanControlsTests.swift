@@ -19,6 +19,10 @@ import UIKit
 
     func testFourPlanStatesKeepAllSixActualControlsEnabledAndBehindProof() async throws {
         executionTimeAllowance = 600 // four plans × six controls, each cancelled and then confirmed
+        // An earlier test's system prompt can leave the test host's scene inactive, and the app shares
+        // a file only over an active one.
+        UIScene.countAsActive(true)
+        defer { UIScene.countAsActive(false) }
         for usage in try portabilityUsageStates() {
             for control in ["archive", "backup", "prepare-archive", "prepare-backup", "ready-archive", "ready-backup"] {
                 try await exercise(usage, control)
@@ -139,4 +143,19 @@ import UIKit
         XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/billing").count, 0)
         XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Import archive (.zip or .enc)" })
     }
+}
+
+private extension UIScene {
+    private static var countedAsActive = false
+
+    static func countAsActive(_ on: Bool) {
+        guard on != countedAsActive,
+              let original = class_getInstanceMethod(UIScene.self, #selector(getter: UIScene.activationState)),
+              let replacement = class_getInstanceMethod(UIScene.self, #selector(UIScene.dm_test_activationState))
+        else { return }
+        method_exchangeImplementations(original, replacement)
+        countedAsActive = on
+    }
+
+    @objc func dm_test_activationState() -> UIScene.ActivationState { .foregroundActive }
 }
