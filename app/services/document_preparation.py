@@ -51,9 +51,10 @@ def parse_dedup_key(document: Document, version: int) -> str:
     return f"parse_document:{document.id}:{int(version)}"
 
 
-async def _resolve_parse_worker_ticket(document: Document) -> str | None:
+async def _resolve_parse_worker_ticket(document: Document, redis: Any | None) -> str | None:
     from app.security.grant_context import peek_vault_bundle_for_family
     from app.security.worker_ticket import (
+        WorkerTicketError,
         ensure_sealing_key,
         pop_deferred_parse_ticket,
         seal_vault_ticket,
@@ -71,10 +72,18 @@ async def _resolve_parse_worker_ticket(document: Document) -> str | None:
             )
         finally:
             bundle.zeroize()
-    return await pop_deferred_parse_ticket(None, document.id)
+    try:
+        return await pop_deferred_parse_ticket(redis, document.id)
+    except WorkerTicketError:
+        # Redis is away. A finished scan still counts; without its keys the read ends as failed
+        # and the person can ask for it again.
+        logger.warning("no parse ticket for document %s: redis unavailable", document.id)
+        return None
 
 
-async def enqueue_document_parse(session: AsyncSession, document: Document) -> tuple[AiJob, bool]:
+async def enqueue_document_parse(
+    session: AsyncSession, document: Document, *, redis: Any | None = None
+) -> tuple[AiJob, bool]:
     """Queue (or reuse) the ONE parse job for this document's current content version.
 
     Returns ``(job, newly_queued)``. ``newly_queued`` is True for a fresh row or a retry in
@@ -82,8 +91,10 @@ async def enqueue_document_parse(session: AsyncSession, document: Document) -> t
     job for the same version is returned untouched, so a duplicate request resets nothing.
     A done job that produced output can never match: its apply bumped the version, so the
     current version gets a new key. Rides the caller's transaction: no commit, no
-    Redis, no parsing. Callers hold the family lock; the unique ``dedup_key`` index is the
-    backstop, so a concurrent producer re-reads the winner instead of adding a second row.
+    parsing. ``redis`` is used only to take the ticket an upload left there: a worker that
+    finished the scan must pass it, a request has its own. Callers hold the family lock; the
+    unique ``dedup_key`` index is the backstop, so a concurrent producer re-reads the winner
+    instead of adding a second row.
     """
     from app.services.ai_queue import STATUS_DONE, STATUS_FAILED, STATUS_QUEUED
 
@@ -92,7 +103,7 @@ async def enqueue_document_parse(session: AsyncSession, document: Document) -> t
         await session.scalar(select(Document.content_version).where(Document.id == document.id))
         or 1
     )
-    ticket = await _resolve_parse_worker_ticket(document)
+    ticket = await _resolve_parse_worker_ticket(document, redis)
     key = parse_dedup_key(document, version)
     job = await _keyed_job(session, key)
     if job is None:

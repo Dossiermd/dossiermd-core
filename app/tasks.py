@@ -402,7 +402,9 @@ class InlineDispatcher:
 
         # Every producer (upload, scan completion, filing) shares reparse's one
         # version-deduplicated row, so concurrent producers never queue duplicate work.
-        job, _queued = await enqueue_document_parse(session, document)
+        job, _queued = await enqueue_document_parse(
+            session, document, redis=getattr(self, "_pool", None)
+        )
         _stage(
             session,
             CommittedFollowup("parse", document.family_id, job.id, subject_id=document.id),

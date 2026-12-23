@@ -70,6 +70,10 @@ from app.schemas.foreground import (
 )
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import BULK_RESPONSES
+from app.security.grant_context import (
+    peek_vault_bundle_for_family,
+    vault_private_key_required_exception,
+)
 from app.security.locks import acquire_family_crypto_lock
 from app.services import security_alerts
 from app.services.archive_import import (
@@ -599,6 +603,20 @@ def _job_out(job: ExportJob) -> ExportJobOut:
     return ExportJobOut.model_validate(job)
 
 
+def _require_private_keys(family_id: uuid.UUID) -> None:
+    """An archive or import job reads, writes and stores private entries, so its keys must
+    include the private one. A device first sends the standard key only: this 428 makes it
+    re-send with both, where the worker could only fail the job. Families whose keys the server
+    holds send none."""
+    bundle = peek_vault_bundle_for_family(family_id)
+    if bundle is None:
+        return
+    has_private = bundle.dk_private is not None
+    bundle.zeroize()
+    if not has_private:
+        raise vault_private_key_required_exception(family_id=family_id)
+
+
 @router.post(
     "/exports",
     response_model=ExportJobOut,
@@ -620,6 +638,8 @@ async def request_export(
     off-request and publishes an `exports` event when it's ready to download."""
     if req.kind == "backup" and not await user_is_admin(session, current.user.id, family_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin role")
+    if req.kind == "archive":
+        _require_private_keys(family_id)
     await _throttle_export(current, request, redis)
     grant = await admit_bulk_egress(
         session,
@@ -695,6 +715,7 @@ async def request_import(
     hand, so "already imported" can be answered with an "Import anyway" retry instead of a
     failed job the user has to re-upload for."""
     await _require_archive_import_enabled(session, current, family_id=family_id)
+    _require_private_keys(family_id)
     await _throttle_export(current, request, redis)
     from app.services.export_jobs import ArtifactTooLarge, max_import_bytes
 
