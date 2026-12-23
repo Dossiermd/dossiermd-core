@@ -92,6 +92,10 @@ dark and high contrast, at both adaptive widths and at a 2.0× font scale. Golde
 `app/src/test/snapshots` and CI gates them with an unqualified `verifyRoborazziDebug`; re-record
 with `./gradlew :app:recordRoborazziDebug` and **read the diff** — a golden that changed without a
 change to the screen is the suite telling you something.
+A capture may differ from its golden by 0.01% of its pixels, less than one changed word: the one
+`SCREENSHOT_CHANGE_THRESHOLD` in `testShared/`, for `:app` and `:wear`. Don't raise it for a capture
+that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
+seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
 
 ## UI conventions
 
