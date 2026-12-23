@@ -637,7 +637,6 @@
         "app.security.browser_transport.select_session_transport",
         "app.security.browser_transport.session_error",
         "app.security.tokens.decode_token",
-        "app.services.legacy_sessions.exchange_legacy",
         "app.services.ratelimit.auth_account_admit",
         "app.services.ratelimit.auth_account_key",
         "app.services.ratelimit.auth_admit",
@@ -1847,26 +1846,6 @@
       "endpoint": "app.api.browser_sessions.admin_browser_logout",
       "middleware": 0,
       "operation": "POST /admin/auth/logout"
-    },
-    {
-      "credential_response": true,
-      "dependencies": [
-        "app.api.browser_sessions.patient_legacy_exchange > app.api.browser_sessions.patient_context_guard",
-        "app.api.browser_sessions.patient_legacy_exchange > app.db.get_session",
-        "app.api.browser_sessions.patient_legacy_exchange > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.browser_sessions._binding",
-        "app.api.browser_sessions._session_response",
-        "app.config.get_settings",
-        "app.services.browser_sessions._now",
-        "app.services.legacy_sessions.exchange_legacy",
-        "app.services.ratelimit.browser_auth_admission",
-        "app.services.sessions.session_policy"
-      ],
-      "endpoint": "app.api.browser_sessions.patient_legacy_exchange",
-      "middleware": 0,
-      "operation": "POST /auth/legacy-exchange"
     },
     {
       "cost_evidence": [

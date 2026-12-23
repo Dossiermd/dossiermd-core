@@ -100,7 +100,7 @@ tables.
 - [`app/backup/archive.py`](gh:app/backup/archive.py#L283): `BACKUP_EXCLUDED_TABLES`
 - [`app/backup/validation.py`](gh:app/backup/validation.py): validation before restore
 - [`app/cli.py`](gh:app/cli.py): `backup --out` and `restore --in … --recovery-code`
-- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1092): the v2 round
+- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1070): the v2 round
   trip, the v1 restore and the coverage test
 - [`tests/test_backup_compatibility.py`](gh:tests/test_backup_compatibility.py): compatibility
   across format versions

@@ -98,6 +98,6 @@ migration that can't be backed up and restored is not done."
   endpoints
 - [`app/cli.py`](gh:app/cli.py): `export`, `backup`, `restore`, `archive` and
   `import-archive`
-- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1511-L1550): the two
+- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1489-L1528): the two
   coverage drift tests
 - [Backup, archive and export formats](../reference/file-formats.md)

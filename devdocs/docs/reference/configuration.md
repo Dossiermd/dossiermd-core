@@ -7,7 +7,7 @@ description: "Every DM_* setting read by the API, the worker and the sidecars, w
 
 # Configuration settings
 
-This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#L112)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
+This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#L111)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
 
 ## How settings are read
 
@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1236-L1626) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1211-L1601) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1204-L1234) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1179-L1209) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 

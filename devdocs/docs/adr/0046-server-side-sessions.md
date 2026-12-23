@@ -58,14 +58,14 @@ We record every sign-in as a server-side session (`AuthSession`).
   30 days, and `DM_SESSION_ABSOLUTE_TTL_SECONDS`, 90 days, by default). Operator sessions are
   much shorter ([ADR-0049](/adr/0049-operator-passkeys)).
 - The refresh credential is a random opaque value. Only its hash is stored
-  (`RefreshCredential`), with its generation. [`rotate`](gh:app/services/sessions.py#L1545)
+  (`RefreshCredential`), with its generation. [`rotate`](gh:app/services/sessions.py#L1511)
   consumes it and issues a successor. A retry of the same refresh request, or a concurrent
   refresh within a 30-second grace window, receives the same successor, so a lost response
   doesn't sign anyone out.
 - Presenting a consumed credential outside that allowance revokes the whole chain, writes an
   audit row and, for a patient account, sends the owner a security notice.
 - Access tokens carry the session id, device id and versions.
-  [`validate_access_session`](gh:app/services/sessions.py#L1112) rereads the account, session,
+  [`validate_access_session`](gh:app/services/sessions.py#L1079) rereads the account, session,
   device and browser context on every request, with no positive cache. Revoking a session ends
   its access at once, without bumping the account version.
 - Browsers hold their session in cookies bound to a browser context, rather than in scripts.

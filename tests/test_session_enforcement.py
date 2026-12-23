@@ -62,8 +62,8 @@ async def test_replacement_cut_advances_version_once_and_defers_caller_epoch(db_
             other = await session.get(UserDevice, sibling_device)
             # One epoch advance for the caller's install, from create_session_locked.
             assert caller.auth_epoch == c.initial_device_epoch + 1 == fresh.device_epoch
-            assert caller.revoked_at is None and caller.legacy_refresh_allowed is False
-            assert other.revoked_at is not None and other.legacy_refresh_allowed is False
+            assert caller.revoked_at is None
+            assert other.revoked_at is not None
             envelopes = await session.scalars(
                 select(RefreshCredential.retry_envelope).where(
                     RefreshCredential.retry_envelope.is_not(None)
@@ -153,7 +153,7 @@ async def test_context_lock_purposes(db_session, purpose, state):
     from app.models import BrowserAuthContext
 
     harness = LocalHarness(db_session.bind)
-    async with session_case(harness, transport="browser", legacy=True) as c:
+    async with session_case(harness, transport="browser", signed_in=False) as c:
         async with harness.observer() as session:
             row = await session.get(BrowserAuthContext, c.browser.context_id)
             row.state = "reserved" if state in ("expired", "epoch") else state
@@ -674,13 +674,6 @@ async def test_prepare_starts_on_an_empty_database_without_a_cutoff(db_session):
     await core.validate_session_startup(db_session, _startup_settings("prepare"))
 
 
-async def test_prepare_refuses_a_configured_issuance_cutoff_even_with_no_session(db_session):
-    """Sessions may all have been pruned: the immutable cutoff alone marks the floor."""
-    settings = _startup_settings("prepare", legacy_issuance_cutoff="2026-11-02T12:00:00Z")
-    with pytest.raises(ValueError, match=_FLOOR):
-        await core.validate_session_startup(db_session, settings)
-
-
 @pytest.mark.parametrize("revoked", [False, True])
 async def test_prepare_refuses_any_opaque_session_and_repairs_nothing(db_session, revoked):
     harness = LocalHarness(db_session.bind)
@@ -697,37 +690,12 @@ async def test_prepare_refuses_any_opaque_session_and_repairs_nothing(db_session
             assert (row.revoked_at is not None) is revoked  # read-only probe: nothing changed
 
 
-async def test_enforce_starts_with_exchange_disabled_over_existing_sessions(db_session):
+async def test_enforce_starts_over_existing_sessions(db_session):
     harness = LocalHarness(db_session.bind)
     async with session_case(harness):
-        settings = _startup_settings("enforce", legacy_issuance_cutoff="2026-11-02T12:00:00Z")
+        settings = _startup_settings("enforce")
         async with harness.observer() as session:
             await core.validate_session_startup(session, settings)
-
-
-@pytest.mark.parametrize(
-    ("values", "message"),
-    [
-        ({"legacy_refresh_until": "2026-12-02T12:00:00Z"}, "requires DM_LEGACY_ISSUANCE_CUTOFF"),
-        (
-            {
-                "legacy_issuance_cutoff": "2026-11-02T12:00:00Z",
-                "legacy_refresh_until": "2026-12-02T12:00:01Z",
-            },
-            "at most 30 days",
-        ),
-        (
-            {
-                "legacy_issuance_cutoff": "2026-11-02T12:00:00",
-                "legacy_refresh_until": "2026-12-02T12:00:00Z",
-            },
-            "timezone",
-        ),
-    ],
-)
-def test_enforce_refuses_a_partial_naive_or_long_exchange_window(values, message):
-    with pytest.raises(ValueError, match=message):
-        _startup_settings("enforce", **values)
 
 
 def test_startup_runs_the_session_floor_after_migrations():

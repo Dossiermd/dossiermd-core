@@ -171,7 +171,7 @@ Decryption for a link runs as a named worker principal (`share-link` or `report-
 access writes an audit row. The creator gets a notification when someone reads the report or the
 document behind the link. Each link has at most one unread notification; further reads add a new
 one only after that one is read, or once it is a week old
-([`notify_share_used`](gh:app/services/security_alerts.py#L411-L436)).
+([`notify_share_used`](gh:app/services/security_alerts.py#L409-L434)).
 
 ### Shared photos carry no location or device metadata
 

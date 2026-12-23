@@ -11,7 +11,7 @@ each mailed link. Two adapters consume it through the same production function,
 
 Order: global admission (once per HTTP action) → read-only reference check → password
 screening and KDF → end the read transaction → account → devices → sessions → refresh
-credentials → legacy exchanges → reset row → PATs → passkeys (each table in ascending id
+credentials → reset row → PATs → passkeys (each table in ascending id
 order) → recheck every binding against the freshly locked account → apply → one commit.
 No SQL authority lock spans Redis, KDF or SMTP, and no context lock is taken: an anonymous
 reset neither uses nor replaces a browser context. A refusal under the lock rolls back

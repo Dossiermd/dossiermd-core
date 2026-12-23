@@ -1795,7 +1795,6 @@ def test_measurement_reference_sealed_input_amendment():
         ("GET", "/invitations/lookup"),
         ("POST", "/invitations/accept"),
         ("POST", "/auth/email/verify-link"),
-        ("POST", "/auth/legacy-exchange"),
         ("POST", "/inbound/confirm-sender"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { newBrowserOperationId, parseAuthMessage, clearStoredTokens } from "@dossiermd/shared/browserSession";
-import { access, CONTEXT, json, refusal, sessionHarness } from "./browserSession.testSupport";
+import { access, CONTEXT, json, sessionHarness } from "./browserSession.testSupport";
 import { createAdminBrowserSession } from "../../../admin/src/lib/browserSession";
 import { deferred } from "./browserSession.fixtures";
 import { browserPrimitives } from "./browserSession.primitives";

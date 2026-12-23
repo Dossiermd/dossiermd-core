@@ -1339,9 +1339,9 @@ async def record_reuse_locked(session: AsyncSession, chain: AuthSession, now: da
     """Audit a reuse revocation once and, for a patient (never the shared demo account),
     commit its account notice with it.
 
-    The notice (event key ``refresh_reuse:<sid>``) has no family FK, so this never waits on family erasure under the authority
-    locks; ``reuse_alerted_at`` is set with the durable intent, not with delivery. The
-    operator realm keeps its separate sink and marks the chain only after it succeeds.
+    The notice (event key ``refresh_reuse:<sid>``) has no family FK, so this never waits on family
+    erasure under the authority locks; ``reuse_alerted_at`` is set with the durable intent, not with
+    delivery. The operator realm keeps its separate sink and marks the chain only after it succeeds.
     """
     from app.services.auth_security_notices import enqueue_security_notice, reuse_event_key
 
