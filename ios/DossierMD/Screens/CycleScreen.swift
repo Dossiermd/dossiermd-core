@@ -590,7 +590,9 @@ struct CycleScreen: View {
         guard formWriteCurrent(proposal, repo: repo), let frozen = write.begin(snapshot: proposal) else { return }
         submitStore[proposal.owner, row: Self.dayRow] = write
         let attempt = write.attempt
-        let refused = reviewDay ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
+        // By the day being sent: the date on screen can move while its save is unresolved.
+        let sent = try? frozen.decoded(CycleLogCreate.self)
+        let refused = sent.flatMap { reviewDayFor(reviewPick, memberId: $0.member_id, date: $0.logged_on) } ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
                 do {
