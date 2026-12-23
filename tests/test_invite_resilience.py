@@ -273,9 +273,9 @@ async def test_concurrent_same_key_invites_make_one_invitation(pg_client, monkey
     url = f"/units/{unit_id}/invitations"
     body = {"email": "racing-sister@example.com"}
     headers = _idem(token, "invite-concurrent-0001")
-    # reserve() reads the receipt through _receipt_for (the header-free
+    # reserve() reads the receipt through receipt_for (the header-free
     # reserve_key path was split out of it); patching _receipt there recorded nothing.
-    lookup = service._receipt_for
+    lookup = service.receipt_for
     lookups: list[bool] = []
 
     async def recording_lookup(*args, **kwargs):
@@ -283,7 +283,7 @@ async def test_concurrent_same_key_invites_make_one_invitation(pg_client, monkey
         lookups.append(result is None)
         return result
 
-    monkeypatch.setattr(service, "_receipt_for", recording_lookup)
+    monkeypatch.setattr(service, "receipt_for", recording_lookup)
     first, replay = await asyncio.wait_for(
         asyncio.gather(
             pg_client.post(url, json=body, headers=headers),

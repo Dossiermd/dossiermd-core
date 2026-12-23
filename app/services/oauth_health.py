@@ -68,7 +68,7 @@ from app.services.connector_activity import (
     upsert_pulled_workout,
 )
 from app.services.email import web_base_url
-from app.services.health_import import ImportedSample
+from app.services.health_import import ImportedSample, day_stamp
 from app.services.route_import import MAX_ROUTE_POINTS, valid_route_points
 
 if TYPE_CHECKING:
@@ -675,16 +675,14 @@ def _iso(s: str | None) -> datetime.datetime | None:
     return dt.replace(tzinfo=datetime.UTC) if dt.tzinfo is None else dt
 
 
-def _day_noon(day: str | None) -> datetime.datetime | None:
-    """A daily bucket (YYYY-MM-DD) stamped at local-agnostic noon UTC, matching how
-    the importer/Health Connect place de-duplicated daily totals."""
+def _day_stamp(day: str | None) -> datetime.datetime | None:
+    """A daily figure (YYYY-MM-DD) at the instant ``day_stamp`` gives its day."""
     if not day:
         return None
     try:
-        d = datetime.date.fromisoformat(day[:10])
+        return day_stamp(datetime.date.fromisoformat(day[:10]))
     except ValueError:
         return None
-    return datetime.datetime(d.year, d.month, d.day, 12, 0, tzinfo=datetime.UTC)
 
 
 # Withings measure type -> (metric, custom name, scale applied after value*10^unit).
@@ -818,7 +816,7 @@ def _oura_activity_row(row: dict[str, Any]) -> list[ImportedSample]:
     value = row.get("steps")
     if value is None:
         return []
-    ts = _row_instant(_day_noon(row.get("day")))
+    ts = _row_instant(_day_stamp(row.get("day")))
     return [ImportedSample(MetricType.steps, _row_number(value), None, "steps", ts, None, None)]
 
 
@@ -830,7 +828,7 @@ def _oura_spo2_row(row: dict[str, Any]) -> list[ImportedSample]:
     value = (row.get("spo2_percentage") or {}).get("average")
     if value is None:
         return []
-    ts = _row_instant(_day_noon(row.get("day")))
+    ts = _row_instant(_day_stamp(row.get("day")))
     return [
         ImportedSample(MetricType.oxygen_saturation, _row_number(value), None, "%", ts, None, None)
     ]
@@ -993,8 +991,8 @@ def _oura_sleep_rows(body: dict[str, Any], *, require_night: bool = False) -> li
             skipped += 1
             continue
         raw_day = row.get("day")
-        day_stamp = _day_noon(raw_day) if isinstance(raw_day, str) else None
-        day = end.date() if end else day_stamp.date() if day_stamp else None
+        stamp = _day_stamp(raw_day) if isinstance(raw_day, str) else None
+        day = end.date() if end else stamp.date() if stamp else None
         if day is None:
             skipped += 1
             continue
@@ -1092,7 +1090,7 @@ def map_oura_sleep(body: dict[str, Any]) -> list[ImportedSample]:
 
     These are THE readiness inputs — `average_hrv` is RMSSD (so it lands on `hrv`, never
     `hrv_sdnn`), and Oura's `lowest_heart_rate` is its overnight resting-HR proxy. Stamped at
-    the sleep DAY (noon UTC) rather than bedtime so one night yields one point per series and
+    the sleep DAY (``day_stamp``) rather than bedtime so one night yields one point per series and
     re-syncing the same night overwrites rather than duplicating.
 
     The same detailed collection also feeds map_oura_nights through FetchResult.nights.
@@ -1101,7 +1099,7 @@ def map_oura_sleep(body: dict[str, Any]) -> list[ImportedSample]:
     skipped = 0
     for r in _oura_sleep_rows(body):
         day = r.get("day")
-        ts = _day_noon(day) if isinstance(day, str) else None
+        ts = _day_stamp(day) if isinstance(day, str) else None
         if ts is None:
             skipped += 1
             continue
@@ -1136,7 +1134,7 @@ def _oura_readiness_row(row: dict[str, Any]) -> list[ImportedSample]:
     value = row.get("temperature_deviation")
     if value is None:
         return []
-    ts = _row_instant(_day_noon(row.get("day")))
+    ts = _row_instant(_day_stamp(row.get("day")))
     return [
         ImportedSample(
             MetricType.other, _row_number(value), None, "°C", ts, "temperature_deviation", None
@@ -1159,7 +1157,7 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
         if value is None:
             continue  # no estimate that day: no data, not a malformed row
         ts = (_iso(stamp) if isinstance(stamp, str) else None) or (
-            _day_noon(day) if isinstance(day, str) else None
+            _day_stamp(day) if isinstance(day, str) else None
         )
         if ts is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             skipped += 1
@@ -1197,7 +1195,7 @@ def map_fitbit_weight(body: dict) -> list[ImportedSample]:
 def map_fitbit_steps(body: dict) -> list[ImportedSample]:
     out: list[ImportedSample] = []
     for r in body.get("activities-steps") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         if ts is not None and r.get("value") not in (None, ""):
             out.append(
                 ImportedSample(MetricType.steps, float(r["value"]), None, "steps", ts, None, None)
@@ -1208,7 +1206,7 @@ def map_fitbit_steps(body: dict) -> list[ImportedSample]:
 def map_fitbit_rhr(body: dict) -> list[ImportedSample]:
     out: list[ImportedSample] = []
     for r in body.get("activities-heart") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         rhr = (r.get("value") or {}).get("restingHeartRate")
         if ts is not None and rhr is not None:
             out.append(
@@ -1223,7 +1221,7 @@ def map_fitbit_hrv(body: dict) -> list[ImportedSample]:
     """Fitbit reports `dailyRmssd` — RMSSD, so it lands on `hrv` (never `hrv_sdnn`)."""
     out: list[ImportedSample] = []
     for r in body.get("hrv") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         rmssd = (r.get("value") or {}).get("dailyRmssd")
         if ts is not None and rmssd is not None:
             out.append(ImportedSample(MetricType.hrv, float(rmssd), None, "ms", ts, None, None))
@@ -1235,7 +1233,7 @@ def map_fitbit_spo2(body: dict) -> list[ImportedSample]:
     rows = body if isinstance(body, list) else body.get("spo2") or []
     out: list[ImportedSample] = []
     for r in rows:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         avg = (r.get("value") or {}).get("avg")
         if ts is not None and avg is not None:
             out.append(
@@ -1247,7 +1245,7 @@ def map_fitbit_spo2(body: dict) -> list[ImportedSample]:
 def map_fitbit_breathing(body: dict) -> list[ImportedSample]:
     out: list[ImportedSample] = []
     for r in body.get("br") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         br = (r.get("value") or {}).get("breathingRate")
         if ts is not None and br is not None:
             out.append(
@@ -1259,7 +1257,7 @@ def map_fitbit_breathing(body: dict) -> list[ImportedSample]:
 def map_fitbit_calories(body: dict) -> list[ImportedSample]:
     out: list[ImportedSample] = []
     for r in body.get("activities-calories") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         if ts is not None and r.get("value") not in (None, ""):
             out.append(
                 ImportedSample(
@@ -1273,7 +1271,7 @@ def map_fitbit_vo2max(body: dict) -> list[ImportedSample]:
     """Fitbit calls VO₂ max "cardio fitness score" and may answer a single value or a range."""
     out: list[ImportedSample] = []
     for r in body.get("cardioScore") or []:
-        ts = _day_noon(r.get("dateTime"))
+        ts = _day_stamp(r.get("dateTime"))
         raw = (r.get("value") or {}).get("vo2Max")
         if ts is None or raw in (None, ""):
             continue

@@ -124,7 +124,9 @@ and access log apply to it like any other route.
   data from instructions.
 - **Writes are two-step.** A write tool first returns a preview, signed with a key derived from
   the server's secret. The assistant must send the same entry back, with the signature and an
-  idempotency key, within ten minutes to confirm it.
+  idempotency key, within ten minutes to confirm it. Once an entry is saved, sending it again with
+  the same key answers that it is already saved, however old the preview is, and writes nothing. An entry
+  sent without a time counts as the same one for an hour.
 
 [`tests/test_mcp_realm_guard.py`](gh:tests/test_mcp_realm_guard.py) checks the imports: the
 shared core and the patient server import nothing from the operator console or the
