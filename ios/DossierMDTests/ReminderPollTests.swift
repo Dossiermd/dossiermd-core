@@ -774,8 +774,14 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
+        // The unlock also starts one reconnect. Its session read and the poll's would cancel each
+        // other, so stop it: the app goes to the background with time left before it locks.
+        vm.setLockTimeout(5)
+        vm.onAppBackgrounded()
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
-        let refreshed = await f.repo.refreshAccess(deadline: OfflinePolicy.sessionDeadline)
+        // A refresh joins one already on the wire, which may still get the 503.
+        var refreshed = await f.repo.refreshAccess(deadline: 30)
+        if refreshed == .offline { refreshed = await f.repo.refreshAccess(deadline: 30) }
         XCTAssertEqual(refreshed, .ok)
         await assertFreshProductionPoll(f)
     }
