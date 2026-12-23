@@ -220,7 +220,7 @@ class HomeHouseholdSignalTest {
             Assert.assertEquals(3, result.featured?.elevatedCount)
         }
     }
-    @Test fun noRangeMeansNoSignalUnlessTheLatestReadingIsUrgent() = runBlocking {
+    @Test fun noKnownRangeMeansNoSignal() = runBlocking {
         val roster = listOf(MemberDto(id="mem-1", display_name="Maya"), MemberDto(id="mem-2", display_name="Robert"))
         // The summary read fails (503): no range is known, so a 125/75 series claims nothing.
         api.onQuery("$base/measurements", mapOf("member_id" to "mem-2", "metric_type" to "blood_pressure"), readings("mem-2", 125, 75))
