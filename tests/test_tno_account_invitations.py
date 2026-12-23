@@ -724,12 +724,10 @@ async def test_a_graduation_waits_for_readings_stored_without_the_familys_keys(c
     """The refusal says what to do, and doing it lets the same link work."""
     v = await _vault(client, "grad-pending-owner@example.com")
     person, email = await _person(v, "Grown Kid"), "grad-pending-kid@example.com"
-    path = f"/families/{v.fid}/members/{person}/graduation-invite"
-    lean = v.bundle()  # what the apps send: no ingest seed
-    lean.priv_vault_seed = lean.priv_vault_private_seed = None
-    made = await client.post(path, headers=v.headers("POST", path, lean), json={"email": email})
-    assert made.status_code == 201, made.text
-    token, key = made.json()["token"].split("&gk=", 1)
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite", {"email": email}
+    )
+    token, key = invitation["token"].split("&gk=", 1)
     reading = {
         "member_id": person,
         "metric_type": "weight",
