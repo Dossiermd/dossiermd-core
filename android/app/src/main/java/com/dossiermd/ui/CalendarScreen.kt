@@ -650,7 +650,10 @@ private fun EventAgendaContent(
     ) {
         calendarOwnedRequest(onAuthorizationError) { repo.api.usage(fid) }
     }
-    val addPerson = membersState.data?.let { quickAddPerson(it, owner.activePersonId, owner.selfMemberId) }
+    // One reading of the roster for [addPerson] and the effect below: a roster that landed in between would pair
+    // with the old null person and take the request without opening the form.
+    val roster = membersState.data
+    val addPerson = roster?.let { quickAddPerson(it, owner.activePersonId, owner.selfMemberId) }
     val focusHandoff = LocalFocusHandoff.current
     val focusRoute = LocalFocusRoute.current
     // Do not consume while the roster is loading/failed: the form needs a valid local person.
@@ -658,8 +661,8 @@ private fun EventAgendaContent(
     // Consumed on BOTH layouts. The intent used to be read only when `calendarLayout` was true,
     // so arriving on the reminders agenda with an "event" waiting opened no form AND left the key
     // set for whichever screen composed next to pick up. One agenda, one add form, one consumer.
-    LaunchedEffect(PendingAdd.target, membersState.data, editable) {
-        if (PendingAdd.target == "event" && (!editable || membersState.data != null)) {
+    LaunchedEffect(PendingAdd.target, roster, editable) {
+        if (PendingAdd.target == "event" && (!editable || roster != null)) {
             PendingAdd.target = null
             focusHandoff?.destinationClaimed(focusRoute) // as ConsumeQuickAdd: the shell backstop waits
             if (editable && addPerson != null) {

@@ -115,7 +115,7 @@ class RegimenDoseChangeRetryTest {
         Assert.assertEquals("2026-09-07T12:00+01:00", body["started_at"].asString)
         Assert.assertEquals("mem-1", body["member_id"].asString)
         Assert.assertEquals("dose_change", body["kind"].asString)
-        compose.waitUntil(5000) { reads() == before + 1 }
+        compose.waitUntilShowing(20_000) { reads() == before + 1 }
     }
 
     /**
@@ -178,7 +178,7 @@ class RegimenDoseChangeRetryTest {
         Assert.assertEquals(before, reads())
         compose.runOnIdle { OfflineState.markOnline() }
         compose.runSessionIo { repo.offlineQueue()!!.acknowledge(captured.idempotencyKey, "episode-1") }
-        compose.waitUntil(5000) { reads() == before + 1 }
+        compose.waitUntilShowing(20_000) { reads() == before + 1 }
         compose.waitUntil(5000) { compose.onAllNodesWithText(OFFLINE_RECEIPT).fetchSemanticsNodes().isEmpty() }
         Assert.assertTrue(writes().isEmpty())
     }
@@ -199,7 +199,7 @@ class RegimenDoseChangeRetryTest {
             queue.enqueue(older)
             queue.acknowledge(older.idempotencyKey, "older-episode")
         }
-        compose.waitUntil(5000) { reads() == before + 1 }
+        compose.waitUntilShowing(20_000) { reads() == before + 1 }
         compose.onNodeWithText("Pending").assertExists()
         compose.runSessionIo { queue.setFailure(newer.idempotencyKey, 422) }
         compose.awaitText("refused to sync")

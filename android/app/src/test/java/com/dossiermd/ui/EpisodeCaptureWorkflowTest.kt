@@ -195,7 +195,11 @@ class EpisodeCaptureWorkflowTest {
         // The draft survived the rejection: retrying sends byte-identical content.
         api.onMethod("$base/episodes", "POST", gson.toJson(synced), 201)
         inForm("Save").performClick()
-        compose.waitUntil(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        // The form closes before the send, so wait for that too.
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
+                api.requestBodies.count { it.first == "POST" && it.second == "$base/episodes" } == 2
+        }
         val posts = api.requestBodies.filter { it.first == "POST" && it.second == "$base/episodes" }
         Assert.assertEquals(2, posts.size)
         Assert.assertEquals(posts[0].third, posts[1].third)
