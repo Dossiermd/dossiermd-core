@@ -76,7 +76,11 @@ def upgrade() -> None:
     op.execute(f"DELETE FROM instance_settings WHERE key IN ({_REPAIR_MARKERS})")
     op.execute("DELETE FROM clinical_data_repair_state WHERE repair_key <> 'measurement_rollup_v1'")
     _repair_keys("'measurement_rollup_v1'")
-    op.execute("DROP EXTENSION IF EXISTS vector")
+    # Only its owner may drop an extension. One that an administrator installed stays, unused.
+    op.execute(
+        "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector' "
+        "AND pg_has_role(extowner, 'USAGE')) THEN DROP EXTENSION vector; END IF; END $$"
+    )
 
 
 def downgrade() -> None:

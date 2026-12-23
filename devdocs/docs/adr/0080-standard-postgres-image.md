@@ -43,6 +43,11 @@ of that record stands.
 - A self-hoster can point the application at any PostgreSQL 16 server.
 - The migration drops the extension. It does not need the pgvector files, so an existing database
   can move to the standard image first.
+- An extension that an administrator installed belongs to that role, so the migration leaves it in
+  place, unused. The administrator can drop it.
+- A dump made before this change still creates the extension. On the standard image that one
+  statement fails and the rest loads. A regional restore stops at it, so restore such a set on a
+  server that has pgvector, then migrate.
 - **Revisit if** encrypted vectors can be ranked inside the database.
 
 ## Where it lives
