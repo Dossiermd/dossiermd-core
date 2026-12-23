@@ -28,6 +28,32 @@ final class RecentAuthTests: XCTestCase {
 }
 
 extension RecentAuthTests {
+    // TWIN: Android RecentAuthDialogTest.aPasskeyAskedForLaterStaysOffered.
+    @MainActor func testAPasskeyAskedForLaterStaysOffered() async throws {
+        let tokens=TokenStore();try tokens.save(TokenPair(access_token:"access",refresh_token:"refresh",token_type:"bearer"))
+        defer{tokens.clear();AuthStubURLProtocol.reset()}
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[AuthStubURLProtocol.self]
+        let api=ApiService(tokens:tokens,session:URLSession(configuration:config),baseURL:{URL(string:"https://example.test/")!})
+        let repo=DossierMDRepository(api:api,tokens:tokens)
+        AuthStubURLProtocol.reset()
+        AuthStubURLProtocol.respond{request in
+            let path=request.url!.path
+            if path.hasSuffix("2fa/status"){return .init(status:200,contentType:"application/json",body:#"{"enabled":false,"has_passkey":false}"#)}
+            if path.hasSuffix("passkey/begin"){return .init(status:200,contentType:"application/json",body:#"{"handle":"handle","options":{}}"#)}
+            return .init(status:400,contentType:"application/json",body:#"{"detail":{"code":"passkey_required","message":"x"}}"#)
+        }
+        let state=RecentAuthState();state.setFamily("family")
+        defer{state.cancel()}
+        let action=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in XCTFail("not admitted")}}
+        for _ in 0..<100 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertFalse(state.passkeyOffered)
+        let passkeys=StepUpPasskeys(provider:{_ in nil})
+        await state.prove(repo,"password",password:"secret",passkeys:passkeys)
+        XCTAssertEqual(state.error,PASSKEY_REQUIRED);XCTAssertTrue(state.passkeyOffered)
+        await state.prove(repo,"passkey",passkeys:passkeys)
+        XCTAssertEqual(state.error,RECENT_AUTH_CANCELLED);XCTAssertTrue(state.passkeyOffered)
+        state.cancel();await action.value
+    }
     // TWIN: Android RecentAuthTransportTest / web useRecentAuth.test.tsx.
     @MainActor func testPasskeyRefusalThenOwnerExchangeRequiresExplicitProtectedRetry() async throws {
         let tokens=TokenStore();try tokens.save(TokenPair(access_token:"access",refresh_token:"refresh",token_type:"bearer"))

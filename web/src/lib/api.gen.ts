@@ -27441,6 +27441,8 @@ export interface components {
         TwoFAStatus: {
             /** Enabled */
             enabled: boolean;
+            /** Has Passkey */
+            has_passkey: boolean;
             /** Recovery Acknowledged */
             recovery_acknowledged: boolean;
             /** Recovery Codes Remaining */

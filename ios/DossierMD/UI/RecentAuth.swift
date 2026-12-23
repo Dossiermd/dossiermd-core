@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 // Twins: web/src/lib/recentAuth.ts ↔ Android ui/RecentAuth.kt.
 let RECENT_AUTH_TITLE = "Confirm it's you"
-let RECENT_AUTH_DESCRIPTION = "Enter your password or use a passkey to download your data."
+let RECENT_AUTH_DESCRIPTION = "Before you download your data, we check it's really you."
 let RECENT_AUTH_FACTOR = "Enter the code from your authenticator app."
 let RECENT_AUTH_FAILED = "Could not confirm it's you. Try again."
 let RECENT_AUTH_CANCELLED = "Passkey check was cancelled. Try again, or use your password."
@@ -11,7 +11,7 @@ let RECENT_AUTH_ACTION_CANCELLED = "Download cancelled."
 let RECENT_AUTH_UNAVAILABLE = "Update your server before downloading your data."
 let RECENT_AUTH_REQUIRED = "Confirm it's you before downloading your data."
 let RECENT_AUTH_PASSKEY_UNAVAILABLE = "Passkeys are unavailable on this device. Use your password."
-let RECENT_AUTH_SHARING_DESCRIPTION = "Enter your password or use a passkey to share your records."
+let RECENT_AUTH_SHARING_DESCRIPTION = "Before someone else gets access to your records, we check it's really you."
 let RECENT_AUTH_SHARING_REQUIRED = "Confirm it's you before sharing your records."
 let RECENT_AUTH_SHARING_CANCELLED = "Sharing cancelled."
 /// Outer bound of a form write that may stop for the proof prompt: long enough for a person.
@@ -140,6 +140,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
     @Published var open=false
     @Published var busy=false
     @Published var factor=false
+    @Published var passkeyOffered=true
     @Published var error:String? {didSet{if let error{announceRecentAuth(error)}}}
     @Published var announcement:String?
     let retry=AuthRetryState()
@@ -177,7 +178,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         do {
             let status=try await repo.api.twofaStatus()
             guard promptIdentity==identity else{throw RecentAuthCancelled()}
-            factor=status.enabled;busy=false
+            factor=status.enabled;passkeyOffered=status.has_passkey != false;busy=false
         } catch {
             guard promptIdentity==identity else{throw RecentAuthCancelled()}
             open=false;busy=false;capturedOwner=nil
@@ -230,7 +231,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         }catch{
             guard !(error is CancellationError),promptIdentity==identity,capturedOwner==owner,recentAuthOwner(repo,family)==owner else{return}
             if let api=error as? ApiError,[404,405].contains(api.status){let reply=pending;pending=nil;capturedOwner=nil;open=false;reply?.resume(throwing:api)}
-            else{retry.record(method,error);self.error=retry.message(method) ?? (error is StepUpPasskeysUnavailable ? RECENT_AUTH_PASSKEY_UNAVAILABLE : reauthFactorMessage(error) ?? (error as? ApiError)?.detail ?? RECENT_AUTH_FAILED)}
+            else{retry.record(method,error);if isPasskeyRequired(error){passkeyOffered=true};self.error=retry.message(method) ?? (error is StepUpPasskeysUnavailable ? RECENT_AUTH_PASSKEY_UNAVAILABLE : reauthFactorMessage(error) ?? (error as? ApiError)?.detail ?? RECENT_AUTH_FAILED)}
         }
     }
 }
@@ -254,7 +255,7 @@ private struct RecentAuthProofSheet:View {
     let passkeys:StepUpPasskeys
     let description:String
     init(state:RecentAuthState,repo:DossierMDRepository,passkeys:StepUpPasskeys,description:String){self.state=state;self.retry=state.retry;self.repo=repo;self.passkeys=passkeys;self.description=description}
-    var body:some View{SigninLinkScope(state:state.ownerCode){RecentAuthDialog(factorRequired:state.factor,busy:state.busy,error:retry.message("password") ?? retry.message("passkey") ?? state.error,passwordEnabled:state.ownerCode.canSubmit(retry,"password"),passkeyEnabled:state.ownerCode.canSubmit(retry,"passkey"),onPassword:{password,code in Task{await state.prove(repo,"password",password:password,code:code,passkeys:passkeys)}},onPasskey:{code in Task{await state.prove(repo,"passkey",code:code,passkeys:passkeys)}},onCancel:state.cancel,ownerCode:state.ownerCode,repo:repo,description:description)}}
+    var body:some View{SigninLinkScope(state:state.ownerCode){RecentAuthDialog(factorRequired:state.factor,busy:state.busy,error:retry.message("password") ?? retry.message("passkey") ?? state.error,passwordEnabled:state.ownerCode.canSubmit(retry,"password"),passkeyEnabled:state.ownerCode.canSubmit(retry,"passkey"),onPassword:{password,code in Task{await state.prove(repo,"password",password:password,code:code,passkeys:passkeys)}},onPasskey:{code in Task{await state.prove(repo,"passkey",code:code,passkeys:passkeys)}},onCancel:state.cancel,ownerCode:state.ownerCode,repo:repo,description:description,ownerNeeded:!state.ownerCode.hasGrant && !(retry.canRetry("password") && retry.canRetry("passkey")),passkeyOffered:state.passkeyOffered)}}
 }
 extension View {
     func recentAuthHost(_ state:RecentAuthState,repo:DossierMDRepository,familyId:String)->some View{modifier(RecentAuthHost(state:state,repo:repo,familyId:familyId))}

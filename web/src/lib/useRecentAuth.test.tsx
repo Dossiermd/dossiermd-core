@@ -63,20 +63,23 @@ it("passes the owner admission with password and enrolled factor on the existing
   const { AuthContext } = await import("@/providers/AuthProvider");
   vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true } as never);
   const exchange = vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "owner-grant", expires_in: 300 });
-  const step = vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
+  const step = vi.spyOn(api, "stepUp").mockRejectedValueOnce(new ApiError(429, "Wait", { code: "rate_limited" }, true, undefined, 120)).mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
   const auth = { user: { id: "owner", email: "a@example.com" } as never, loading: false, sessionUnverified: false, login: vi.fn(), completeTwofa: vi.fn(), loginWithPasskey: vi.fn(), logout: vi.fn(), refreshUser: vi.fn() };
   render(<AuthContext.Provider value={auth}><RecentAuthBoundary familyId={familyId}><Download /></RecentAuthBoundary></AuthContext.Provider>);
   await userEvent.click(screen.getByRole("button", { name: "Download" }));
+  await userEvent.type(await screen.findByLabelText("Current password"), "correct password");
+  await userEvent.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
+  // The emailed code only lifts a wait, so it is not offered until there is one.
+  expect(screen.queryByRole("button", { name: "Enter sign-in code" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await userEvent.click(await screen.findByRole("button", { name: "Enter sign-in code" }));
   await userEvent.type(screen.getByLabelText("Sign-in code"), "00000-00000-00000-00000-000001");
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByText("Sign-in code accepted. Enter your password to continue.");
-  expect(step).not.toHaveBeenCalled();
-  await userEvent.type(screen.getByLabelText("Current password"), "correct password");
-  await userEvent.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
+  expect(step).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await screen.findByText("Admitted");
-  expect(step).toHaveBeenCalledWith({ family_id: familyId, purpose: "bulk_egress", current_password: "correct password", totp_code: "123456", attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
+  expect(step).toHaveBeenLastCalledWith({ family_id: familyId, purpose: "bulk_egress", current_password: "correct password", totp_code: "123456", attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
 });
 
 // TWIN: Android RecentAuthTransportTest / iOS RecentAuthTests.
@@ -125,4 +128,13 @@ it("shows the ordinary wrong-password copy, never the raw refusal, for a wrong p
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   expect(await screen.findByText(REAUTH_WRONG_PASSWORD)).toBeTruthy();
   expect(screen.queryByText("current password is incorrect")).toBeNull();
+});
+
+it.each([[false, false], [true, true]])("offers a passkey only to an account that has one (%s)", async (has_passkey, offered) => {
+  const { api } = await import("./api");
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey });
+  render(<RecentAuthBoundary familyId={familyId}><Download /></RecentAuthBoundary>);
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(screen.getByLabelText("Current password")).toHaveProperty("disabled", false));
+  expect(screen.queryByRole("button", { name: "Use a passkey" }) !== null).toBe(offered);
 });

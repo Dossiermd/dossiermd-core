@@ -1,7 +1,6 @@
 import { OwnerCodeFields } from "@/components/OwnerCodeFields";
 import { useReauthOwner } from "./useOwnerAdmission";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { AuthContext } from "@/providers/AuthProvider";
 import { isPasskeyRequired, usePasswordProofOmitting } from "./useReauthPasskey";
 import { PasswordProofRefusal } from "./opaqueAccount";
 import { startAuthentication } from "@simplewebauthn/browser";
@@ -56,8 +55,7 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
   const [factor, setFactor] = useState(false);
   // A passkey-only account's password alone is refused, so the prompt leads with the passkey.
   const [preferPasskey, setPreferPasskey] = useState(false);
-  const auth = useContext(AuthContext);
-  const enrolled = !!auth?.user?.mfa_enrolled && !auth.user.is_demo;
+  const [passkeyOffered, setPasskeyOffered] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const retry = useAuthRetry(`${familyId}:${sessionIdentity()}`);
@@ -74,7 +72,8 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
       setOpen(true);
       void api.twofaStatus().then(status => { if (pending.current?.resolve === resolve) {
         setFactor(status.enabled);
-        setPreferPasskey(enrolled && !status.enabled);
+        setPreferPasskey(status.has_passkey && !status.enabled);
+        setPasskeyOffered(status.has_passkey !== false);
         setBusy(false);
       } }, e => { if (pending.current?.resolve === resolve) {
         pending.current = null;
@@ -149,6 +148,6 @@ function RecentAuthHost({ familyId, purpose = "bulk_egress", children }: {
   }
   return <Context.Provider value={controller}>{children}
   <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-  <RecentAuthDialog open={open} preferPasskey={preferPasskey} description={purpose === "sharing" ? RECENT_AUTH_SHARING_DESCRIPTION : undefined} factorRequired={factor} busy={busy} error={retry.message("password") ?? retry.message("passkey") ?? error} passwordDisabled={admission.busy || (!admission.ready && !retry.canRetry("password"))} passkeyDisabled={admission.busy || (!admission.ready && !retry.canRetry("passkey"))} ownerFields={<OwnerCodeFields owner={admission} disabled={busy} />} onPassword={(password, code) => void prove("password", password, code)} onPasskey={code => void prove("passkey", undefined, code)} onCancel={cancel}/>
+  <RecentAuthDialog open={open} preferPasskey={preferPasskey} passkeyOffered={passkeyOffered} ownerNeeded={!admission.ready && !(retry.canRetry("password") && retry.canRetry("passkey"))} description={purpose === "sharing" ? RECENT_AUTH_SHARING_DESCRIPTION : undefined} factorRequired={factor} busy={busy} error={retry.message("password") ?? retry.message("passkey") ?? error} passwordDisabled={admission.busy || (!admission.ready && !retry.canRetry("password"))} passkeyDisabled={admission.busy || (!admission.ready && !retry.canRetry("passkey"))} ownerFields={<OwnerCodeFields owner={admission} disabled={busy} />} onPassword={(password, code) => void prove("password", password, code)} onPasskey={code => void prove("passkey", undefined, code)} onCancel={cancel}/>
  </Context.Provider>;
 }

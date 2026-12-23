@@ -208,13 +208,15 @@ Writes an encrypted `dossiermd.backup.v2` ZIP, or `dossiermd.backup.v3` for a ze
 ### `restore`
 
 ```bash
-python -m app.cli restore --in <backup file> [--recovery-code -|@<file>|'<24-word phrase>']
+python -m app.cli restore --in <backup file> [--recovery-code -|@<file>|'<24-word phrase>'] [--member-seats <n>] [--storage-mb <n>]
 ```
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP |
 | `--recovery-code` | no | The family's recovery phrase. `-` reads it from standard input and `@<file>` from a file; left out, the command asks for it without echo. A phrase typed on the command line lands in shell history and the process list |
+| `--member-seats` | no | The most people the restored family may have, `1` or more. Left out, it gets `DM_DEFAULT_MEMBER_SEATS` |
+| `--storage-mb` | no | The most megabytes of files the restored family may store, `1` or more. Left out, it gets `DM_DEFAULT_STORAGE_MB` |
 
 Restores one family into this installation, with its original ids. A legacy family's data key is wrapped under this installation's master key; a version 3 backup is restored as a zero-standing-key family, with no master-key wrap. The family must not already exist here. After the rows are written, the command replays every recorded erasure and verifies the result; serving stays fenced until that completes.
 
@@ -223,7 +225,7 @@ Output on success: `restored family <id>` and a recovery-phrase notice on standa
 | Exit | Meaning |
 | --- | --- |
 | `2` | A legacy family's phrase fails its BIP39 checksum (a mistyped, missing or misordered word). Checked after the restore runner admits the file. A zero-standing-key family's phrase has no checksum: a wrong one exits `1` |
-| `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation; `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
+| `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation, or if it is over its limit for people or storage (nothing is written; run it again with the flag the message names); `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
 
 Restore admits the file in a separate, bounded restore-runner container before it touches the database, and it has no in-process fallback. It starts that container through a dedicated container engine socket, so run it on an operator host with the app installed, not inside the `api` or `worker` container. Set `DM_RESTORE_RUNNER_IMAGE` and `DM_RESTORE_SPOOL_DIR` first; see [Configuration settings](./configuration.md#backup-and-restore). On SQLite, restore refuses.
 

@@ -1328,13 +1328,14 @@ def test_voice_apply_declares_typed_duplicate_review(suffix):
 def test_device_history_and_recovery_contract_is_additive():
     schemas = _committed_schema()["components"]["schemas"]
     assert {"os_name", "browser_name"} <= schemas["DeviceOut"]["properties"].keys()
-    assert {"recovery_acknowledged", "recovery_codes_remaining"} <= set(
+    assert {"recovery_acknowledged", "recovery_codes_remaining", "has_passkey"} <= set(
         schemas["TwoFAStatus"]["required"]
     )
     assert set(schemas["TwoFAStatus"]["properties"]) == {
         "enabled",
         "recovery_acknowledged",
         "recovery_codes_remaining",
+        "has_passkey",
     }
     assert "recovery_generation" in schemas["TwoFAEnableResponse"]["required"]
     request = schemas["TwoFARecoveryAcknowledgeRequest"]
@@ -1373,7 +1374,9 @@ def test_previous_client_request_and_response_shapes_keep_working():
     assert PreviousEnableReader.model_validate_json(response.model_dump_json()).recovery_codes == [
         "synthetic-code"
     ]
-    status = TwoFAStatus(enabled=True, recovery_acknowledged=False, recovery_codes_remaining=10)
+    status = TwoFAStatus(
+        enabled=True, recovery_acknowledged=False, recovery_codes_remaining=10, has_passkey=False
+    )
     assert PreviousStatusReader.model_validate_json(status.model_dump_json()).enabled is True
 
 
