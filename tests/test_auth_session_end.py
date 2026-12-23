@@ -103,9 +103,7 @@ def _expire(token: str, expected_type: str = "refresh") -> str:
     payload["iat"] = datetime.now(tz=UTC) - timedelta(days=31)
     payload["exp"] = datetime.now(tz=UTC) - timedelta(days=1)
     settings = get_settings()
-    return jwt.encode(
-        payload, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
 
 def _refusal_code(resp) -> str:
@@ -127,9 +125,7 @@ async def test_an_expired_refresh_token_is_refused_as_refresh_expired(client, se
     payload["iat"] = datetime.now(tz=UTC) - timedelta(days=31)
     payload["exp"] = datetime.now(tz=UTC) - timedelta(days=1)
     settings = get_settings()
-    expired = jwt.encode(
-        payload, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    expired = jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
     assert _refusal_code(await _refresh(client, expired)) == "refresh_expired"
 
@@ -141,7 +137,7 @@ async def test_a_forged_refresh_token_is_refused_as_invalid(client, sender):
     assert _refusal_code(await _refresh(client, reg["access_token"])) == "invalid"
     # A token signed with someone else's key.
     payload = decode_token(reg["refresh_token"], expected_type="refresh")
-    alien = jwt.encode(payload, "x" * 64, algorithm=get_settings().jwt_algorithm)
+    alien = jwt.encode(payload, "x" * 64, algorithm="HS256")
     assert _refusal_code(await _refresh(client, alien)) == "invalid"
 
 
@@ -568,7 +564,7 @@ def _raw_device_token(claims, kind, did):
     return jwt.encode(
         claims | {"type": kind, "did": did},
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
 
 

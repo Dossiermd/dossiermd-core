@@ -8459,7 +8459,6 @@
                   "direct",
                   "caddy",
                   "app_platform",
-                  "tailnet",
                   "unavailable"
                 ],
                 "type": "string"

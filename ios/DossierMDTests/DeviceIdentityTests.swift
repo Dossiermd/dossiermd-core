@@ -8,7 +8,6 @@ final class DeviceIdentityTests: XCTestCase {
             ("203.0.113.7", "direct", "IP 203.0.113.7"),
             ("2001:db8:1:2::7", "caddy", "IP 2001:db8:1:2::7"),
             ("203.0.113.8", "app_platform", "IP 203.0.113.8"),
-            ("100.101.102.103", "tailnet", "Tailnet IP 100.101.102.103"),
             (nil, "unavailable", "IP unavailable"),
             ("172.18.0.9", nil, "IP unavailable"),
             ("172.18.0.9", "future-source", "IP unavailable"),
