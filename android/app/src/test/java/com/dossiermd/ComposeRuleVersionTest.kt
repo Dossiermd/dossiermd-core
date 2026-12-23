@@ -17,7 +17,8 @@ import java.io.File
  * `com.dossiermd.ui` get them without an import; other packages import them by name.
  */
 class ComposeRuleVersionTest {
-    private val sources = File("src/test/java").walk().filter { it.extension == "kt" }.associate { it.name to it.readText() }
+    private val sources = File("src/test/java").walk().filter { it.extension == "kt" }.associate { it.path to it.readText() }
+        .also { check(it.isNotEmpty()) { "run from the :app module directory" } }
 
     private fun filesWith(pattern: Regex) = sources.filterValues { pattern.containsMatchIn(it) }.keys.sorted()
 
@@ -32,7 +33,7 @@ class ComposeRuleVersionTest {
         assertEquals(
             "use the actions in ui/SteadyActions.kt",
             emptyList<String>(),
-            filesWith(Regex("^import androidx\\.compose\\.ui\\.test\\.(${actions.joinToString("|")})\\b", RegexOption.MULTILINE)) - "SteadyActions.kt",
+            filesWith(Regex("^import androidx\\.compose\\.ui\\.test\\.(${actions.joinToString("|")})\\b", RegexOption.MULTILINE)) - "src/test/java/com/dossiermd/ui/SteadyActions.kt",
         )
         val elsewhere = sources.filterValues { !Regex("^package com\\.dossiermd\\.ui$", RegexOption.MULTILINE).containsMatchIn(it) }
         for (action in actions) assertEquals(

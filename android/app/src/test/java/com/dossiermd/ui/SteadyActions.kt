@@ -20,21 +20,16 @@ private const val ACTION_WAIT_MS = 10_000L
  * disabled, or one that a late answer has just pushed out of a scrolling list, swallows the tap without a
  * word, and the test fails later on something else: the cause of most random Android failures. This one
  * waits until the node is there and enabled, scrolls to it when it is hidden, and says so when that never
- * happens. It cannot move a clock the test has stopped: wait with `awaitUiWithFrames` and scroll with
- * `scrollIntoViewWithFrames` first.
+ * happens. It never moves the test clock. For a button that a `delay` in the app unlocks, wait with
+ * `waitUntil` first; when the test has stopped the clock, with `awaitUiWithFrames` and
+ * `scrollIntoViewWithFrames`.
  *
  * In this package it wins over the star import `androidx.compose.ui.test.*`; `ComposeRuleVersionTest` refuses
  * an explicit import of Compose's. Use [tapEvenIfDisabled] to prove that a locked button does nothing.
  */
 fun SemanticsNodeInteraction.performClick(): SemanticsNodeInteraction {
-    val node = awaitNode("enabled") { SemanticsProperties.Disabled !in it.config }
-    if (node.isCutOff()) {
-        if (canScroll()) composePerformScrollTo()
-        if (fetchSemanticsNode().isCutOff()) {
-            throw AssertionError("No part of the node is showing, so a tap would miss it. If the test stopped the clock, use scrollIntoViewWithFrames")
-        }
-    }
-    return composePerformClick()
+    awaitNode("enabled") { SemanticsProperties.Disabled !in it.config }
+    return bringOnScreen().composePerformClick()
 }
 
 /** Compose's `performScrollTo`, once the node is there. */
@@ -43,8 +38,19 @@ fun SemanticsNodeInteraction.performScrollTo(): SemanticsNodeInteraction {
     return composePerformScrollTo()
 }
 
-/** A tap on a button that is expected to be locked: it must do nothing. */
-fun SemanticsNodeInteraction.tapEvenIfDisabled(): SemanticsNodeInteraction = composePerformClick()
+/** A tap that lands on a button expected to be locked: it must do nothing. */
+fun SemanticsNodeInteraction.tapEvenIfDisabled(): SemanticsNodeInteraction {
+    awaitNode("there") { true }
+    return bringOnScreen().composePerformClick()
+}
+
+private fun SemanticsNodeInteraction.bringOnScreen(): SemanticsNodeInteraction {
+    if (fetchSemanticsNode().isCutOff() && canScroll()) composePerformScrollTo()
+    if (fetchSemanticsNode().isCutOff()) {
+        throw AssertionError("No part of the node is showing, so a tap would miss it. If the test stopped the clock, use scrollIntoViewWithFrames")
+    }
+    return this
+}
 
 /** A parent that scrolls or clips hides all of it. A tap past the edge of the window still lands in a test. */
 private fun SemanticsNode.isCutOff() = boundsInRoot.isEmpty

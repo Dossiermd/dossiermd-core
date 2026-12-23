@@ -75,6 +75,7 @@ class SteadyActionsTest {
             Box(Modifier.size(100.dp).clipToBounds()) { Button({ taps++ }, Modifier.offset(y = 3_000.dp)) { Text("Save") } }
         }
         assertThrows(AssertionError::class.java) { compose.onNodeWithText("Save").performClick() }
+        assertThrows(AssertionError::class.java) { compose.onNodeWithText("Save").tapEvenIfDisabled() }
         assertEquals(0, taps)
     }
 
