@@ -496,9 +496,10 @@ async def test_digest_rechecks_the_captured_owner(client, monkeypatch, kind, cut
     )
 
 
+@pytest.mark.usefixtures("patient_hsm")
 @pytest.mark.parametrize("reason", ["flag_off", "departed_actor", "demoted_actor"])
 async def test_delayed_breakglass_release_rechecks_stored_grant_creator(
-    client, monkeypatch, patient_hsm, reason
+    client, monkeypatch, reason
 ):
     from app.models.breakglass import BreakGlassRequest
     from app.services import breakglass
