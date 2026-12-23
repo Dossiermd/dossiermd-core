@@ -8,8 +8,7 @@ hand-rolled SQL or curl:
     python -m app.cli backup   --family <id> [--out backup.zip]
     python -m app.cli restore  --in backup.zip --recovery-code - < phrase.txt
 
-Backups are encrypted (v2 = a streamed .zip; restore also accepts the legacy v1
-JSON); restore requires the recovery code shown at signup.
+Backups are encrypted .zip files; restore requires the recovery code shown at signup.
 """
 
 from __future__ import annotations
@@ -1483,7 +1482,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
-                resume_paused=bool(args.family),
+                resume_paused=True,
             )
             await session.commit()
             complete = (await rollup_coverage(session, fid))["complete"]
@@ -1804,9 +1803,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--family", required=True)
     p_backup.add_argument("--out", help="output .zip path (default: generated name)")
 
-    p_restore = sub.add_parser(
-        "restore", help="restore a backup .zip or legacy .json (needs recovery code)"
-    )
+    p_restore = sub.add_parser("restore", help="restore a backup .zip (needs recovery code)")
     p_restore.add_argument("--in", required=True)
     p_restore.add_argument(
         "--recovery-code",
@@ -1982,7 +1979,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rollups.add_argument(
         "--family",
-        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+        help="limit to one unit, including one paused within the last week "
+        "(default: all needing a rebuild)",
     )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(

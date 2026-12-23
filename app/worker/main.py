@@ -99,7 +99,13 @@ from app.services.schedule import (
     process_reminder_batch,
 )
 from app.services.secops import flusher, kms_alarm
-from app.services.secops.jobs import secops_feeds, secops_notify, secops_prune, secops_tick
+from app.services.secops.jobs import (
+    secops_audit_rules,
+    secops_feeds,
+    secops_notify,
+    secops_prune,
+    secops_tick,
+)
 from app.services.supplement_import import (
     import_dsld_dump,
     resolve_dsld_records,
@@ -1682,6 +1688,7 @@ async def rollup_backfill(ctx: dict[str, Any]) -> int:
                     fid,
                     Principal.worker("rollup-backfill"),
                     pace_ms=settings.rollup_backfill_pace_ms,
+                    resume_paused=True,
                 )
                 await session.commit()
             await publish_change(ctx.get("redis"), fid, "measurements")
@@ -1817,15 +1824,6 @@ async def regional_backup(ctx: dict[str, Any]) -> int:
 
     summary = await run_regional_backup()
     return 0 if summary is None else int(summary["blobs"])
-
-
-async def security_detect(ctx: dict[str, Any]) -> int:
-    """Every minute: run the account-takeover rules over the audit log.
-    One rule failing logs and leaves the others running."""
-    from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.security_detection import run_security_detection
-
-    return await run_security_detection(SessionLocal, ctx.get("redis"))
 
 
 async def prune_operator_security_state_job(ctx: dict[str, Any]) -> int:
@@ -2181,7 +2179,6 @@ class WorkerSettings:
         ),
         # One-use event-stream tickets: rows go 5–6 minutes after expiry.
         cron(instrument(audit_sink_flush), minute=set(range(60))),  # type: ignore[arg-type]
-        cron(instrument(security_detect), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(prune_sse_tickets_job), minute=set(range(60))),  # type: ignore[arg-type]
         cron(
             instrument(regional_backup),  # type: ignore[arg-type]
@@ -2252,7 +2249,8 @@ class WorkerSettings:
         # Persist worker metrics for the observability console, every minute.
         cron(capture_worker_metrics, minute=set(range(0, 60, 1))),
         cron(instrument(sweep_key_changes_job), minute=set(range(60)), max_tries=1),
-        # Security operations (no-ops unless DM_SECOPS_ENABLED).
+        # Security operations. The audit rules always run; the rest wait for DM_SECOPS_ENABLED.
+        cron(instrument(secops_audit_rules), minute=set(range(60))),
         cron(instrument(secops_tick), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_notify), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_prune), hour=4, minute=5),

@@ -395,6 +395,24 @@ async def test_cycle_through_adoptive_edge_rejected(client):
 
 
 @pytest.mark.asyncio
+async def test_sibling_of_an_adopted_child_keeps_the_one_parent_edge(client):
+    """P is A's blood parent and B's adoptive parent, so sharing A's parents with B would
+    propose the P -> B edge that is already there."""
+    token, unit, _ = await _context(client, "adopted-sibling@example.com")
+    p, a, b = [await _add(client, token, unit, display_name=n) for n in ("P", "A", "B")]
+    assert (await _relate(client, token, unit, p, a, "parent")).status_code == 201
+    assert (await _relate(client, token, unit, p, b, "parent", biological=False)).status_code == 201
+    # Full siblings with one blood and one adoptive link to P contradict each other.
+    resp = await _relate(client, token, unit, a, b, "sibling")
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == FULL_SIBLINGS_CLASH
+    resp = await _relate(client, token, unit, a, b, "sibling", biological=False)
+    assert resp.status_code == 201, resp.text
+    parents = [e for e in await _rels(client, token, unit) if e["relation_type"] == "parent"]
+    assert sorted(e["to_member_id"] for e in parents) == sorted([a, b])
+
+
+@pytest.mark.asyncio
 async def test_implied_shared_parent_cycle_rejected(client):
     """P is X's parent and B is P's parent. Recording X and B as full siblings would imply
     P -> B (B shares X's parents), closing P -> B -> P — refused with nothing stored."""

@@ -78,6 +78,24 @@ interface ApiService {
     @POST("auth/opaque/reauth/start")
     suspend fun opaqueReauthStart(@Body body: OpaqueProofStartIn): OpaqueProofStartOut
 
+    /** Settle a proof used only on this device: the start charged one attempt, this clears it. */
+    @POST("auth/opaque/reauth/finish")
+    suspend fun opaqueReauthFinish(@Body body: OpaqueLoginFinishIn): retrofit2.Response<Unit>
+
+    @GET("units/{familyId}/member-keys/public")
+    suspend fun memberPublicKeys(@Path("familyId") familyId: String): List<MemberPublicKeyOut>
+
+    @GET("families/{familyId}/key-change")
+    suspend fun familyKeyChange(@Path("familyId") familyId: String): FamilyKeyChangeOut
+
+    /** [grant] carries ALL of the family's current keys: a retry would find the proof spent. */
+    @POST("families/{familyId}/key-change")
+    suspend fun requestFamilyKeyChange(
+        @Path("familyId") familyId: String,
+        @Header("X-Vault-Grant") grant: String,
+        @Body body: FamilyKeyChangeIn,
+    ): FamilyKeyChangeOut
+
     @POST("auth/opaque/change-password/start")
     suspend fun opaqueChangePasswordStart(@Body body: OpaqueChangePasswordStartIn): OpaqueChangePasswordStartOut
 
@@ -988,6 +1006,14 @@ interface ApiService {
         @Query("custom_metric") customMetric: String? = null,
         @Query("tz") tz: String = com.dossiermd.ui.measurementRequestBounds().tz,
     ): List<MeasurementOut>
+
+    // One person's series over the last 90 days without reading a dense one in full: every reading
+    // when there are at most 1,000, else each series' first and newest ones.
+    @GET("families/{familyId}/measurements/index")
+    suspend fun measurementIndex(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+    ): MeasurementIndexOut
 
     // Per-BUCKET rollup aggregates + the coverage envelope — one point per bucket per series, no
     // raw-row decrypt (wide chart windows). `grain` is "day" or "hour" and is picked by the CALL

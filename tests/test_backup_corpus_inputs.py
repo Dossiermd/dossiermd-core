@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_backup_corpus_runtime import frozen_corpus
+from tests.test_backup_corpus_runtime import largest_corpus
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,64 +43,22 @@ def test_strict_marker_expression_selects_every_recovery_node():
     )
 
 
-@pytest.mark.parametrize(
-    "version,variable",
-    [
-        ("v1", "DM_TEST_FROZEN_BACKUP_CORPUS"),
-        ("v2", "DM_TEST_FROZEN_BACKUP_CORPUS"),
-        ("largest", "DM_TEST_LARGEST_BACKUP_CORPUS"),
-    ],
-)
-def test_genuinely_missing_corpus_skips_loudly_unless_required(
-    version, variable, monkeypatch, tmp_path
-):
-    monkeypatch.setenv(variable, str(tmp_path / "missing"))
-    for flag in [
-        "DM_TEST_REQUIRE_BACKUP_CORPUS",
-        "DM_TEST_REQUIRE_FROZEN_BACKUP_CORPUS",
-        "DM_TEST_REQUIRE_LARGEST_BACKUP_CORPUS",
-    ]:
-        monkeypatch.delenv(flag, raising=False)
+def test_missing_corpus_skips_loudly_unless_required(monkeypatch, tmp_path):
+    monkeypatch.setenv("DM_TEST_LARGEST_BACKUP_CORPUS", str(tmp_path / "missing"))
+    monkeypatch.delenv("DM_TEST_REQUIRE_BACKUP_CORPUS", raising=False)
     with pytest.raises(pytest.skip.Exception, match="corpus.*absent"):
-        frozen_corpus(version)
+        largest_corpus()
     monkeypatch.setenv("DM_TEST_REQUIRE_BACKUP_CORPUS", "1")
     with pytest.raises(pytest.fail.Exception, match="corpus.*absent"):
-        frozen_corpus(version)
-
-
-@pytest.mark.parametrize(
-    "version,flag",
-    [
-        ("v1", "DM_TEST_REQUIRE_FROZEN_BACKUP_CORPUS"),
-        ("largest", "DM_TEST_REQUIRE_LARGEST_BACKUP_CORPUS"),
-    ],
-)
-@pytest.mark.parametrize("required_value", ["1", "true"])
-def test_individual_required_flag_fails_on_absent_input(
-    version, flag, required_value, monkeypatch, tmp_path
-):
-    monkeypatch.setenv("DM_TEST_FROZEN_BACKUP_CORPUS", str(tmp_path))
-    monkeypatch.setenv("DM_TEST_LARGEST_BACKUP_CORPUS", str(tmp_path))
-    monkeypatch.setenv(flag, required_value)
-    with pytest.raises(pytest.fail.Exception, match="corpus.*absent"):
-        try:
-            frozen_corpus(version)
-        except pytest.skip.Exception:
-            raise AssertionError("a required corpus must fail, never skip") from None
+        largest_corpus()
 
 
 def test_provisioned_corrupt_corpus_never_skips(monkeypatch, tmp_path):
-    monkeypatch.setenv("DM_TEST_FROZEN_BACKUP_CORPUS", str(tmp_path))
+    monkeypatch.setenv("DM_TEST_LARGEST_BACKUP_CORPUS", str(tmp_path))
     (tmp_path / "expected.json").write_text("not JSON")
-    (tmp_path / "v1.json").write_text("{}")
+    (tmp_path / "backup.zip").write_bytes(b"{}")
     with pytest.raises(ValueError):
-        frozen_corpus("v1")
-
-
-def test_strict_requirement_fails_without_an_environment_flag(monkeypatch, tmp_path):
-    monkeypatch.setenv("DM_TEST_FROZEN_BACKUP_CORPUS", str(tmp_path))
-    with pytest.raises(pytest.fail.Exception, match="corpus.*absent"):
-        frozen_corpus("v1", required=True)
+        largest_corpus()
 
 
 def test_largest_recovery_refuses_a_downsized_control_as_release_evidence(monkeypatch, tmp_path):
@@ -118,4 +76,4 @@ def test_largest_recovery_refuses_a_downsized_control_as_release_evidence(monkey
         )
     )
     with pytest.raises(AssertionError, match="production-profile corpus"):
-        frozen_corpus("largest")
+        largest_corpus()

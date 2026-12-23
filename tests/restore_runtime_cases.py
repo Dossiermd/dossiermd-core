@@ -92,14 +92,6 @@ def large_zip(sizes=(), *, manifest_size=None, forged=False):
     return source
 
 
-def large_legacy():
-    source = tempfile.TemporaryFile()
-    for chunk in decoded_chunks(67108865):
-        source.write(chunk)
-    source.seek(0)
-    return source
-
-
 ADVERSARIAL_RESTORE_CASES = (
     AdversarialRestoreCase(
         "compressed-manifest-over-64MiB",
@@ -139,9 +131,8 @@ ADVERSARIAL_RESTORE_CASES = (
     AdversarialRestoreCase(
         "flat-json-over-64MiB", lambda: large_flat_json(), "input_limit_exceeded"
     ),
-    AdversarialRestoreCase("v1-over-64MiB", large_legacy, "input_limit_exceeded"),
     AdversarialRestoreCase(
-        "v1-depth-65", lambda: io.BytesIO(b'{"x":' * 65 + b"0" + b"}" * 65), "input_limit_exceeded"
+        "json-not-zip", lambda: io.BytesIO(b'{"format":"dossiermd.backup.v1"}'), "invalid_backup"
     ),
     AdversarialRestoreCase(
         "late-forged-blob",

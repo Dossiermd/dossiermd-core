@@ -354,7 +354,7 @@ async def test_a_redis_outage_does_not_stop_the_copy(client, enabled):
 
 def test_both_minute_crons_are_registered():
     names = {job.coroutine.__name__: job for job in WorkerSettings.cron_jobs}
-    for name in ("audit_sink_flush", "security_detect"):
+    for name in ("audit_sink_flush", "secops_audit_rules"):
         assert names[name].minute == set(range(60))
 
 

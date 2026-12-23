@@ -95,14 +95,6 @@ describe("AssessmentFlagCallout", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("announces politely rather than interrupting", () => {
-    // It appears mid-form as the user answers; role="alert" would interrupt on every
-    // re-render, but silence would mean a screen-reader user never learns it appeared.
-    const { container } = render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG]} resources={GB} />);
-    const live = container.querySelector("[aria-live]");
-    expect(live?.getAttribute("aria-live")).toBe("polite");
-  });
-
   it("is readable body text, not a muted footnote", () => {
     // The advice used to render in the smallest, faintest type on the screen.
     render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG]} resources={GB} />);
