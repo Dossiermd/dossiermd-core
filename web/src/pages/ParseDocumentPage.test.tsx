@@ -5,7 +5,7 @@ import { MemoryRouter, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VALID_DECIMAL_FORMS, INVALID_DECIMAL_FORMS } from "@/test/decimalForms";
-import { NetworkError } from "@/lib/api";
+import { ApiError, NetworkError } from "@/lib/api";
 import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
 import { ParseDocumentPage } from "./ParseDocumentPage";
 import { RouteFocusScope } from "@/test/RouteFocusScope";
@@ -230,6 +230,7 @@ describe("ParseDocumentPage person context", () => {
 
     await screen.findByRole("button", { name: "Refresh suggestions" });
     await waitFor(() => expect(state.labExtractDocument).toHaveBeenCalledTimes(1));
+    await screen.findByText("No readings found"); // the page's own read names person-1 too
     expect(state.adoptMember).toHaveBeenLastCalledWith("person-1");
     state.adoptMember.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Extract lab results" }));
@@ -454,7 +455,7 @@ describe("ParseDocumentPage import keys", () => {
     await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(2));
     // The lost answer freezes the whole import: Import stays locked and Retry resends it.
     const retry = await screen.findByRole("button", { name: "Retry" });
-    expect((screen.getByRole("button", { name: "Import 3 reading(s)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Import 2 reading(s)" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(retry);
     await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(4));
 
@@ -468,6 +469,48 @@ describe("ParseDocumentPage import keys", () => {
     expect(state.createMeasurement.mock.calls[2][1]).toEqual(state.createMeasurement.mock.calls[1][1]);
     // One key per row: three distinct readings, never merged into one replay.
     expect(new Set([keys[0], keys[1], keys[3]]).size).toBe(3);
+  });
+
+  it("readings that landed stay saved after a refresh, and only the others are sent", async () => {
+    const candidate = (value: number) => ({
+      metric_type: "weight", value, value2: null, unit: "kg", label: "Weight", context: `Weight ${value} kg`,
+      measured_at: null, qualifier: null, source: "regex", conflict: null,
+    });
+    // Two equal readings are two readings.
+    state.extractDocument.mockResolvedValue({
+      member_id: "person-1", text_preview: "", candidates: [candidate(70), candidate(70), candidate(72)],
+    });
+    const spent = Object.assign(new (ApiError as unknown as new (m: string) => Error)("Used before"), { status: 409, isApiResponse: true });
+    state.createMeasurement
+      .mockResolvedValueOnce({ id: "r1" }).mockResolvedValueOnce({ id: "r2" })
+      .mockRejectedValueOnce(spent)
+      .mockResolvedValue({ id: "rn" });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } })}>
+        <ResolvedFlagFixture familyId="family-1"><MemoryRouter initialEntries={["/documents/extract?doc=document-1&member=person-1"]}>
+          <ParseDocumentPage />
+        </MemoryRouter></ResolvedFlagFixture>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Import 3 reading(s)" });
+    fireEvent.change(screen.getAllByDisplayValue("70")[1], { target: { value: "71" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 reading(s)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh suggestions" })[0]);
+    await waitFor(() => expect(state.extractDocument).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import 1 reading(s)" })).toHaveProperty("disabled", false));
+    // Both are stored: they say so, show what was stored, and can't be edited into another reading.
+    expect(screen.getAllByText("Saved")).toHaveLength(2);
+    expect(screen.getAllByDisplayValue(/^7[01]$/).map((input) => [(input as HTMLInputElement).value, input.matches(":disabled")]))
+      .toEqual([["70", true], ["71", true]]);
+    fireEvent.click(screen.getByRole("button", { name: "Import 1 reading(s)" }));
+    await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(4));
+
+    const sent = state.createMeasurement.mock.calls.map((c) => ({ value: c[1].value, key: c[2].idempotencyKey }));
+    expect(sent.map((s) => s.value)).toEqual([70, 71, 72, 72]);
+    expect(new Set(sent.slice(0, 3).map((s) => s.key)).size).toBe(3);
+    expect(sent[3].key).not.toBe(sent[2].key); // refused: its key is spent
   });
 });
 

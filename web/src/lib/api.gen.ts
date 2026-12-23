@@ -27613,6 +27613,18 @@ export interface components {
             nutrition_units?: components["schemas"]["NutritionUnits"] | null;
             preferred_taxonomy?: components["schemas"]["TaxonomySystem"] | null;
         };
+        /**
+         * UploadLimitsOut
+         * @description What the server accepts in one document or scan upload.
+         */
+        UploadLimitsOut: {
+            /** File Bytes */
+            file_bytes: number;
+            /** Files */
+            files: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
         /** UpperLimitAssessmentOut */
         UpperLimitAssessmentOut: {
             /** Amount */
@@ -27705,6 +27717,7 @@ export interface components {
             storage_used_bytes: number;
             /** Trial Ends At */
             trial_ends_at?: string | null;
+            upload_limits: components["schemas"]["UploadLimitsOut"];
             /** User Seats */
             user_seats?: number | null;
             /**

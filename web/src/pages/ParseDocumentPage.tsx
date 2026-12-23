@@ -61,13 +61,13 @@ interface ReviewRow {
   // adjudicate rather than guess. These sort to the top.
   conflict: string | null;
   include: boolean;
-  // The row's create key, minted with the row and dropped with it: a re-import
-  // after a mid-loop failure replays the rows that landed instead of storing them twice. An
-  // edited field keeps it — the same reading, corrected, is still the same intent.
-  idemKey: string;
+  /** Which suggestion of which document this is, whatever has been edited in the row since. */
+  origin: string;
+  /** Stored by an import that failed on a later row: shown, never sent or edited again. */
+  saved: boolean;
 }
 
-const toRow = (c: ExtractedMeasurement): ReviewRow => ({
+const toRow = (c: ExtractedMeasurement): Omit<ReviewRow, "origin" | "saved"> => ({
   metric_type: c.metric_type,
   value: formatDecimalInput(c.value),
   value2: c.value2 != null ? formatDecimalInput(c.value2) : "",
@@ -87,8 +87,9 @@ const toRow = (c: ExtractedMeasurement): ReviewRow => ({
   // A reading ONLY the LLM second reader saw starts excluded for the same reason: it is
   // unconfirmed by the deterministic parser, so it must be opted IN, never opted out of.
   include: !c.qualifier && c.source !== "llm",
-  idemKey: newIdempotencyKey(),
 });
+
+const originPrefix = (familyId: string, docId: string) => `${familyId}|${docId}|`;
 
 /** Rows the two readers disagreed about first, then unconfirmed second-reader guesses, then
  *  everything else — the reviewer's attention is the scarce resource, so spend it where the
@@ -375,13 +376,23 @@ export function ParseDocumentPage() {
     gcTime: 0,
   });
 
+  // Rows of a fresh read. One stored by an import that failed part-way is still that saved row.
+  const reviewRows = (res: { member_id: string; candidates: ExtractedMeasurement[] }): ReviewRow[] => {
+    const seen = new Map<string, number>();
+    return byNeedsAttention(res.candidates.map((c) => {
+      const reading = JSON.stringify(c), n = seen.get(reading) ?? 0;
+      seen.set(reading, n + 1);
+      const origin = `${originPrefix(familyId!, docId)}${res.member_id}|${n}|${reading}`;
+      return savedRows.current.get(origin) ?? { ...toRow(c), origin, saved: false };
+    }));
+  };
   // Seed the editable review rows whenever a fresh extraction lands.
   useEffect(() => {
     const res = extractQ.data;
     if (!res || extractQ.isFetching || !currentPreview()) return;
     setMemberId(res.member_id);
     adoptMember(res.member_id);
-    setRows(byNeedsAttention(res.candidates.map(toRow)));
+    setRows(reviewRows(res));
   }, [extractQ.data, extractQ.isFetching, canPreview, adoptMember, scope]);
 
   // Either preview (or the lab action) found no stored text: offer explicit preparation.
@@ -396,7 +407,11 @@ export function ParseDocumentPage() {
   }, [extractQ.error]);
 
   const importingErrorId = useId();
-  const confirmedRows = useRef(new Set<string>());
+  // One create key per suggestion (`ReviewRow.origin`) and the ones already stored, kept while this
+  // page is open: importing again after a part-way failure, "Refresh suggestions" included, never
+  // stores a reading twice.
+  const rowKeys = useRef(new Map<string, string>());
+  const savedRows = useRef(new Map<string, ReviewRow>());
   const userId = useAuth().user?.id ?? "";
     const writeOwner = { epoch: sessionEpoch(), userId, familyId: familyId ?? "", subjectId: memberId, endpoint: "measurements" };
   const currentWriteOwner = useRef(writeOwner); currentWriteOwner.current = writeOwner;
@@ -460,7 +475,7 @@ export function ParseDocumentPage() {
         if (res.data && !res.error) {
           setMemberId(res.data.member_id);
           adoptMember(res.data.member_id);
-          setRows(byNeedsAttention(res.data.candidates.map(toRow)));
+          setRows(reviewRows(res.data));
         }
       }
       if (fresh) {
@@ -491,32 +506,46 @@ export function ParseDocumentPage() {
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
-const importing = useFormWrite<{ documentId: string; entries: { key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
+const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
     owner: writeOwner,
     send: async ({ owner, body }) => {
       for (const entry of body.entries) {
-        if (confirmedRows.current.has(entry.key)) continue;
+        if (savedRows.current.has(entry.row.origin)) continue;
         // Each row re-checks this preview's admission (document, flags, write role) before it is sent.
         assertPreview();
         if (!canEdit) throw new DOMException("Write unavailable", "AbortError");
         await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, entry.payload, { idempotencyKey: entry.key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner));
-        confirmedRows.current.add(entry.key);
+        const saved = { ...entry.row, saved: true, include: false }; // as it was stored, corrections included
+        savedRows.current.set(saved.origin, saved);
+        setRows((prev) => prev && prev.map((r) => (r.origin === saved.origin ? saved : r)));
       }
       return { outcome: "confirmed", result: body.entries.length };
     },
     onAcknowledged: async (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
-      confirmedRows.current.clear();
+      const done = originPrefix(snapshot.owner.familyId, snapshot.body.documentId);
+      for (const origin of rowKeys.current.keys()) if (origin.startsWith(done)) rowKeys.current.delete(origin);
+      for (const origin of savedRows.current.keys()) if (origin.startsWith(done)) savedRows.current.delete(origin);
       if (!currentPreview() || snapshot.body.documentId !== docId) return;
       // A save reports its own result only: review is never marked automatically.
       toast.success("Imported " + ack.result + " reading(s)"); setRows(null);
     },
   });
+  /** A refused reading's key is spent; the ones that landed keep theirs. */
+  function startNewImport() {
+    for (const origin of rowKeys.current.keys()) if (!savedRows.current.has(origin)) rowKeys.current.delete(origin);
+    importing.startNewAfterReview();
+  }
   function submitImport() {
     if (!currentPreview() || !canEdit) return;
     const chosen = (rows ?? []).filter((r) => r.include).map(r => ({ r, value: parseNumber(r.value), value2: parseNumber(r.value2) }));
     if (chosen.some(({ r, value, value2 }) => value === null || (metricIsPaired(r.metric_type) && r.value2.trim() && value2 === null))) return;
-    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ key: r.idemKey, payload: {
+    const keyFor = (origin: string) => {
+      const key = rowKeys.current.get(origin) ?? newIdempotencyKey();
+      rowKeys.current.set(origin, key);
+      return key;
+    };
+    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ row: r, key: keyFor(r.origin), payload: {
       member_id: memberId, metric_type: r.metric_type, value: value!,
       value2: metricIsPaired(r.metric_type) ? value2 ?? undefined : undefined,
       unit: r.unit.trim() || undefined,
@@ -684,13 +713,13 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
         </p>
       )}
 
-      {canPreviewLabs && member && labCatalog.data && (
+      {labOpen && canPreviewLabs && member && labCatalog.data && labSeed && (
         <AddLabPanelDialog
           familyId={familyId!}
           member={member}
           catalog={labCatalog.data}
           seed={labSeed}
-          open={labOpen}
+          open
           onOpenChange={setLabOpen}
           onSaved={rememberSavedPanel}
         />
@@ -768,9 +797,10 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                           {r.source === "both" && (
                             <Badge variant="success">Both readers agree</Badge>
                           )}
+                          {r.saved && <Badge variant="success">Saved</Badge>}
                         </div>
                       </div>
-                      <WriteGate block>
+                      {!r.saved && <WriteGate block>
                         <div className="flex shrink-0 items-center gap-1">
                           {/* An explicit two-way choice, not a label-shows-state toggle (a
                               button reading "Approved" looked like "click to approve" but
@@ -819,9 +849,9 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                             <Trash2 className="size-4" />
                           </Button>
                         </div>
-                      </WriteGate>
+                      </WriteGate>}
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-end gap-2 sm:pl-[50px]">
+                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-end gap-2 sm:pl-[50px]">
                       <Field label="Measurement" htmlFor={`m-${i}`}>
                         <Select
                           id={`m-${i}`}
@@ -873,7 +903,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                           onChange={(e) => patch(i, { measuredTime: e.target.value })}
                         />
                       </Field>
-                    </div>
+                    </fieldset>
                     {invalid(r) && r.include && (
                       <p className="mt-1 text-xs text-destructive sm:pl-[50px]">
                         Enter a number to import this.
@@ -901,7 +931,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
               ) : null
             }
           >
-            {includedCount > 0 ? (
+            {includedCount > 0 || importing.snapshot ? (
               <div className="space-y-3">
                 <fieldset disabled={importing.editsLocked} aria-describedby={importingErrorId} className="min-w-0 space-y-3">
                 <p className="text-xs text-muted-foreground">
@@ -921,14 +951,14 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
                 <Button
                   className="w-full"
                   onClick={() => submitImport()}
-                  disabled={importing.editsLocked || rows.some((r) => r.include && (invalid(r) || incompleteDateTime(r)))}
+                  disabled={importing.editsLocked || includedCount === 0 || rows.some((r) => r.include && (invalid(r) || incompleteDateTime(r)))}
                 >
                   {importing.busy && <Spinner className="size-4 text-primary-foreground" />}
                   Import {includedCount} reading(s)
                 </Button>
                 </fieldset>
                 {/* Outside the locked fieldset, so Retry stays usable beside the frozen import. */}
-                <FormWriteError id={importingErrorId} write={importing} onRetry={importing.retry} onStartNewAfterReview={importing.startNewAfterReview} />
+                <FormWriteError id={importingErrorId} write={importing} onRetry={importing.retry} onStartNewAfterReview={startNewImport} />
               </div>
             ) : null}
           </WriteGate>

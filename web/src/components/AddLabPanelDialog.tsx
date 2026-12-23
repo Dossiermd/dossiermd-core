@@ -9,7 +9,7 @@ import { sessionEpoch } from "@/lib/api";
 import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Plus, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -151,6 +151,13 @@ export function AddLabPanelDialog({
   const open = controlledOpen ?? internalOpen;
   const setOpen = setControlledOpen ?? setInternalOpen;
   const { canEdit } = useUnitRole();
+  // Declared before the gate, whose own cleanup aborts its signal: an unmount is not a denial, so it
+  // leaves an unconfirmed attempt to be kept (`retainAcrossUnmount`).
+  const unmounting = useRef(false);
+  useLayoutEffect(() => {
+    unmounting.current = false;
+    return () => { unmounting.current = true; };
+  }, []);
   const gate = useFeatureReadGate(["labs"], `${familyId}|${member.id}|${panel?.id ?? ""}|${seed?.documentId ?? ""}|${canEdit}`);
   const assertWrite = () => {
     gate.assertAvailable();
@@ -234,20 +241,22 @@ export function AddLabPanelDialog({
     setPrivacyTouched(false);
   };
 
-  // Prefill from an OCR extraction: seed the panel type, collection date, and analyte rows
-  // (mapping each extracted result to a Row; unknown analytes become custom rows).
-  // Edit mode: hydrate every field from the panel being edited.
-  useEffect(() => {
-    if (!panel) return;
-    setPanelType(panel.panel_type);
-    setPanelName(panel.panel_name);
-    setCollectedOn(panel.collected_on);
-    setFasting(panel.fasting);
-    setLabName(panel.lab_name ?? "");
-    setNotes(panel.notes ?? "");
-    setKeepPrivate(panel.exclude_from_processing ?? false);
+  // Fill every field from a stored panel, or from the body of an unconfirmed attempt.
+  const hydrate = (from: Pick<LabPanel, "panel_type" | "panel_name" | "collected_on" | "fasting"> & {
+    lab_name?: string | null;
+    notes?: string | null;
+    exclude_from_processing?: boolean | null;
+    results: readonly (Pick<LabPanel["results"][number], "analyte"> & Partial<LabPanel["results"][number]>)[];
+  }) => {
+    setPanelType(from.panel_type);
+    setPanelName(from.panel_name);
+    setCollectedOn(from.collected_on);
+    setFasting(from.fasting);
+    setLabName(from.lab_name ?? "");
+    setNotes(from.notes ?? "");
+    setKeepPrivate(from.exclude_from_processing ?? false);
     setRows(
-      panel.results.map((r) => {
+      from.results.map((r) => {
         const known = analyteMap[r.analyte];
         // A result with no number but a text value is qualitative. Capture value_text/ref_text/
         // notes too: the save path replaces the panel's results WHOLESALE, so anything not read
@@ -271,9 +280,15 @@ export function AddLabPanelDialog({
         };
       }),
     );
+  };
+  // Edit mode: hydrate every field from the panel being edited.
+  useEffect(() => {
+    if (panel) hydrate(panel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel]);
 
+  // Prefill from an OCR extraction: seed the panel type, collection date, and analyte rows
+  // (mapping each extracted result to a Row; unknown analytes become custom rows).
   // Keyed on `open` as well as `seed`: closing the dialog resets the form, so without this a
   // user who dismissed it by accident lost the whole extraction and had to re-run the parse.
   useEffect(() => {
@@ -406,7 +421,10 @@ export function AddLabPanelDialog({
     },
   });
   const write = useFormWrite<ReturnType<typeof buildBody>, LabPanel>({
-    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: member.id, endpoint: "lab-panels" },
+    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: member.id,
+      endpoint: seed?.documentId ? `lab-panels/${seed.documentId}` : "lab-panels" },
+    // A report's panel left unconfirmed comes back with its key when the report is reopened.
+    retainAcrossUnmount: !!seed?.documentId,
     // replay an admitted snapshot under the read fence even after a recheck error.
     send: gate.guardRead(async (snapshot) => {
       if (!canEdit || familyId !== gate.scopeKey[3]) throw new DOMException("Write unavailable", "AbortError");
@@ -419,7 +437,7 @@ export function AddLabPanelDialog({
   currentForm.current = write;
   useEffect(() => {
     if (!gate.allowed) return;
-    const retire = () => { currentForm.current.clear(); reset(); setConfirmLeave(false); };
+    const retire = () => { if (unmounting.current) return; currentForm.current.clear(); reset(); setConfirmLeave(false); };
     const signal = gate.signal;
     signal.addEventListener("abort", retire);
     return () => signal.removeEventListener("abort", retire);
@@ -431,8 +449,20 @@ export function AddLabPanelDialog({
   useEffect(() => {
     if (previousScope.current === scope) return;
     previousScope.current = scope; reset(); setConfirmLeave(false);
+    typedHere.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+  // An attempt this form did not send itself was kept from an earlier visit: show what it holds.
+  const typedHere = useRef(false);
+  const attempt = write.snapshot;
+  useEffect(() => {
+    if (panel || typedHere.current || !attempt) return;
+    hydrate({ ...attempt.body, results: attempt.body.results.map(({ flag, ...r }) => ({ ...r, report_flag: flag })) });
+    // Left out of the attempt, the flag is the family's "Private by default".
+    setKeepPrivate(attempt.body.exclude_from_processing ?? defaultPrivate ?? false);
+    setPrivacyTouched(attempt.body.exclude_from_processing != null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt?.key, scope]);
   useEffect(() => {
     const clear = () => { reset(); setConfirmLeave(false); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
@@ -468,6 +498,7 @@ export function AddLabPanelDialog({
             e.preventDefault();
             if (!valid) return;
             try { assertWrite(); } catch { return; }
+            typedHere.current = true;
             if (panel) mutation.mutate();
             else { const body = buildBody(); write.correct(body); void write.submit(body); }
           }}
@@ -685,7 +716,11 @@ export function AddLabPanelDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => {
+      // A refused panel stored nothing, so there is nothing left to confirm.
+      if (!write.editsLocked) write.clear();
+      setOpen(false);
+    }} />
     </>
   );
 }
