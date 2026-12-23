@@ -125,7 +125,7 @@ private struct ConnectionsContent: View {
                     Field("Their connection code", text: $requestCode).focused($entryFocused)
                     HStack(spacing: 8) {
                         Button { sendCode(requestCode) } label: { Text("Send request").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent).disabled(busy || offline.shortCircuit || requestCode.isEmpty)
+                            .buttonStyle(.brandProminent).disabled(busy || offline.shortCircuit || requestCode.isEmpty)
                         Button("Scan QR") { scanning = true }.buttonStyle(.bordered).disabled(busy || offline.shortCircuit)
                     }
                 }
@@ -524,7 +524,7 @@ private struct ConnectionLinksPanel: View {
                                 Button("Confirm") {
                                     if let person { linking = .confirm(link, person) }
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.brandProminent)
                                 .disabled(person == nil)
                             }
                             Button("Dismiss") { removal = LinkRemoval(link: link, kind: .dismiss) }
@@ -598,7 +598,7 @@ private struct ConnectionLinksPanel: View {
             } label: {
                 Text("Propose link").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(mineRow == nil || theirsRow == nil)
         }
     }

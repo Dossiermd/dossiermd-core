@@ -61,31 +61,28 @@ final class ThemeSurfaceTests: XCTestCase {
         }
     }
 
-    func testCalendarTodayNumberUsesReadableHighContrastPairForEveryAccent() {
-        for appOverride in [false, true] {
-            ThemeSettings.currentHighContrast = appOverride
-            for dark in [false, true] {
+    // The web's check-contrast.mjs gates the shared values. These are the pairs the iPhone's own
+    // colour roles make, among them today's calendar number and the unread badges.
+    func testColoursReadInTheNormalThemesAndEveryAccent() {
+        ThemeSettings.currentHighContrast = false
+        for dark in [false, true] {
+            for contrast in [UIAccessibilityContrast.normal, .high] {
                 let traits = UITraitCollection(traitsFrom: [
                     UITraitCollection(userInterfaceStyle: dark ? .dark : .light),
-                    UITraitCollection(accessibilityContrast: appOverride ? .normal : .high)
+                    UITraitCollection(accessibilityContrast: contrast)
                 ])
                 for accent in Accent.allCases {
                     ThemeSettings.currentAccent = accent
-                    // The actual number/circle roles in UI/CalendarMonth.swift DayCell.
-                    assertContrast(calendarTodayNumberColor, .brandPrimary, 4.5, traits)
+                    for surface in [Color.brandBackground, .brandCard, .brandMuted] {
+                        for ink in [Color.brandForeground, .brandMutedFg, .brandPrimary, .brandDestructive, .brandSuccess] {
+                            assertContrast(ink, surface, 4.5, traits)
+                        }
+                    }
+                    assertContrast(.brandPrimary, .brandAccent, 4.5, traits)
+                    assertContrast(.brandPrimaryFg, .brandPrimary, 4.5, traits)
+                    assertContrast(.brandDestructiveFg, .brandDestructive, 4.5, traits)
                 }
             }
-        }
-    }
-
-    func testCalendarTodayNumberKeepsItsNormalWhiteForeground() {
-        ThemeSettings.currentHighContrast = false
-        for dark in [false, true] {
-            let traits = UITraitCollection(traitsFrom: [
-                UITraitCollection(userInterfaceStyle: dark ? .dark : .light),
-                UITraitCollection(accessibilityContrast: .normal)
-            ])
-            XCTAssertEqual(luminance(calendarTodayNumberColor, traits), 1, accuracy: 0.0001)
         }
     }
 

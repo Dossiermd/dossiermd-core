@@ -176,7 +176,7 @@ struct RecoveryEscrowScreen: View {
             // TWIN: web `PasswordResetOutcome` with no hold.
             ScreenColumn("Password changed") {
                 MutedText("Your password has been changed. Sign in with your new password.")
-                Button("Sign in") { onClose() }.buttonStyle(.borderedProminent)
+                Button("Sign in") { onClose() }.buttonStyle(.brandProminent)
             }
         case .request(let request):
             if recoveryEscrowPhase(request.releaseAt, nowMs) == .waiting {
@@ -251,7 +251,7 @@ struct RecoveryEscrowScreen: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(busy || !retry.canRetry("finish"))
                     forgetButton
                 }

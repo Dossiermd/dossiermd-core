@@ -660,14 +660,14 @@ private struct InboxItemContent: View {
             MutedText("We couldn't read this email.")
             if editable {
                 Button { retry() } label: { Text("Try again").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(busy)
             }
         case "held":
             heldParts(d)
             if editable {
                 Button { accept(always: false) } label: { Text("Accept").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(busy)
                 Button { accept(always: true) } label: {
                     Text("Always accept from this sender").frame(maxWidth: .infinity)
@@ -791,7 +791,7 @@ private struct InboxItemContent: View {
         }
         if editable {
             Button { file(d) } label: { Text("File").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(busy || !people.contains(where: { $0.id == itemState.memberId })
                           || !canFile(filingRequest(d), defaultPrivate: usage.value?.default_private)
                           || !recordsFit(d))
