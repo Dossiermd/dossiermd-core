@@ -207,10 +207,10 @@ class NutritionFoodLoggingTest {
         vault.write(session.me.id, FAMILY_ID, VaultDatasets.FOOD_ENTRIES,
             """{"rows":[{"id":"f1","member_id":"mem-1","logged_on":"$day","meal":"lunch","name":"Lentil soup","quantity":1,"serving_unit":"bowl","nutrients":{"calories":410}}],"start":"$start","end":"$end","fetched_at":1000}""")
 
-    private fun capture(vault: OfflineVault, key: String, kind: String, body: String) = runBlocking {
+    private fun capture(vault: OfflineVault, key: String, kind: String, body: String, parked: String? = null) = runBlocking {
         vault.queue(session.me.id).enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
             idempotencyKey = key, kind = kind, familyId = FAMILY_ID, pathSuffix = "food-entries", bodyJson = body,
-            capturedAtEpochMs = System.currentTimeMillis()))
+            capturedAtEpochMs = System.currentTimeMillis(), retryBlockedReason = parked))
     }
 
     @Test fun `offline the saved diary and waiting food make one total`() {
@@ -229,6 +229,29 @@ class NutritionFoodLoggingTest {
         compose.awaitText("730")
         compose.awaitText(SAVED_MEAL_WAITING)
         compose.capture("nutrition-saved-diary-offline")
+    }
+
+    /** The refresh after an estimate is saved can end at the saved copy: the food is in it. */
+    @Test fun `food confirmed just before the connection drops joins the diary on screen`() {
+        val (vault, repo) = offlineRepo()
+        val vm = own(compose.loggedInTestViewModel(repo, session))
+        scoped(vault)
+        seedDiary(vault)
+        // It will not be sent by itself, so it is not called syncing.
+        capture(vault, "parked-meal-1", "meal_preset_log", """{"member_id":"mem-1","logged_on":"2026-08-30"}""", parked = "clock")
+        api.on("$base/food-entries", "[$savedRow]")
+        open(repo, vm)
+        compose.awaitText("Porridge")
+
+        api.on("$base/food-entries", "down", statusCode = 503)
+        val logged = com.google.gson.Gson().fromJson(savedRow.replace("f9", "f10").replace("Porridge", "Rice bowl"), com.dossiermd.data.FoodEntryOut::class.java)
+        vault.editFood(session.me.id, FAMILY_ID, com.dossiermd.data.offline.FoodEdit(System.currentTimeMillis(), added = listOf(logged)))
+        compose.runOnIdle { OfflineState.markOffline(null); OfflineState.markOnline() }
+        compose.awaitText("Rice bowl")
+        compose.awaitText("Porridge")
+        // The older copy's own rows do not come back over the live answer.
+        Assert.assertEquals(0, compose.countOf("Lentil soup"))
+        Assert.assertEquals(0, compose.countOf(SAVED_MEAL_WAITING))
     }
 
     @Test fun `offline the Trends row says its figures leave out waiting food`() = runBlocking {

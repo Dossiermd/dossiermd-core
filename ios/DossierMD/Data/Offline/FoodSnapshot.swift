@@ -86,25 +86,31 @@ final class FoodProjection {
     private var read: FoodHistoryRead?
     private var held: [String: OfflineQueue.PendingWrite] = [:]
     private var removed = Set<String>()
+    private var edits: [FoodEdit] = []
 
     /// As `PendingProjection.baseline`: a live answer may already hold a capture that has no server
     /// identity yet, so the last answer stays. A saved copy older than that answer never replaces it:
-    /// only the edits confirmed since are taken from it. An answer dated ahead of the clock (the clock
-    /// was moved back) never blocks a new one.
+    /// only its edits are taken. An answer dated ahead of the clock (the clock was moved back) never
+    /// blocks a new one.
     func adopt(_ incoming: FoodHistoryRead?, awaitingIdentity: Bool, failed: Bool = false) -> FoodHistoryRead? {
         if failed {
             read = nil
         } else if !awaitingIdentity, let incoming {
             if let current = read, incoming.asOf < current.asOf, current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
-                read?.rows = foodRows(current.rows, with: incoming.edits.filter { $0.at > current.asOf })
+                confirm(incoming.edits)
             } else {
                 read = incoming
             }
         }
         guard var answer = read else { return nil }
+        answer.rows = foodRows(answer.rows, with: edits.filter { $0.at > answer.asOf })
         answer.rows.removeAll { removed.contains($0.id) }
         return answer
     }
+
+    /// What a saved copy knows was confirmed since it was read. A screen that keeps its last live
+    /// answer when a refresh ends at the saved copy hands these over itself.
+    func confirm(_ edits: [FoodEdit]) { if !edits.isEmpty { self.edits = edits } }
 
     /// The captures to add to the adopted answer. A confirmed one stays after its receipt has left
     /// the queue, until an answer holds its row or was sent after the confirmation.

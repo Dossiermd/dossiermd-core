@@ -270,14 +270,16 @@ private struct NutritionBody: View {
         // A saved copy may start inside the trend window; the days before it are unknown, not empty.
         let foodWindowKnown: Bool = foodBaseline.map { $0.start <= trendStart } ?? false
         // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
-        let savedMealWaiting: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
+        let savedMealQueued: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
+        let savedMealWaiting: Bool = foodCaptured(pendingFood.filter { $0.willReplay || $0.confirmedId != nil }, fid, memberId, day...day, kinds: ["meal_preset_log"])
+        let foodLoading: Bool = foodBaseline == nil && entries.error == nil
 
         ScreenColumn("Nutrition") {
             // First-run setup takes over the page for a fresh, editable account whose food diary is
             // still empty (parity with the web page — keyed on entries, not the goal; the whole day
             // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
             // the CTA opens the goal editor. Marks done on goal save OR first food logged.
-            if g != nil && foodWindowKnown && !savedMealWaiting && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
+            if g != nil && foodWindowKnown && !savedMealQueued && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
                 PageSetup(
                     session: session,
                     pageKey: "nutrition",
@@ -346,7 +348,7 @@ private struct NutritionBody: View {
                     DailySummaryCard(entries: list, goal: g, imperial: imperial)
                     if savedMealWaiting { MutedText(SAVED_MEAL_WAITING) }
                 } else {
-                    MutedText("Food totals unknown. This day's food is not saved on this device.")
+                    MutedText(foodLoading ? "Loading…" : "Food totals unknown. This day's food couldn't be loaded.")
                 }
                 if list.contains(where: { $0.id.hasPrefix("pending:") }) { MutedText("Includes food saved on this device · Pending sync") }
                 if waterRows.contains(where: { $0.id.hasPrefix("pending:") }) { MutedText("Includes water saved on this device · Pending sync") }
@@ -408,6 +410,7 @@ private struct NutritionBody: View {
                 NutritionTrendCard(
                     entries: projectedFood,
                     known: foodWindowKnown,
+                    loading: foodLoading,
                     endDay: day,
                     trendDays: trendDays,
                     range: trendRange,
@@ -480,6 +483,8 @@ private struct NutritionBody: View {
             // a failed read. Never a prefix.
             var read = try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
             read.scope = foodScope
+            let edits = read.edits
+            await MainActor.run { if !Task.isCancelled { foodProjection.confirm(edits) } }
             return read
         }
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)", id: refresh, into: $goal, refreshError: $goalRefreshError) { [api = repo.api] in
@@ -1346,6 +1351,7 @@ private struct NutritionTrendCard: View {
     let entries: [FoodEntryOut]
     /// False when the food for every day of the window could not be read.
     let known: Bool
+    let loading: Bool
     let endDay: String
     let trendDays: Int
     let range: TimeRangeSel
@@ -1356,6 +1362,7 @@ private struct NutritionTrendCard: View {
     init(
         entries: [FoodEntryOut],
         known: Bool,
+        loading: Bool,
         endDay: String,
         trendDays: Int,
         range: TimeRangeSel,
@@ -1363,6 +1370,7 @@ private struct NutritionTrendCard: View {
     ) {
         self.entries = entries
         self.known = known
+        self.loading = loading
         self.endDay = endDay
         self.trendDays = trendDays
         self.range = range
@@ -1397,7 +1405,7 @@ private struct NutritionTrendCard: View {
             Spacer().frame(height: 8)
 
             if !known {
-                MutedText("Food trend unknown. Food for some of these days is not saved on this device.")
+                MutedText(loading ? "Loading…" : "Food trend unknown. Food for some of these days couldn't be loaded.")
             } else if !values.contains(where: { $0 > 0 }) {
                 BlurredPreview(
                     title: "Nothing logged yet",

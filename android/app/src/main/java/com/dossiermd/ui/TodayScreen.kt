@@ -612,14 +612,14 @@ private fun TodayScreenContent(
             val dayFood = foodBaseline?.rows.orEmpty() + queuedFoodEntries(pendingFood, fid, member).map(::queuedFoodEntry)
             // A saved meal still waiting is not in the figure: the phone does not hold its nutrients.
             val foodPending = dayFood.size > foodBaseline?.rows.orEmpty().size ||
-                queuedMealPresetLogs(pendingFood, fid, member).any { it.body.logged_on == today.toString() }
+                queuedMealPresetLogs(pendingFood.filter { it.willReplay || it.confirmedId != null }, fid, member).any { it.body.logged_on == today.toString() }
             // Without the saved diary the figure holds waiting food only, so no waiting food today is no figure.
             val foodKnown = foodBaseline != null || dayFood.any { it.logged_on == today.toString() }
             fun pendingTile(tile: DayTile?, rowsPending: Boolean, baselineKnown: Boolean): DayTile? =
                 tile?.let { if (rowsPending) it.copy(note = it.note + if (baselineKnown) " · Pending" else " · Pending; saved history unavailable") else it }
             // The day so far, in the spec's tile order. Derived once per answer, not on
             // each of Today's read landings: the steps tile alone parses every reading's timestamp.
-            val tiles = remember(selectedId, selected?.sleep_target_min, today, zone, daySleep, stepsRead, stepsWindowSummary, stepsTodaySummary, dayWater, goalRead, dayFood, foodPending, glucoseRead, exerciseRead) {
+            val tiles = remember(selectedId, selected?.sleep_target_min, today, zone, daySleep, stepsRead, stepsWindowSummary, stepsTodaySummary, dayWater, goalRead, dayFood, foodPending, foodKnown, foodBaseline != null, glucoseRead, exerciseRead) {
                 selectedId?.let { id ->
                     listOfNotNull(
                         pendingTile(sleepTile(daySleep, today, id, sleepTargetMin(selected)), daySleep.any { it.id.startsWith("pending:") }, sleepBaseline != null),

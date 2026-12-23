@@ -1,5 +1,8 @@
 package com.dossiermd.data.offline
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.dossiermd.data.FoodEntryOut
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -67,19 +70,28 @@ internal class FoodProjection {
     private var read: FoodHistoryRead? = null
     private var held = emptyMap<String, OfflineQueue.PendingWrite>()
     private val removed = mutableSetOf<String>()
+    // Observable: the screen's own answer does not change when these arrive.
+    private var edits by mutableStateOf(emptyList<FoodEdit>())
 
     /** As [PendingProjection.baseline]: a live answer may already hold a capture that has no server
      *  identity yet, so the last answer stays. A saved copy older than that answer never replaces it:
-     *  only the edits confirmed since are taken from it. An answer dated ahead of the clock (the clock was moved back) never blocks a new one. */
+     *  only its edits are taken. An answer dated ahead of the clock (the clock was moved back) never
+     *  blocks a new one. */
     fun adopt(incoming: FoodHistoryRead?, awaitingIdentity: Boolean, failed: Boolean = false): FoodHistoryRead? {
         if (failed) read = null
         else if (!awaitingIdentity && incoming != null) {
             val current = read
-            read = if (current == null || incoming.asOf >= current.asOf || current.asOf > System.currentTimeMillis()) incoming
-                else current.copy(rows = current.rows.with(incoming.edits.filter { it.at > current.asOf }))
+            if (current == null || incoming.asOf >= current.asOf || current.asOf > System.currentTimeMillis()) read = incoming
+            else confirm(incoming.edits)
         }
-        return read?.let { answer -> answer.copy(rows = answer.rows.filterNot { it.id in removed }) }
+        return read?.let { answer ->
+            answer.copy(rows = answer.rows.with(edits.filter { it.at > answer.asOf }).filterNot { it.id in removed })
+        }
     }
+
+    /** What a saved copy knows was confirmed since it was read. A screen that keeps its last live
+     *  answer when a refresh ends at the saved copy hands these over itself. */
+    fun confirm(edits: List<FoodEdit>) { if (edits.isNotEmpty()) this.edits = edits }
 
     /** The captures to add to the adopted answer. A confirmed one stays after its receipt has left
      *  the queue, until an answer holds its row or was sent after the confirmation. */
