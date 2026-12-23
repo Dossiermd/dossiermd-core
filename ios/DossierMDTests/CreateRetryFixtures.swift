@@ -254,6 +254,17 @@ enum CreateRetryFixtures {
             }
         }
 
+        /// Whether a sheet is still sliding in or out. SwiftUI drops a dismissal asked for then, and a
+        /// person cannot tap one that is moving.
+        private var transitioning: Bool {
+            var controller = window.rootViewController
+            while let next = controller?.presentedViewController {
+                if next.isBeingPresented || next.isBeingDismissed { return true }
+                controller = next
+            }
+            return false
+        }
+
         func tap(_ label: String, _ index: Int = 0) async throws {
             func controls() -> [NSObject] {
                 elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
@@ -279,6 +290,8 @@ enum CreateRetryFixtures {
                 }
             }
             try await repeatDroppedTap(unless: found)
+            try await wait("enabled button \(label) [\(index)]") { found() }
+            for _ in 0..<150 where transitioning { try await Task.sleep(nanoseconds: 20_000_000) }
             try await wait("enabled button \(label) [\(index)]") { found() }
             beforeLastTap = shownLabels()
             lastTapped = label
