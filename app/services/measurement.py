@@ -294,7 +294,7 @@ async def canonical_custom_metric(
     When several stored spellings match (series that forked before this existed), a name
     that IS one of them keeps it; any other variant gets the lowest one, so the choice
     never depends on the order the database returned the rows in."""
-    names = await custom_metric_names(session, family_id, member_id, principal)
+    names = await custom_metric_names(session, family_id, member_id, principal, reminders=True)
     return stored_spelling(names, name)
 
 
@@ -309,15 +309,26 @@ def stored_spelling(names: Iterable[str], name: str) -> str:
 
 
 async def custom_metric_names(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, principal: Principal
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    principal: Principal,
+    *,
+    reminders: bool = False,
+    except_event: uuid.UUID | None = None,
 ) -> list[str]:
     """Every stored spelling of this member's own (``other``) series names — rows and packed
     chunks. Tier-0: the plaintext ``custom_metric`` column only, never a decrypted value. On a
-    ``tno_v3`` family the names are sealed: see ``_sealed_custom_metric_names``."""
+    ``tno_v3`` family the names are sealed: see ``_sealed_custom_metric_names``.
+
+    ``reminders`` adds the names reminders have there, private ones included, so only a save that
+    folds a typed name may ask for them. ``except_event`` is a reminder being edited."""
     from app.security.tno_metadata import is_tno_v3_family
 
     if await is_tno_v3_family(session, family_id):
-        return await _sealed_custom_metric_names(session, family_id, member_id, principal)
+        return await _sealed_custom_metric_names(
+            session, family_id, member_id, principal, reminders, except_event
+        )
     stmt = (
         select(Measurement.custom_metric)
         .where(
@@ -349,13 +360,19 @@ _NAME_TRIES = 3
 
 
 async def _sealed_custom_metric_names(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, principal: Principal
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    principal: Principal,
+    reminders: bool,
+    except_event: uuid.UUID | None,
 ) -> list[str]:
     """``custom_metric_names`` for a ``tno_v3`` family: a stored index stands for one spelling, so
     one reading of each names the whole series. Empty without the family's keys.
 
-    A reminder's name counts too. The bell compares a reminder's index with the readings' without
-    any key, so the first reading of a series must take the spelling its reminder already has."""
+    A reminder's name counts too when a typed name is folded. The bell compares a reminder's index
+    with the readings' without any key, so the first reading of a series must take the spelling its
+    reminder already has."""
     from app.models.schedule import CalendarEvent
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
@@ -364,7 +381,7 @@ async def _sealed_custom_metric_names(
     if await lacks_keys_to_replace(session, family_id):
         return []
 
-    def _newest_of_each(model: Any, at: Any) -> Select[Any]:
+    def _newest_of_each(model: Any, at: Any, *where: Any) -> Select[Any]:
         rank = (
             func.row_number()
             .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
@@ -378,6 +395,7 @@ async def _sealed_custom_metric_names(
                 model.metric_type == MetricType.other,
                 model.custom_metric.is_not(None),
                 model.custom_metric != UNNAMED_SERIES,
+                *where,
             )
             .subquery()
         )
@@ -398,9 +416,14 @@ async def _sealed_custom_metric_names(
                     )
                 )
             )
-        events = list(
-            await session.scalars(_newest_of_each(CalendarEvent, CalendarEvent.scheduled_for))
-        )
+        events: list[CalendarEvent] = []
+        if reminders:
+            stmt = _newest_of_each(
+                CalendarEvent,
+                CalendarEvent.scheduled_for,
+                CalendarEvent.id.is_distinct_from(except_event),
+            )
+            events = list(await session.scalars(stmt))
 
         def _read() -> set[str]:
             named: dict[str | None, str] = {}

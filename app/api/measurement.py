@@ -808,7 +808,9 @@ async def batch_log_measurements(
         if custom_metric and typed:
             if item.member_id not in spellings:
                 spellings[item.member_id] = set(
-                    await custom_metric_names(session, family_id, item.member_id, current.principal)
+                    await custom_metric_names(
+                        session, family_id, item.member_id, current.principal, reminders=True
+                    )
                 )
             custom_metric = stored_spelling(spellings[item.member_id], custom_metric)
             spellings[item.member_id].add(custom_metric)

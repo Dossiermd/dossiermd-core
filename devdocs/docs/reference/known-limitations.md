@@ -685,7 +685,9 @@ item says what does not work or is simplified and, where there is one, the worka
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
 - In a zero-standing-key family, a custom series name typed while the app has no keys keeps its own
-  spelling. "ketones" then stays a separate series from "Ketones".
+  spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
+  met only by readings with the reminder's exact spelling, so a device that sends the name in other
+  letters does not clear a reminder that was made before its first reading.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their

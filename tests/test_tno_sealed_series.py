@@ -21,13 +21,17 @@ from app.models.measurement import (
     MeasurementChunk,
     MeasurementDailyRollup,
     MeasurementRollupState,
+    MetricType,
 )
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
+from app.security.principal import Principal
 from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import measurement as svc
+from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
 from app.services.measurement_compaction import compact_family
+from tests.hub_helpers import resolve_ctx
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER
 from tests.test_tno_read_fold_roles import _add_login
@@ -253,6 +257,54 @@ async def test_a_reminder_and_its_readings_share_one_spelling(fam):
     assert event["custom_metric"] == "Water"
     out = await fam.send("PATCH", f"events/{event['id']}", json={"custom_metric": "KETONES"})
     assert out["custom_metric"] == "Ketones"
+    # Its own old spelling doesn't hold an edit back.
+    event = await remind("mood")
+    out = await fam.send("PATCH", f"events/{event['id']}", json={"custom_metric": "Mood"})
+    assert out["custom_metric"] == "Mood"
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_name_reaches_only_a_save_that_folds_a_typed_name(fam):
+    """The voice parser is given the series names of readings, never of (private) reminders."""
+    await fam.log("Ketones", 1.0)
+    await fam.send(
+        "POST",
+        "events",
+        json={
+            "member_id": str(fam.mid),
+            "event_type": "measurement",
+            "title": "Measure",
+            "scheduled_for": "2026-06-01",
+            "metric_type": "other",
+            "custom_metric": "Secret",
+        },
+    )
+
+    async def names(**kw):
+        async with _db.SessionLocal() as s:
+            with with_vault_bundle(fam.bundle):
+                return await svc.custom_metric_names(
+                    s, fam.fid, fam.mid, Principal.worker("test"), **kw
+                )
+
+    assert await names() == ["Ketones"]
+    assert await names(reminders=True) == ["Ketones", "Secret"]
+
+
+@pytest.mark.asyncio
+async def test_a_hub_reads_the_packed_buckets_of_a_sealed_series(fam):
+    now = datetime.datetime.now(tz=datetime.UTC)
+    ages = (40, 30, 2)
+    for days in ages:
+        await fam.log("Ketones", 1.0, (now - datetime.timedelta(days=days)).isoformat())
+    window = (now - datetime.timedelta(days=60), now)
+    with with_vault_bundle(fam.bundle):
+        async with resolve_ctx(fam.fid, fam.mid) as ctx:
+            assert await count_raw(ctx, MetricType.other, "Ketones", *window) == 3
+            buckets, _ = await read_buckets(
+                ctx, MetricType.other, "Ketones", "day", *(at.date() for at in window)
+            )
+    assert [b.count for b in buckets] == [1, 1, 1]
 
 
 # --- the chart cache ---------------------------------------------------------------------------

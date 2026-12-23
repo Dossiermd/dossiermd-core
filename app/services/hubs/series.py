@@ -37,6 +37,7 @@ from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import SeriesPayload, SeriesPoint, SeriesRef
 from app.schemas.measurement_summary import SeriesSummaryOut
+from app.security.tno_metadata import custom_metric_values_with_cipher
 from app.services.checkin import decrypt_checkin
 from app.services.day_total_sources import counted_in_day_total
 from app.services.hubs import grain as grain_mod
@@ -202,7 +203,9 @@ async def count_raw(
         )
     )
     if custom is not None:
-        stmt = stmt.where(Measurement.custom_metric == custom)
+        stmt = stmt.where(
+            Measurement.custom_metric.in_(custom_metric_values_with_cipher(ctx.cipher, custom))
+        )
     n = int((await ctx.session.execute(stmt)).scalar_one())
     if await chunks_available(ctx.session):
         cstmt = select(func.coalesce(func.sum(MeasurementChunk.count), 0)).where(
@@ -213,7 +216,11 @@ async def count_raw(
             MeasurementChunk.start_at <= end,
         )
         if custom is not None:
-            cstmt = cstmt.where(MeasurementChunk.custom_metric == custom)
+            cstmt = cstmt.where(
+                MeasurementChunk.custom_metric.in_(
+                    custom_metric_values_with_cipher(ctx.cipher, custom)
+                )
+            )
         n += int((await ctx.session.execute(cstmt)).scalar_one())
     return n
 
@@ -410,7 +417,11 @@ async def read_buckets(
         MeasurementDailyRollup.day.in_(missing),
     ]
     if custom is not None:
-        where.append(MeasurementDailyRollup.custom_metric == custom)
+        where.append(
+            MeasurementDailyRollup.custom_metric.in_(
+                custom_metric_values_with_cipher(ctx.cipher, custom)
+            )
+        )
     n = int(
         (
             await ctx.session.execute(

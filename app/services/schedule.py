@@ -658,15 +658,21 @@ async def reminder_series_name(
     member_id: uuid.UUID,
     name: str,
     principal: Principal,
+    *,
+    editing: uuid.UUID | None = None,
 ) -> str:
     """The series name to store on a reminder. The bell matches it to readings whatever the case,
     but on a ``tno_v3`` family it only has their indexes, one per spelling, so there the reminder
-    takes the spelling its readings already have."""
-    from app.services.measurement import canonical_custom_metric
+    takes the spelling its readings already have. ``editing`` is the reminder being changed, whose
+    own old spelling doesn't count."""
+    from app.services.measurement import custom_metric_names, stored_spelling
 
     if not await is_tno_v3_family(session, family_id):
         return name
-    return await canonical_custom_metric(session, family_id, member_id, name, principal)
+    names = await custom_metric_names(
+        session, family_id, member_id, principal, reminders=True, except_event=editing
+    )
+    return stored_spelling(names, name)
 
 
 def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:

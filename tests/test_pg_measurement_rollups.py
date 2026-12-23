@@ -738,3 +738,28 @@ async def test_pg_erased_family_restore_is_refused(pg_client, tmp_path, monkeypa
         await s.rollback()
     async with db.SessionLocal() as s:
         assert await s.scalar(select(FamilyKey.id).where(FamilyKey.family_id == fid)) is None
+
+
+@pytest.mark.pg_race
+async def test_sealed_rebuild_misses_no_reading_written_beside_it(pg_client):
+    """Chart reads that rebuild a sealed family's cache, beside each other and beside writes
+    without keys: once a read says the cache is complete, no reading is missing from it."""
+    from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+    from tests.test_tno_sealed_series import Fam
+
+    fam = Fam(pg_client, await _seed_tno_family(email=_unique_email("sealed-race")))
+    days = [datetime.date(2026, 6, 1) + datetime.timedelta(days=i) for i in range(12)]
+
+    async def write(day: datetime.date) -> None:
+        await fam.batch(
+            fam.reading("Ketones", 1.0, f"{day}T10:00:00Z"), keyed=False, source="device"
+        )
+
+    for written in range(0, len(days), 3):
+        await asyncio.gather(
+            fam.daily(), *(write(day) for day in days[written : written + 3]), fam.daily()
+        )
+        chart = await fam.daily("Ketones")
+        assert chart["coverage"]["complete"] is True
+        assert [d["day"] for d in chart["days"]] == [str(day) for day in days[: written + 3]]
+        assert all(d["count"] == 1 for d in chart["days"])
