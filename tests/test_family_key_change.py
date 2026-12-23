@@ -34,7 +34,7 @@ from app.security.worker_ticket import (
 )
 from app.services import key_change, recovery_hsm_client
 from app.worker import main as worker
-from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys
+from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys, turn_on_key_changes
 from tests.outward_helpers import Device, device_member
 from tests.report_review_cases import enforced_mode  # noqa: F401
 from tests.test_tno_account_support import reauth_proof
@@ -45,13 +45,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
 
 @pytest.fixture(autouse=True)
 async def _flag_on(client):
-    async with db.SessionLocal() as session:
-        flag = await session.scalar(select(FeatureFlag).where(FeatureFlag.key == key_change.FLAG))
-        if flag is None:
-            session.add(FeatureFlag(key=key_change.FLAG, default_enabled=True, rules={}))
-        else:
-            flag.default_enabled = True
-        await session.commit()
+    await turn_on_key_changes()
 
 
 async def _owner(client, prefix: str = "key-owner") -> Device:
