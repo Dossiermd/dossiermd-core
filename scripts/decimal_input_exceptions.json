@@ -1302,6 +1302,24 @@
       "whenError.now": ["Double ( nowMs )"]
     }
   },
+  "E10: Typed numeric arithmetic/cast in WorkoutFinishSummary.body.durationSeconds; no editable string input.": {
+    "ios/DossierMD/Screens/WorkoutEditor.swift": {
+      "WorkoutFinishSummary.body.durationSeconds": ["Double ( realLengthSeconds ?? 0 )"]
+    }
+  },
+  "E10: Typed numeric arithmetic/cast in WorkoutFinishSummary.durationSeconds; no editable string input.": {
+    "android/app/src/main/java/com/dossiermd/ui/ExerciseScreen.kt": {
+      "WorkoutFinishSummary.durationSeconds": ["( onRealLengthChange != null ) ( realLength ?: 0 L ) . toDouble ( )"]
+    }
+  },
+  "E10: Typed numeric arithmetic/cast in realLengthPrompt; no editable string input.": {
+    "android/app/src/main/java/com/dossiermd/ui/WorkoutSaveRequirement.kt": {
+      "realLengthPrompt": ["elapsedSeconds . toDouble ( )"]
+    },
+    "ios/DossierMD/UI/WorkoutSaveRequirement.swift": {
+      "realLengthPrompt": ["Double ( elapsedSeconds )"]
+    }
+  },
   "E10: Typed numeric cast of a stored JSON year (whole-number check follows); no editable string input.": {
     "android/app/src/main/java/com/dossiermd/ui/RecordExplanationPresentation.kt": {
       "explanationDate.number": ["( source . canonical [ \"occurred_year\" ] as ? Number ) ?. toDouble ( )"]
