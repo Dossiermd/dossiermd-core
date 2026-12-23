@@ -128,7 +128,7 @@ async def start_key_change(
             await pool.enqueue_job("change_family_keys", str(family_id), str(attempt_id))
         except Exception:  # noqa: BLE001 — the owner is told; nothing has changed
             logger.warning("key change could not be queued family=%s", family_id)
-            await _fail(family_id, attempt_id, "busy")
+            await _fail(family_id, attempt_id, "pending", "busy")
             await _clear_tickets(pool, attempt_id)
         return
     try:
@@ -136,7 +136,7 @@ async def start_key_change(
             family_id, attempt_id, old_ticket=old_ticket, new_ticket=new_ticket, redis=None
         )
     except KeyChangeBusy:
-        await _fail(family_id, attempt_id, "busy")
+        await _fail(family_id, attempt_id, "pending", "busy")
 
 
 async def run_key_change_job(
@@ -155,7 +155,7 @@ async def run_key_change_job(
     except KeyChangeBusy:
         if not last_try:
             raise
-        await _fail(family_id, attempt_id, "busy")
+        await _fail(family_id, attempt_id, "pending", "busy")
     await _clear_tickets(redis, attempt_id)
 
 
@@ -195,7 +195,7 @@ async def run_key_change(
         finally:
             # Also when the process is told to stop: the family must not stay locked out.
             if error is not None:
-                await _fail(family_id, attempt_id, error)
+                await _fail(family_id, attempt_id, "running", error)
         if error is None:
             if reindex_ticket is not None:
                 await _queue_reindex(redis, family_id, reindex_ticket)
@@ -352,10 +352,18 @@ async def _notify(
     return others
 
 
-async def _fail(family_id: uuid.UUID, attempt_id: uuid.UUID, error: str) -> None:
-    """End an attempt that has not finished; a finished one keeps its result."""
+async def _fail(family_id: uuid.UUID, attempt_id: uuid.UUID, status: str, error: str) -> None:
+    """End an attempt that is still in ``status``. A request whose queueing seemed to fail may be
+    running all the same: ending that one would hide the new recovery phrase of a change that
+    then succeeds."""
     async with db.SessionLocal() as session:
-        await session.execute(_failed(FamilyKeyChange.attempt_id == attempt_id, family_id, error))
+        await session.execute(
+            _failed(
+                (FamilyKeyChange.attempt_id == attempt_id) & (FamilyKeyChange.status == status),
+                family_id,
+                error,
+            )
+        )
         await session.commit()
 
 

@@ -497,6 +497,24 @@ async def test_a_request_that_cannot_be_queued_says_so_at_once(client, monkeypat
     assert ((await _row(dev)).status, (await _row(dev)).error) == ("failed", "busy")
 
 
+async def test_a_change_that_runs_after_a_lost_queue_answer_is_not_called_failed(
+    client, monkeypatch
+):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    pool = AsyncMock()
+
+    async def taken_but_unanswered(*_args: Any) -> None:
+        await _set(dev, status="running")
+        raise TimeoutError
+
+    pool.enqueue_job.side_effect = taken_but_unanswered
+    await key_change.start_key_change(
+        pool, dev.fid, job["attempt_id"], job["old_ticket"], job["new_ticket"]
+    )
+    assert ((await _row(dev)).status, (await _row(dev)).error) == ("running", None)
+
+
 async def test_a_72_hour_copy_of_the_wrong_length_is_refused(client):
     dev = await _owner(client)
     body = await _body(dev, new_keys(dev.reg)[1])
