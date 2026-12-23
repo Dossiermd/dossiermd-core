@@ -71,7 +71,8 @@ struct ParkedCaptureNotice: View {
             VStack(alignment: .leading, spacing: 8) {
                 FormActionMessage(error: "This attempt is too old to retry safely. Check your saved history before starting a new entry.")
                 DisclosureGroup("\(parked.count) saved \(parked.count == 1 ? "entry needs" : "entries need") history review") {
-                    ForEach(parked, id: \.idempotencyKey) { write in
+                    // Bounded like CaptureFeedback: a long list must leave the page below reachable.
+                    ScrollView { VStack(alignment: .leading, spacing: 8) { ForEach(parked, id: \.idempotencyKey) { write in
                         let date = write.retryBlockedReason == "clock" ? "Capture time unavailable" : fmtInstant(write.capturedAtEpochMs)
                         let label = "\(noun(write).capitalized) · \(date)"
                         MutedText(label)
@@ -79,7 +80,7 @@ struct ParkedCaptureNotice: View {
                             Button("Discard", role: .destructive) { discarding = write }
                                 .frame(minHeight: 44).accessibilityLabel("Discard \(label)")
                         }
-                    }
+                    } } }.frame(maxHeight: 240)
                 }.frame(minHeight: 44)
                 if let discardError { WriteErrorText(message: discardError) }
                 if reviewed { MutedText("Starting a new entry could create a duplicate if the earlier save completed.") }

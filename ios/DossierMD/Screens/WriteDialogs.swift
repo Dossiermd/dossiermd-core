@@ -85,7 +85,9 @@ struct CreateSubmit {
             phase = .PARKED; error = KEYED_WRITE_EXPIRED; failureRevision += 1
             return nil
         }
-        lastWall = now; saving = true; error = nil; lastFailure = nil; phase = .SUBMITTING; attempt += 1
+        // Never earlier than the last one: a clock set back a little must not read as an unknown clock.
+        lastWall = max(lastWall ?? snapshot?.capturedAtEpochMs ?? now, now)
+        saving = true; error = nil; lastFailure = nil; phase = .SUBMITTING; attempt += 1
         return snapshot
     }
 

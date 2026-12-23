@@ -90,7 +90,7 @@ class FormWriteDeadlineTest {
     }
 
     @Test fun uploadAgeAndOwnerGuardsRemainTheCanonicalGuards() = runTest {
-        for (age in listOf(0L, -1L, 6L * 86_400_000)) {
+        for (age in listOf(0L, -2L * 86_400_000, 6L * 86_400_000)) {
             val clock = com.dossiermd.MutableRetryClock()
             var current = true
             val state = FormWriteState(this, retryClock = clock, isCurrent = { current })
@@ -245,6 +245,22 @@ class FormWriteDeadlineTest {
             assertNull(state.snapshot)
             assertEquals(if (outcome == com.dossiermd.data.QuickLogOutcome.SYNCED) WritePhase.CONFIRMED else WritePhase.QUEUED, state.phase)
         }
+    }
+
+    /** TWIN: iOS testAKeyedRetrySurvivesSmallClockCorrections. */
+    @Test fun aKeyedRetrySurvivesSmallClockCorrections() = runTest {
+        val clock = com.dossiermd.MutableRetryClock()
+        val state = FormWriteState(this, retryClock = clock)
+        var sends = 0
+        state.runKeyed(WriteSnapshot(keyedOwner, originalJson, "reading-key-0001", clock.wall),
+            write = { sends++; throw java.net.SocketException("lost") }) {}
+        runCurrent()
+        repeat(3) {
+            clock.wall -= 1_000; clock.mono += 5_000
+            state.retry(); runCurrent()
+        }
+        assertEquals(4, sends)
+        assertTrue(state.canRetry)
     }
 
     @Test fun keyedRetryParksAtSixDaysOrClockRollbackWithoutDispatch() = runTest {

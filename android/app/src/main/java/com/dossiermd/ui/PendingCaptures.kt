@@ -142,13 +142,14 @@ internal fun ParkedCaptureNotice(queue: OfflineQueue?, writes: List<OfflineQueue
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("${parked.size} saved ${if (parked.size == 1) "entry needs" else "entries need"} history review")
         }
-        if (expanded) parked.forEach { write ->
+        // Bounded like CaptureFeedback: a long list must leave the page below reachable.
+        if (expanded) Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) { parked.forEach { write ->
             val date = if (write.retryBlockedReason == "clock") "Capture time unavailable" else fmtInstant(write.capturedAtEpochMs)
             val label = "${write.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }} · $date"
             MutedText(label)
             if (queue != null) TextButton(onClick = { discarding = write },
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Discard $label" }) { Text("Discard") }
-        }
+        } }
         discardError?.let { MutedText(it) }
         if (!reviewed) TextButton(onClick = { reviewed = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("I've checked saved history") }
         else MutedText("Starting a new entry could create a duplicate if the earlier save completed.")
