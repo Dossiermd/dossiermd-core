@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.WorkoutSessionCreate
@@ -14,7 +15,6 @@ import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.ReplayTrigger
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Tone
-import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +76,7 @@ internal fun PendingWorkouts(repo: DossierMDRepository, familyId: String, member
     val rows by load(listOf(queue, familyId, memberId, revision)) {
         withContext(Dispatchers.IO) {
             queue.snapshot().filter { it.kind == "workout" && it.familyId == familyId }.mapNotNull { entry ->
-                runCatching { Gson().fromJson(entry.bodyJson, WorkoutSessionCreate::class.java) }.getOrNull()
+                runCatching { AppGson.fromJson(entry.bodyJson, WorkoutSessionCreate::class.java) }.getOrNull()
                     ?.takeIf { it.member_id == memberId }?.let { entry to it }
             }
         }

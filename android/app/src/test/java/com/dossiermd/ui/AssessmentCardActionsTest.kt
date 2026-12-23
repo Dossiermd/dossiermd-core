@@ -105,7 +105,7 @@ class AssessmentCardActionsTest {
     @Test fun remindersRowHasNoClickActionWithAnEmptyCatalog() {
         // Nothing to schedule a reminder for: the foot row must not merely look inert — it must
         // carry no click action at all (the old header button was `enabled = false` here).
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":null}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", "[]")
         val repo = api.repository()
         compose.renderScreen { AssessmentsScreen(repo, testSession(), todayDate = day) }
@@ -508,7 +508,7 @@ class AssessmentCardActionsTest {
                 listOf(QuestionnaireOptionOut("No", 0)))),
             bands = listOf(QuestionnaireBandOut(0, 8, "Low risk", "none")),
         )
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}]}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", "[]")
         val repo = api.repository()
         RuntimeEnvironment.setQualifiers("+w412dp-h900dp")
@@ -535,7 +535,7 @@ class AssessmentCardActionsTest {
                 listOf(QuestionnaireOptionOut("No", 0)))),
             bands = listOf(QuestionnaireBandOut(0, 8, "Low risk", "none")),
         )
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}]}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", gson.toJson(listOf(AssessmentOut(
             "past-mem8", "mem-1", "mem8", day.toString(), 1, 8, "Low risk", "none", "none",
             emptyList(), mapOf("q1" to 0), created_at = "${day}T08:00:00Z",

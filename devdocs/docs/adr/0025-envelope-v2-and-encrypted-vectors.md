@@ -94,16 +94,16 @@ column and its indexes and emptied the chunk tables; a reindex rebuilds them.
 
 ## Where it lives
 
-- [`app/security/envelope.py`](gh:app/security/envelope.py#L40-L50): `ENVELOPE_VERSION`
+- [`app/security/envelope.py`](gh:app/security/envelope.py#ENVELOPE_VERSION): `ENVELOPE_VERSION`
   and the HKDF label
-- [`app/security/envelope.py`](gh:app/security/envelope.py#L111-L177): `encrypt`,
+- [`app/security/envelope.py`](gh:app/security/envelope.py#FamilyCipher.encrypt): `encrypt`,
   the dual-read `decrypt` and `_subkey`
 - [`app/models/embedding.py`](gh:app/models/embedding.py): encrypted embedding columns and
   `vector_context`
 - [`app/rag/retrieval.py`](gh:app/rag/retrieval.py) and
   [`app/rag/vecmath.py`](gh:app/rag/vecmath.py): in-memory ranking inside the boundary
 - [`migrations/versions/0001_core_baseline.py`](gh:migrations/versions/0001_core_baseline.py): the encrypted vector columns (migration 0100 is squashed into the core baseline)
-- [`tests/test_scaling_crypto.py`](gh:tests/test_scaling_crypto.py#L167): envelope
+- [`tests/test_scaling_crypto.py`](gh:tests/test_scaling_crypto.py#test_envelope_new_write_is_versioned_and_roundtrips): envelope
   versions, subkeys and legacy reads
 - [`tests/test_rag_encrypted_embeddings.py`](gh:tests/test_rag_encrypted_embeddings.py):
   encrypted embeddings and ranking

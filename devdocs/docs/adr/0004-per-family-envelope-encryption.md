@@ -100,7 +100,7 @@ The application never unwraps a DEK except through the crypto boundary
   `FamilyCipher`
 - [`app/security/kms.py`](gh:app/security/kms.py): the `KMS` interface and the `LocalKMS`,
   `VaultKMS` and `ServiceKMS` backends
-- [`app/security/boundary.py`](gh:app/security/boundary.py#L116): `provision_family_key`
+- [`app/security/boundary.py`](gh:app/security/boundary.py#provision_family_key): `provision_family_key`
   and the `family:<id>` associated data
 - [`app/models/family_key.py`](gh:app/models/family_key.py): the stored, wrapped keys
 - [`app/security/rotation.py`](gh:app/security/rotation.py): DEK rotation and master-key

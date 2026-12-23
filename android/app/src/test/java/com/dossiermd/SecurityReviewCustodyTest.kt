@@ -514,7 +514,7 @@ class SecurityReviewCustodyTest {
                 "POST /auth/2fa/verify" -> tokenPair
                 // A key bundle this account's unlock key cannot open.
                 "GET /auth/vault-keys" -> vaultKeys(pinned, wrappedUserKeys = b64(ByteArray(120) { 0x01 }))
-                "GET /me" -> """{"id":"00000000-0000-4000-8000-000000000011","email":"p@example.com","display_name":"P"}"""
+                "GET /me" -> """{"id":"00000000-0000-4000-8000-000000000011","email":"p@example.com","display_name":"P","units":[]}"""
                 else -> null
             }
         }

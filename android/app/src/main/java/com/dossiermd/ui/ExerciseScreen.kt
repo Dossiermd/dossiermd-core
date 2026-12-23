@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.workoutSessionHistory
 import androidx.compose.runtime.key
 import kotlinx.coroutines.ensureActive
@@ -1276,7 +1277,7 @@ private fun GpsRecorderCard(
         // The key survives process death because the recording it is derived from does
         // (PendingTrackStore). The body is encoded once, here.
         val frozen = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value, repo.offlineScope()?.first.orEmpty(),
-            fid, memberId, "workout-sessions"), com.google.gson.Gson().toJson(body), gpsIdempotencyKey(t),
+            fid, memberId, "workout-sessions"), AppGson.toJson(body), gpsIdempotencyKey(t),
             com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())
         saveWrite.runKeyed(frozen, write = { sending ->
             repo.logWorkout(sending.owner.familyId, sending.bodyJson, idempotencyKey = sending.key)
@@ -2716,12 +2717,11 @@ internal fun WorkoutEditorDialog(
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
                 val finished = submissionBody
-                if (finished == null) submissionBody = com.google.gson.Gson().toJson(buildBody())
+                if (finished == null) submissionBody = AppGson.toJson(buildBody())
                 // A refusal that unlocked the editor is answered with what it shows now, but the
                 // workout still ended when it was first finished.
                 else if (sessionWrite.snapshot != null && !sessionWrite.editsLocked) {
-                    val gson = com.google.gson.Gson()
-                    submissionBody = gson.toJson(buildBody().copy(ended_at = gson.fromJson(finished, WorkoutSessionCreate::class.java).ended_at))
+                    submissionBody = AppGson.toJson(buildBody().copy(ended_at = AppGson.fromJson(finished, WorkoutSessionCreate::class.java).ended_at))
                 }
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
                 WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))

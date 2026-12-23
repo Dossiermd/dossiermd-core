@@ -984,6 +984,8 @@ async def get_member_photo(
 
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await _get_member(session, family_id, member_id)
+    # Reading a sealed name added its audit row; the capture takes no pending state.
+    await session.flush()
     snapshot = await capture_servable_file(
         session, family_id=family_id, file_id=member_id, kind="member_photo"
     )

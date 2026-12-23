@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.AppLock
 import com.dossiermd.data.BackgroundLevel
 import com.dossiermd.data.BillingStatusOut
@@ -870,8 +871,7 @@ fun SecurityScreen(
     // per-card instead of the whole screen blanking.
     val offline = OfflineState.offline
     val emailEditable = !offline
-    // Gson leaves fields absent from older offline snapshots null, including non-null DTO fields.
-    val emailStatus = session.me.email_status.orEmpty()
+    val emailStatus = session.me.email_status
     fun refreshEmail() {
         scope.launch {
             try {
@@ -1484,7 +1484,7 @@ private fun DataPortabilityCard(
                     "archive_passphrase_required" in detail ->
                         "This archive is passphrase-protected — enter its passphrase and import again."
                     "archive_passphrase_incorrect" in detail -> "That passphrase didn't match the archive."
-                    else -> e.message ?: "Import failed."
+                    else -> friendlyWriteError(e, "Import failed.")
                 }
             }
         }
@@ -2467,7 +2467,7 @@ internal fun refusalToSupersede(refusals: List<com.dossiermd.data.offline.Offlin
 internal fun intimacyRefusals(writes: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>,
     familyId: String, memberId: String) = writes.filter {
     it.familyId == familyId && it.kind == "intimacy" && it.failureStatus != null &&
-        com.google.gson.Gson().fromJson(it.bodyJson, IntimacyLogCreate::class.java).member_id == memberId
+        AppGson.fromJson(it.bodyJson, IntimacyLogCreate::class.java).member_id == memberId
 }
 
 // TWIN: web/src/components/SecurityCards.tsx ↔ iOS Screens/TwoFactorSettings.swift twofaEnableError.

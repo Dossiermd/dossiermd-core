@@ -204,4 +204,12 @@ class RolesTest {
         )
         for (line in owned) assertFalse(line, line.contains("!"))
     }
+
+    /** An answer AppGson refuses names our own fields, which means nothing to a person. */
+    @Test fun anUnreadableAnswerShowsTheFallback() {
+        assertEquals(
+            "Couldn't save.",
+            friendlyWriteError(com.google.gson.JsonParseException("DocumentOut.id is missing"), "Couldn't save."),
+        )
+    }
 }

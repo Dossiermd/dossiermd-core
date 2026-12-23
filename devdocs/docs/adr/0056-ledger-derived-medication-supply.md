@@ -57,7 +57,7 @@ On-hand is derived from a ledger by one server-side function, and no client re-d
   amount one dose uses changes) or a `rebase` (written only by archive import). The server
   stamps every entry's `recorded_at`; a client never supplies the time. Each quantity is
   encrypted together with the unit in force when it was written.
-- [`on_hand`](gh:app/services/supply.py#L262-L308) is the latest count, plus the refills after
+- [`on_hand`](gh:app/services/supply.py#on_hand) is the latest count, plus the refills after
   it, less the doses after it, floored at zero and rounded to three decimal places. The sum is
   exact rational arithmetic. A dose counts only if the server recorded it after the count and it
   isn't dated before the count's day.
@@ -86,5 +86,5 @@ On-hand is derived from a ledger by one server-side function, and no client re-d
 ## Where it lives
 
 - [`app/services/supply.py`](gh:app/services/supply.py): the derivation, projection, ledger writes and refill alerts
-- [`app/models/supplement.py`](gh:app/models/supplement.py#L139): `SupplementStockEvent`
+- [`app/models/supplement.py`](gh:app/models/supplement.py#SupplementStockEvent): `SupplementStockEvent`
 - [`tests/test_supply.py`](gh:tests/test_supply.py), [`tests/test_supply_alerts.py`](gh:tests/test_supply_alerts.py), [`tests/test_supply_portable.py`](gh:tests/test_supply_portable.py)

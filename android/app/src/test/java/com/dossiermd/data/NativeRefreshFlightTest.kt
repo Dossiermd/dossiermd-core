@@ -89,7 +89,7 @@ class NativeRefreshFlightTest {
                 }
                 if (bearer != "Bearer fixture-access-1") return json(401, "{\"detail\":\"expired\"}")
                 return when (request.path) {
-                    "/me" -> json(200, "{\"id\":\"user-1\",\"email\":\"a@example.test\",\"display_name\":\"T\"}")
+                    "/me" -> json(200, "{\"id\":\"user-1\",\"email\":\"a@example.test\",\"display_name\":\"T\",\"units\":[{\"id\":\"family-1\",\"name\":\"F\"}]}")
                     "/families/family-1/measurements" -> json(201, "{\"id\":\"saved-1\",\"idempotent_replay\":false}")
                     "/families/family-1/assistant/chat/stream" -> json(200, "data: {}\n\n")
                     else -> json(503, "{}") // bounded post-drain reload; no extra refresh
@@ -565,7 +565,7 @@ class NativeRefreshFlightTest {
                 }
                 reads.incrementAndGet()
                 return if (request.getHeader("Authorization") == "Bearer fixture-access-1")
-                    json(200, "{\"id\":\"user-1\",\"email\":\"a@example.test\",\"display_name\":\"T\"}")
+                    json(200, "{\"id\":\"user-1\",\"email\":\"a@example.test\",\"display_name\":\"T\",\"units\":[{\"id\":\"family-1\",\"name\":\"F\"}]}")
                 else json(401, "{}")
             }
         }

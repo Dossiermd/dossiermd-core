@@ -322,11 +322,7 @@ internal fun keepReleases(
     return reqs.map { r ->
         if (r.status != "released") return@map r
         val prev = kept[r.id]
-        // Gson (Unsafe) leaves an omitted `sections` null whatever its Kotlin default, and copy()
-        // refuses a null non-null argument: restate the default.
-        @Suppress("USELESS_ELVIS")
         val merged = r.copy(
-            sections = r.sections ?: emptyList(),
             url = r.url?.takeIf { it.isNotBlank() } ?: prev?.url, emergency = r.emergency ?: prev?.emergency,
         )
         if (merged.url != null || merged.emergency != null) kept[r.id] = merged

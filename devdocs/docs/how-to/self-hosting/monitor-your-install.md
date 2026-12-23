@@ -64,7 +64,7 @@ docker compose logs --since 1h api
 ### What the logs never contain
 
 The API and the worker write their logs through a filter that removes private data before it is
-formatted ([`install_private_logging`](gh:app/observability/private_logging.py#L139)):
+formatted ([`install_private_logging`](gh:app/observability/private_logging.py#install_private_logging)):
 
 - An exception becomes its class name and source locations. No exception message and no
   traceback text is written, because either can quote a password, a token or health data.

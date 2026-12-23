@@ -109,10 +109,13 @@ doubt, leave it out and say so in the pull request.
 
 ## Links
 
-- **Source code:** write `gh:` links. `[open_family_cipher](gh:app/security/boundary.py#L40)`
+- **Source code:** write `gh:` links. `[open_family_cipher](gh:app/security/boundary.py#open_family_cipher)`
   becomes a GitHub link at build time. A directory ends in `/`: `[app/rag/](gh:app/rag/)`.
-  Use a line anchor (`#L40` or `#L40-L58`) only for a specific function or block, and check the
-  number. `npm run check:links` fails on a missing path or an out-of-range line.
+  After the `#`, name the function, class, constant or setting the sentence is about, with the
+  class in front when the name alone is not unique (`#FamilyCipher.encrypt`). For one place in a
+  long function, add a colon and a piece of its code without spaces (`#_collect:meal-photos/`),
+  which must occur there once. The build looks up the line, so never write a line number. `npm run check:links` fails on a missing path, a
+  missing definition or a line number.
 - **Other pages:** relative Markdown links with the file extension:
   `[encryption model](../security/encryption-model.md)`. The build fails on a broken one.
 - **ADRs:** link as `[ADR-0004](/adr/0004-per-family-envelope-encryption)` using the record's file

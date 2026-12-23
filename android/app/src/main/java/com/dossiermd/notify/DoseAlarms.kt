@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import com.dossiermd.DevLog
 import com.dossiermd.DossierMDApp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
@@ -17,7 +18,6 @@ import com.dossiermd.ui.feedInstant
 import com.dossiermd.ui.isDoseDay
 import com.dossiermd.ui.scheduleOf
 import com.dossiermd.ui.todayIn
-import com.google.gson.Gson
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -85,7 +85,7 @@ fun coveredByQueue(slot: DoseSlot, queued: List<OfflineQueue.PendingWrite>): Boo
     queued.count {
         it.willReplay && it.kind == "supplement_intake" &&
             it.pathSuffix == "supplements/${slot.supplementId}/log" && runCatching {
-                val body = Gson().fromJson(it.bodyJson, SupplementIntakeCreate::class.java)
+                val body = AppGson.fromJson(it.bodyJson, SupplementIntakeCreate::class.java)
                 val at = body.taken_at?.let(::feedInstant) ?: Instant.ofEpochMilli(it.capturedAtEpochMs)
                 (body.taken_on ?: todayIn(slot.tz, at)) == slot.day
             }.getOrDefault(false)

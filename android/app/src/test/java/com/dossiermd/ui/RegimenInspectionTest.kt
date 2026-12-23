@@ -170,7 +170,7 @@ class RegimenInspectionTest {
         compose.onNodeWithText("Remove this entry?", substring = false).assertExists()
         compose.onNode(hasText("Go back") and hasAnyAncestor(hasContentDescription("Remove this entry?.", substring = true))).performClick(); noWrites()
         compose.onNodeWithContentDescription("Remove the 08:02 dose", substring = true).performScrollTo().performClick()
-        api.on("$base/supplement-intakes", """[{"id":"intake-date-only","supplement_id":"regimen","taken_on":"2026-09-06","taken_at":null}]""")
+        api.on("$base/supplement-intakes", """[{"id":"intake-date-only","supplement_id":"regimen","member_id":"mem-1","taken_on":"2026-09-06","taken_at":null}]""")
         compose.onNode(hasText("Remove this entry") and hasAnyAncestor(hasContentDescription("Remove this entry?.", substring = true))).performClick()
         compose.waitUntil(5000) { api.requests.count { it.startsWith("DELETE ") } == 1 }
         Assert.assertEquals(listOf("DELETE $base/supplement-intakes/intake-0802"), api.requests.filter { it.startsWith("DELETE ") })

@@ -7,10 +7,9 @@ import org.junit.Test
 /** TWIN: MeasurementReadTests.swift / web measurementRead.test.ts. Native owner gate. */
 class MeasurementReadTest {
     @Test fun gson_reading_without_source_keeps_canonical_values_and_metadata() {
-        // Gson bypasses Kotlin defaults. copy() on this object used to throw for source.
-        val gson = com.google.gson.Gson()
+        val gson = com.dossiermd.data.AppGson
         val m = gson.fromJson("""{"id":"r","member_id":"p","metric_type":"blood_glucose","measured_at":"2026-10-16T08:15:00Z","value":90.091,"unit":"mg/dL","notes":"seated","source_id":"device-1","source_label":"Meter","source_app":"Companion","original_unit":"MG/DL","canonical_value":5,"canonical_unit":"mmol/L","canonical_status":"ready","canonical_version":1}""", MeasurementOut::class.java)
-        assertNull(m.source)
+        assertEquals("", m.source)
         assertEquals("", sourceLabel(m.source, m.source_label, m.source_app))
         assertEquals("", sourceLabel("", "Meter", "Companion"))
         assertFalse(isUserEntered(m.source))
@@ -22,7 +21,7 @@ class MeasurementReadTest {
             listOf(checked.id, checked.member_id, checked.notes, checked.source_id, checked.source_label, checked.source_app, checked.original_unit))
         assertEquals(90.091, measurementForDisplay(m, "mg/dL")!!.value, 1e-10)
         assertEquals(90.091, m.value, 0.0)
-        assertNull(m.source)
+        assertEquals("", m.source)
         val custom = gson.fromJson("""{"id":"c","member_id":"p","metric_type":"other","custom_metric":"hydration","measured_at":"2026-10-16T08:15:00Z","value":500,"unit":"ml","canonical_status":"custom","canonical_version":1}""", MeasurementOut::class.java)
         assertEquals(500.0, measurementForComputation(custom)!!.value, 0.0)
         assertEquals("ml", measurementForDisplay(custom, "ml")!!.unit)
