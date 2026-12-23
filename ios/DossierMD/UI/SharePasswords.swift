@@ -82,16 +82,16 @@ private struct ShareAnchor: UIViewRepresentable {
 /// boundary and when a session starts to end, so a lock or a sign-out never leaves one on screen.
 @MainActor
 enum SensitiveShareSheet {
-    private static let sheets = NSHashTable<UIViewController>.weakObjects()
+    private static let sheets = NSHashTable<FileShareSheet>.weakObjects()
     private static let boundary = TokenStore.onSessionBoundary { closeAll() }
 
-    static func track(_ sheet: UIViewController?) {
+    static func track(_ sheet: FileShareSheet?) {
         _ = boundary
         if let sheet { sheets.add(sheet) }
     }
 
     static func closeAll() {
-        sheets.allObjects.forEach { $0.presentingViewController?.dismiss(animated: false) }
+        sheets.allObjects.forEach { $0.end() }
         sheets.removeAllObjects()
     }
 }
