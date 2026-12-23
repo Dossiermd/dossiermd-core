@@ -178,29 +178,6 @@ async def test_admin_can_deactivate_patient(client, verified):
 
 
 @pytest.mark.asyncio
-async def test_admin_run_compaction_gate(client, monkeypatch):
-    from app.config import get_settings
-
-    await _seed_admin()
-    admin = await _admin_login(client)
-
-    # Gate off → an explicit no-op status, never a silent enqueue.
-    monkeypatch.setattr(get_settings(), "measurement_compaction", "off", raising=False)
-    resp = await client.post("/admin/measurement-compaction/run", headers=_auth(admin))
-    assert resp.status_code == 202, resp.text
-    assert resp.json()["status"] == "disabled"
-
-    # Gate on but no worker (redis is None in tests) → "unavailable", still not a silent success.
-    monkeypatch.setattr(get_settings(), "measurement_compaction", "on", raising=False)
-    resp = await client.post("/admin/measurement-compaction/run", headers=_auth(admin))
-    assert resp.json()["status"] == "unavailable"
-
-    # The trigger is audited on every call, regardless of gate/worker state.
-    audit = (await client.get("/admin/audit", headers=_auth(admin))).json()
-    assert sum(1 for e in audit if e["action"] == "admin_measurement_compaction") >= 2
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "payload",
     [

@@ -4,9 +4,8 @@ The guarded session hook raises typed errors; this module is their one wire mapp
 
 - authenticated replay refusal: JSON 503 ``restore_replay_pending``, ``Retry-After: 5``;
 - bounded capacity/try-lock refusal: JSON 503 ``restore_gate_busy``, ``Retry-After: 1``;
-- public capability paths: the generic link 404, never replay state or a family id
-  (the anonymous ``POST /capabilities/open`` answers its own uniform ``capability_unavailable``;
-  the retired ``/shared/*`` token URLs keep the link 404). Every other ``/capabilities/*`` route
+- the anonymous ``POST /capabilities/open``: its own uniform 404 ``capability_unavailable``,
+  never replay state or a family id. Every other ``/capabilities/*`` route
   acts with an already opened handle — often in a signed-in session — and gets the ordinary
   retryable 503, so a browser keeps its handle and the person's input instead of reading a
   final "this link is unavailable".
@@ -33,16 +32,11 @@ from app.services.erasure.restore import (
     RestoreGateBusyError,
     RestoreReplayPendingError,
 )
-from app.services.share_link import LINK_UNAVAILABLE
 
 RESTORE_REFUSALS: tuple[type[BaseException], ...] = (
     RestoreReplayPendingError,
     RestoreGateBusyError,
 )
-
-
-def _public_capability(path: str) -> bool:
-    return path.startswith("/shared/") and not path.startswith("/shared/contact")
 
 
 def restore_refusal_response(path: str, exc: BaseException) -> JSONResponse:
@@ -51,8 +45,6 @@ def restore_refusal_response(path: str, exc: BaseException) -> JSONResponse:
         return JSONResponse(
             {"detail": {"code": "capability_unavailable"}}, status_code=404, headers=headers
         )
-    if _public_capability(path):
-        return JSONResponse({"detail": LINK_UNAVAILABLE}, status_code=404, headers=headers)
     if isinstance(exc, RestoreReplayPendingError):
         code, message, retry = exc.code, RESTORE_REPLAY_MESSAGE, exc.retry_after_seconds
     else:

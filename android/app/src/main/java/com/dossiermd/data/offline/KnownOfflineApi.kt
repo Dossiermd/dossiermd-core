@@ -16,7 +16,12 @@ import kotlin.coroutines.intrinsics.intercepted
  * through its continuation exactly as Retrofit would deliver a transport error.
  */
 // TWIN: iOS Data/Offline/OfflinePolicy.swift KnownOfflineError; only pre-dispatch refusals use it.
-internal class KnownOfflineException : IOException("DossierMD is offline")
+internal open class KnownOfflineException : IOException("DossierMD is offline")
+
+/** A request made while the app lock covers the open login ([com.dossiermd.data.TokenStore.lockedInPlace]).
+ *  It never left the device and says nothing about the connection: no saved copy answers for it and
+ *  the app is not marked offline. */
+internal class AppLockedException : KnownOfflineException()
 
 internal object KnownOfflineApi {
     fun wrap(delegate: ApiService): ApiService = Proxy.newProxyInstance(

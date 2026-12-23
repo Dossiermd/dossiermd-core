@@ -237,15 +237,6 @@ class AcceptedQuota:
     storage_bytes: int = 0
 
 
-async def admit_accepted_quota(
-    session: AsyncSession, family_id: uuid.UUID, accepted: AcceptedQuota
-) -> None:
-    """One admission for a whole import, before its first insert."""
-    await admit_quota(
-        session, family_id, members=accepted.members, new_bytes=accepted.storage_bytes
-    )
-
-
 class PersonActorRequired(RuntimeError):
     """An import that creates people was run without an initiating login (internal misuse:
     the CLI and workers must name one)."""

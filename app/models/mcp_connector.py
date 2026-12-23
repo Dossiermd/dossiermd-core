@@ -85,9 +85,6 @@ class McpToken(UUIDPrimaryKey, Timestamps, Base):
     last_four: Mapped[str] = mapped_column(String(4))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
-    # Refresh rotation: the token that replaced this one (no FK: deleting either never touches
-    # the other).
-    replaced_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # TNO v3 HKDF wrap of DK_Standard under this token's raw secret (never DK_Private).
     wrapped_dk_standard: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)

@@ -131,19 +131,6 @@ async def family_document(
     return row if row is not None and row.family_id == family_id else None
 
 
-# Back-compat alias used by the archive importer.
-def policy_payload(insurer: str, policy_number, member_number, coverage_notes) -> dict:
-    return tier1_payload(
-        {
-            "insurer": insurer,
-            "policy_number": policy_number,
-            "member_number": member_number,
-            "coverage_notes": coverage_notes,
-        },
-        POLICY_TIER1,
-    )
-
-
 async def create_policy(
     session: AsyncSession,
     *,

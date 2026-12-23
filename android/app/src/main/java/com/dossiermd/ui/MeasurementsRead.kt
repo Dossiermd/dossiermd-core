@@ -84,6 +84,8 @@ internal suspend fun readMeasurements(repo: DossierMDRepository, query: Measurem
         // the vault's monitor, on StrongBox in slow chunks. At 18 s that left 2 s, and lost.
         val attemptStarted = System.nanoTime()
         return withTimeout(OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) { readOnlineMeasurements(repo, query, attemptStarted) }
+    } catch (error: com.dossiermd.data.offline.AppLockedException) {
+        throw error
     } catch (error: Exception) {
         // "Could not reach DossierMD" is the answer's meaning (`OfflinePolicy.isUnreachable`), not the
         // exception type: a proxy's 503 or a hotel portal's HTML 403 is an `HttpException`, and was

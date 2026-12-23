@@ -100,7 +100,7 @@ fun SearchScreen(
     onQuickAdd: (route: String, key: String) -> Unit,
     onCancel: () -> Unit = {},
 ) {
-    val generation by repo.tokens.sessionBoundary.collectAsState()
+    val generation by repo.tokens.formEpoch.collectAsState()
     key(repo, session.me.id, session.activeFamilyId, session.selfMemberId, personId, generation) {
         SearchContent(repo, session, personId, gotoTargets, onOpenPerson, onOpen, onJump, onQuickAdd, onCancel)
     }
@@ -131,14 +131,14 @@ private fun SearchContent(
     var navigationOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val currentSession by rememberUpdatedState(session)
-    val generation = remember { repo.tokens.sessionOwnerGeneration() }
+    val generation = remember { repo.tokens.formEpoch.value }
     var live by remember { mutableStateOf(true) }
     var selectionJob by remember { mutableStateOf<Job?>(null) }
     var selectionError by remember { mutableStateOf<String?>(null) }
     var retryHit by remember { mutableStateOf<SearchHit?>(null) }
     var selecting by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { live = false; selectionJob?.cancel() } }
-    fun current() = live && generation == repo.tokens.sessionOwnerGeneration()
+    fun current() = live && generation == repo.tokens.formEpoch.value
     fun clearSelection() {
         selectionJob?.cancel(); selectionJob = null
         selecting = false; selectionError = null; retryHit = null

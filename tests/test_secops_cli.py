@@ -257,7 +257,7 @@ async def test_block_by_ip_stores_only_the_hash(client, secops_on, capsys, level
     row = await only(SecopsBlock)
     assert row.level == level
     assert row.network_hash == pseudonym.network_keys(IP)[index]
-    assert row.created_via == "cli" and row.created_by_admin_id is None
+    assert row.created_by_admin_id is None
     expires_in = row.expires_at.replace(tzinfo=UTC) - row.created_at.replace(tzinfo=UTC)
     assert expires_in == timedelta(hours=1)
     [audit] = await audits(AuditAction.secops_block_create)

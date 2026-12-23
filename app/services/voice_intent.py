@@ -801,10 +801,6 @@ def _find(tokens: list[str], phrase: list[str]) -> list[int]:
     return [i for i in range(len(tokens) - k + 1) if tokens[i : i + k] == phrase]
 
 
-def _has(tokens: list[str], phrase: str) -> bool:
-    return bool(_find(tokens, phrase.split()))
-
-
 def _metric_spans(tokens: list[str]) -> list[tuple[int, int, _Metric]]:
     """Non-overlapping metric-keyword spans, longest phrase winning."""
     taken: set[int] = set()

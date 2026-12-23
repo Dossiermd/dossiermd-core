@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.AttemptGrantOut
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -61,6 +62,25 @@ class SigninCodeStateTest {
         state.accept(state.begin()!!, AttemptGrantOut("new", 300))
         session++
         assertNull(state.takeProof())
+    }
+
+    @Test fun anAnswerThatArrivesDuringAnAppLockIsKeptAndOneForAnotherLoginIsNot() = runTest {
+        var session = 1L
+        var login = 1L
+        val state = SigninCodeState({ session }, login = { login })
+        // The lock moves the session and retires the state; the login stays.
+        assertEquals("new phrase", state.attempt { session++; state.clear(); "new phrase" })
+        assertThrows(java.io.IOException::class.java) {
+            kotlinx.coroutines.runBlocking { state.attempt { session++; state.clear(); throw java.io.IOException("lost") } }
+        }
+        assertFalse(state.busy)
+        assertThrows(CancellationException::class.java) {
+            kotlinx.coroutines.runBlocking { state.attempt { session++; login++; "someone else's" } }
+        }
+        // Dismissed or moved to another person without a lock: still retired.
+        assertThrows(CancellationException::class.java) {
+            kotlinx.coroutines.runBlocking { state.attempt { state.clear(); "stale" } }
+        }
     }
 
     @Test fun canceledCredentialResponseCannotPublishOrReuseTheGrant() = runTest {
