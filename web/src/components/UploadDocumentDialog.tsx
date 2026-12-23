@@ -21,12 +21,12 @@ import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import * as pendingUploads from "@/lib/pendingUploads";
 import { updateDocumentLists } from "@/lib/documentLists";
-import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
+import { DOCUMENT_TYPES } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
 import type { DocumentMeta, DocumentType, Member } from "@/lib/types";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
-import { useUploadCapBytes } from "@/lib/useUploadCap";
+import { uploadRefusal, useUploadLimits } from "@/lib/useUploadLimits";
 
 /**
  * The local copy must be exactly the bytes the server holds: never a zip (it unpacks), never a
@@ -85,7 +85,7 @@ export function UploadDocumentDialog({
 
   const { defaultPrivate, privacyReady } = useKeepPrivateDefault(familyId, open);
   const priv = privChoice ?? defaultPrivate;
-  const capBytes = useUploadCapBytes(familyId, open);
+  const limits = useUploadLimits(familyId);
   const reset = () => {
     setDate("");
     setName("");
@@ -166,7 +166,7 @@ export function UploadDocumentDialog({
     if (!privacyReady) return;
     const file = fileRef.current?.files?.[0];
     if (!file) { toast.error("Choose a file to upload."); return; }
-    const tooBig = oversizeMessage([file], capBytes);
+    const tooBig = uploadRefusal([file], limits);
     if (tooBig) { toast.error(tooBig); return; }
     const body: UploadBody = {
       file,

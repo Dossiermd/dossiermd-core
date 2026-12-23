@@ -3044,8 +3044,9 @@ class DossierMDRepository(
                         cervical_mucus = d.cervicalMucus ?: prev?.cervical_mucus,
                         sexual_activity = d.sexualActivity ?: prev?.sexual_activity,
                         // The upsert rewrites the flag too, so carry "Keep private" across or an
-                        // imported day silently loses its opt-out (iOS already does).
-                        exclude_from_processing = prev?.exclude_from_processing ?: false,
+                        // imported day silently loses its opt-out (iOS already does). A new day
+                        // sends none: the server applies the family's "Private by default".
+                        exclude_from_processing = prev?.exclude_from_processing,
                         // Replace only the version read above; a day changed since is refused.
                         expected_updated_at = prev?.updated_at,
                     ),

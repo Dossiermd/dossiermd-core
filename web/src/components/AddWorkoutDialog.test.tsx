@@ -4,7 +4,7 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import type { Member } from "@/lib/types";
 const auth = vi.hoisted(() => ({ user: { id: "u", is_demo: false, hidden_features: [], unit_system: "metric" } }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => auth }));
@@ -241,6 +241,65 @@ it("a resumed live draft retains comma text across sibling updates and finish re
   expect(save.mock.calls[1][2]).toEqual(save.mock.calls[0][2]);
   expect((save.mock.calls[0][2] as {idempotencyKey:string}).idempotencyKey).toMatch(/^wk-m-\d+$/);
   expect((save.mock.calls[1][1] as {exercises:WorkoutExercise[]}).exercises[0].sets[0].weight).toBe(6.2);
+});
+
+// The first Finish was stored and its answer lost; the workout was then resumed and trained on.
+const replayed = (id: string) => ({ id, idempotent_replay: true }) as never;
+const gone = () => new ApiError(404, "workout not found", undefined, true);
+function resumeAndFinish() {
+  const exercise = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6,completed:true},{...emptySet(),weight:22,reps:5,completed:true}]} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live
+    draft={{familyId:"f",memberId:"m",loggedOn:"2026-10-01",live:true,startedAtMs:Date.now()-60000,exercises:[exercise],title:"Resume",activity:"strength_training",notes:""} as never} />);
+  fireEvent.click(screen.getByRole("button",{name:"Finish workout"})); fireEvent.click(screen.getByRole("button",{name:"Done"}));
+}
+
+it("a resumed workout whose first save had landed stores the sets added since", async () => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue(replayed("stored-1"));
+  const update = vi.spyOn(api,"updateWorkout").mockRejectedValueOnce(new NetworkError()).mockResolvedValue({} as never);
+  resumeAndFinish();
+  // An unanswered replacement stays unconfirmed: the workout is not called saved.
+  fireEvent.click(await screen.findByRole("button",{name:"Retry"}));
+  await waitFor(() => expect(loadWorkoutDraft()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(2);
+  const [family, id, body] = update.mock.calls[1];
+  expect([family, id]).toEqual(["f", "stored-1"]);
+  expect(body).toEqual(save.mock.calls[0][1]);
+  expect((body as {exercises:WorkoutExercise[]}).exercises[0].sets).toHaveLength(2);
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+});
+
+it("a resumed workout whose stored copy was deleted is logged again", async () => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValueOnce(replayed("stored-1-abcdef")).mockResolvedValue({ id: "stored-2" } as never);
+  const update = vi.spyOn(api,"updateWorkout").mockRejectedValue(gone());
+  resumeAndFinish();
+  await waitFor(() => expect(loadWorkoutDraft()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(2);
+  const keys = save.mock.calls.map((c) => (c[2] as { idempotencyKey: string }).idempotencyKey);
+  expect(keys[1]).toBe(`${keys[0]}-stored-1`);
+  expect(save.mock.calls[1][1]).toEqual(save.mock.calls[0][1]);
+});
+
+it("a starred exercise keeps its catalogue link and type", async () => {
+  const plank = { id: "cat-plank", name: "Plank", measurement_type: "duration", category: "strength", equipment: null, primary_muscles: [] };
+  const shelves: [unknown[], unknown][] = [[["routines", "f"], []], [["workouts", "f", "m"], []]];
+  vi.spyOn(api,"searchExerciseCatalog").mockResolvedValue({ items: [plank], scope: "full" } as never);
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue({ id: "w" } as never);
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open />, shelves);
+  fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: "plank" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Plank to favourites" }));
+  cleanup();
+
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open />, shelves);
+  fireEvent.click(await screen.findByRole("button", { name: "Plank" }));
+  fireEvent.change(screen.getByPlaceholderText("mm:ss"), { target: { value: "1:00" } });
+  fireEvent.blur(screen.getByPlaceholderText("mm:ss"));
+  fireEvent.click(screen.getByRole("button", { name: "Log workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect((save.mock.calls[0][1] as {exercises:WorkoutExercise[]}).exercises[0]).toMatchObject({
+    name: "Plank", catalog_item_id: "cat-plank", measurement_type: "duration",
+  });
 });
 
 it("collapsing set options retains invalid effort text and blocks stale saves", async () => {

@@ -1022,8 +1022,8 @@ struct AddLabPanelDialog: View {
     @State private var collectedOn: String
     @State private var fasting: Bool
     @State private var keepPrivate: Bool
-    // A new panel's "Keep private" shows the unit's "Private by default"; until the person flips
-    // it, the create leaves the flag out and the server applies that same setting.
+    // A new panel's "Keep private" shows the unit's "Private by default"; a shown "on" is
+    // sent, and an "off" nobody chose is left out so the server applies that same setting.
     // TWIN: web AddLabPanelDialog / Android AddLabPanelDialog (`privacyTouched`).
     @State private var privacyTouched = false
     @State private var defaultPrivate: Bool?
@@ -1267,7 +1267,7 @@ struct AddLabPanelDialog: View {
                 document_id: seed?.documentId,
                 lab_name: blankToNil(labName),
                 notes: blankToNil(notes),
-                exclude_from_processing: privacyTouched ? keepPrivate : nil,
+                exclude_from_processing: keepPrivate || privacyTouched ? keepPrivate : nil,
                 results: results
             )
             do { dispatch(try formWriteSnapshot(create, owner: writeOwner, submit: submit)) }

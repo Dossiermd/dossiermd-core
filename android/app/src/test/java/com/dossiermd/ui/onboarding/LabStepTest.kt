@@ -36,13 +36,13 @@ class LabStepTest {
     }
 
     @Test fun aListedAnalyteIsSavedAsAOneResultPanelWithItsRange() {
-        val body = labPanelBody("self-1", catalog, "HbA1c", "6,2", "%", "2026-11-04", false)
+        val body = labPanelBody("self-1", catalog, "HbA1c", "6,2", "%", "2026-11-04")
         assertEquals("self-1", body.member_id)
         assertEquals("custom", body.panel_type)
         assertEquals("HbA1c", body.panel_name)
         assertEquals("2026-11-04", body.collected_on)
         assertFalse(body.fasting)
-        assertEquals(false, body.exclude_from_processing)
+        assertNull("the server applies the family's setting", body.exclude_from_processing)
         // The catalogue range saved unchanged is an accepted SUGGESTED range.
         assertEquals(listOf(LabResultIn("hba1c", value = 6.2, unit = "%", ref_low = 4.0, ref_high = 5.6, ref_source = "suggested")), body.results)
     }
@@ -75,26 +75,22 @@ class LabStepTest {
         assertNull(labRangeNote(catalog, "Anti-Xa level", "IU/mL", "en-GB"))
         val bare = AnalyteCatalogEntry("ferritin", "Ferritin", "µg/L")
         assertNull(labRangeNote(listOf(bare), "Ferritin", "µg/L", "en-GB"))
-        assertNull(labPanelBody("s", listOf(bare), "Ferritin", "40", "µg/L", "2026-11-04", false).results.single().ref_source)
+        assertNull(labPanelBody("s", listOf(bare), "Ferritin", "40", "µg/L", "2026-11-04").results.single().ref_source)
     }
 
     @Test fun anUnlistedAnalyteIsSavedUnderASlugWithNoRange() {
-        val body = labPanelBody("self-1", catalog, " Anti-Xa level ", "0.7", "IU/mL", "2026-11-04", false)
+        val body = labPanelBody("self-1", catalog, " Anti-Xa level ", "0.7", "IU/mL", "2026-11-04")
         assertEquals("Anti-Xa level", body.panel_name)
         assertEquals(listOf(LabResultIn("anti_xa_level", value = 0.7, unit = "IU/mL")), body.results)
     }
 
     @Test fun theCataloguesRangeIsNotSentForAUnitItWasNotWrittenIn() {
-        val body = labPanelBody("self-1", catalog, "HbA1c", "42", "mmol/mol", "2026-11-04", false)
+        val body = labPanelBody("self-1", catalog, "HbA1c", "42", "mmol/mol", "2026-11-04")
         assertEquals(listOf(LabResultIn("hba1c", value = 42.0, unit = "mmol/mol")), body.results)
     }
 
     @Test fun aBlankUnitIsOmitted() {
-        assertNull(labPanelBody("s", catalog, "Foo", "1", " ", "2026-11-04", false).results.single().unit)
-    }
-
-    @Test fun aSpaceThatDefaultsToPrivateKeepsTheResultPrivate() {
-        assertEquals(true, labPanelBody("s", catalog, "HbA1c", "6", "%", "2026-11-04", true).exclude_from_processing)
+        assertNull(labPanelBody("s", catalog, "Foo", "1", " ", "2026-11-04").results.single().unit)
     }
 
     @Test fun theFlagPreviewComparesWithTheRangeOnly() {
