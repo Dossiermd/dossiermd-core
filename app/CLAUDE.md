@@ -721,6 +721,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   a tree node. Propagation and family history walk the same tree and so share its
   50-household budget; disconnect-keep copies only `visible_logical_ids`, loads the disconnected
   household first and skips anyone the caller's tree still shows without that connection.
+  A link between someone copied and someone skipped can't be stored (both ends must be in one
+  family), so `ConnectionRevokeOut.relationships_not_kept` counts it, with the links the
+  caller's own tree contradicts, and every client says so (`linksNotKeptMessage`). It counts
+  only links between people the caller was shown.
 - **Frontend member-linking (built):** the Connections page shows a "Linked
   people" panel per accepted connection (`ConnectionLinks`): you propose one of
   your members, the other side confirms with one of theirs (`app/api/links.py`;
@@ -767,7 +771,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   then is a 409 `connection_changed` and nothing changes. A received pending request is
   declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
-  severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
+  severs). The caller's family decides how a copy's name is stored: a tno_v3 family seals it
+  to its own vault key. The other family's sealed names can't be read, so those copies are
+  named "Relative from {family}" (twins `keptNamesNote`); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
   revokes them. Whatever is chosen, emergency access ends in both directions
   (`breakglass.sever_emergency_access`: grants off, pending requests cancelled, released
@@ -2510,7 +2516,9 @@ logins only) are validated against current state.
 upsert in the creator's write transaction, after the family freeze and idempotency replay,
 before the first insert. Spent by POST members, named invitations, the registration
 self-person, legacy import, connection preserve and person-producing portable imports (the
-initiating login; CLI `import-archive --actor-email`). Deletion never refunds it; erasure,
+initiating login; CLI `import-archive --actor-email`). Connection preserve charges at most
+one whole day: keeping more than 20 people needs an unused day and uses it up (seats still
+bind). Deletion never refunds it; erasure,
 survivor reprovisioning, move-out/graduation/leave-copy relocation and disaster restore
 never call it. 429 `Retry-After` = seconds to the next UTC midnight; the shared 429
 normaliser keeps the code and sentence. Old days pruned by `retention_sweep` after two

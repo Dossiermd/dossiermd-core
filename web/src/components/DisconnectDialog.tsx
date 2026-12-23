@@ -14,6 +14,7 @@ import {
 import { Spinner } from "@/components/ui/feedback";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { keptNamesNote, linksNotKeptMessage } from "@/lib/disconnect";
 import { useOffline } from "@/lib/offlineState";
 import { refreshRealtimeResources } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
@@ -78,22 +79,27 @@ export function DisconnectDialog({
     ]);
 
   const disconnect = useMutation({
-    mutationFn: () =>
-      declining
-        ? api.rejectConnection(c.id)
+    mutationFn: async () => {
+      if (declining) {
+        await api.rejectConnection(c.id);
+        return 0;
+      }
+      const ended = await (pending
+        ? api.revokeConnection(c.id, "pending")
+        : api.revokeConnection(c.id, "accepted", mode, revokeShares));
+      return ended.relationships_not_kept;
+    },
+    onSuccess: async (notKept) => {
+      const lost = linksNotKeptMessage(notKept);
+      const title = declining
+        ? "Request declined"
         : pending
-          ? api.revokeConnection(c.id, "pending")
-          : api.revokeConnection(c.id, "accepted", mode, revokeShares),
-    onSuccess: async () => {
-      toast.success(
-        declining
-          ? "Request declined"
-          : pending
-            ? "Request cancelled"
-            : mode === "preserve"
-              ? `Disconnected — ${c.other_family_name}'s people kept in your tree`
-              : "Disconnected",
-      );
+          ? "Request cancelled"
+          : mode === "preserve"
+            ? `Disconnected — ${c.other_family_name}'s people kept in your tree`
+            : "Disconnected";
+      if (lost) toast.warning(title, { description: lost, duration: 15_000 });
+      else toast.success(title);
       onClose();
       await refreshAccess();
     },
@@ -216,7 +222,7 @@ export function DisconnectDialog({
             <Option
               value="preserve"
               title="Keep their people in my tree"
-              body={`Copy ${c.other_family_name}'s relatives into your tree as managed people (names, demographics, and how they're related), so your family history survives.`}
+              body={`Copy ${c.other_family_name}'s relatives into your tree as managed people (names, demographics, and how they're related), so your family history survives. ${keptNamesNote(c.other_family_name)}`}
             />
             <Option
               value="remove"

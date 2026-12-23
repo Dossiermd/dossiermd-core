@@ -24,4 +24,12 @@ final class ConnectionScopeTests: XCTestCase {
         XCTAssertEqual(intent.question, "Link “Sam” to “Maya”?")
         XCTAssertEqual(intent.confirmLabel, "Confirm link")
     }
+
+    // Same literals: web disconnect.test.ts ↔ Android ConnectionsScreenTest.kt.
+    func testTheCopyForAKeptFamilyMatchesTheOtherClients() {
+        XCTAssertNil(linksNotKeptMessage(0))
+        XCTAssertEqual(linksNotKeptMessage(1), "1 family link couldn't be kept. Check how the people you kept are related.")
+        XCTAssertEqual(linksNotKeptMessage(3), "3 family links couldn't be kept. Check how the people you kept are related.")
+        XCTAssertEqual(keptNamesNote("Smith family"), "A name we can't read becomes \"Relative from Smith family\" until you change it.")
+    }
 }

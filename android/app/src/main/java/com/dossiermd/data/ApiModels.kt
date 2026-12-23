@@ -2569,6 +2569,9 @@ data class ConnectionOut(
     val created_at: String? = null,
 )
 
+/** A connection just ended. [relationships_not_kept]: family links that keeping their people left out. */
+data class ConnectionRevokeOut(val id: String, val status: String, val relationships_not_kept: Int = 0)
+
 // Code-only clients ship before the server removes its temporary legacy selector.
 data class ConnectionCreate(val connection_code: String, val relationship_label: String? = null)
 data class ConnectionCodeStatus(val exists: Boolean, val expires_at: String? = null, val revoked_at: String? = null)

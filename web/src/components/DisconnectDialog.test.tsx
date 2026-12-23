@@ -3,7 +3,7 @@ import { vi } from "vitest";
 // The shared setup Proxy-mocks every mutation-named api method (and "sharesOverview", which
 // starts with "share"), so vi.spyOn can't reach them — spy on the real module instead.
 vi.unmock("@/lib/api");
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 import { onlineManager, QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -47,7 +47,8 @@ beforeEach(() => {
     id: "c1",
     other_family_name: "Smith family",
     status: "revoked",
-  } as Connection);
+    relationships_not_kept: 0,
+  } as Awaited<ReturnType<typeof api.revokeConnection>>);
 });
 
 afterEach(() => {
@@ -56,6 +57,7 @@ afterEach(() => {
   resetOfflineState();
   vi.restoreAllMocks();
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.warning).mockClear();
   vi.mocked(toast.error).mockClear();
 });
 
@@ -107,6 +109,24 @@ describe("DisconnectDialog", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Invalid choice"));
     expect(onClose).not.toHaveBeenCalled();
     expect(qc.getQueryState(["shares-overview", "f1"])?.isInvalidated).toBe(false);
+  });
+
+  it("says which family links could not be kept", async () => {
+    vi.mocked(api.revokeConnection).mockResolvedValueOnce({
+      id: "c1", status: "revoked", relationships_not_kept: 2,
+    } as Awaited<ReturnType<typeof api.revokeConnection>>);
+    mount();
+    expect(screen.getByText(/A name we can't read becomes "Relative from Smith family" until you change it\./)).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Keep & disconnect" }));
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(
+        "Disconnected — Smith family's people kept in your tree",
+        expect.objectContaining({
+          description: "2 family links couldn't be kept. Check how the people you kept are related.",
+        }),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("offers the revoke switch in keep mode and sends it", async () => {

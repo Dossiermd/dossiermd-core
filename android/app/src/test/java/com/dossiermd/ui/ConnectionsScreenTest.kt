@@ -477,4 +477,26 @@ class ConnectionsScreenTest {
             compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(if (stop) "Create code" else "Replace code").assertIsEnabled(); true }.getOrDefault(false) }
         } finally { release.countDown() }
     }
+
+    // Same literals: web disconnect.test.ts ↔ iOS ConnectionScopeTests.swift.
+    @Test fun theCopyForAKeptFamilyMatchesTheOtherClients() {
+        Assert.assertNull(linksNotKeptMessage(0))
+        Assert.assertEquals("1 family link couldn't be kept. Check how the people you kept are related.", linksNotKeptMessage(1))
+        Assert.assertEquals("3 family links couldn't be kept. Check how the people you kept are related.", linksNotKeptMessage(3))
+        Assert.assertEquals(
+            "A name we can't read becomes \"Relative from Smith family\" until you change it.",
+            keptNamesNote("Smith family"),
+        )
+    }
+
+    @Test fun keepingPeopleSaysWhichFamilyLinksWereLost() {
+        api.on(path, """[{"id":"c3","status":"accepted","direction":"outgoing","other_family_id":"fam-4","other_family_name":"Smith family"}]""")
+        api.on("connections/c3/revoke", """{"id":"c3","status":"revoked","relationships_not_kept":1}""")
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Disconnect")
+        compose.onNodeWithText("Disconnect").performClick()
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.awaitText(linksNotKeptMessage(1)!!)
+    }
 }

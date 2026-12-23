@@ -3235,7 +3235,8 @@ export interface paths {
          *
          *     ``mode='preserve'`` keeps the other family's people as managed members in your
          *     own tree before severing (so you don't lose the family history); ``'remove'``
-         *     just disconnects. ``revoke_shares`` (independent of ``mode``) additionally takes back
+         *     just disconnects. ``relationships_not_kept`` counts the family links that could not be
+         *     kept with them. ``revoke_shares`` (independent of ``mode``) additionally takes back
          *     every record YOUR unit shared with the other unit; records they shared with you stay
          *     until their owner revokes them.
          *
@@ -12888,6 +12889,39 @@ export interface components {
             other_family_name: string;
             /** Relationship Label */
             relationship_label: string | null;
+            status: components["schemas"]["ConnectionStatus"];
+        };
+        /**
+         * ConnectionRevokeOut
+         * @description A connection just ended, with what keeping the other unit's people could not keep.
+         */
+        ConnectionRevokeOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Direction */
+            direction: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Other Family Id
+             * Format: uuid
+             */
+            other_family_id: string;
+            /** Other Family Name */
+            other_family_name: string;
+            /** Relationship Label */
+            relationship_label: string | null;
+            /**
+             * Relationships Not Kept
+             * @description Family links that keeping the other unit's people had to leave out: one end stays in the tree through another connected unit, or the link contradicts the unit's own. 0 when nobody was kept.
+             */
+            relationships_not_kept: number;
             status: components["schemas"]["ConnectionStatus"];
         };
         /**
@@ -39892,7 +39926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectionOut"];
+                    "application/json": components["schemas"]["ConnectionRevokeOut"];
                 };
             };
             /** @description Family capacity reached or family already exists */

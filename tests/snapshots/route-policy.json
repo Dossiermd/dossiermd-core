@@ -3483,6 +3483,7 @@
         "app.audit.log.record_audit",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
+        "app.schemas.ConnectionRevokeOut",
         "app.schemas.quota.quota_responses",
         "app.services.breakglass.sever_emergency_access",
         "app.services.connection_authority.lock_connection_sides",
