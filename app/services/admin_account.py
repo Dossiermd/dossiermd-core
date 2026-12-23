@@ -247,7 +247,7 @@ async def begin_passkey_add(
 
 
 def _require_room(existing: list[AdminWebauthnCredential]) -> None:
-    if len(existing) >= MAX_PASSKEYS:
+    if sum(row.kind == "passkey" for row in existing) >= MAX_PASSKEYS:
         raise HTTPException(
             409,
             {
@@ -338,8 +338,9 @@ async def remove_passkey(
     receipt: str | None,
     passkey_id: UUID,
     now: datetime,
-) -> None:
-    """Remove one of several passkeys, confirmed with another one, and end every session."""
+) -> str:
+    """Remove a phone or one of several passkeys, confirmed with a passkey that stays, and end
+    every session. Returns the kind that was removed."""
     core._require_clean(session)
     async with _transaction(session):
         actor = await admin_factors.consume_operator_step_up_locked(
@@ -354,8 +355,9 @@ async def remove_passkey(
         # The operator lock serialises removals, and each one voids the others' receipts, so
         # the last passkey is never reachable here; the check keeps that true on its own.
         existing = await list_passkeys(session, actor.id)
-        if len(existing) < 2 or passkey_id not in {row.id for row in existing}:
+        if not admin_factors.may_remove(existing, passkey_id):
             raise admin_factors.step_up_required()
+        kind = next(row.kind for row in existing if row.id == passkey_id)
         await revoke_operator_sessions_locked(
             session, admin=actor, now=now, reason="passkey_removed", bump_version=True
         )
@@ -368,3 +370,4 @@ async def remove_passkey(
         await _record_change(
             session, actor, notice="passkey_removed", reason="own_passkey_remove", now=now
         )
+    return kind

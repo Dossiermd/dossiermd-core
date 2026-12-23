@@ -494,7 +494,18 @@ async def test_ceremony_budget_keys_hold_no_identifier_and_fail_closed():
 
 @pytest.mark.security_foundation
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["login", "factor", "enroll-options", "enroll-complete"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "login",
+        "factor",
+        "enroll-options",
+        "enroll-complete",
+        "phone-options",
+        "phone-pair-options",
+        "phone-pair-complete",
+    ],
+)
 async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
     """Closed browser admission refuses (429/503) before any context, password or factor
     work: the exhausted and the missing store both stop the request first."""
@@ -514,8 +525,17 @@ async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
             "/admin/auth/enrollment/complete",
             {"challenge_id": str(uuid.uuid4())},
         ),
+        "phone-options": ("/admin/auth/phone/options", {"credential_id": "A" * 43}),
+        "phone-pair-options": (
+            "/admin/auth/phone/pair/options",
+            {"email": EMAIL, "password": PASSWORD, "code": "A" * 43},
+        ),
+        "phone-pair-complete": (
+            "/admin/auth/phone/pair/complete",
+            {"challenge_id": str(uuid.uuid4()), "label": "Phone"},
+        ),
     }[case]
-    if case not in ("enroll-options", "login"):
+    if "challenge_id" in body:
         body["credential"] = {}
 
     async def forbidden(*args, **kwargs):
@@ -553,9 +573,9 @@ async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
                         app.dependency_overrides.pop(get_redis, None)
                     else:
                         app.dependency_overrides[get_redis] = previous
-            if case in ("login", "enroll-options"):
+            if case in ("login", "enroll-options", "phone-pair-options"):
                 # Every admission admits: the request now reaches the password step, whose
-                # KDF runs under the process slot (the kdf.process binding of these two routes).
+                # KDF runs under the process slot (the kdf.process binding of these routes).
                 try:
                     app.dependency_overrides[get_redis] = lambda: AllAdmit()
                     admitted = await browser.post(path, body)

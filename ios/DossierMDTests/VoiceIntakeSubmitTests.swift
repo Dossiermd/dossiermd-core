@@ -58,8 +58,9 @@ final class VoiceIntakeSubmitTests: XCTestCase {
     func testVoiceConfirmAfterAJournalConflictSealsTheDayAgain() throws {
         let source = try Self.source("VoiceAssistant.swift")
         XCTAssertTrue(source.contains("catch where isJournalConflict(error)"))
-        // The refusal unlocks the card: its own Confirm seals again, and Retry isn't offered.
-        XCTAssertTrue(source.contains("throw LocalWriteRefusal(message: VOICE_JOURNAL_DAY_CHANGED)"))
+        // The refusal unlocks the card: its own Confirm seals again, and Retry isn't offered. A day
+        // that can't be opened gets its own words, since confirming again can't help.
+        XCTAssertTrue(source.contains("throw LocalWriteRefusal(message: journalRefusalCode(error) == JOURNAL_UNREADABLE_CODE ? JournalUnreadableCopy.REFUSED : VOICE_JOURNAL_DAY_CHANGED)"))
     }
 
     /// The voice apply key is minted per parsed intent: a retry of the same card reuses it, a new

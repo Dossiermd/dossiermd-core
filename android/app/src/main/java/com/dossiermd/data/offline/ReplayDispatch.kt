@@ -30,7 +30,8 @@ internal suspend fun sendReplay(api: ApiService, entry: OfflineQueue.PendingWrit
 
 /**
  * True when a replay's answer means "we could not reach DossierMD" ([OfflinePolicy.isUnreachable])
- * and therefore says nothing about the entry: a 5xx, or a 401/403 that is not our API's own JSON.
+ * and therefore says nothing about the entry: a 5xx, or a 4xx that is not our API's own JSON (any
+ * 4xx page is an appliance's: a proxy's HTML 413 as much as a portal's 403).
  *
  * The drain parks any 4xx as "Needs review" and stops sending it until someone taps Retry — right
  * when DossierMD refuses the entry, wrong for a captive portal, a WAF block page or a self-hosted
@@ -42,13 +43,22 @@ internal suspend fun sendReplay(api: ApiService, entry: OfflineQueue.PendingWrit
  * page reaches here as that page's `200 text/html`, and a verdict by status class alone dequeued an
  * entry that never reached DossierMD — the queue holds the only copy. Our API (FastAPI) answers
  * every body as JSON, so the content type is the discriminator, as in [OfflinePolicy.isApiRejection].
+ * TWIN: iOS Data/Offline/WorkoutSubmission.swift `replayUnreachable`.
  */
-internal fun replayUnreachable(response: Response<*>): Boolean =
-    if (response.isSuccessful) {
-        response.code() != 204 && response.headers()["Content-Type"]?.contains("json", ignoreCase = true) != true
-    } else {
-        OfflinePolicy.isUnreachable(HttpException(response))
-    }
+internal fun replayUnreachable(response: Response<*>): Boolean {
+    val json = response.headers()["Content-Type"]?.contains("json", ignoreCase = true) == true
+    if (response.isSuccessful) return response.code() != 204 && !json
+    return OfflinePolicy.isUnreachable(HttpException(response)) || (response.code() in 400..499 && !json)
+}
+
+/**
+ * Whether an answer that [replayUnreachable] calls unreachable may still be about the one entry: a
+ * 5xx, or the page a proxy or firewall gives for this body (an HTML 403, 404, 405 or 413). The drain
+ * then finds out which, instead of stopping at that entry for ever. A 401, a 408 and a 429 are about
+ * the session or the moment, and a 2xx page is a portal's.
+ * TWIN: iOS Data/Offline/WorkoutSubmission.swift `replayMayBlameEntry`.
+ */
+internal fun replayMayBlameEntry(status: Int): Boolean = status >= 400 && status !in setOf(401, 408, 429)
 
 /**
  * Whether [later] may be sent ahead of [earlier] — which a drain does when [earlier] got a 5xx and it

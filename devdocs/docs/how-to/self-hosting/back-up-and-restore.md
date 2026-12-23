@@ -183,7 +183,8 @@ ledger.
    docker compose run --rm api python -m app.cli migrate
    ```
 
-6. End the operator sessions and enrollment codes that the dump brought back:
+6. End the operator sessions and enrollment codes that the dump brought back, and unpair operators'
+   phones (pair them again afterwards):
 
    ```bash
    docker compose run --rm worker python -m app.cli invalidate-operator-auth --after-db-restore
