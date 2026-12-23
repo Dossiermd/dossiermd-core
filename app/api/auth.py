@@ -1731,6 +1731,15 @@ _SIGN_IN_REQUIRED = {
     "message": "You already have an account. Sign in to accept this invitation.",
 }
 
+# The link never carries the family's private key, and a copy without the private items would
+# lose them where the choice is to remove the original.
+_GRADUATION_PRIVATE_ITEMS = {
+    "code": "graduation_private_items",
+    "message": (
+        "Some of this record is private, and this link can't move private items. Nothing was "
+        "changed. Ask the person who invited you for help."
+    ),
+}
 _GRADUATION_SIGN_IN_REQUIRED = {
     "code": "sign_in_required",
     "message": (
@@ -2461,8 +2470,13 @@ async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIter
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid graduation key") from exc
-    with with_vault_bundle(bundle):
-        yield
+    try:
+        with with_vault_bundle(bundle):
+            yield
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get("code") == "vault_private_key_required":
+            raise HTTPException(409, _GRADUATION_PRIVATE_ITEMS) from exc
+        raise
 
 
 async def _complete_invite_graduation(

@@ -2700,7 +2700,6 @@
         "app.audit.log.record_audit",
         "app.models.family.Invitation",
         "app.security.capability_wrap.seal_graduation_bundle",
-        "app.security.grant_context.peek_vault_bundle_for_family",
         "app.security.grant_context.resolve_vault_bundle_for_family",
         "app.security.tno_metadata.is_tno_v3_family",
         "app.services.account_acceptance.require_adult_account",

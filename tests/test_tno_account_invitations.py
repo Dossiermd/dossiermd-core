@@ -680,6 +680,33 @@ async def test_an_invitation_for_a_person_lets_a_new_login_claim_them(client, ma
     assert [m["display_name"] for m in people if m["id"] == person] == ["Sam Carter"]
 
 
+async def test_a_graduation_that_would_leave_private_items_behind_is_refused(client, mail):
+    """The link holds no private key, and this choice erases the original afterwards."""
+    v = await _vault(client, "grad-private-owner@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-private-kid@example.com"
+    record = await v.post(
+        f"/families/{v.fid}/records",
+        {
+            "member_id": person,
+            "record_type": "note",
+            "title": "Kept private",
+            "exclude_from_processing": True,
+        },
+    )
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite",
+        {"email": email, "retention": "placeholder"},
+    )
+    token, key = invitation["token"].split("&gk=", 1)
+
+    _, finished = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    assert finished.status_code == 409, finished.text
+    assert finished.json()["detail"]["code"] == "graduation_private_items"
+    assert await _users(email) == 0
+    kept = await v.get(f"/families/{v.fid}/records")
+    assert [r["title"] for r in kept if r["id"] == record["id"]] == ["Kept private"]
+
+
 @pytest.mark.parametrize("keyed", [True, False])
 async def test_a_graduate_takes_their_record_with_the_key_in_the_link(client, mail, keyed):
     v = await _vault(client, "grad-key-owner@example.com")

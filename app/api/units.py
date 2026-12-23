@@ -108,7 +108,6 @@ from app.security.boundary import (
 from app.security.capability_wrap import seal_graduation_bundle
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.grant_context import (
-    peek_vault_bundle_for_family,
     resolve_vault_bundle_for_family,
 )
 from app.security.locks import acquire_family_crypto_lock
@@ -918,19 +917,6 @@ async def invite_member_to_graduate(
         finally:
             scoped_bundle.zeroize()
             resolved_bundle.zeroize()
-    else:
-        bundle = peek_vault_bundle_for_family(family_id)
-        if bundle is not None:
-            scoped_bundle = scope_graduation_bundle(bundle)
-            try:
-                gk = secrets.token_urlsafe(32)
-                invitation.wrapped_graduation_bundle = seal_graduation_bundle(
-                    gk, invitation_id=invitation.id, bundle=scoped_bundle
-                )
-                gk_suffix = f"&gk={gk}"
-            finally:
-                scoped_bundle.zeroize()
-                bundle.zeroize()
     await record_audit(
         session,
         actor_type=ActorType.user,
