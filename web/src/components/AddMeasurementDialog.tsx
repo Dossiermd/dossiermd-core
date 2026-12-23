@@ -767,7 +767,7 @@ export function AddMeasurementDialog({
               </>}
             </>}
             {softPrompt && !formError && (
-              <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+              <p role="status" className="text-[13px] text-ochre">
                 {softPrompt}
               </p>
             )}
@@ -804,7 +804,7 @@ export function AddMeasurementDialog({
             </fieldset>
             {displayedError && <p id="ms-error" className="text-sm text-destructive" role="alert">{displayedError.message}</p>}
             {heldFor && heldFor.id !== member.id && (
-              <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+              <p role="alert" className="text-sm text-ochre">
                 {`These readings for ${heldFor.display_name} aren't confirmed yet. Retry them, or check ${heldFor.display_name}'s saved history, before entering readings for ${member.display_name}.`}
               </p>
             )}

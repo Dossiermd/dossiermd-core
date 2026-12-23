@@ -52,7 +52,7 @@ export function FavoriteMetricButton({
       }}
       className={cn(
         "grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        favorite && "text-amber-500 hover:text-amber-500",
+        favorite && "text-ochre hover:text-ochre",
         className,
       )}
     >

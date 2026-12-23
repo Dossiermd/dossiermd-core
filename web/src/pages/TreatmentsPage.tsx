@@ -302,7 +302,7 @@ function CycleRow({
           )}
           {active && st.complete && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-green-600 dark:text-green-400">
+              <span className="text-sm font-medium text-success">
                 Course complete
               </span>
               <WriteGate block>

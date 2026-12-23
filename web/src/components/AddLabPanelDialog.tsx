@@ -515,11 +515,11 @@ export function AddLabPanelDialog({
                       ? rowFlag(r.reportFlag, null, null, null, r.value, r.refText)
                       : rowFlag(r.reportFlag, value, refLow, refHigh);
                   const flagColor = isCritical(flag)
-                    ? "text-red-600 dark:text-red-400"
+                    ? "text-destructive"
                     : flag === "high" || flag === "low" || flag === "abnormal"
-                      ? "text-amber-600 dark:text-amber-400"
+                      ? "text-ochre"
                       : flag === "normal"
-                        ? "text-emerald-600 dark:text-emerald-400"
+                        ? "text-success"
                         : "text-muted-foreground";
                   return (
                     <div

@@ -853,7 +853,7 @@ const save = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]
           error={draftError?.field === "value2" ? draftError.message : undefined} />}
       </div>
       {softPrompt && (
-        <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+        <p role="status" className="text-[13px] text-ochre">
           {softPrompt}
         </p>
       )}
