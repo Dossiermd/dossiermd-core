@@ -206,7 +206,7 @@ EDGE_DOCS = (
     "/api/api/v1/openapi.json",
     "/api/api/v1/docs/oauth2-redirect",
 )
-# v2.11.4 — the reviewed Caddy base for the edge-docs gate.
+# v2.11.9 — the reviewed Caddy base for the edge-docs gate.
 CADDY_IMAGE = "caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
 METHODS = ("GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE")
 # Every literal also gets trailing, repeated, encoded, double-encoded and query forms.
