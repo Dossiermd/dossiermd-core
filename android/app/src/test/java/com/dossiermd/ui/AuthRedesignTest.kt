@@ -4,6 +4,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.ui.theme.ThemeMode
@@ -37,7 +40,7 @@ class AuthRedesignTest {
     @Test fun loginDark() = login("screen-login-redesign-dark", ThemeMode.DARK)
     @Test fun loginEnlarged() {
         login("screen-login-redesign-large-text", scale = 2f)
-        compose.onNodeWithText("Your records are encrypted in storage.", substring = true).performScrollTo()
+        compose.onNodeWithText("Server: ", substring = true).performScrollTo()
         compose.capture("screen-login-redesign-large-text-footer")
     }
     private val policy = """{"minimum_age":16,"terms_version":"t1","privacy_version":"p1","health_consent_version":"h1",""" +
@@ -49,10 +52,22 @@ class AuthRedesignTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
-        compose.awaitText("I agree to the terms")
+        compose.awaitText("Your name")
         assertTrue(vm.signupOpen)
         assertNull(vm.loginError)
-        compose.onNodeWithText("Your name").assertIsDisplayed()
+        compose.capture("signup-form-light")
+        compose.onNodeWithText("Your name").performTextInput("Maya")
+        compose.onNodeWithText("What should we call your space?").performTextInput("The Ellisons")
+        compose.onNodeWithTag("signup.next").assertIsNotEnabled()
+        compose.onNodeWithText("Country").performClick()
+        compose.onNodeWithText("Search").performTextInput("Switz")
+        compose.onNodeWithText("Switzerland").performClick()
+        compose.onNodeWithTag("signup.next").performScrollTo().performClick()
+        compose.onNodeWithText("I agree to the terms").assertExists()
+        compose.capture("signup-sign-in-light")
+        // Back keeps what was typed.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("The Ellisons").assertExists()
         assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
@@ -145,9 +160,8 @@ class AuthRedesignTest {
         vm.twofaChallenge = "fixture-challenge"
         compose.renderScreen(fontScale = 2f) { LoginScreen(vm) }
         compose.shows("or a recovery code")
-        compose.onNodeWithText("Back", substring = false).performScrollTo()
         compose.capture("screen-login-redesign-twofactor-large-text")
-        compose.onNodeWithText("Back", substring = false).performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         assertNull(vm.twofaChallenge)
         compose.shows("Password")
     }

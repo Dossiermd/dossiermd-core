@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -31,7 +32,6 @@ import com.dossiermd.data.AccountAcceptanceRequest
 import com.dossiermd.data.AccountPolicyOut
 import com.dossiermd.data.ResendSignupRequest
 import com.dossiermd.data.offline.OfflinePolicy
-import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.DossierTextField
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -134,6 +134,8 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     var restartHint by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var resent by remember { mutableStateOf(false) }
+    // Two short pages: who and where, then the sign-in details and the agreements.
+    var signInPage by remember { mutableStateOf(false) }
 
     LaunchedEffect(policyRead) {
         policyError = false
@@ -179,11 +181,18 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
         return
     }
 
-    DossierScreen(contentSpacing = 12.dp) {
-        val step = vm.signupPending
+    val step = vm.signupPending
+    AuthStep(
+        title = if (step != null) "Check your email" else if (signInPage) "How you'll sign in" else "Create your space",
+        onBack = if (step != null) ::back else if (signInPage) ({ signInPage = false }) else onClose,
+        intro = when {
+            step != null -> codeSentCopy(step.email)
+            signInPage -> null
+            else -> "Your medical data is encrypted with a key unique to your family."
+        },
+        backEnabled = !busy && !vm.signupFinishing,
+    ) {
         if (step != null) {
-            Text("Check your email", style = MaterialTheme.typography.headlineSmall)
-            Text(codeSentCopy(step.email))
             DossierTextField(code, label = "Code", onChange = { code = normalizeCode(it).take(CODE_LENGTH); error = null },
                 enabled = !busy, keyboardType = KeyboardType.Number, modifier = Modifier.fillMaxWidth().testTag("signup.code"))
             error?.let { ErrorLine(it) }
@@ -215,11 +224,9 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 }
             }) { Text(if (resent) "Sent." else RESEND_COPY) }
             TextButton(enabled = !busy && !vm.signupFinishing, onClick = ::back) { Text("Use a different email") }
-            return@DossierScreen
+            return@AuthStep
         }
 
-        Text("Create your space", style = MaterialTheme.typography.headlineSmall)
-        MutedText("Your medical data is encrypted with a key unique to your family.")
         val terms0 = policy
         when {
             terms0 == null && policyError -> {
@@ -229,24 +236,34 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
             terms0 == null -> MutedText("Loading…")
             terms0.signup_closed_message != null ->
                 Text(terms0.signup_closed_message, modifier = Modifier.testTag("signup.closed"))
-            else -> {
+            !signInPage -> {
                 DossierTextField(name, label = "Your name", onChange = { name = it }, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                DossierTextField(space, label = "What should we call your space?", onChange = { space = it }, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                MutedText("e.g. your surname or “The Marshalls”. You can add more later.")
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DossierTextField(space, label = "What should we call your space?", onChange = { space = it }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    MutedText("e.g. your surname or “The Marshalls”. You can add more later.")
+                }
                 SearchablePickerField(label = "Country", value = country, options = COUNTRIES, keywords = COUNTRY_ALIASES,
                     onPick = { country = it }, placeholder = "Search countries…", enabled = !busy,
                     supportingText = "Where you live. Affects regional defaults and which features are available.")
+                AuthButton("Continue", enabled = name.isNotBlank() && space.isNotBlank() && country.isNotBlank(), modifier = Modifier.testTag("signup.next")) { signInPage = true }
+                TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
+            }
+            else -> {
                 DossierTextField(email, label = "Email", onChange = { email = it }, enabled = !busy,
                     keyboardType = KeyboardType.Email, modifier = Modifier.fillMaxWidth())
-                DossierTextField(password, label = "Password", onChange = { password = it; passwordIssue = null }, enabled = !busy,
-                    password = true, modifier = Modifier.fillMaxWidth())
-                Text(passwordIssue ?: AuthMessages.PASSWORD_HINT, style = MaterialTheme.typography.bodySmall,
-                    color = if (passwordIssue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DossierTextField(password, label = "Password", onChange = { password = it; passwordIssue = null }, enabled = !busy,
+                        password = true, modifier = Modifier.fillMaxWidth())
+                    Text(passwordIssue ?: AuthMessages.PASSWORD_HINT, style = MaterialTheme.typography.bodySmall,
+                        color = if (passwordIssue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
                 if (restartHint) MutedText(SIGNUP_RESTART_HINT)
-                AcceptanceRow(terms0.age_statement, age, !busy) { age = it }
-                AcceptanceRow(terms0.terms_statement, terms, !busy) { terms = it }
-                AcceptanceRow(terms0.health_consent_statement, health, !busy) { health = it }
+                Column {
+                    AcceptanceRow(terms0.age_statement, age, !busy) { age = it }
+                    AcceptanceRow(terms0.terms_statement, terms, !busy) { terms = it }
+                    AcceptanceRow(terms0.health_consent_statement, health, !busy) { health = it }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     terms0.terms_url?.let(::safeAuthorizeUrl)?.let { url -> TextButton(onClick = { uri.openUri(url) }) { Text("Terms") } }
                     terms0.privacy_url?.let(::safeAuthorizeUrl)?.let { url -> TextButton(onClick = { uri.openUri(url) }) { Text("Privacy policy") } }
@@ -293,14 +310,13 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow)) }
             }
         }
-        TextButton(enabled = !busy && !vm.signupFinishing, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
     }
 }
 
 @Composable
 private fun AcceptanceRow(statement: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.offset(x = (-12).dp))
         Text(statement, style = MaterialTheme.typography.bodyMedium)
     }
 }

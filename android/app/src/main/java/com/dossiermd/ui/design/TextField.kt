@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -64,6 +65,8 @@ fun DossierTextField(
     contentType: ContentType? = null,
     imeAction: ImeAction = ImeAction.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** A control inside the box, at its end, such as Show password. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -99,14 +102,17 @@ fun DossierTextField(
                     color = scheme.surface,
                     border = BorderStroke(if (enabled && focused) 2.dp else 1.dp, outline),
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = if (enabled) scheme.onSurfaceVariant else disabledContent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (value.isEmpty() && placeholder != null) {
+                                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = if (enabled) scheme.onSurfaceVariant else disabledContent)
+                            }
+                            inner()
                         }
-                        inner()
+                        trailing?.invoke()
                     }
                 }
             }

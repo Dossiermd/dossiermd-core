@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -145,7 +146,7 @@ class SignInDeadlineTest {
         compose.waitUntil(5_000) { pumpMainClock(); !vm.loggingIn && vm.loginError != null }
         compose.onNodeWithText(wait).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         compose.onNodeWithText("Sign in", substring = false).assertIsNotEnabled()
-        compose.onNodeWithText("Sign in with your recovery phrase").assertIsEnabled()
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).assertIsEnabled()
         compose.runOnIdle {
             com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(ByteArray(32) { 7 }, "challenge-1")
             vm.twofaChallenge = "challenge-1"
@@ -155,7 +156,7 @@ class SignInDeadlineTest {
         compose.waitUntil(5_000) { pumpMainClock(); !vm.loggingIn && !vm.authRetries.canRetry("factor") }
         compose.onNodeWithText(wait).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         compose.onNodeWithText("Verify", substring = false).assertIsNotEnabled()
-        compose.onNodeWithText("Back", substring = false).assertIsEnabled()
+        compose.onNodeWithContentDescription("Back").assertIsEnabled()
     }
 
     private fun signIn() {
@@ -496,8 +497,6 @@ class SignInDeadlineTest {
         api.on("auth/request-reset", """{"detail":"slow"}""", statusCode = 503, bodyDelayMs = 9_000)
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Email", substring = false).performTextInput("maya@example.com")
-        // The form is taller than the window since it gained the Secret Key and Create account
-        // rows, so both controls are scrolled to before they are tapped.
         compose.onNodeWithText("Forgot password?", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Send reset link", substring = false).performScrollTo().performClick()
         lastClockTick = System.nanoTime()
@@ -512,7 +511,6 @@ class SignInDeadlineTest {
             compose.onAllNodesWithText("Send reset link", substring = false).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Send reset link", substring = false).assertIsEnabled()
-        compose.onNodeWithText("Forgot password?", substring = false).assertIsEnabled()
         compose.onNodeWithText("DossierMD didn't answer in time. Try again.", substring = false).assertExists()
     }
 }

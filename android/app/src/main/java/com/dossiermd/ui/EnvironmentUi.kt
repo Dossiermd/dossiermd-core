@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -22,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,8 +34,6 @@ import com.dossiermd.data.ApiEnv
 import com.dossiermd.data.ServerAddressCopy
 import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DossierTextField
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -60,50 +61,50 @@ fun EnvironmentBadge(label: String) {
     )
 }
 
+/** The sign-in form's last line: which server the form signs in to, and the way to change it. */
+@Composable
+internal fun ServerLine(vm: MainViewModel, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !vm.loggingIn, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp).testTag("server.line"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            // An own server's address is always shown in full: the person must see where the password goes.
+            vm.ownServerHost?.let(ServerAddressCopy::signingInTo) ?: "Server: ${vm.apiEnv.label}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
 /**
- * Auth-screen environment controls (logged-out only):
- * - the VISIBLE server choice — "Region: Europe & UK / United States" chips (Europe & UK default)
- *   and "Your own server", which opens [OwnServerDialog] to type a self-hosted server's address.
- *   While the own server is chosen its host is shown plainly, with [ServerAddressCopy.trust_warning];
+ * The server choice (logged-out only):
+ * - the two regions (Europe & UK default) and "Your own server", which opens [OwnServerDialog] to
+ *   type a self-hosted server's address. While the own server is chosen its host is shown plainly,
+ *   with [ServerAddressCopy.trust_warning];
  * - the app-version line, which doubles as the hidden unlock: 7 taps opens the FULL picker
  *   (incl. Staging, + Dev in debug builds). The unlock is per-visit, never persisted.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AuthEnvironmentControls(vm: MainViewModel) {
+internal fun ServerStep(vm: MainViewModel, onBack: () -> Unit) {
     val current = vm.apiEnv
     var taps by remember { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(false) }
     var ownServerOpen by remember { mutableStateOf(false) }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        FlowRow(
-            verticalArrangement = Arrangement.Center,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            Text(
-                "Region:",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterVertically),
-            )
-            // The two production regions, then the own server — the chips' text + selected state
-            // are announced natively, so no custom semantics needed.
+    AuthStep("Choose your server", onBack, "Your account and records stay on the server you pick. Accounts are not shared between servers.") {
+        Column(Modifier.selectableGroup()) {
             ApiEnv.REGIONS.forEach { region ->
-                FilterChip(
-                    selected = current == region,
-                    onClick = { vm.switchEnvironment(region) },
-                    label = { Text(region.label) },
-                )
+                ServerRow(region.label, selected = current == region) { vm.switchEnvironment(region) }
             }
-            FilterChip(
-                selected = current == ApiEnv.CUSTOM,
-                onClick = { vm.clearOwnServerError(); ownServerOpen = true },
-                label = { Text(ServerAddressCopy.own_server_label) },
-                modifier = Modifier.testTag("server.own"),
-            )
+            ServerRow(ServerAddressCopy.own_server_label, selected = current == ApiEnv.CUSTOM, Modifier.testTag("server.own")) {
+                vm.clearOwnServerError()
+                ownServerOpen = true
+            }
         }
         vm.ownServerHost?.let { host ->
             Text(
@@ -112,26 +113,19 @@ fun AuthEnvironmentControls(vm: MainViewModel) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.testTag("server.host"),
             )
-            Text(
-                ServerAddressCopy.trust_warning,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            AuthNote(ServerAddressCopy.trust_warning)
         }
-        Text(
+        AuthButton("Done", enabled = true, onClick = onBack)
+        AuthNote("Your records are encrypted in storage. Access for processing is controlled and audited.")
+        AuthNote(
             "Version ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable {
-                    taps += 1
-                    if (taps >= 7) {
-                        taps = 0
-                        pickerOpen = true
-                    }
+            Modifier.clickable {
+                taps += 1
+                if (taps >= 7) {
+                    taps = 0
+                    pickerOpen = true
                 }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+            }.padding(vertical = 4.dp),
         )
     }
     if (pickerOpen) {
@@ -153,6 +147,16 @@ fun AuthEnvironmentControls(vm: MainViewModel) {
             onDismiss = { if (!vm.ownServerChecking) ownServerOpen = false },
         )
     }
+}
+
+@Composable
+private fun ServerRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+    modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    RadioButton(selected = selected, onClick = null)
+    Text(label, style = MaterialTheme.typography.bodyLarge)
 }
 
 /** "Connect to your own server": the address, the trust warning, and Connect, which checks the
