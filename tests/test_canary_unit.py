@@ -22,7 +22,6 @@ from app.services.condition_catalog_repair import (
     repair_condition_catalog_batch,
 )
 from app.services.measurement import families_needing_rollups
-from app.services.measurement_canonical_repair import canonical_repair_candidates
 from app.services.measurement_compaction import families_with_compaction_work
 from app.services.schedule import families_with_reminder_work
 from app.services.sleep_semantics_repair import sleep_repair_families
@@ -55,7 +54,6 @@ async def test_no_worker_sweep_selects_a_canary(db_session):
     assert family.id not in await families_with_compaction_work(db_session, now)
     assert family.id not in await families_needing_rollups(db_session)
     assert family.id not in await families_with_reminder_work(db_session, now.date(), now)
-    assert family.id not in await canonical_repair_candidates(db_session)
     assert family.id not in await sleep_repair_families(db_session)
 
 

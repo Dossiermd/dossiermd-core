@@ -168,57 +168,15 @@ def _v2():
         "dt": [],
         "v": [90.091],
         "v2": None,
-        "cv": [5.0],
-        "cv2": [None],
-        "cu": ["mmol/L"],
-        "cs": ["ready"],
-        "cver": [1],
+        "ou": ["mg/dL"],
     }
 
 
-def test_v1_remains_pending_and_preserves_originals():
+def test_v1_still_reads():
     doc = {"fmt": 1, "t0": 1700000000123456, "dt": [1], "v": [90.091, 180.182], "v2": None}
     samples = unpack_samples(_payload(doc), expected_count=2)
     assert [s.value for s in samples] == [90.091, 180.182]
     assert samples[1].measured_at - samples[0].measured_at == datetime.timedelta(microseconds=1)
-    assert [(s.canonical_value, s.canonical_status, s.canonical_version) for s in samples] == [
-        (None, "pending", None),
-        (None, "pending", None),
-    ]
-
-
-def test_v2_round_trip_keeps_each_sample_state_and_version():
-    t = _at(1700000000123456)
-    samples = [
-        ChunkSample(t, 90.091, None, 5.0, None, "mmol/L", "ready", 1),
-        ChunkSample(t + datetime.timedelta(microseconds=1), 180.182, None),
-        ChunkSample(
-            t + datetime.timedelta(microseconds=2),
-            9999.0,
-            None,
-            None,
-            None,
-            None,
-            "unconvertible",
-            1,
-        ),
-        ChunkSample(t + datetime.timedelta(microseconds=3), 2, None, None, None, None, "custom", 1),
-    ]
-    assert unpack_samples(pack_samples(samples), expected_count=4) == samples
-    doc = json.loads(zstandard.ZstdDecompressor().decompress(pack_samples(samples)))
-    assert doc["fmt"] == 2
-    assert doc["cv"] == [5.0, None, None, None]
-    assert doc["cs"] == ["ready", "pending", "unconvertible", "custom"]
-
-
-@pytest.mark.parametrize("lane", ["cv", "cv2", "cu", "cs", "cver"])
-@pytest.mark.parametrize("bad", [[], [None, None], None, "private-document"])
-def test_v2_rejects_malformed_canonical_lanes(lane, bad):
-    doc = _v2()
-    doc[lane] = bad
-    with pytest.raises(ChunkCodecError) as caught:
-        unpack_samples(_payload(doc))
-    assert "private-document" not in str(caught.value)
 
 
 @pytest.mark.parametrize(
@@ -226,17 +184,6 @@ def test_v2_rejects_malformed_canonical_lanes(lane, bad):
     [
         {"fmt": 3},
         {"fmt": True},
-        {"cs": ["private-status"]},
-        {"cv": [None]},
-        {"cu": [None]},
-        {"cver": [None]},
-        {"cver": [0]},
-        {"cv": [float("nan")]},
-        {"cv2": [float("inf")]},
-        {"v2": [80.0]},  # a ready paired original needs its canonical second value
-        {"cs": ["pending"]},
-        {"cs": ["unconvertible"]},
-        {"cs": ["custom"]},
         {"v": [float("inf")]},
         {"v2": [float("nan")]},
         {"v": "private-value"},
@@ -251,22 +198,6 @@ def test_v2_rejects_invalid_states_without_echoing_payload(changes):
     assert "private-" not in str(caught.value)
 
 
-def test_v2_empty_inr_unit_and_paired_values():
-    t = _at(1700000000123456)
-    samples = [
-        ChunkSample(t, 1.2, None, 1.2, None, "", "ready", 1),
-        ChunkSample(t, 16, 10, 120.00992, 75.0062, "mmHg", "ready", 1),
-    ]
-    assert unpack_samples(pack_samples(samples)) == samples
-
-
-@pytest.mark.parametrize("status", ["pending", "custom", "unconvertible"])
-def test_pack_rejects_canonical_numbers_on_nonready_samples(status):
-    sample = ChunkSample(_at(0), 90, None, 5, None, "mmol/L", status, 1)
-    with pytest.raises(ChunkCodecError):
-        pack_samples([sample])
-
-
 def test_v2_large_round_trip_preserves_sort_and_duplicate_timestamps():
     t = _at(1700000000123456)
     samples = [
@@ -274,23 +205,16 @@ def test_v2_large_round_trip_preserves_sort_and_duplicate_timestamps():
             t + datetime.timedelta(microseconds=i // 2),
             90.091,
             None,
-            5.0,
-            None,
-            "mmol/L",
-            "ready",
-            1,
         )
         for i in range(30_000)
     ]
     assert unpack_samples(pack_samples(samples[::-1]), expected_count=30_000) == samples
-    old = replace(samples[0], canonical_version=2)
-    assert unpack_samples(pack_samples([old])) == [old]  # codec is structural, not the registry
 
 
 def test_pack_and_unpack_enforce_plaintext_cap(monkeypatch):
     import app.services.measurement_codec as codec
 
-    sample = ChunkSample(_at(0), 90.091, None, 5, None, "mmol/L", "ready", 1)
+    sample = ChunkSample(_at(0), 90.091, None)
     payload = pack_samples([sample])
     monkeypatch.setattr(codec, "MAX_CHUNK_PLAINTEXT", 32)
     with pytest.raises(ChunkCodecError):
@@ -325,7 +249,6 @@ def test_invalid_payload_type_is_a_codec_error(payload):
 
 
 def test_v2_keeps_per_sample_spelling_and_null_provenance():
-    from dataclasses import replace
 
     at = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
     samples = [

@@ -30,7 +30,7 @@ const sibling = { id: "m2", display_name: "Rosa", birth_date: "2021-06-01", is_s
 const route = vi.hoisted(() => ({ activeMember: "m1" }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", onboarding: { immunizations: "done" } } }) }));
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({ activeUnit: { id: "f1", role: "owner" } }),
 }));

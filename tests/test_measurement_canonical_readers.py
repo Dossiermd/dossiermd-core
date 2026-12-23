@@ -1,4 +1,4 @@
-"""Readers authenticate both lanes, derive pending values without persisting repair."""
+"""Readers open the entered value and derive the canonical one, writing nothing."""
 
 import datetime
 
@@ -17,7 +17,6 @@ from app.services.measurement_codec import ChunkSample
 from tests.test_measurement_canonical_storage import AT, chunk, cipher, row, snapshot
 
 
-@pytest.mark.parametrize("state", ["current", "pending", "stale"])
 @pytest.mark.parametrize(
     "metric,unit,value,value2,want,want2,cu",
     [
@@ -30,15 +29,12 @@ from tests.test_measurement_canonical_storage import AT, chunk, cipher, row, sna
         (MetricType.heart_rate, "count/min", 60, None, 60, None, "bpm"),
     ],
 )
-def test_reads_original_and_canonical_without_repair_writes(
-    state, metric, unit, value, value2, want, want2, cu
+def test_reads_the_original_and_derives_the_canonical_value(
+    metric, unit, value, value2, want, want2, cu
 ):
     m = row(metric, unit)
     c = cipher(m)
     write_measurement_value(c, m, reading=MeasurementValue(value, value2, "meter"), mode="archive")
-    if state != "current":
-        m.canonical_version = None if state == "pending" else 99
-        m.canonical_status = "pending"
     before = snapshot(m)
     v = decrypt_measurement(c, m)
     assert (v.value, v.value2, v.notes) == (value, value2, "meter")
@@ -49,8 +45,7 @@ def test_reads_original_and_canonical_without_repair_writes(
     assert snapshot(m) == before
 
 
-@pytest.mark.parametrize("header", [0, None, 1])
-def test_chunk_header_invalidation_and_mixed_pending(header):
+def test_a_chunk_read_derives_each_reading_and_writes_nothing():
     m = chunk()
     c = cipher(m)
     m.count = 2
@@ -59,12 +54,11 @@ def test_chunk_header_invalidation_and_mixed_pending(header):
         c,
         m,
         samples=[
-            ChunkSample(AT, 90.091, None, 5, None, "mmol/L", "ready", 1, "MG/DL"),
+            ChunkSample(AT, 90.091, None, "MG/DL"),
             ChunkSample(m.end_at, 180.182, None),
         ],
         mode="preserve",
     )
-    m.canonical_version = header
     before = snapshot(m)
     out = explode_chunk(c, m)
     assert [v.value for _, v in out] == [90.091, 180.182]
@@ -93,7 +87,7 @@ def test_terminal_classifications(factory, metric, unit, status):
     assert p is None if status == "unconvertible" else (p.value, p.unit) == (2, "cups")
 
 
-@pytest.mark.parametrize("lane", ["raw", "canonical", "chunk"])
+@pytest.mark.parametrize("lane", ["row", "chunk"])
 def test_corruption_is_typed_and_logs_only_ids(lane, caplog):
     m = chunk() if lane == "chunk" else row()
     c = cipher(m)
@@ -102,22 +96,11 @@ def test_corruption_is_typed_and_logs_only_ids(lane, caplog):
         m.payload_ciphertext = b"invalid"
     else:
         write_measurement_value(c, m, reading=MeasurementValue(90.091, None, "secret-note"))
-        setattr(
-            m, "value_ciphertext" if lane == "raw" else "canonical_value_ciphertext", b"invalid"
-        )
+        m.value_ciphertext = b"invalid"
     with pytest.raises(MeasurementDataUnreadable):
         explode_chunk(c, m) if lane == "chunk" else decrypt_measurement(c, m)
     assert str(m.id) in caplog.text
     assert "secret-note" not in caplog.text and "90.091" not in caplog.text
-
-
-def test_current_ready_row_missing_canonical_ciphertext_is_unreadable():
-    m = row()
-    c = cipher(m)
-    write_measurement_value(c, m, reading=MeasurementValue(90.091, None, None))
-    m.canonical_value_ciphertext = None
-    with pytest.raises(MeasurementDataUnreadable):
-        decrypt_measurement(c, m)
 
 
 def test_dense_decimation_uses_canonical_extrema_and_returns_original_pairs():
@@ -148,13 +131,14 @@ def test_dense_decimation_uses_canonical_extrema_and_returns_original_pairs():
     )
 
 
-@pytest.mark.parametrize("payload", ["[]", "{}", '{"value":null}', '{"value":NaN}'])
-def test_authenticated_but_invalid_canonical_payload_is_unreadable(payload):
+@pytest.mark.parametrize("payload", ["[]", "{}", '{"value":NaN}'])
+def test_authenticated_but_invalid_payload_never_becomes_a_number(payload):
     m = row()
     c = cipher(m)
-    write_measurement_value(c, m, reading=MeasurementValue(90.091, None, None))
-    m.canonical_value_ciphertext = c.encrypt_str(
-        payload, context=m.canonical_aad_context("canonical_value_ciphertext")
-    )
+    m.value_ciphertext = c.encrypt_str(payload, context=m.aad_context("value_ciphertext"))
+    if "NaN" in payload:
+        v = decrypt_measurement(c, m)
+        assert (v.canonical_value, v.canonical_status) == (None, "unconvertible")
+        return
     with pytest.raises(MeasurementDataUnreadable):
         decrypt_measurement(c, m)

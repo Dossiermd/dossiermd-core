@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dossiermd.data.*
+import com.dossiermd.data.offline.ExplanationFenceMoved
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.LocalScreenBack
@@ -31,7 +32,9 @@ import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.drop
 import retrofit2.HttpException
@@ -63,6 +66,17 @@ private data class ReaderEvidence(val out: ExplanationOut, val block: EvidenceBl
  *  Twin: iOS `LoadState.timedOutMessage`. */
 internal const val EXPLANATION_UNREACHABLE = "Couldn't reach DossierMD. Check your connection and try again."
 
+/** A read that failed for any other reason: an answer the app couldn't read, or a fault on the phone itself. */
+internal const val EXPLANATION_READ_FAILED = "Couldn't load this. Try again."
+
+/** The line for a failed read: [unavailable] only when DossierMD itself answered ([explanationAnswered]),
+ *  and could-not-reach only when it did not answer, a proxy's page included. */
+internal fun explanationReadFailure(e: Throwable, unavailable: String): String = when {
+    explanationAnswered(e) -> unavailable
+    e is HttpException || OfflinePolicy.isUnreachable(e) -> EXPLANATION_UNREACHABLE
+    else -> EXPLANATION_READ_FAILED
+}
+
 /** A reader write the client stopped waiting for may still have landed: unconfirmed, never
  *  "couldn't" ([UNCONFIRMED_WRITE_MESSAGE]). Twin: iOS `explanationWriteFailure`. */
 private fun explanationWriteFailure(e: Throwable, copy: String): String =
@@ -83,7 +97,15 @@ internal suspend fun recheckExplanationSource(repo: DossierMDRepository, family:
     return (opening.preview ?: throw java.io.InterruptedIOException("answered from the saved copy: DossierMD could not be asked")).source
 }
 
-/** The reader's status line, and [readFailed]: the last read could not reach DossierMD, so the reason
+/** Makes [ask] again when the saved copies changed while it was in flight ([ExplanationFenceMoved]):
+ *  nothing else would, and an open Original would stay on "Checking original access…". Every ask is a
+ *  fresh authorized call, and a revocation also withdraws the reader, so its late answer is dropped.
+ *  Twin: iOS ExplanationOriginal's `explanationCancelled` branch. */
+internal suspend fun <T> askAgainPastFence(ask: suspend () -> T): T {
+    while (true) try { return ask() } catch (_: ExplanationFenceMoved) { currentCoroutineContext().ensureActive() }
+}
+
+/** The reader's status line, and [readFailed]: the last read got no answer from DossierMD, so the reason
  *  copy is withheld. One model of who may retire a line, name for name with the iOS twin
  *  `RecordExplanationStatus` (Data/RecordExplanationAccess.swift), pinned by the same steps in
  *  RecordExplanationTest's `the reader status line has one lifetime` and iOS
@@ -107,7 +129,7 @@ internal class RecordExplanationStatus {
     private var withdrawals = 0
     /** A write's outcome or a notice about what changed. */
     fun say(line: String?) { this.line = line; lineIsRead = false; said++ }
-    /** A discovery or poll read failed; [unreachable] when DossierMD could not be asked. */
+    /** A discovery or poll read failed; [unreachable] when DossierMD did not answer. */
     fun failedRead(line: String, unreachable: Boolean) { this.line = line; lineIsRead = true; readFailed = unreachable; said++; failedAt = said }
     /** Returns the mark its [discoveryLanded] takes. */
     fun discoveryStarted(): Int { line = null; lineIsRead = false; return said }
@@ -216,6 +238,9 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
     // The picker's Try again retries exactly the read that failed (twin: iOS `candidatesFailedMore`).
     var candidatesFailedMore by remember { mutableStateOf(false) }
     var relatedUnchecked by remember { mutableStateOf(false) }
+    var comparisonFailed by remember { mutableStateOf<String?>(null) }
+    // A failed open says nothing over a newer tap or a comparison that opened.
+    var comparisonAttempt by remember { mutableStateOf(0) }
     var savedComparison by remember { mutableStateOf<ExplanationRead?>(null) }
     var savedFromCache by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
@@ -279,7 +304,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         status.withdrawn()
         authorizationEpoch++; authorizedMember = null; read = null; evidence = null; offlineComparison = null; preview = null; capability = null
         related = emptyList(); comparator = null; selected = emptySet(); comparisonSelected = emptySet()
-        savedItems = emptyList(); savedCursors = listOf(null); nextCursor = null; explanationId = null; original = null; relatedUnchecked = false
+        savedItems = emptyList(); savedCursors = listOf(null); nextCursor = null; explanationId = null; original = null; relatedUnchecked = false; comparisonFailed = null
         // Nothing was read: the saved-questions view must not say there are none. Back to the
         // record, where the Reread the error line names is. Twin: iOS invalidate().
         showSaved = false; savedFailed = false; savedFromCache = false
@@ -297,7 +322,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         val previousSource = preview?.source
         val oldMember = preview?.source?.member_id ?: read?.out?.result?.sources?.firstOrNull()?.member_id
         val said = status.discoveryStarted()
-        checking = true; relatedUnchecked = false
+        checking = true; relatedUnchecked = false; comparisonFailed = null
         try {
             val opening = if (openedOwner.allowed) openedOwner.read { repo.openRecordExplanation(family, openedSource) }
             else {
@@ -357,9 +382,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             invalidate()
-            // Not reaching DossierMD is not "this record is unavailable".
-            val unreachable = OfflinePolicy.isUnreachable(e)
-            status.failedRead(if (unreachable) EXPLANATION_UNREACHABLE else "This record is unavailable. Try again.", unreachable)
+            status.failedRead(explanationReadFailure(e, "This record is unavailable. Try again."), !explanationAnswered(e))
         }
         finally { checking = false }
     }
@@ -399,8 +422,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
             catch (e: Exception) {
                 if (!historical && !owner.allowed) return@LaunchedEffect
                 read = null; clearOwned(id)
-                val unreachable = OfflinePolicy.isUnreachable(e)
-                status.failedRead(if (unreachable) EXPLANATION_UNREACHABLE else "This explanation is unavailable. Try again.", unreachable); break
+                status.failedRead(explanationReadFailure(e, "This explanation is unavailable. Try again."), !explanationAnswered(e)); break
             }
         }
     }
@@ -503,6 +525,28 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         authorizationEpoch++; related = emptyList(); comparator = null; selected = emptySet(); comparisonSelected = emptySet()
         preview = null; evidence = null; read = if (offline) ExplanationRead(out, isSaved = true) else null; showSaved = false; requestedId = out.id; explanationId = out.id; activeSource = actual; readVersion++; retry++
     }
+    fun openComparison(id: String) {
+        comparisonFailed = null
+        val attempt = ++comparisonAttempt
+        if (offline && offlineComparison?.out?.id == id) accept(offlineComparison!!)
+        else if (offline) {
+            val epoch = authorizationEpoch
+            scope.launch {
+                try { askAgainPastFence {
+                    // A revocation moves the fence too, and withdrew the reader: nothing to ask again for.
+                    if (epoch != authorizationEpoch) throw CancellationException("The reader moved on")
+                    repo.readRecordExplanation(family, id)
+                }.let { if (epoch == authorizationEpoch) { accept(it); comparisonFailed = null; comparisonAttempt++ } } }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (epoch != authorizationEpoch || attempt != comparisonAttempt) return@launch
+                    // Only DossierMD's own answer says it is unavailable; otherwise what is on screen stays.
+                    val line = explanationReadFailure(e, "This saved comparison is unavailable.")
+                    if (explanationAnswered(e)) { read = null; error = line } else comparisonFailed = line
+                }
+            }
+        } else { requestedId = id; explanationId = id; read = null; readVersion++ }
+    }
     suspend fun loadCandidates(more: Boolean = false) {
         if (!coreOwner.allowed) return
         val primary = preview?.source ?: return
@@ -589,17 +633,10 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
                     } else if (!status.readFailed) MutedText(explanationReasonCopy(out?.reason ?: preview?.reason))
                     if (!OfflineState.offline) TextButton(onClick = { retry++ }) { Text("Reread") }
                     preview?.latest_historical_result_id?.let { id -> TextButton(onClick = { requestedId = id; explanationId = id; read = null; readVersion++ }) { Text("View saved historical explanation") } }
-                    (preview?.latest_comparison_result_id ?: savedComparison?.out?.id)?.let { id -> TextButton(onClick = {
-                        if (offline && offlineComparison?.out?.id == id) accept(offlineComparison!!)
-                        else if (offline) {
-                            val epoch = authorizationEpoch
-                            scope.launch {
-                                try { repo.readRecordExplanation(family, id).let { if (epoch == authorizationEpoch) accept(it) } }
-                                catch (e: CancellationException) { throw e }
-                                catch (_: Exception) { if (epoch == authorizationEpoch) { read = null; error = "This saved comparison is unavailable." } }
-                            }
-                        } else { requestedId = id; explanationId = id; read = null; readVersion++ }
-                    }) { Text("View saved comparison") } }
+                    (preview?.latest_comparison_result_id ?: savedComparison?.out?.id)?.let { id ->
+                        TextButton(onClick = { openComparison(id) }) { Text("View saved comparison") }
+                        comparisonFailed?.let { SectionReadError(it, onRetry = { openComparison(id) }) }
+                    }
                     if (session.canEdit && preview?.source != null) {
                         SectionCard {
                             SectionHeading("Using this record")
@@ -700,7 +737,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         // Reset only request state; the dialog and the last visible position survive overlapping checks.
         val current = if (saved) null else key(requestKey) {
             val response by featureLoad(session, sourceKeys(originalSource), requestKey) {
-                sourceOwner(originalSource).read { recheckExplanationSource(repo, family, originalSource) }
+                sourceOwner(originalSource).read { askAgainPastFence { recheckExplanationSource(repo, family, originalSource) } }
             }
             response
         }

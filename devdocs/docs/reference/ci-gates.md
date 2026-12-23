@@ -37,11 +37,14 @@ Rules for the pre-merge workflow:
   triggers `ready_for_review`, which runs every lane on the head commit; every later push runs
   them again.
 - **A newer push cancels the older run** of the same pull request.
-- **Lanes skip what a pull request does not touch.** Most lanes scope themselves in a first step
-  and finish in seconds when nothing relevant changed. The **Changes** job
-  ([scripts/ci_changes.py](gh:scripts/ci_changes.py)) skips the two built-browser lanes when a
-  pull request changes only documentation, `devdocs/`, the phone apps or workflows those lanes
-  do not run. A skipped lane counts as passed for **CI passed**.
+- **Lanes skip what a pull request does not touch.** The **Changes** job runs one script,
+  [scripts/ci_changes.py](gh:scripts/ci_changes.py), which holds the paths each lane reads and
+  answers `true` or `false` for every lane that can skip. Only the answer `false` skips a lane, and
+  a skipped lane counts as passed for **CI passed**. When the change list cannot be read, or
+  `ci.yml`, that script or one it uses changed, every lane runs. When the job fails, **CI passed** fails.
+- **A new input of a lane goes in that script.** `tests/test_ci_changes.py` fails when a client's
+  test names a repository file that its lane does not cover, or a backend test reads one that the
+  backend lane skips.
 
 The workflow can also be started by hand on any branch (`workflow_dispatch`), by someone with
 write access to the repository; a manual run skips no lane by path.
@@ -59,12 +62,12 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | iOS build | `ios.yml` | yes |
 | iOS tests (does not block a merge yet; see below) | `ios-tests.yml` | yes |
 | Web SPA, unit test shards and coverage | `web.yml` | yes |
-| Web built browser | `web-browser.yml` | yes (Changes job) |
-| Browser session policy | `browser-session-policy.yml` | yes (Changes job) |
+| Web built browser | `web-browser.yml` | yes |
+| Browser session policy | `browser-session-policy.yml` | yes |
 | Clinical correctness | `clinical-correctness-gate.yml` | no |
 | Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
 | Secret scan | `secret-scan.yml` | no |
-| Lint (actionlint, zizmor, Biome) | `lint.yml` | no |
+| Lint (actionlint, zizmor, input boundaries, Biome) | `lint.yml` | no |
 | OpenAPI compatibility | `api-compat-gate.yml` | no |
 | Docs site | `docs-gate.yml` | yes |
 | **CI passed** (the required check) | `ci.yml` | no |
@@ -85,12 +88,9 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 
 Workflow: [viewer-gate.yml](gh:.github/workflows/viewer-gate.yml).
 
-- **Always runs:** the decimal-input boundary check
-  ([scripts/check_decimal_inputs.py](gh:scripts/check_decimal_inputs.py)) and the patient date and
-  clock formatting check ([scripts/check_patient_formatting.py](gh:scripts/check_patient_formatting.py)).
-- **Scope:** the rest runs when the pull request changes `viewer/`, `web/`, `shared/`, the
-  committed dist, the Android or iOS app sources, the country format data, the root
-  `package.json` or lockfile, or the workflow itself.
+- **Scope:** runs when the pull request changes `viewer/`, `web/`, `shared/`, the shared test
+  fixtures in `tests/fixtures/`, the committed dist, the root `package.json` or lockfile, or the
+  workflow itself.
 - **Runs:** builds `shared`, installs `web` and `viewer`, runs `npm run lint:css` and
   `npm run build` in `viewer/`, then the step **Committed viewer dist is fresh
   (rebuild-and-diff)**, which fails if `app/export/viewer_assets/` differs from the fresh build
@@ -111,7 +111,6 @@ Workflow: [backend.yml](gh:.github/workflows/backend.yml).
   [scripts/select_backend_tests.py](gh:scripts/select_backend_tests.py). A change to the backend
   workflows, `ci.yml` or a Python script under `.github/scripts/` runs everything.
 - **Runs:**
-  - the decimal-input and formatting boundary checks
   - `ruff check .` and `ruff format --check .` (blocking)
   - `mypy app` (advisory: reported, never fails the job)
   - the `timing` tests, with 4 workers
@@ -149,8 +148,10 @@ Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml
 Workflow: [android.yml](gh:.github/workflows/android.yml).
 
 - **Scope:** runs when the pull request changes `android/`, `scripts/`, `web/src/`,
-  `viewer/src/`, `shared/src/`, the iOS app sources, `openapi.json`, the country format data or
-  the Android workflows. The decimal-input and formatting checks always run.
+  `viewer/src/`, `shared/src/`, the iOS app sources, `tests/fixtures/`, `openapi.json`, the country
+  format data, one of the server files the Kotlin tests read (`app/schemas/__init__.py`,
+  `app/services/health_import.py`, `app/services/integration_registry.py`) or the Android
+  workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
   no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
@@ -200,10 +201,10 @@ both called from `ci.yml`, on macOS runners.
 
 Workflow: [web.yml](gh:.github/workflows/web.yml).
 
-- **Always runs:** the decimal-input and patient formatting checks.
-- **Scope:** the rest runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
-  `scripts/`, the shared test fixtures in `tests/fixtures/`, `app/data/`, the committed viewer
-  dist, `openapi.json`, the root `package.json` or lockfile, or the web workflows.
+- **Scope:** runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
+  `scripts/`, `ios/`, the Android and console sources, the shared test fixtures in
+  `tests/fixtures/`, `app/api/`, `app/services/`, `app/data/`, the committed viewer dist,
+  `openapi.json`, the root `package.json` or lockfile, or the workflow.
 - **Runs:** brand asset tests, `lint:css`, `build` (contrast check, type check and Vite build),
   the page stories (`test:pages`) and the Storybook build in one job. Beside it the vitest suite
   runs in four shards (`--shard`, blob reports); a last job merges their reports and holds the
@@ -275,12 +276,18 @@ Workflow: [lint.yml](gh:.github/workflows/lint.yml).
   Both are pinned by version and checksum. zizmor's settings are in
   [.github/zizmor.yml](gh:.github/zizmor.yml); a finding that is safe by design is suppressed on
   its own line with `# zizmor: ignore[<rule>]` and a comment saying why.
+- **Runs:** the decimal-input boundary check
+  ([scripts/check_decimal_inputs.py](gh:scripts/check_decimal_inputs.py)) and the patient date and
+  clock formatting check ([scripts/check_patient_formatting.py](gh:scripts/check_patient_formatting.py))
+  over the web, Android and iOS sources.
 - **Runs:** [Biome](https://biomejs.dev/) over the JavaScript and TypeScript of every Node
   project, configured once in [biome.json](gh:biome.json) with Biome's recommended rules. The
   rules the code did not meet when Biome was added are listed there as `off`; every other rule
   fails the lane, warnings included. Biome does not format: CSS stays with stylelint.
 - **Run locally:** `SHELLCHECK_OPTS=--severity=warning actionlint` and `zizmor .` from the
-  repository root, and `npm ci --ignore-scripts && npm run lint:js` for Biome.
+  repository root, `python3 scripts/check_decimal_inputs.py` and
+  `python3 scripts/check_patient_formatting.py` for the input boundaries, and
+  `npm ci --ignore-scripts && npm run lint:js` for Biome.
 
 ### Secret scan
 

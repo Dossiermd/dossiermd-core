@@ -42,7 +42,6 @@ WORKER_NAMES: frozenset[str] = frozenset(
         "intake-link",
         "integrations",
         "malware-scan",
-        "measurement-canonical-backfill",
         "measurement-compaction",
         "moveout",
         "private-reminder-title-backfill",

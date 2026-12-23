@@ -8,7 +8,7 @@ import { useAuth } from "@/providers/AuthProvider";
 export type OnboardingStatus = "done" | "skipped";
 
 /**
- * Canonical onboarding keys — the app-level welcome wizard plus the six per-page setup flows.
+ * Canonical onboarding keys — the app-level welcome wizard plus the per-page setup flows.
  * These exact strings are a cross-platform twin: they MUST stay byte-for-byte identical to the
  * Android `OnboardingKey` list. The backend merges progress under these keys on `PATCH /me`.
  */
@@ -20,6 +20,7 @@ export const ONBOARDING_KEYS = [
   "measurements",
   "people",
   "records",
+  "immunizations",
   "hubs", // Hubs index first run — Android/iOS keys land in their lanes.
   "mfa_prompt", // Home's "Protect your health records" card.
 ] as const;

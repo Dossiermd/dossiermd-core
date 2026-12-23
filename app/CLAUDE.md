@@ -2798,8 +2798,10 @@ workout diary mirroring nutrition, unified across **strength and cardio** by a s
 `weighted_bodyweight` / `assisted_bodyweight` / `duration` / `distance_duration` /
 `reps_only`, stored `native_enum=False`) — it decides which set fields are meaningful and
 how volume/e1RM/pace compute. The **catalog** (seeded common exercises + a family's custom
-ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side like the
-food catalog. The **diary** is a session hierarchy: `WorkoutSession` (Tier-0: member,
+ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side with
+accents folded and the best name match first (whole name → whole words → start of a word →
+letters inside a word, then custom, verified, name). The **diary** is a session hierarchy:
+`WorkoutSession` (Tier-0: member,
 `performed_on`, `activity_type`, `status`, `source`, ordering) → `WorkoutExercise` (Tier-0:
 `catalog_item_id`, `measurement_type` snapshot, `position`, `superset_group`, `rest_seconds`)
 → `WorkoutSet` (Tier-0: `position`, `set_type` warmup/working/drop/failure/amrap,
@@ -4371,6 +4373,11 @@ reached three ways over ONE shared wizard + ONE question set:
 Forward-to-ingest: each login gets a private address; forwarded mail waits in an encrypted
 **Inbox** until that login **files** it. Operator guide: `devdocs/docs/how-to/self-hosting/enable-email-in.md`.
 
+- **Operator health** (`GET /admin/observability/email-in`, `health.py`): the console's Email in
+  page. Counts, times and fixed codes only (`InboundHealthOut`), instance-wide: never an address,
+  a family or content. Drops leave no row, so `note_drops` counts them best-effort in Redis (one
+  hash per UTC hour, a week kept); a new drop reason must join `InboundDropReason` and the page's
+  labels, or it is ignored. Attachments of private mail are never counted.
 - **Processor policy and consent**: `policy.py` resolves explicit deployment residency
   and nonsecret processor/route/retention/wording metadata; `gate.py` is the single metadata
   admission service for setup, address display, receive, enqueue and worker re-entry/finalization.
