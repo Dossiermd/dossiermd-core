@@ -1,6 +1,7 @@
 /**
- * What an archive import left out as impossible, or null when nothing was: dates (a future
- * birth, a death before birth) and relationships that contradict the family tree.
+ * What an archive import changed, or null when nothing was: impossible dates (a future birth, a
+ * death before birth) and relationships that contradict the family tree are left out, a schedule
+ * can lose its time zone or be unreadable, and a copy's duplicate reminders stay off.
  * TWIN: Android `ui/Screens.kt` ↔ iOS `Screens/DataExportScreen.swift` `importLeftOut`.
  */
 export function importLeftOut(counts: Record<string, number>): string | null {
@@ -14,5 +15,27 @@ export function importLeftOut(counts: Record<string, number>): string | null {
         ? "1 relationship that contradicts the family tree"
         : `${relationships} relationships that contradict the family tree`,
     );
-  return parts.length ? `Left out ${parts.join(" and ")}.` : null;
+  const sentences = parts.length ? [`Left out ${parts.join(" and ")}.`] : [];
+  const zones = counts.schedule_zones_dropped ?? 0;
+  const unreadable = counts.schedules_unreadable ?? 0;
+  const off = counts.duplicate_reminders_off ?? 0;
+  if (zones > 0)
+    sentences.push(
+      zones === 1
+        ? "1 medication or supplement schedule lost its time zone. Check its reminder times."
+        : `${zones} medication or supplement schedules lost their time zone. Check their reminder times.`,
+    );
+  if (unreadable > 0)
+    sentences.push(
+      unreadable === 1
+        ? "1 medication or supplement schedule couldn't be read. Set its times and reminders again."
+        : `${unreadable} medication or supplement schedules couldn't be read. Set their times and reminders again.`,
+    );
+  if (off > 0)
+    sentences.push(
+      off === 1
+        ? "Reminders are off for 1 copied medication or supplement, because this family already gets the same ones."
+        : `Reminders are off for ${off} copied medications or supplements, because this family already gets the same ones.`,
+    );
+  return sentences.length ? sentences.join(" ") : null;
 }

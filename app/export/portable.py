@@ -130,10 +130,11 @@ from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
+from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
-from app.services.dose_schedule import derived_frequency, effective_schedule
+from app.services.dose_schedule import archived_schedule, derived_frequency, effective_schedule
 from app.services.feature_flags import (
     PolicyAction,
     PolicyActor,
@@ -185,6 +186,8 @@ from app.services.supplement import (
     _current_span,
     _is_clock_time,
     _reminder_start,
+    decrypt_payload,
+    normalize_regimen_name,
     set_reminders,
     supply_snapshot,
 )
@@ -3518,6 +3521,86 @@ async def _prepare_portable_import_zip(
         raise
 
 
+_SCHEDULE_LOSS_COUNTS = {
+    "zone_dropped": "schedule_zones_dropped",
+    "unreadable": "schedules_unreadable",
+}
+
+
+def _reminder_key(supp: Supplement, schedule: DoseSchedule, name: str) -> tuple[Any, ...]:
+    """Two of one person's items with the same key nudge at the same moments, for the same
+    thing, until the same day, with the same privacy."""
+    return (
+        supp.kind,
+        normalize_regimen_name(name),
+        bool(supp.exclude_from_processing),
+        supp.started_on,
+        supp.ended_on if supp.is_course else None,
+        schedule.model_dump_json(),
+    )
+
+
+async def _existing_reminders(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    family_id: uuid.UUID,
+    members: list[dict[str, Any]],
+    id_map: dict[str, uuid.UUID],
+) -> dict[str, set[tuple[Any, ...]]]:
+    """Archived person id -> the reminders that person already gets in this family. An import
+    always adds a new copy of each person, so without this every nudge would come twice. The
+    same person means the same id (the archive came from this family), or the same name and exact
+    birth date; anyone less certain keeps the reminders of both copies."""
+    created = set(id_map.values())
+    people: dict[uuid.UUID, list[str]] = {}
+    for person in await session.scalars(
+        select(FamilyMember).where(FamilyMember.family_id == family_id)
+    ):
+        if person.id in created:
+            continue
+        hydrate_member_names_with_cipher(cipher, person)
+        name = normalize_regimen_name(person.display_name)
+        born = person.birth_date.isoformat() if person.birth_date else None
+        people[person.id] = [
+            m["id"]
+            for m in members
+            if m["id"] == str(person.id)
+            or (
+                name
+                and born
+                and m.get("birth_date") == born
+                and normalize_regimen_name(m["display_name"]) == name
+            )
+        ]
+    out: dict[str, set[tuple[Any, ...]]] = {}
+    armed = select(CalendarEvent.supplement_id).where(
+        CalendarEvent.family_id == family_id,
+        CalendarEvent.supplement_id.is_not(None),
+        CalendarEvent.status == EventStatus.scheduled,
+    )
+    for supp in await session.scalars(
+        select(Supplement).where(
+            Supplement.family_id == family_id,
+            Supplement.member_id.in_([pid for pid, same in people.items() if same]),
+            Supplement.active.is_(True),
+            Supplement.id.in_(armed),
+        )
+    ):
+        schedule = effective_schedule(supp)
+        if not schedule.remind:
+            continue
+        try:
+            payload = decrypt_payload(cipher, supp)
+        except PrivateSlotUnavailableError:
+            if cipher._dk_private is None:
+                continue  # a locked private item can't be compared, so both keep reminding
+            raise
+        key = _reminder_key(supp, schedule, payload.get("name", ""))
+        for archived_id in people[supp.member_id]:
+            out.setdefault(archived_id, set()).add(key)
+    return out
+
+
 async def apply_portable_import(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -3649,6 +3732,11 @@ async def apply_portable_import(
             # relationships that contradict the rest of the file's family tree.
             "life_dates_skipped",
             "relationships_skipped",
+            # Medications and supplements whose schedule lost its unknown time zone, or couldn't
+            # be read at all, and copies left without a reminder the person already gets.
+            "schedule_zones_dropped",
+            "schedules_unreadable",
+            "duplicate_reminders_off",
         )
     }
     # old id -> new id, for claims/expenses to re-link their policy/claim references on import.
@@ -4344,6 +4432,12 @@ async def apply_portable_import(
         # events aren't exported; the supplements + intakes are what carry the history, and
         # the reminders are re-created from each schedule once the rows exist (below).
         today = datetime.date.today()
+        # A move-out's copy replaces the original, so it keeps every reminder.
+        reminded = (
+            {}
+            if relocation
+            else await _existing_reminders(session, cipher, target_family_id, members, id_map)
+        )
         rearm: list[tuple[Supplement, DoseSchedule, str]] = []
         # (item, its ledger, the export snapshot's on-hand quantity, its unit) for the supply
         # writes below.
@@ -4361,7 +4455,6 @@ async def apply_portable_import(
                 kind=sup.get("kind", "supplement"),
                 active=sup.get("active", True),
                 frequency=sup.get("frequency", "daily"),
-                schedule=sup.get("schedule"),
                 is_course=sup.get("is_course", False),
                 started_on=(
                     datetime.date.fromisoformat(sup["started_on"])
@@ -4387,15 +4480,25 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             # The schedule is the source of truth and `frequency` its derived summary. The
-            # archive's schedule is re-validated; one written before schedules existed (or one
-            # this server can't read) becomes the schedule its frequency means — the
-            # `effective_schedule` fallback every live row gets. Either way one is STORED.
-            schedule = effective_schedule(supplement, today=today)
+            # archive's schedule is re-validated (`archived_schedule`) and always STORED.
+            schedule, lost = archived_schedule(
+                sup.get("schedule"), supplement.frequency, supplement.started_on or today
+            )
+            if lost is not None:
+                counts[_SCHEDULE_LOSS_COUNTS[lost]] += 1
+            name = sup.get("name", "Supplement")
+            if (
+                supplement.active
+                and schedule.remind
+                and _reminder_key(supplement, schedule, name) in reminded.get(sup["member_id"], ())
+            ):
+                schedule = schedule.model_copy(update={"remind": False})
+                counts["duplicate_reminders_off"] += 1
             supplement.schedule = schedule.model_dump(mode="json")
             supplement.frequency = derived_frequency(schedule)
             session.add(supplement)
             payload = {
-                "name": sup.get("name", "Supplement"),
+                "name": name,
                 "brand": sup.get("brand"),
                 "dose": regimen_dose,
                 "dose_unit": regimen_dose_unit,
@@ -4428,7 +4531,7 @@ async def apply_portable_import(
                 supply_rows.append((supplement, supply_ledger, supply_on_hand, unit_now(payload)))
             # A stopped item has no reminders in the live app either (deactivating clears them).
             if supplement.active and schedule.remind:
-                rearm.append((supplement, schedule, payload["name"]))
+                rearm.append((supplement, schedule, name))
             # Span history rides nested, so it re-parents to the new supplement directly.
             # An archive written before spans existed yields [], and the row then behaves
             # exactly as it did before — one span inferred from the date pair, client-side.

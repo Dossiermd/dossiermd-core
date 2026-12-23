@@ -7487,5 +7487,25 @@ extension TwinLogicTests {
         XCTAssertEqual(
             "Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3)
         )
+        XCTAssertEqual(
+            "1 medication or supplement schedule lost its time zone. Check its reminder times.",
+            importLeftOut(["schedule_zones_dropped": 1])
+        )
+        XCTAssertEqual(
+            "1 medication or supplement schedule couldn't be read. Set its times and reminders again.",
+            importLeftOut(["schedules_unreadable": 1])
+        )
+        XCTAssertEqual(
+            "Left out 1 impossible date. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+            importLeftOut(["life_dates_skipped": 1, "duplicate_reminders_off": 1])
+        )
+        XCTAssertEqual(
+            "2 medication or supplement schedules lost their time zone. Check their reminder times. "
+                + "2 medication or supplement schedules couldn't be read. Set their times and reminders again. "
+                + "Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
+            importLeftOut([
+                "schedule_zones_dropped": 2, "schedules_unreadable": 2, "duplicate_reminders_off": 2,
+            ])
+        )
     }
 }

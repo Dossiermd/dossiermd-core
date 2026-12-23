@@ -238,7 +238,13 @@ precise past time/dose. Supplements + their intake history **round-trip
 through the portable archive** (`app/export/portable.py` build + import; re-encrypted
 under the target key) carrying the effective `schedule` (an archive without one falls back to
 `legacy_schedule`, as a live row without one does); reminder events aren't exported — the import
-re-arms them from the schedule for every ACTIVE `remind` item (`days_before=0`). The offline
+re-arms them from the schedule for every ACTIVE `remind` item (`days_before=0`). Import reads a
+schedule through `archived_schedule`, never `effective_schedule`: an unknown `tz` is dropped alone, and
+`custom` never reaches `legacy_schedule`. An import always copies the whole person, so an item whose
+exact reminder that person already gets (`_existing_reminders`: same id, or name and exact birth
+date) is stored with `remind` off; a move-out copy keeps its reminders. The counts
+`schedule_zones_dropped` / `schedules_unreadable` / `duplicate_reminders_off` reach the person
+through `importLeftOut`. The offline
 viewer renders `describeSchedule` and computes adherence with `expectedDoses`. The encrypted
 `backup` carries the rows as they are (`BACKUP_TABLES`: supplements, intakes, spans, and the
 reminder `calendar_events` with their `timezone`); the older JSON `export`/`/import` carries

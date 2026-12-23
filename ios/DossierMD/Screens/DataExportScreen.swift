@@ -609,8 +609,9 @@ private func present(shareSheet controller: FileShareSheet, over presenter: UIVi
     presenter.present(controller, animated: true)
 }
 
-/// What an archive import left out as impossible, or nil when nothing was: dates (a future
-/// birth, a death before birth) and relationships that contradict the family tree.
+/// What an archive import changed, or nil when nothing was: impossible dates (a future birth, a
+/// death before birth) and relationships that contradict the family tree are left out, a schedule
+/// can lose its time zone or be unreadable, and a copy's duplicate reminders stay off.
 /// TWIN: web `lib/archiveImport.ts` ↔ Android `ui/Screens.kt` `importLeftOut`.
 func importLeftOut(_ counts: [String: Int]) -> String? {
     let dates = counts["life_dates_skipped"] ?? 0
@@ -624,5 +625,30 @@ func importLeftOut(_ counts: [String: Int]) -> String? {
                 : "\(relationships) relationships that contradict the family tree"
         )
     }
-    return parts.isEmpty ? nil : "Left out \(parts.joined(separator: " and "))."
+    var sentences = parts.isEmpty ? [] : ["Left out \(parts.joined(separator: " and "))."]
+    let zones = counts["schedule_zones_dropped"] ?? 0
+    let unreadable = counts["schedules_unreadable"] ?? 0
+    let off = counts["duplicate_reminders_off"] ?? 0
+    if zones > 0 {
+        sentences.append(
+            zones == 1
+                ? "1 medication or supplement schedule lost its time zone. Check its reminder times."
+                : "\(zones) medication or supplement schedules lost their time zone. Check their reminder times."
+        )
+    }
+    if unreadable > 0 {
+        sentences.append(
+            unreadable == 1
+                ? "1 medication or supplement schedule couldn't be read. Set its times and reminders again."
+                : "\(unreadable) medication or supplement schedules couldn't be read. Set their times and reminders again."
+        )
+    }
+    if off > 0 {
+        sentences.append(
+            off == 1
+                ? "Reminders are off for 1 copied medication or supplement, because this family already gets the same ones."
+                : "Reminders are off for \(off) copied medications or supplements, because this family already gets the same ones."
+        )
+    }
+    return sentences.isEmpty ? nil : sentences.joined(separator: " ")
 }
