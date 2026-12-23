@@ -29,6 +29,8 @@ const val TWOFA_REISSUE_TITLE = "New recovery codes created"
 const val TWOFA_RECOVERY_REISSUE = "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices."
 // 409 refresh_superseded: a newer owner replaced this session; queued work is kept.
 const val REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records are safe."
+// TWIN: iOS, which has no route recorder and names the workout only.
+const val UNSENT_WORK_NOT_KEPT = "Couldn't keep your unfinished workout or recorded route. Sign in again to continue without it."
 // Recovery-code step (ui/TwoFactorRecovery.kt); twin of web authMessages.ts.
 const val RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 const val RECOVERY_FINISH = "Finish"

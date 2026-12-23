@@ -202,7 +202,7 @@ when the server refuses a refresh with `revoked`, `device_revoked`, `invalid` or
 code
 ([`SessionEnd.kt`](gh:android/app/src/main/java/com/dossiermd/data/SessionEnd.kt),
 [`SessionEnd.swift`](gh:ios/DossierMD/Data/SessionEnd.swift),
-[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1406)).
+[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L2293)).
 A wipe also deletes the device's vault key. Switching to another family of
 the same person keeps both: each family's files stay bound to that family by their associated
 data, and the queue belongs to the person.
@@ -210,9 +210,11 @@ data, and the queue belongs to the person.
 One refusal keeps them: `refresh_expired`, which means the session was otherwise valid and had
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
-([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L566),
-[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1465)). If the same person signs in again, the data becomes active and
-the queue replays. If someone else signs in, it is wiped. If the marker cannot be written (for
+([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L623),
+[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L2358)). If the same person signs in again, the data becomes active and
+the queue replays. A workout being typed in and, on Android, a recorded route that was not saved yet
+are kept and given back in the same way; on iPhone the draft keeps its own file, readable only
+while the phone is unlocked, rather than being sealed with the vault key. If someone else signs in, it is all wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
 
@@ -225,7 +227,7 @@ After every successful live read of `/me`, the app also checks that the vault's 
 one of the person's memberships. If it is not, because the person left or the family was erased
 on another device, the whole vault (the unsent queue included) and the app's temporary exports
 are wiped
-([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1422)). A failed or offline read
+([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L2313)). A failed or offline read
 cannot prove removal and never triggers this. A phone that stays offline therefore keeps its copy
 until it next reaches the server; files the person copied elsewhere are out of the app's reach.
 

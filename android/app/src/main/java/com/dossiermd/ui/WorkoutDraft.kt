@@ -231,6 +231,10 @@ object WorkoutDraftStore {
     fun fromJson(json: String?): WorkoutDraftData? =
         json?.let { runCatching { gson.fromJson(it, WorkoutDraftData::class.java) }.getOrNull() }
 
+    /** Two versions of one workout: the editor gives each workout its own [WorkoutDraftData.submissionKey]. */
+    fun sameWorkout(a: String, b: String): Boolean =
+        a == b || fromJson(a)?.submissionKey.let { it != null && it == fromJson(b)?.submissionKey }
+
     suspend fun save(context: Context, json: String) {
         context.editWorkoutStore { it[DRAFT_KEY] = json }
     }
@@ -272,6 +276,13 @@ const val CHECKPOINT_INTERVAL_MS = 30_000L
 object PendingTrackStore {
     private val AAD = "gps-track:v1".toByteArray()
 
+    fun toJson(t: PendingTrackData): String = gson.toJson(t)
+
+    fun fromJson(json: String): PendingTrackData = gson.fromJson(json, PendingTrackData::class.java)
+
+    /** Two versions of one recording: a checkpoint and what followed it. */
+    fun sameRoute(a: String, b: String): Boolean = a == b || fromJson(a).startMs == fromJson(b).startMs
+
     /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
     @Volatile internal var key: () -> SecretKey = TrackKey::get
 
@@ -293,8 +304,10 @@ object PendingTrackStore {
 
     /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
      *  inside the edit (edits run one at a time), so a late one never replaces the finished track
-     *  or brings back a deleted one. Call on the main thread, which owns the recorder. */
+     *  or brings back a deleted one. Call on the main thread, which owns the recorder; a hold, which
+     *  ends the session anyway, calls it from its own. */
     suspend fun checkpoint(context: Context) {
+        if (!RouteRecorder.recording) return
         val points = RouteRecorder.points.toList()
         val last = points.lastOrNull() ?: return
         val startMs = RouteRecorder.startedAtMs
@@ -313,7 +326,7 @@ object PendingTrackStore {
 
     private suspend fun write(context: Context, t: PendingTrackData, generation: Long, stillWanted: () -> Boolean) {
         withContext(Dispatchers.IO) {
-            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
+            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), toJson(t).toByteArray(), AAD)
             val sealed = Base64.getEncoder().encodeToString(blob)
             context.editWorkoutStore {
                 if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
@@ -328,7 +341,7 @@ object PendingTrackStore {
             val json = checkNotNull(
                 VaultCodec.openStrict(VaultCodec.KEYSTORE_VERSION, key(), Base64.getDecoder().decode(sealed), AAD),
             ) { "the stored track is malformed" }
-            gson.fromJson(String(json), PendingTrackData::class.java)
+            fromJson(String(json))
         }.takeIf { it.points.isNotEmpty() }
     }
 

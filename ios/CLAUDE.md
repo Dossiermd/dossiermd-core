@@ -137,6 +137,9 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
   duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
   `discardSessionData` wipes only when nothing is held.
+  The workout draft is held with it (`keepUnsentWork`, Android `unsentWork`, which also keeps the
+  recorded route) and given back by `reconcileHeldVault`; a new per-login store holding what the
+  person typed goes there too.
 - **Durable native refresh.** `native_credentials_v1` holds the full record (server identity,
   refresh generation/deadlines, pending request id and superseded flag). Lock-mode records omit
   access. The real unlock's biometric key or PIN seals `prepareRefresh` BEFORE the native POST;

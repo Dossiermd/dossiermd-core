@@ -37,6 +37,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import com.dossiermd.ui.PendingTrackStore
+import com.dossiermd.ui.WorkoutDraftStore
 
 /** Twin: iOS FlagResolution and web FeatureFlagState.status. */
 enum class FlagResolution { PENDING, ERROR, RESOLVED }
@@ -417,6 +419,7 @@ class DossierMDRepository(
         vault?.onSummariesRetired = { _, familyId ->
             CoroutineScope(Dispatchers.IO).launch { owner.get()?.retireWidgetPolicyStatus(familyId) }
         }
+        vault?.unsentWork = { kept -> owner.get()?.let { repo -> kotlinx.coroutines.runBlocking { repo.unsentWork(kept) } }.orEmpty() }
         refreshClients?.let { tokens.configureRefresh(it.refreshService, it.baseUrl) }
         tokens.onReservedSessionFinalized = {
             owner.get()?.appContext?.let { context ->
@@ -1462,6 +1465,7 @@ class DossierMDRepository(
 
     suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null, background: Boolean = false): Session {
         restoreBackgroundKeys()
+        val login = tokens.loginGeneration()
         val flagsRequest = if (background) flagGeneration.get() else flagGeneration.incrementAndGet()
         val order = readOrder.incrementAndGet()
         val preferenceGeneration = tokens.displayGeneration()
@@ -1486,7 +1490,7 @@ class DossierMDRepository(
         // A claim stands even if a read below fails: this device still holds the round's tokens and
         // opens from the claimed snapshot (MainViewModel.openWithoutLiveSession). Only a round the
         // user abandons gives it back ([abandonSignIn], through [claimedHold]).
-        val held = reconcileHeldVault(me.id)
+        val held = reconcileHeldVault(me.id, login)
         // Only the decoded live /me above can revoke a vault, never an unreachable read or
         // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
         // TWIN: ios/DossierMD/Data/DossierMDRepository.swift `loadSession`.
@@ -1646,6 +1650,7 @@ class DossierMDRepository(
      * already means "not solo", so nothing is hidden by its absence (ui/Capabilities.kt).
      */
     suspend fun loadSessionOffline(): Session? = withContext(Dispatchers.IO) {
+        val login = tokens.loginGeneration()
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null) {
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
@@ -1668,6 +1673,7 @@ class DossierMDRepository(
             readOfflineFlags(v, uid, fid, "feature_flags")?.let(::legacyOfflineFeatureFlags)
         }
         if (me.id != uid || v.scopeStamp() != stamp || flagsRequest != flagGeneration.get()) return@withContext null
+        restoreUnsentWork(v, uid, login)
         val accepted = withContext(Dispatchers.Main.immediate) {
             tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
         }
@@ -1776,7 +1782,7 @@ class DossierMDRepository(
         else -> !tokens.requiresRefreshSignIn()
     }
 
-    suspend fun beginReauthentication(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun beginReauthentication(leaveUnkept: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
         try {
@@ -1786,7 +1792,7 @@ class DossierMDRepository(
             var retainedStamp = stamp
             if (vault != null && stamp != null) {
                 vault.withReservedScope(stamp, { reservation.active }) {
-                    retained = vault.retainForReauthentication(stamp)
+                    retained = vault.retainForReauthentication(stamp, leaveUnkept)
                     if (retained) retainedStamp = vault.scopeStamp()
                 }
             }
@@ -1849,8 +1855,8 @@ class DossierMDRepository(
      *  except offline data held for a signed-out user ([discardSessionData]): a cold start after an
      *  expiry and a cancelled sign-in both come through here, and neither is that user's to wipe. */
     suspend fun clearLocalSession() {
-        tokens.clear()
-        discardSessionData()
+        // Even when the stored session could not be removed: the offline copy must still go.
+        try { tokens.clear() } finally { discardSessionData() }
     }
 
     /** The unlock and the recovery loop found the session `refresh_expired`: hold the offline data
@@ -1876,7 +1882,13 @@ class DossierMDRepository(
         val claimed = synchronized(vaultSweepLock) { claimedHold }
         val active = withContext(Dispatchers.IO) { vault?.activeScope()?.first }
         if (claimed != null && active == claimed) endExpiredSession()
-        else if (tokens.clearLogin(login)) discardSessionData()
+        else {
+            val cleared = try { tokens.clearLogin(login) } catch (error: Exception) {
+                if (tokens.loginGeneration() != login) discardSessionData()
+                throw error
+            }
+            if (cleared) discardSessionData()
+        }
     }
 
     // --- Offline vault ------------------------------------------------
@@ -2280,7 +2292,8 @@ class DossierMDRepository(
      *  decoy — duress must open a vault-less state. */
     suspend fun wipeOfflineVault() {
         val generation = tokens.displayGeneration()
-        tokens.clearAccountDisplay(generation)
+        // The files go even when the session store cannot be written.
+        runCatching { tokens.clearAccountDisplay(generation) }
         endVaultSession {
             runCatching { vault?.wipeAll() }
             runCatching { deleteVaultKey() }
@@ -2331,31 +2344,85 @@ class DossierMDRepository(
 
     /** True when offline data is held for a signed-out user's next sign-in ([OfflineVault.heldUser]):
      *  what the sign-in form's "entries are kept" copy may promise. A hold whose marker could not be
-     *  written wiped instead ([OfflineVault.hold]), and then this is false.
+     *  written wiped instead ([OfflineVault.hold]), and then this is false. So it is when a workout
+     *  or route could not be kept.
      *  TWIN: iOS DossierMDRepository.swift `holdsOfflineDataForSignIn()`. */
     suspend fun holdsOfflineDataForSignIn(): Boolean =
-        withContext(Dispatchers.IO) { vault?.heldUser() != null }
+        withContext(Dispatchers.IO) { vault?.let { it.heldUser() != null && !it.unsentWorkLost } == true }
 
     /** What [reconcileHeldVault] did with data held for a signed-out user. */
     enum class HeldVault { NONE, RESUMED, DISCARDED }
 
     /** [userId] just signed in: claim the data held for them, or wipe data held for someone else
-     *  (silently). */
-    suspend fun reconcileHeldVault(userId: String): HeldVault {
+     *  (silently). [login] is the one that signed in. */
+    suspend fun reconcileHeldVault(userId: String, login: Int = tokens.loginGeneration()): HeldVault {
         val v = vault ?: return HeldVault.NONE
-        val heldUser = withContext(Dispatchers.IO) { v.heldUser() } ?: return HeldVault.NONE
-        if (heldUser != userId) {
+        val heldUser = withContext(Dispatchers.IO) { v.heldUser() }
+        if (heldUser != null && heldUser != userId) {
             wipeOfflineVault()
             return HeldVault.DISCARDED
         }
+        if (tokens.loginGeneration() != login) throw LoginEndedException()
         // The claim is recorded in the same IO block as the release: a cancel that lands while the
         // release is on IO still finds it (the resume back to the caller throws, but the claim stands).
-        val released = withContext(Dispatchers.IO) {
+        val released = heldUser != null && withContext(Dispatchers.IO) {
             v.release(userId).also { ok ->
                 if (ok) synchronized(vaultSweepLock) { claimedHold = userId }
             }
         }
+        // Whether or not anything was held: a copy that could not be given back is tried again at the next start.
+        restoreUnsentWork(v, userId, login)
         return if (released) HeldVault.RESUMED else HeldVault.NONE
+    }
+
+    /** The workout being typed in and the recorded route, for the vault to hold. */
+    private suspend fun unsentWork(kept: (String) -> String?): Map<String, Result<String?>> {
+        val context = tokens.appContext
+        suspend fun work(same: (String, String) -> Boolean, dataset: String, current: suspend () -> String?) = dataset to runCatching {
+            current()?.also { now -> check(kept(dataset)?.let { same(now, it) } != false) { "other work is kept already" } }
+        }
+        // A route still being recorded, up to now. When that fails the last checkpoint is still kept,
+        // and the entry says that the newest part was not.
+        val newest = runCatching<String?> { PendingTrackStore.checkpoint(context); null }
+        return mapOf(
+            "pending_track_newest" to newest,
+            work(WorkoutDraftStore::sameWorkout, VaultDatasets.WORKOUT_DRAFT) { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
+        )
+    }
+
+    /** The login [restoreUnsentWork] ran for: once per app start or sign-in, before a screen can hold
+     *  a workout or recording of its own. */
+    @Volatile internal var unsentWorkReturnedTo: Int? = null
+
+    /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]
+     *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. A later
+     *  version of the same workout means it was back already. Never cut short: it runs only once. */
+    private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        val context = tokens.appContext
+        if (v.activeScope()?.first != userId || unsentWorkReturnedTo == login) return@withContext
+        unsentWorkReturnedTo = login
+        val family = VaultDatasets.UNSENT_WORK
+        suspend fun restore(dataset: String, current: suspend () -> String?,
+                            same: (String, String) -> Boolean, save: suspend (String) -> Unit) {
+            val kept = (v.open(userId, family, dataset) as? com.dossiermd.data.offline.SavedFile.Opened)?.json ?: return
+            try {
+                val back = tokens.whileLogin(login) {
+                    val now = current()
+                    if (now == null) save(kept)
+                    now == null || same(now, kept)
+                }
+                if (back) v.remove(userId, family, dataset)
+            } catch (ended: LoginEndedException) { throw ended
+            } catch (_: Exception) { } // kept: tried again when the app next starts
+        }
+        restore(VaultDatasets.WORKOUT_DRAFT,
+            { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            WorkoutDraftStore::sameWorkout) { WorkoutDraftStore.save(context, it) }
+        restore(VaultDatasets.PENDING_TRACK,
+            { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }, PendingTrackStore::sameRoute) {
+            PendingTrackStore.save(context, PendingTrackStore.fromJson(it))
+        }
     }
 
     /** The shared tail of [wipeOfflineVault] and [retainOfflineVault]; [dispose] does the one thing
