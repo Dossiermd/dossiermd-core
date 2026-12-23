@@ -23,6 +23,7 @@ import {
   ACTIVITY_LABEL,
   analyzeCycles,
   classifyDay,
+  cycleOptionsFor,
   FLOW_LABEL,
   MUCUS_LABEL,
   PHASE_LABEL,
@@ -39,7 +40,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { DropletIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
-import { SectionEmpty } from "~/components/SectionEmpty";
+import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
 import { monthOf } from "~/data/display";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -59,20 +60,23 @@ export function Cycle() {
   const boot = useBoot();
   const { memberId, member } = useMemberScope();
   const { rows, status } = useMemberRows("cycle_logs", memberId);
-  const { rows: prefs } = useMemberRows("cycle_preferences", memberId);
-  const { rows: pregnancies } = useMemberRows("pregnancies", memberId);
+  const { rows: prefs, status: prefsStatus } = useMemberRows("cycle_preferences", memberId);
+  const { rows: pregnancies, status: pregnanciesStatus } = useMemberRows("pregnancies", memberId);
 
   const logs = rows as CycleLog[];
   const exportedOn = (boot?.manifest.created_at ?? "").slice(0, 10);
   const pref = prefs[0];
+  // Until both are read there is no phase and no prediction: an unreadable pregnancy file is not
+  // "not pregnant". Pausing as for a pregnancy keeps the measured averages.
+  const basis = combinedStatus(prefsStatus, pregnanciesStatus);
   const stats = useMemo(
     () =>
-      analyzeCycles(logs, exportedOn || undefined, {
-        pregnant: pregnancies.some((p) => p.active),
-        expectedCycleLength: pref?.expected_cycle_length ?? null,
-        expectedPeriodLength: pref?.expected_period_length ?? null,
-      }),
-    [logs, exportedOn, pregnancies, pref],
+      analyzeCycles(
+        logs,
+        exportedOn || undefined,
+        basis === "settled" ? cycleOptionsFor(pregnancies, pref) : { pregnant: true },
+      ),
+    [logs, exportedOn, pregnancies, pref, basis],
   );
   const byDay = useMemo(() => new Map(logs.map((log) => [log.logged_on, log])), [logs]);
   const patterns = useMemo(() => symptomPhasePatterns(logs, stats), [logs, stats]);
@@ -123,7 +127,9 @@ export function Cycle() {
               {stats.lastPeriodStart
                 ? `Last period started ${formatDate(stats.lastPeriodStart)}.`
                 : "No period start was detected in this archive."}{" "}
-              {stats.phase !== "unknown" && (
+              {basis === "error" &&
+                "The pregnancies or cycle settings in this archive couldn't be read, so no phase or prediction is shown."}
+              {basis === "settled" && stats.phase !== "unknown" && (
                 <>
                   At export this was the <strong>{PHASE_LABEL[stats.phase].toLowerCase()}</strong>{" "}
                   phase

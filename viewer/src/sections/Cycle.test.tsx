@@ -1,8 +1,9 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { deliverFixtureArchive, fixtureBoot, resetArchive } from "~/test/archive";
 import { FIXTURES, THEO } from "~/test/fixtures";
 import { ingest } from "~/data/loader";
+import { setDatasetState } from "~/data/store";
 import { renderSection, showMember } from "~/test/render";
 import { Cycle } from "./Cycle";
 
@@ -67,6 +68,40 @@ describe("the cycle page", () => {
     show();
     expect(screen.getAllByText("period").length).toBeGreaterThan(1);
     expect(screen.getAllByText("fertile window").length).toBeGreaterThan(1);
+  });
+
+  // The export is dated 2026-07-21: day 21 of the fixture's last cycle.
+  const showWith = (prefs: object[], pregnancies: object[]) => {
+    ingest(["boot", 0, fixtureBoot()]);
+    ingest(["members", 0, { rows: FIXTURES.members }]);
+    ingest(["cycle_logs", 0, { rows: FIXTURES.cycle_logs }]);
+    ingest(["cycle_preferences", 0, { rows: prefs }]);
+    ingest(["pregnancies", 0, { rows: pregnancies }]);
+    show();
+  };
+  const fertileDays = () => within(screen.getByRole("grid")).queryAllByText("fertile window");
+
+  it("draws no fertile window over contraception that suppresses ovulation", () => {
+    showWith([{ ...FIXTURES.cycle_preferences[0], suppresses_ovulation: true }], []);
+    expect(fertileDays()).toHaveLength(0);
+    expect(screen.getByText(/The next period was expected around/)).toBeTruthy();
+  });
+
+  it("pauses predictions after a birth until a period follows it", () => {
+    showWith([], [{ ...FIXTURES.pregnancies[0], ended_on: "2026-07-15" }]);
+    expect(fertileDays()).toHaveLength(0);
+    expect(screen.getByText("postpartum")).toBeTruthy();
+    expect(screen.queryByText(/The next period was expected/)).toBeNull();
+  });
+
+  it("predicts nothing when the settings or pregnancies can't be read, and says so", () => {
+    deliverFixtureArchive();
+    show();
+    expect(fertileDays().length).toBeGreaterThan(0);
+    act(() => setDatasetState("cycle_preferences", { status: "error", rows: [] }));
+    expect(fertileDays()).toHaveLength(0);
+    expect(screen.getByText(/pregnancies or cycle settings in this archive couldn't be read/)).toBeTruthy();
+    expect(screen.getByText("28 d")).toBeTruthy();
   });
 
   it("says so plainly when the archive holds none", () => {

@@ -9,10 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1045,8 +1047,8 @@ internal fun TakeAssessmentDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        return@forEachIndexed
                     }
+                    // A count question has no options.
                     q.options.forEach { o ->
                         val selected = answers[q.id] == o.value
                         Row(
@@ -1079,25 +1081,29 @@ internal fun TakeAssessmentDialog(
                     // including before the remaining questions have been answered.
                     val itemFlags = fired.filter { it.question_id == q.id }
                     if (itemFlags.isNotEmpty()) {
+                        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            AssessmentFlagCallout(
+                                flagLabels = itemFlags.map { it.label to it.advice },
+                                anyCrisis = itemFlags.any { it.crisis },
+                                bandSeverity = null,
+                                crisis = crisis,
+                            )
+                        }
+                    }
+                }
+
+                // A severe total still brings up where to get help, unless a crisis answer
+                // already shows it above.
+                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity)) {
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         AssessmentFlagCallout(
-                            flagLabels = itemFlags.map { it.label to it.advice },
-                            anyCrisis = itemFlags.any { it.crisis },
-                            bandSeverity = null,
+                            flagLabels = emptyList(),
+                            anyCrisis = false,
+                            bandSeverity = band?.severity,
                             crisis = crisis,
                         )
                     }
                 }
-
-                // Item-level risk + where to get help. Rendered as soon as a flagged item is
-                // endorsed — not gated on completing the form, and not gated on the total.
-                // Band-triggered resources still apply independently of item flags.
-                // Avoid repeating the same crisis resources already beside an item.
-                if (fired.none { it.crisis }) AssessmentFlagCallout(
-                    flagLabels = emptyList(),
-                    anyCrisis = false,
-                    bandSeverity = band?.severity,
-                    crisis = crisis,
-                )
                 if (complete) band?.advice?.let { MutedText(it) }
 
                 DateField("Date", takenOn, enabled = !locked) { takenOn = it }
