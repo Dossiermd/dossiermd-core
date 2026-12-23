@@ -1,13 +1,13 @@
 ---
-title: "ADR-0078: Run the standard PostgreSQL image"
-sidebar_label: "0078: Standard PostgreSQL image"
-sidebar_position: 78
+title: "ADR-0080: Run the standard PostgreSQL image"
+sidebar_label: "0080: Standard PostgreSQL image"
+sidebar_position: 80
 sidebar_custom_props:
   area: "Platform and architecture"
 description: "The database runs on the standard PostgreSQL 16 image. The pgvector extension and package are gone, because nothing used them."
 ---
 
-# ADR-0078: Run the standard PostgreSQL image
+# ADR-0080: Run the standard PostgreSQL image
 
 - **Status:** Accepted
 - **Date:** 2026-12-22
