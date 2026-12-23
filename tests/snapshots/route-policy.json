@@ -166016,6 +166016,7 @@
         ],
         "direct_calls": [
           "app.api.journal._out",
+          "app.api.journal.journal_conflict",
           "app.audit.log.record_audit",
           "app.realtime.publish_change",
           "app.security.envelope.validate_journal_ciphertext",

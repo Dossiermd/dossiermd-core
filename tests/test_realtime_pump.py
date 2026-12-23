@@ -1,13 +1,16 @@
 """The shared SSE pub/sub pump (app/realtime.py) heals itself while streams are open.
 
 A Redis blip used to kill the pump for good. The streams already open kept their own
-20 s ``: ping`` heartbeats (app/api/events.py), so no client ever reconnected and nothing
+20 s ping heartbeats (app/api/events.py), so no client ever reconnected and nothing
 re-registered — the pump was only restarted by the NEXT stream to open. Every open tab and
 phone silently stopped receiving "refetch this" hints until it happened to reconnect.
 
 A half-open socket (a NAT / load-balancer idle drop with no RST) is worse: it raises nothing,
 ``get_message`` just keeps timing out, and the ARQ pool sets no ``health_check_interval`` (and
 redis-py's pub/sub health check only SENDS a PING, it never notices a missing reply).
+
+Pub/sub has no replay, so after a gap every stream that was open gets None in its queue: it ends,
+and its client reconnects and refetches.
 
 Exercised against a fake pub/sub (no Redis), like tests/test_scaling_infra.py.
 """
@@ -84,6 +87,9 @@ class FakePubSub:
         if self.hangs_subscribing:
             await asyncio.Event().wait()
         self.patterns.extend(patterns)
+        # Redis confirms the subscription, unless this connection is scripted to fail first.
+        if not (self.script and isinstance(self.script[0], Exception)):
+            self.script.insert(0, {"type": "psubscribe", "channel": b"mm:events:*", "data": 1})
 
     async def ping(self) -> None:
         self.pings += 1
@@ -91,7 +97,7 @@ class FakePubSub:
             # redis-py surfaces the reply to a subscribed-mode PING as a "pong" message.
             self.script.append({"type": "pong", "pattern": None, "channel": None, "data": b""})
 
-    async def get_message(self, ignore_subscribe_messages=True, timeout=None):
+    async def get_message(self, timeout=None):
         if self.script:
             item = self.script.pop(0)
             if isinstance(item, Exception):
@@ -145,6 +151,7 @@ async def test_a_redis_error_keeps_delivering_to_a_stream_registered_before_it(m
     sub = RealtimeSubscriber(redis)
     queue = sub.register([CHANNEL])  # an SSE stream open BEFORE the blip; it never re-registers
     try:
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
         assert await asyncio.wait_for(queue.get(), timeout=2) == "after-the-blip"
         assert broken.closed  # the dead connection was let go...
         assert healed.patterns == ["mm:events:*"]  # ...and a fresh one re-psubscribed
@@ -160,8 +167,10 @@ async def test_a_half_open_socket_is_caught_by_its_unanswered_ping_and_reopened(
     healed = FakePubSub([_msg(CHANNEL, "after-reopen")])
     redis = FakeRedis([half_open, healed])
     sub = RealtimeSubscriber(redis)
+    await sub.ready()
     queue = sub.register([CHANNEL])
     try:
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
         assert await asyncio.wait_for(queue.get(), timeout=2) == "after-reopen"
         assert half_open.pings == 1  # one unanswered PING was the proof
         assert half_open.closed
@@ -181,8 +190,10 @@ async def test_a_half_open_tls_socket_is_dropped_so_its_pool_slot_comes_back(mon
     redis = FakeRedis([half_open, healed])
     sub = RealtimeSubscriber(redis)
     caplog.set_level(logging.WARNING, logger="app.realtime")
+    await sub.ready()
     queue = sub.register([CHANNEL])
     try:
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
         assert await asyncio.wait_for(queue.get(), timeout=2) == "after-reopen"
         assert half_open.released  # the slot went back to the pool...
         assert "no PONG" in caplog.text  # ...and the log names the real reason
@@ -203,6 +214,7 @@ async def test_a_subscribe_that_never_completes_is_abandoned_and_retried(monkeyp
     sub = RealtimeSubscriber(redis)
     queue = sub.register([CHANNEL])
     try:
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
         assert await asyncio.wait_for(queue.get(), timeout=2) == "after-retry"
         assert stuck.closed
     finally:
@@ -246,6 +258,7 @@ async def test_reconnects_back_off_while_redis_is_down_and_start_over_once_it_an
     caplog.set_level(logging.WARNING, logger="app.realtime")
     queue = sub.register([CHANNEL])
     try:
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
         assert await asyncio.wait_for(queue.get(), timeout=2) == "back"
         await _until(lambda: len(redis.opened) == 6)  # the sixth is the healthy one
         delays = [float(m) for m in re.findall(r"reconnecting in ([\d.]+)s", caplog.text)]
@@ -257,14 +270,110 @@ async def test_reconnects_back_off_while_redis_is_down_and_start_over_once_it_an
 
 
 @pytest.mark.asyncio
-async def test_the_last_stream_leaving_cancels_a_pending_reconnect(monkeypatch):
-    _tune(monkeypatch, _RETRY_FIRST=0.05)
-    redis = FakeRedis([FakePubSub([RedisConnectionError("gone")])])
+async def test_reconnecting_stops_once_nobody_is_listening(monkeypatch):
+    _tune(monkeypatch, _RETRY_FIRST=0.02)
+    gone = RedisConnectionError("gone")
+    redis = FakeRedis([FakePubSub([gone]), FakePubSub([gone])])
     sub = RealtimeSubscriber(redis)
     queue = sub.register([CHANNEL])
     await _until(lambda: sub._task is not None and sub._task.done())  # noqa: SLF001
-    sub.unregister([CHANNEL], queue)  # the reconnect is now waiting on its backoff
+    sub.unregister([CHANNEL], queue)  # one reconnect is still waiting on its backoff
     await asyncio.sleep(0.15)
-    assert len(redis.opened) == 1  # nobody is listening: no pump, no Redis connection
-    assert sub._task is None  # noqa: SLF001
+    assert len(redis.opened) == 2  # it failed too, and nothing more was tried
     await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_after_a_gap_every_open_stream_is_ended_once_and_a_later_one_is_not(monkeypatch):
+    _tune(monkeypatch, _RETRY_FIRST=5)
+    first, second = FakePubSub(), FakePubSub()
+    sub = RealtimeSubscriber(FakeRedis([first, second]))
+    await sub.ready()
+    one = sub.register([CHANNEL, "mm:events:user:u1"])
+    full = sub.register(["mm:events:fam2"])
+    try:
+        first.script.append(_msg(CHANNEL, "before"))
+        assert await asyncio.wait_for(one.get(), timeout=2) == "before"  # no signal at first start
+        first.script.append(RedisConnectionError("gone"))
+        await _until(lambda: first.closed)
+        while not full.full():
+            full.put_nowait("stale")
+        assert one.empty()  # not before Redis is back: a refetch now would still miss hints
+        await sub.ready()  # the next stream to open restarts the pump at once
+        assert one.get_nowait() is None
+        assert full.get_nowait() is None  # a stalled client's full queue cannot hide it
+        assert full.empty()
+        late = sub.register([CHANNEL])
+        second.script.append(_msg(CHANNEL, "after"))
+        assert await asyncio.wait_for(late.get(), timeout=2) == "after"
+        assert one.get_nowait() == "after"
+        await asyncio.sleep(0.05)
+        assert one.empty() and late.empty()
+    finally:
+        await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_stream_opened_before_redis_confirms_is_ended_once_it_does(monkeypatch):
+    # Its client refetched as it opened, so a hint published before the confirmation is lost.
+    _tune(monkeypatch, _READY_WAIT=0.02, _RETRY_FIRST=0.05)
+    sub = RealtimeSubscriber(FakeRedis([FakePubSub(hangs_subscribing=True)]))
+    _tune(monkeypatch, _PONG_TIMEOUT=0.1)
+    await sub.ready()  # bounded: a silent Redis does not hold the stream back for good
+    queue = sub.register([CHANNEL])
+    try:
+        assert queue.empty()
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None
+        await asyncio.sleep(0.05)
+        assert queue.empty()
+    finally:
+        await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_streams_ended_after_a_gap_do_not_take_the_new_subscription_with_them(monkeypatch):
+    # A client that is opening while the old streams end must not be sent away again.
+    _tune(monkeypatch, _RETRY_FIRST=5)
+    first = FakePubSub()
+    redis = FakeRedis([first])
+    sub = RealtimeSubscriber(redis)
+    await sub.ready()
+    old = sub.register([CHANNEL])
+    first.script.append(RedisConnectionError("gone"))
+    await _until(lambda: first.closed)
+    await sub.ready()  # a new client arrives; its stream is not registered yet
+    assert old.get_nowait() is None
+    sub.unregister([CHANNEL], old)  # the last registered stream leaves
+    queue = sub.register([CHANNEL])
+    try:
+        redis.opened[1].script.append(_msg(CHANNEL, "after"))
+        assert await asyncio.wait_for(queue.get(), timeout=2) == "after"
+        assert len(redis.opened) == 2
+    finally:
+        await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_pump_that_fails_late_leaves_the_new_subscription_alone():
+    # Closing a half-open TLS socket raises after the cancellation, once a new pump may be running.
+    old, new = FakePubSub(tls_half_open=True), FakePubSub()
+    sub = RealtimeSubscriber(FakeRedis([old, new]))
+    closing = asyncio.Event()
+
+    async def close_late(nowait: bool = False) -> None:
+        await closing.wait()
+        raise RedisTimeoutError("Timed out closing connection after 1")
+
+    old.connection.disconnect = close_late
+    await sub.ready()
+    stopped = sub._task  # noqa: SLF001
+    sub.stop()
+    await sub.ready()
+    queue = sub.register([CHANNEL])
+    try:
+        closing.set()
+        await asyncio.wait([stopped], timeout=2)
+        assert sub._subscribed.is_set() and sub._retry is None  # noqa: SLF001
+        assert not sub._missed and queue.empty()  # noqa: SLF001
+    finally:
+        await sub.aclose()

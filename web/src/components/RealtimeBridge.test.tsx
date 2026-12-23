@@ -45,7 +45,6 @@ function htmlResp(status: number) {
 /** jsdom has no EventSource. This one records every stream and lets a test play the server. */
 class FakeEventSource {
   static all: FakeEventSource[] = [];
-  onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
@@ -63,9 +62,9 @@ class FakeEventSource {
   close() {
     this.closed = true;
   }
-  /** The server answered 200 text/event-stream. */
+  /** The stream opened: the server pings at once (app/api/events.py). */
   open() {
-    this.onopen?.();
+    this.emit("ping", {});
   }
   /** The connection dropped, or the server refused the stream. */
   fail() {
@@ -132,6 +131,14 @@ function Harness({ qc }: { qc: QueryClient }) {
 /** Let the mint's promise chain settle without moving the clock. */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+/** Time passes on a healthy stream: the server's `ping` event arrives every 20 s. */
+async function waitWithPings(ms: number) {
+  for (let t = 0; t < ms; t += 20_000) {
+    await wait(20_000);
+    await act(async () => latest().emit("ping", {}));
+  }
+}
 
 /** Move the clock in small steps until the next mint goes out; how long it took. */
 async function untilNextMint(limitMs = 31_000): Promise<number> {
@@ -325,7 +332,7 @@ describe("RealtimeBridge", () => {
   });
 
   it("a stream that drops as soon as it opens keeps backing off", async () => {
-    // Before, every onopen reset the wait to 1 s — a server that accepts and hangs up at once was
+    // Before, every open reset the wait to 1 s — a server that accepts and hangs up at once was
     // re-dialled every second, and each reconnect now refetches every open view.
     mount();
     await settle();
@@ -347,9 +354,78 @@ describe("RealtimeBridge", () => {
     const first = await untilNextMint();
     await settle();
     latest().open();
-    await wait(60_000);
+    await waitWithPings(60_000);
     latest().fail();
     expect(await untilNextMint()).toBe(first);
+  });
+
+  it("a stream that falls silent is reopened and every view refetched once", async () => {
+    // A half-open connection raises no error: without the timer this tab stays stale for good.
+    mount();
+    await settle();
+    await act(async () => latest().open());
+    const dead = latest();
+    await waitWithPings(20_000);
+    await wait(59_000);
+    expect(dead.closed).toBe(false);
+    await wait(1_000);
+    expect(dead.closed).toBe(true);
+    await untilNextMint();
+    await settle();
+    expect(FakeEventSource.all).toHaveLength(2);
+    expect(invalidate).not.toHaveBeenCalled(); // only once a stream is up again
+    await act(async () => latest().open());
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    await waitWithPings(120_000);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(accountRefreshes).toBe(1);
+    expect(mints()).toBe(2);
+  });
+
+  it("streams that never deliver back off, and we refetch only once one does", async () => {
+    // A proxy that buffers the stream: the browser says it is open, but nothing arrives. If opening
+    // were enough, every tab would reload every view each minute.
+    mount();
+    const waits: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      await wait(60_000);
+      expect(latest().closed).toBe(true);
+      waits.push(await untilNextMint());
+    }
+    expect(waits).toEqual([...waits].sort((a, b) => a - b));
+    expect(waits[3]).toBeGreaterThan(waits[0]);
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(accountRefreshes).toBe(0);
+    await settle();
+    await act(async () => latest().open());
+    await waitWithPings(60_000);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(accountRefreshes).toBe(1);
+  });
+
+  it("the server's pings keep a quiet stream open without refetching anything", async () => {
+    mount();
+    await settle();
+    await act(async () => latest().open());
+    await waitWithPings(600_000);
+    expect(latest().closed).toBe(false);
+    expect(mints()).toBe(1);
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(accountRefreshes).toBe(0);
+  });
+
+  it("a silent stream does not reconnect once the session has ended", async () => {
+    mount();
+    await settle();
+    await act(async () => latest().open());
+    await wait(30_000);
+    await act(async () => clearTokens());
+    expect(latest().closed).toBe(true);
+    const before = fetchMock.mock.calls.length;
+    await wait(300_000);
+    expect(fetchMock.mock.calls.length).toBe(before); // no ticket, no token refresh
+    expect(FakeEventSource.all).toHaveLength(1);
   });
 
   it("theBrowserComingBackOnlineReconnectsAtOnce", async () => {
@@ -642,7 +718,7 @@ describe("RealtimeBridge restore/replay recovery", () => {
       expect(mints()).toBe(1);
       await wait(200);
       expect(mints()).toBe(2); // exactly one reconnect, at the floor
-      await wait(60_000);
+      await wait(50_000); // that attempt has not opened yet, and is still within its minute
       expect(mints()).toBe(2);
       // The refusal itself never signs out, refetches the account or resyncs views.
       expect(accountRefreshes).toBe(refreshesBefore);
@@ -658,8 +734,8 @@ describe("RealtimeBridge restore/replay recovery", () => {
     await act(async () => {
       latest().emit("recovery", { code: "something_else", retry_after_seconds: 3 });
     });
+    await waitWithPings(80_000);
     expect(latest().closed).toBe(false);
-    await wait(60_000);
     expect(mints()).toBe(1);
   });
 

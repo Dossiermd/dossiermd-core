@@ -151,6 +151,26 @@ final class CreateSubmitStoreTests: XCTestCase {
         XCTAssertNil(store.peek(owner("a")))
     }
 
+    /// A session boundary is posted while the token store's lock is held. An observer that made the
+    /// poster wait for the main thread froze the app whenever the main thread wanted that lock.
+    func testABoundaryPostedOffTheMainThreadNeverWaitsForIt() throws {
+        let store = CreateSubmitStore(), memory = MeasurementEntryMemory.shared
+        let (frozen, attempt) = try begin(store, owner("a"))
+        store.settle(frozen, attempt: attempt, lost)
+        memory.dayRows["row"] = [DayRowDraft(id: "r1", time: "08:00", value: "71")]
+        let posted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+            posted.signal()
+        }
+        XCTAssertEqual(posted.wait(timeout: .now() + 5), .success, "the boundary waited for the main thread")
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+        XCTAssertNil(store.peek(owner("a")))
+        XCTAssertTrue(memory.dayRows.isEmpty)
+    }
+
     /// A catalogue parent's key is reused only for a byte-identical,
     /// unrefused body; an edited body (after a correction or a Park → Start new) mints a new key, so
     /// the server never replays the old item over the user's edit.

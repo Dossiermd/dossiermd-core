@@ -63,6 +63,23 @@ class SharePasswordsTest {
         assertFalse(java.io.File(ui, "PersonScreen.kt").readText().contains("SelectionContainer"))
         assertFalse(java.io.File(ui, "RecoveryPhraseScreen.kt").readText().contains("SelectionContainer"))
         assertFalse(java.io.File(ui, "EmailInSettings.kt").readText().contains("SelectionContainer"))
+        // Claim codes, connection codes and the account Secret Key: plain text beside a Copy button that marks the clip sensitive.
+        for ((file, copy) in listOf(
+            "ClaimGrantDialog.kt" to "copyShareText(context, \"Claim code\", grant.token, sensitive = true)",
+            "ConnectionsScreen.kt" to "copyShareText(context, \"Connection code\", issued.code, sensitive = true)",
+            "Screens.kt" to "copyShareText(appContext, \"Secret Key\", sk, sensitive = true)",
+        )) {
+            val source = java.io.File(ui, file).readText()
+            assertFalse(file, source.contains("SelectionContainer"))
+            assertTrue(file, source.contains(copy))
+        }
+        // Assistant tokens and the commands that hold them; the server address stays selectable.
+        val assistants = java.io.File(ui, "AiAssistantsScreen.kt").readText()
+        assertTrue(assistants.contains("if (sensitive) text() else SelectionContainer { text() }"))
+        assertEquals(1, Regex("SelectionContainer \\{").findAll(assistants).count())
+        for (label in listOf("TOKEN_LABEL, minted", "CLAUDE_CODE_LABEL, it", "CLAUDE_DESKTOP_LABEL, claudeDesktopConfig(endpointUrl, minted)")) {
+            assertTrue(label, assistants.contains("CopyValueRow($label, sensitive = true)"))
+        }
     }
 
     @Test fun recoveryPhraseClipUsesSensitiveFlag() {

@@ -39,6 +39,9 @@ import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.design.SwipeAction
 import com.dossiermd.ui.design.SwipeRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.dossiermd.data.offline.journalCaptureMatchesRead
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.JournalEntryUpsert
@@ -58,7 +63,10 @@ import com.dossiermd.data.RecordOut
 import com.dossiermd.ui.theme.moodColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Twin of web/src/lib/journal.ts (+ iOS Screens/JournalScreen.swift). A private daily diary
 // — one entry per person per day (the editor upserts today's in place); NEVER in reports/
@@ -217,19 +225,6 @@ internal fun moodInsights(entries: List<EntryFactors>, minN: Int = 3): List<Fact
  * day, so it may only be built on a day we actually read: a `Result.failure` is non-null, and
  * treating it as an empty day is how an offline save silently destroyed an entry written online.
  *
- * [hasQueuedDay] is the one exception, and it is not a loophole. It means THIS device already
- * holds a REPLAYABLE queued whole-day PUT for this day, so the server's copy is already scheduled
- * to be replaced by this device's own capture. Refusing the edit cannot save that copy — it only
- * stops the person correcting the body that will overwrite it, while the editor sits there showing
- * their own words (a queued save IS the day's entry until it replays).
- *
- * "Replayable" is essential: a capture the server REFUSED (`failureStatus` — set by
- * `applyReplayResponse` for a 4xx, and by the replay drain once the server has failed this body
- * with a 5xx in three drains while accepting other writes, `OfflineQueue.recordServerFailure`) is
- * retained as "Needs review" and skipped for ever by `OfflineQueue.peek`, so it will never replace
- * anything. It does NOT condemn the server's copy, and the escape must not apply to it — see
- * [journalQueuedDayCondemnsServerCopy].
- *
  * [hasOtherContent] carries the rest of the editor — a mood, a tag, a linked condition — so a
  * mood-only day stays savable.
  */
@@ -237,35 +232,17 @@ internal fun journalSaveEnabled(
     entriesState: Result<List<JournalEntryOut>>?,
     text: String,
     hasOtherContent: Boolean = false,
-    hasQueuedDay: Boolean = false,
 ): Boolean =
-    (entriesState?.isSuccess == true || (entriesState?.isFailure == true && hasQueuedDay)) &&
+    entriesState?.isSuccess == true &&
         (text.isNotBlank() || hasOtherContent) &&
         // An oversized entry is refused here (inline error), never sent.
         !clinicalTextTooLarge(text)
 
 /**
- * Whether the day's queued capture is one that will actually replace the server's copy — the only
- * thing that justifies [journalSaveEnabled]'s escape.
- *
- * `willReplay` is the queue's own rule (`OfflineQueue.PendingWrite.willReplay`), not a local
- * reading of `failureStatus`: a lost connection or an occasional 5xx leaves the row in the drain,
- * while a 4xx the server refused — or a body it failed with a 5xx in three drains while accepting
- * other writes — is retained as "Needs review" and skipped for ever by `OfflineQueue.peek`.
- * Acknowledged captures and clock/age parks also replace nothing. A fresh whole-day PUT built on
- * them would be the original blind replace. Clearing a refusal restores the escape only if
- * the queue's age guard permits replay. TWIN: iOS Screens/JournalScreen.swift keeps the stricter
- * successful-read gate; it never uses a local capture to authorize Save.
- */
-internal fun journalQueuedDayCondemnsServerCopy(queued: QueuedWrite<JournalEntryUpsert>?): Boolean =
-    queued != null && queued.willReplay
-
-/**
  * The capture that STANDS for a day: the latest, and on a tie the LAST enqueued — which is the one
  * the FIFO replays last, so it is the body that will win. `maxByOrNull` keeps the FIRST maximum,
  * so two captures in the same millisecond re-seeded the editor from the OLDER body while the queue
- * replayed the newer one. Same-day double captures are an expected path now that an unread day
- * with a queued write stays editable, so the tie-break is essential rather than theoretical.
+ * replayed the newer one.
  */
 internal fun latestJournalCapturePerDay(
     captures: List<QueuedWrite<JournalEntryUpsert>>,
@@ -279,17 +256,13 @@ internal fun latestJournalCapturePerDay(
  *
  * A read that has not ANSWERED yet is not a read that FAILED: claiming the day "can't be opened"
  * while it is still loading is a false statement rendered for up to the 20 s read deadline, so the
- * two states say different things. And when the day the editor shows is this device's own queued
- * capture there is nothing to explain — Save is offered, and the "Queued" receipt below already
- * says where the day is.
+ * two states say different things.
  */
 internal fun journalEditorNotice(
     entriesState: Result<List<JournalEntryOut>>?,
-    hasQueuedDay: Boolean = false,
 ): String? = when {
     entriesState == null -> JOURNAL_DAY_LOADING
     entriesState.isSuccess -> null
-    hasQueuedDay -> null
     else -> JOURNAL_UNREADABLE_DAY
 }
 
@@ -313,6 +286,18 @@ internal const val JOURNAL_DAY_LOADING =
 internal const val JOURNAL_UNREADABLE_DAY =
     "Today's entry can't be opened right now, so saving would replace whatever is " +
         "already written. It'll be savable again when this list loads."
+
+/** A captured day's words, or null while its sealed text cannot be opened here. It was sealed for the
+ *  entry it replaces ([QueuedWrite.sealedEntryId]), or for the person and day when none was saved. */
+internal fun capturedJournalDraft(q: QueuedWrite<JournalEntryUpsert>, userId: String, familyId: String, syncedId: String?): JournalDraft? {
+    val sealed = q.body.encrypted_text
+    val words = if (q.body.text.isNotEmpty() || sealed.isNullOrBlank()) q.body.text else {
+        listOfNotNull(q.sealedEntryId, syncedId?.takeIf { it.isNotBlank() }).distinct().firstNotNullOfOrNull {
+            com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed, familyId = familyId, entryId = it)
+        } ?: com.dossiermd.security.VaultCustody.decryptJournalText(userId, q.body.entry_date, sealed) ?: return null
+    }
+    return JournalDraft(words, q.body.mood, q.body.tags, q.body.record_ids)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -341,29 +326,55 @@ fun JournalScreen(
     val todayIso = todayDate.toString()
     val since = todayDate.minusDays(89).toString()
 
-    val entriesState by androidx.compose.runtime.key(fid, memberId, mayRead) { load(listOf(fid, memberId, refresh, mayRead)) {
-        if (memberId == null || !mayRead) emptyList()
-        else repo.api.journalEntries(fid, memberId, start = since, end = todayIso)
-            .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+    // The day in the editor: today, but words being typed keep their own day past midnight, and an
+    // unsaved draft of an earlier day is offered back under that day.
+    val editor = remember(session.me.id, fid, memberId) { JournalEditorState() }
+    var day by remember(editor) { mutableStateOf(todayIso) }
+    val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
+    val captures = captureRead.writes
+    // A draft or a refused save can be older than the listed window; its day is then read on its own.
+    val olderDays = remember(captures, fid, memberId, day, since) {
+        val refused = if (memberId == null) emptyList() else queuedJournalEntries(captures.filter(::isJournalConflict), fid, memberId)
+        (refused.map { it.body.entry_date } + day).filter { it < since }.distinct().sorted()
+    }
+    val journalRead by androidx.compose.runtime.key(fid, memberId, mayRead) { load(listOf(fid, memberId, refresh, mayRead, olderDays)) {
+        if (memberId == null || !mayRead) JournalRead(emptyList())
+        else {
+            val answered = repo.offlineQueue()?.projectionSnapshot().orEmpty()
+                .filter { it.kind == "journal_entry" && (it.confirmedId != null || isJournalConflict(it)) }.map { it.idempotencyKey }.toSet()
+            val rows = repo.api.journalEntries(fid, memberId, start = since, end = todayIso) +
+                olderDays.flatMap { repo.api.journalEntries(fid, memberId, start = it, end = it) }
+            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+            if (OfflineState.offline) JournalRead(entries) else JournalRead(entries, answered, olderDays.toSet())
+        }
     } }
+    val entriesState = remember(journalRead) { journalRead?.map { it.entries } }
+    // Null until a read lands: a failed one confirms no capture and leaves an older day unread, so
+    // the capture stays and Save is withheld.
+    val landedRead = journalRead?.getOrNull()
+    val answered = if (landedRead == null) emptySet() else landedRead.answered
+    fun dayRead(iso: String) = iso >= since || (landedRead != null && iso in landedRead.olderDays)
     // Read-safe: the entry list and Save both wait for a landed read.
     val syncedEntries = (entriesState?.getOrNull()) ?: emptyList()
     // A queued save IS the day's entry until it replays: the PUT is a
     // whole-day replace, so the latest capture for a day stands in for whatever the vault still
     // holds. Reopening the day offline therefore shows what was typed, tagged "Queued".
-    val captures = rememberPendingCaptures(repo, fid, session.me.id).writes
     OnCaptureConfirmed(captures, fid, setOf("journal_entry")) { refresh++ }
     val projection = remember(fid, session.me.id, memberId) { com.dossiermd.data.offline.PendingProjection<JournalEntryOut>() }
-    val pending = projection.update(captures, syncedEntries.map { it.id }.toSet()) {
+    val pending = projection.update(captures, syncedEntries.map { it.id }.toSet(), answered) {
         journalCaptureMatchesRead(it, syncedEntries, captures)
     }
-    val queuedByDay = remember(pending, fid, memberId) {
-        if (memberId == null) {
-            emptyMap()
-        } else {
-            latestJournalCapturePerDay(queuedJournalEntries(pending, fid, memberId))
-        }
+    // A save refused because its day changed is not the day's entry: it waits for the person to
+    // choose, in its own card (RefusedJournalCapture).
+    val conflicts = remember(pending, fid, memberId) {
+        if (memberId == null) emptyList()
+        else pending.filter(::isJournalConflict).flatMap { write -> queuedJournalEntries(listOf(write), fid, memberId).map { write to it } }
     }
+    LaunchedEffect(conflicts.map { it.first.idempotencyKey }) { if (conflicts.isNotEmpty()) refresh++ }
+    val queued = remember(pending, fid, memberId) {
+        if (memberId == null) emptyList() else queuedJournalEntries(pending.filterNot(::isJournalConflict), fid, memberId)
+    }
+    val queuedByDay = remember(queued) { latestJournalCapturePerDay(queued) }
     val entries = remember(syncedEntries, queuedByDay) {
         syncedEntries.filterNot { it.entry_date in queuedByDay } +
             queuedByDay.values.map { q ->
@@ -371,28 +382,8 @@ fun JournalScreen(
                     id = q.id,
                     member_id = q.body.member_id,
                     entry_date = q.body.entry_date,
-                    text = if (q.body.text.isEmpty() && !q.body.encrypted_text.isNullOrBlank()) {
-                        val syncedId = syncedEntries.firstOrNull { it.entry_date == q.body.entry_date }?.id
-                        (
-                            if (!syncedId.isNullOrBlank()) {
-                                com.dossiermd.security.VaultCustody.decryptJournalText(
-                                    session.me.id,
-                                    q.body.entry_date,
-                                    q.body.encrypted_text,
-                                    familyId = fid,
-                                    entryId = syncedId,
-                                )
-                            } else {
-                                null
-                            }
-                            ) ?: com.dossiermd.security.VaultCustody.decryptJournalText(
-                                session.me.id,
-                                q.body.entry_date,
-                                q.body.encrypted_text,
-                            ) ?: ""
-                    } else {
-                        q.body.text
-                    },
+                    text = capturedJournalDraft(q, session.me.id, fid,
+                        syncedEntries.firstOrNull { it.entry_date == q.body.entry_date }?.id)?.text.orEmpty(),
                     encrypted_text = q.body.encrypted_text,
                     author_user_id = if (!q.body.encrypted_text.isNullOrBlank()) session.me.id else null,
                     mood = q.body.mood,
@@ -420,44 +411,100 @@ fun JournalScreen(
 
     val logged = entries.map { it.entry_date }.toSet()
     val streak = journalStreak(logged, todayIso)
-    val todayEntry = entries.firstOrNull { it.entry_date == todayIso }
-    val todayUndecrypted = todayEntry?.encrypted_text != null && todayEntry.text.isEmpty()
-    // This device already holds a whole-day capture for today that WILL replay, so the server's
-    // copy of it is already going to be replaced by our own queued body — see [journalSaveEnabled].
-    // A refused capture replays never, so it does not count.
-    val queuedToday = journalQueuedDayCondemnsServerCopy(queuedByDay[todayIso])
+
+    val dayEntry = entries.firstOrNull { it.entry_date == day }
+    val dayUndecrypted = dayEntry?.encrypted_text != null && dayEntry.text.isEmpty()
+    val dayCaptures = queued.filter { it.body.entry_date == day }
+    val dayCapture = queuedByDay[day]
+    // An earlier save of this day is still on its way, so the version the next one replaces is not
+    // known yet: a second save is held, as on the cycle day editor. TWIN: iOS JournalScreen.
+    val sending = dayCaptures.any { it.willReplay }
+    val landing = dayCaptures.any { q -> captures.any { it.idempotencyKey == q.idempotencyKey && it.confirmedId != null } }
+    val dayKnown = mayRead && captureRead.ready && (entriesState?.isSuccess == true && dayRead(day) || dayCapture != null)
+    val dayContent = remember(dayEntry) { dayEntry?.toDraft() ?: JournalDraft() }
+    val dayRevision = if (dayCapture != null) dayCapture.body.expected_updated_at else seenRevision(dayEntry)
+    val sealAuthor = journalSealAuthor(activeMemberDto, session.me.id)
 
     // The save is the canonical keyed whole-day PUT: busy, a frozen retained attempt, error and
     // Retry in place. The offline receipt is DERIVED from the queue rather than from the moment
     // of the tap, so it is still there when the day is reopened. TWIN: web JournalPage EntryEditor.
     val journalMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "journal-today"))
-    val journalWrite = rememberCreateFormWrite(repo, fid, "journal-$todayIso", memory = journalMemory)
+    val journalWrite = rememberCreateFormWrite(repo, fid, "journal-$day", memory = journalMemory)
     val locked = journalWrite.editsLocked
-    // Editor seeded from today's entry; re-seeds on save (new id) or when the person changes. An
-    // unresolved save pins the seed: its committed day arriving in a read must not re-seed it.
-    val seedEntry = remember(memberId) { mutableStateOf(todayEntry?.id) }
-    if (journalWrite.snapshot == null) seedEntry.value = todayEntry?.id
-    val seedId = seedEntry.value
-    var text by remember(seedId, memberId) { mutableStateOf(todayEntry?.text ?: "") }
-    var mood by remember(seedId, memberId) { mutableStateOf(todayEntry?.mood) }
-    var tagsInput by
-        remember(seedId, memberId) {
-            mutableStateOf(todayEntry?.tags?.joinToString(", ") ?: "")
+
+    // Unsaved words from an earlier visit come back first; the editor waits for that read, so
+    // nothing typed can overwrite them. [draftUnopened]: they are sealed and the key is not here.
+    var draftRound by remember(editor) { mutableStateOf(0) }
+    var draftReady by remember(editor) { mutableStateOf(false) }
+    var draftUnopened by remember(editor) { mutableStateOf(false) }
+    LaunchedEffect(editor, editable, draftRound) {
+        // A refresh reads the people again, which switches [editable] off and on: words on screen stay.
+        if (!editable || memberId == null || draftReady) return@LaunchedEffect
+        val kept = repo.journalDraft(session.me.id, fid, memberId)
+        val words = kept?.let { (keptDay, stored) -> stored.open(session.me.id, keptDay) }
+        draftUnopened = kept != null && words == null
+        if (kept != null && words != null && !words.isEmpty) {
+            day = kept.first
+            editor.restore(words, kept.second.base)
+        } else if (day != todayIso) {
+            day = todayIso
+            editor.seed(JournalDraft(), null)
         }
-    var conditions by
-        remember(seedId, memberId) {
-            mutableStateOf(todayEntry?.record_ids?.toSet() ?: emptySet())
+        draftReady = true
+    }
+    fun forgetDraft() {
+        if (memberId != null && !draftUnopened) repo.keepJournalDraft(session.me.id, fid, memberId, day, null)
+    }
+    /** The words of [day] are saved, or given up: back to today, or to an older draft. */
+    fun finishDay() {
+        forgetDraft()
+        if (day != todayIso) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++ }
+    }
+    LaunchedEffect(todayIso) {
+        if (draftReady && day != todayIso && !editor.dirty && journalWrite.snapshot == null) finishDay()
+    }
+    // What the day holds has landed or changed. An unresolved save pins the editor. Words that wait in
+    // a refused capture are shown there, not twice.
+    val waiting = remember(conflicts, day) {
+        conflicts.filter { it.second.body.entry_date == day }.mapNotNull { capturedJournalDraft(it.second, session.me.id, fid, null) }
+    }
+    val ready = draftReady && dayKnown
+    val settled = ready && journalWrite.snapshot == null
+    LaunchedEffect(editor, day, settled, dayContent, dayRevision, waiting) {
+        if (!settled) return@LaunchedEffect
+        if (waiting.any { editor.draft.sameAs(it) }) editor.seed(dayContent, dayRevision)
+        else editor.follow(dayContent, dayRevision)
+    }
+    val flushDraft = remember(editor) { arrayOf<(() -> Unit)?>(null) }
+    SideEffect {
+        // While the people are read again whose journal this is, and so whether its text must be
+        // sealed, is unknown: the last answer stands.
+        if (!draftReady || draftUnopened || memberId == null) flushDraft[0] = null
+        else if (activeMemberDto != null) {
+            flushDraft[0] = {
+                if (editor.dirty) StoredJournalDraft.of(editor.draft, editor.base, sealAuthor, day)
+                    ?.let { repo.keepJournalDraft(session.me.id, fid, memberId, day, it) }
+            }
         }
-    var condQuery by remember(seedId, memberId) { mutableStateOf("") }
+    }
+    LaunchedEffect(editor, day, draftReady, editor.draft, editor.dirty, editor.base) {
+        if (!draftReady) return@LaunchedEffect
+        if (!editor.dirty) forgetDraft()
+        else { kotlinx.coroutines.delay(500); flushDraft[0]?.invoke() }
+    }
+    // Leaving the screen or the app inside that half second still keeps the last words.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(editor, lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); flushDraft[0]?.invoke() }
+    }
+    var condQuery by remember(editor) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var toDelete by remember(session.me.id, fid, memberId) { mutableStateOf<JournalEntryOut?>(null) }
 
-    fun currentTags(): List<String> =
-        tagsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
     fun addFactor(f: String) {
-        val tags = currentTags()
-        if (!tags.contains(f)) tagsInput = (tags + f).joinToString(", ")
+        if (!editor.tags.contains(f)) editor.tagsInput = (editor.tags + f).joinToString(", ")
     }
 
     ScreenColumn(
@@ -501,12 +548,36 @@ fun JournalScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        if (editable) {
-            SectionCard(if (todayEntry == null) "Today's entry" else "Edit today's entry") {
+        conflicts.forEach { (write, q) ->
+            androidx.compose.runtime.key(write.idempotencyKey) {
+                val savedEntry = syncedEntries.firstOrNull { it.entry_date == q.body.entry_date }
+                RefusedJournalCapture(
+                    repo, fid, write, q.body,
+                    mine = remember(q, savedEntry?.id) { capturedJournalDraft(q, session.me.id, fid, savedEntry?.id) },
+                    saved = savedEntry,
+                    seen = write.idempotencyKey in answered && dayRead(q.body.entry_date) && !OfflineState.offline,
+                    editable = editable && queued.none { it.body.entry_date == q.body.entry_date && it.willReplay },
+                    sealAuthor = sealAuthor,
+                    recordName = { recordName(it) },
+                    onReadAgain = { refresh++ },
+                    onSettled = { refresh++ },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        if (editable && !draftReady) {
+            CenteredLoader()
+        } else if (editable) {
+            val isToday = day == todayIso
+            val moved = ready && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision)
+            SectionCard(
+                if (!isToday) "Entry for ${fmtDate(day)}" else if (dayEntry == null) "Today's entry" else "Edit today's entry",
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (text.isBlank()) {
+                if (editor.text.isBlank()) {
                     Text(
-                        promptForDate(todayIso),
+                        promptForDate(day),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -514,18 +585,36 @@ fun JournalScreen(
                 }
                 OutlinedTextField(
                     enabled = !locked,
-                    value = text,
-                    onValueChange = { text = it },
+                    value = editor.text,
+                    onValueChange = { editor.text = it },
                     label = { Text("How was your day?") },
                     modifier = Modifier.fillMaxWidth().height(100.dp),
                 )
-                ClinicalTextError(text)
+                ClinicalTextError(editor.text)
                 // The editor is blank because the day is still loading or could not be read, not
                 // because nothing was written — say WHICH, rather than leaving Save disabled with
                 // no reason, or claiming a failure while the read is still in flight.
-                journalEditorNotice(entriesState, queuedToday)?.let { notice ->
+                val notice = if (sending) CYCLE_DAY_SENDING else if (landing || !dayRead(day)) JOURNAL_DAY_LOADING else journalEditorNotice(entriesState)
+                notice?.let {
                     Spacer(Modifier.height(6.dp))
-                    MutedText(notice)
+                    MutedText(it)
+                }
+                if (moved) {
+                    Spacer(Modifier.height(6.dp))
+                    JournalConflictNotice(
+                        message = if (dayEntry == null) JournalConflictCopy.DELETED else JournalConflictCopy.CHANGED,
+                        saved = dayEntry?.toDraft(), recordName = { recordName(it) }, enabled = !locked,
+                        onKeepMine = { editor.keepMine(dayContent, dayRevision) },
+                        onUseSaved = { editor.seed(dayContent, dayRevision); finishDay() },
+                    )
+                } else if (editor.restored && editor.dirty) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MutedText(JournalConflictCopy.RESTORED)
+                        TextButton(enabled = !locked, onClick = {
+                            if (dayKnown) editor.seed(dayContent, dayRevision) else editor.seed(JournalDraft(), null)
+                            finishDay()
+                        }) { Text(JournalConflictCopy.DISCARD_DRAFT) }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Mood", style = MaterialTheme.typography.labelMedium)
@@ -536,15 +625,15 @@ fun JournalScreen(
                     MOODS.forEach { m ->
                         ChoicePill(
                             text = "${m.emoji} ${m.label}",
-                            selected = mood == m.value,
-                            onClick = { mood = if (mood == m.value) null else m.value },
+                            selected = editor.mood == m.value,
+                            onClick = { editor.mood = if (editor.mood == m.value) null else m.value },
                             enabled = !locked,
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FACTOR_SUGGESTIONS.filter { !currentTags().contains(it) }.take(4).forEach { factor ->
+                    FACTOR_SUGGESTIONS.filter { !editor.tags.contains(it) }.take(4).forEach { factor ->
                         ChoicePill(
                             text = "+ $factor",
                             selected = false,
@@ -557,8 +646,8 @@ fun JournalScreen(
                 ExpandSection("Tags & linked conditions") {
                 OutlinedTextField(
                     enabled = !locked,
-                    value = tagsInput,
-                    onValueChange = { tagsInput = it },
+                    value = editor.tagsInput,
+                    onValueChange = { editor.tagsInput = it },
                     label = { Text("Tags (comma-separated)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -566,7 +655,7 @@ fun JournalScreen(
                 // One-tap factor suggestions (own tags aren't fetched here; curated list only).
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FACTOR_SUGGESTIONS.filter { !currentTags().contains(it) }.take(12).forEach { f ->
+                    FACTOR_SUGGESTIONS.filter { !editor.tags.contains(it) }.take(12).forEach { f ->
                         AssistChip(
                             enabled = !locked,
                             onClick = { addFactor(f) },
@@ -581,13 +670,13 @@ fun JournalScreen(
                 // Condition linking — search the person's own records; selected shown as chips.
                 Spacer(Modifier.height(10.dp))
                 Text("Conditions", style = MaterialTheme.typography.labelMedium)
-                if (conditions.isNotEmpty()) {
+                if (editor.conditions.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        conditions.forEach { id ->
+                        editor.conditions.forEach { id ->
                             FilterChip(
                                 enabled = !locked,
                                 selected = true,
-                                onClick = { conditions = conditions - id },
+                                onClick = { editor.conditions = editor.conditions - id },
                                 label = { Text(recordName(id)) },
                                 trailingIcon = {
                                     Icon(Icons.Outlined.Close, contentDescription = "Unlink", modifier = Modifier.size(16.dp))
@@ -617,7 +706,7 @@ fun JournalScreen(
                         if (condQuery.isBlank()) emptyList()
                         else
                             records.filter {
-                                it.id !in conditions && it.title.contains(condQuery.trim(), ignoreCase = true)
+                                it.id !in editor.conditions && it.title.contains(condQuery.trim(), ignoreCase = true)
                             }.take(6)
                     if (matches.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -625,7 +714,7 @@ fun JournalScreen(
                                 AssistChip(
                                     enabled = !locked,
                                     onClick = {
-                                        conditions = conditions + r.id
+                                        editor.conditions = editor.conditions + r.id
                                         condQuery = ""
                                     },
                                     label = { Text(r.title, style = MaterialTheme.typography.labelSmall) },
@@ -640,7 +729,7 @@ fun JournalScreen(
                     failureRevision = journalWrite.failureRevision, onStartNewAfterReview = journalWrite.startNewAction)
                 // Said where the person is looking, for as long as the day is waiting — the word
                 // carries it, the tone only reinforces it.
-                queuedByDay[todayIso]?.let { q ->
+                dayCapture?.let { q ->
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusTag(q.statusLabel, q.tone)
@@ -665,29 +754,24 @@ fun JournalScreen(
                         editable = session.canEdit,
                     )
                 }
-                if (todayUndecrypted) {
+                if (dayUndecrypted) {
                     Spacer(Modifier.height(6.dp))
-                    MutedText("Today's encrypted note is locked — sign in again before editing so it isn't overwritten.")
+                    MutedText("This day's encrypted note is locked — sign in again before editing so it isn't overwritten.")
                 }
                 error?.let {
                     Spacer(Modifier.height(6.dp))
                     com.dossiermd.ui.design.WriteError(it)
                 }
                 Spacer(Modifier.height(10.dp))
-                val hasOtherContent = mood != null || currentTags().isNotEmpty() || conditions.isNotEmpty()
+                val hasOtherContent = editor.mood != null || editor.tags.isNotEmpty() || editor.conditions.isNotEmpty()
                 Button(
                     onClick = {
-                        if (todayUndecrypted) {
-                            error = "Today's encrypted note is locked — sign in again before saving."
-                            return@Button
-                        }
-                        val rawText = text.trim()
-                        val sealUid = journalSealAuthor(activeMemberDto, session.me.id)
-                        val existingEntryId = syncedEntries.firstOrNull { it.entry_date == todayIso }?.id
-                        val sealedText = if (sealUid != null && rawText.isNotEmpty()) {
+                        val rawText = editor.text.trim()
+                        val existingEntryId = syncedEntries.firstOrNull { it.entry_date == day }?.id
+                        val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
                             com.dossiermd.security.VaultCustody.encryptJournalText(
-                                sealUid,
-                                todayIso,
+                                sealAuthor,
+                                day,
                                 rawText,
                                 familyId = fid,
                                 entryId = existingEntryId,
@@ -695,39 +779,63 @@ fun JournalScreen(
                         } else {
                             null
                         }
-                        if (sealUid != null && rawText.isNotEmpty() && sealedText == null) {
+                        if (sealAuthor != null && rawText.isNotEmpty() && sealedText == null) {
                             error = JOURNAL_KEY_LOCKED
                             return@Button
                         }
                         error = null
+                        val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(10))
+                        val base = editor.base
+                        // Captures that will never be sent, refused or too old: this save replaces them.
+                        val replaced = dayCaptures.map { it.idempotencyKey }.filter { it != journalWrite.snapshot?.key }
+                        var changed = false
                         val body =
                             JournalEntryUpsert(
                                 member_id = memberId,
-                                entry_date = todayIso,
+                                entry_date = day,
                                 text = if (sealedText != null) "" else rawText,
                                 encrypted_text = sealedText,
-                                mood = mood,
-                                tags = currentTags().take(10),
-                                record_ids = conditions.toList(),
+                                mood = sent.mood,
+                                tags = sent.tags,
+                                record_ids = sent.conditions,
+                                expected_updated_at = base,
                             )
                         // SAVED_OFFLINE is a success: the day is durable, and the queued row below
                         // becomes the day's entry until it replays. Retry resends this exact PUT.
                         journalWrite.runKeyed(journalWrite.snapshotFor(repo, fid, memberId, "journal-entries", body),
                             write = { frozen ->
-                                repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealUid, entryId = existingEntryId)
+                                try {
+                                    val outcome = repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealAuthor, entryId = existingEntryId)
+                                    withContext(NonCancellable + Dispatchers.IO) {
+                                        replaced.forEach { key -> runCatching { repo.offlineQueue()?.remove(key) } }
+                                    }
+                                    outcome
+                                } catch (refused: retrofit2.HttpException) {
+                                    // Nothing was stored. The words wait in the refused capture, or here
+                                    // when this device keeps no queue; the day is read again to choose.
+                                    if (httpDetailCode(refused) != JOURNAL_CONFLICT_CODE) throw refused
+                                    changed = true
+                                    com.dossiermd.data.QuickLogOutcome.SYNCED
+                                }
                             },
-                            onSuccess = { refresh++ },
+                            onSuccess = {
+                                val typed = editor.draft.copy(tags = editor.tags.take(10))
+                                // Words changed since (after a refusal that left the form open, then
+                                // Retry) stay as unsaved words on top of what was just saved.
+                                if (!changed && !typed.sameAs(sent)) editor.keepMine(sent, base)
+                                else if (!changed) { editor.seed(sent, base); finishDay() }
+                                refresh++
+                            },
                         )
                     },
                     // The read is vault-served offline, so the save waits only for the day's own
-                    // entry to be KNOWN — not for a live network read.
-                    // KNOWN means a SUCCESSFUL read: this PUT replaces the whole day. The one
-                    // exception is a day this device has already queued — see journalSaveEnabled.
-                    enabled = !locked && !todayUndecrypted &&
-                        journalSaveEnabled(entriesState, text, hasOtherContent, queuedToday),
+                    // entry to be KNOWN — not for a live network read. A save is also held while an
+                    // earlier one of the same day is unsent, and while a different entry is saved.
+                    enabled = !locked && !dayUndecrypted && ready && !sending && !landing && !moved &&
+                        journalSaveEnabled(entriesState, editor.text, hasOtherContent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (journalWrite.busy) "Saving…" else "Save today's entry")
+                    Text(if (journalWrite.busy) "Saving…" else if (isToday) "Save today's entry" else "Save this entry")
                 }
                 }
             }

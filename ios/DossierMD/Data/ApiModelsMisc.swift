@@ -493,6 +493,8 @@ struct VoiceApplyRequest: Codable, Hashable {
     // (`VoiceApplyRequest.sealedJournal`); `journal_text` is then left out.
     // TWIN: Android data/ApiModels.kt ↔ web lib/api.ts sealVoiceJournalAction.
     var encrypted_text: String? = nil
+    // The sealed text replaces the day's prose, so this names the entry it was built on.
+    var journal_expected_updated_at: String? = nil
     var symptom_kind: String? = nil
     var severity: Int? = nil
     var ongoing: Bool? = nil

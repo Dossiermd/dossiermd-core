@@ -97,7 +97,7 @@ const DRAFT = JSON.stringify({
 /** The journal editor's unsaved-draft rescue: one key per person AND day (so the key is built
  *  with `lib/journal.draftKey`, never a literal), holding the diary prose, the mood score, the
  *  factor tags and the linked condition record ids — content at least as sensitive as a workout. */
-const JOURNAL_KEY = draftKey("437a7aab-mem", "2026-08-25");
+const JOURNAL_KEY = draftKey("u1", "437a7aab-mem", "2026-08-25");
 const OVERLAY_KEY = "mm-regimen-overlay:labs:437a7aab-mem:other:My private series";
 /** ADR-0061: the emergency key epoch this device remembers, per user and grant. */
 const KEY_EPOCH_KEY = "dm:outward:key-epoch:u1:88888888-8888-4888-8888-888888888888";
@@ -609,6 +609,7 @@ describe("the cold-start session probe", () => {
 describe("a session the server ends mid-use", () => {
   it("aRequestLevelSignOutRoutesToLogin", async () => {
     vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    localStorage.removeItem(WORKOUT_DRAFT_KEY);
     renderApp();
     await screen.findByText("the app");
 
@@ -621,7 +622,57 @@ describe("a session the server ends mid-use", () => {
 
     await screen.findByText("login page");
     expect(storedSession()).toBeNull();
-    expect(toast.warning).toHaveBeenCalledWith("You've been signed out", expect.anything());
+    expect(toast.warning).toHaveBeenCalledWith("You've been signed out", {
+      id: "session-ended",
+      description: "Sign in again to continue.", // no workout was open, so none is mentioned
+    });
+  });
+
+  // The sign-in page replaces the live workout, open or minimized, so the notice has to outlive it.
+  // A second tab finds the stored draft already cleared and has only its own open workout to go by.
+  it.each([
+    ["a stored draft", true, false],
+    ["a workout open in this tab", false, true],
+  ])("says a workout in progress was not kept, until dismissed: %s", async (_, stored, open) => {
+    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    if (!stored) localStorage.removeItem(WORKOUT_DRAFT_KEY);
+    renderApp();
+    await screen.findByText("the app");
+    if (open) setLiveWorkoutOpen(true);
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResp(401, { detail: "Not authenticated" })));
+    try {
+      await act(async () => {
+        await api.listMembers("fam-1").catch(() => {});
+      });
+      await screen.findByText("login page");
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith("You've been signed out", {
+        id: "session-ended",
+        description: "Your workout in progress was closed and not kept. Sign in again to log it.",
+        duration: Infinity,
+      });
+    } finally {
+      if (open) setLiveWorkoutOpen(false);
+    }
+  });
+
+  it("takes the notice away once someone signs in again", async () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    vi.mocked(api.opaqueLogin).mockImplementation(async () => {
+      const result = { ...browserAccess(1, "tok-N") };
+      await saveTokens(result);
+      return result;
+    });
+    render(<AuthProvider><SignInHarness /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("u1"));
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResp(401, { detail: "Not authenticated" })));
+    await act(async () => {
+      await api.listMembers("fam-1").catch(() => {});
+    });
+    expect(screen.getByTestId("user").textContent).toBe("none");
+    dismiss.mockClear();
+    fireEvent.click(screen.getByText("sign in"));
+    await waitFor(() => expect(dismiss).toHaveBeenCalledExactlyOnceWith("session-ended"));
   });
 
   it("a voluntary sign-out is not announced as one", async () => {
