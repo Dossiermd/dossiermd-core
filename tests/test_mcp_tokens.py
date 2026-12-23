@@ -9,13 +9,15 @@ every account-security event that revokes PATs revokes it too, and sign-out-ever
 from __future__ import annotations
 
 import datetime
+import inspect
 import uuid
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import delete, event, select, update
 
 import app.db as db
+from app.deps import get_redis
 from app.main import app
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
@@ -63,10 +65,10 @@ async def _account(client, email: str) -> tuple[dict, str]:
     return reg, me["units"][0]["id"]
 
 
-async def _mint(client, token: str, family_id: str, *, scope="read", **extra):
+async def _mint(client, token: str, family_id: str, *, scope="read", key=None, **extra):
     return await client.post(
         "/me/mcp/tokens",
-        headers=_auth(token),
+        headers=_auth(token) | ({"Idempotency-Key": key} if key else {}),
         json={"family_id": family_id, "name": "Claude Desktop", "scope": scope, **extra},
     )
 
@@ -110,6 +112,75 @@ async def test_mint_requires_sharing_proof(client, connector_on, sharing_proof):
     async with db.SessionLocal() as session:
         assert (await session.execute(select(McpGrant))).first() is None
         assert (await session.execute(select(McpToken))).first() is None
+
+
+async def test_a_retried_mint_replaces_the_token_whose_answer_was_lost(client, connector_on):
+    """The raw token is shown once, so a retry cannot repeat it: it ends the first connection
+    and answers with a working token, and only one live connection is ever left."""
+    reg, fid = await _account(client, "mcp-mint-retry@example.com")
+    session_token = reg["access_token"]
+    unrelated = await _minted(client, session_token, fid)
+
+    first = (await _mint(client, session_token, fid, key="mint-try-0001")).json()
+    # The form was edited before the second try; the third repeats it.
+    second = (await _mint(client, session_token, fid, key="mint-try-0001", scope="write")).json()
+    third = (await _mint(client, session_token, fid, key="mint-try-0001", scope="write")).json()
+
+    assert len({first["token"], second["token"], third["token"]}) == 3
+    assert not await _live(first["token"])
+    assert not await _live(second["token"])
+    assert await _live(third["token"])
+    assert await _live(unrelated["token"])
+    assert third["grant"]["scope"] == "write"
+    overview = (await client.get("/me/mcp", headers=_auth(session_token))).json()
+    assert {g["id"] for g in overview["grants"]} == {unrelated["grant"]["id"], third["grant"]["id"]}
+
+    # A new form is a new connection.
+    other = await _mint(client, session_token, fid, key="mint-try-0002")
+    assert other.status_code == 201 and await _live(third["token"])
+
+
+async def test_a_retried_mint_fits_at_the_connection_limit(client, connector_on, monkeypatch):
+    reg, fid = await _account(client, "mcp-mint-cap@example.com")
+    monkeypatch.setattr(tokens, "MAX_LIVE_GRANTS", 1)
+    first = await _mint(client, reg["access_token"], fid, key="mint-cap-0001")
+    assert first.status_code == 201, first.text
+
+    again = await _mint(client, reg["access_token"], fid, key="mint-cap-0001")
+    assert again.status_code == 201, again.text
+    assert await _live(again.json()["token"]) and not await _live(first.json()["token"])
+    refused = await _mint(client, reg["access_token"], fid, key="mint-cap-0002")
+    assert refused.status_code == 409
+
+
+async def test_a_stalled_first_mint_never_ends_the_retrys_token(client, connector_on, monkeypatch):
+    """The first request stalls, the person tries again and copies that token. When the first
+    one finally runs, it must not replace the token in use."""
+    reg, fid = await _account(client, "mcp-mint-stall@example.com")
+    retried: list = []
+    current = app.dependency_overrides.get(get_redis, get_redis)
+
+    async def stalls_once(request: Request):
+        # Before the handler: a slow sign-in check or a wait for a database connection.
+        monkeypatch.setitem(app.dependency_overrides, get_redis, current)
+        retried.append(await _mint(client, reg["access_token"], fid, key="mint-stall-01"))
+        return current(request) if inspect.signature(current).parameters else current()
+
+    monkeypatch.setitem(app.dependency_overrides, get_redis, stalls_once)
+    stalled = await _mint(client, reg["access_token"], fid, key="mint-stall-01")
+
+    assert retried[0].status_code == 201 and stalled.status_code == 409, stalled.text
+    assert await _live(retried[0].json()["token"])
+
+
+async def test_a_mint_key_is_the_logins_own(client, connector_on):
+    """Another login's key names nothing here: it never ends their connection."""
+    reg, fid = await _account(client, "mcp-mint-own-a@example.com")
+    other, other_fid = await _account(client, "mcp-mint-own-b@example.com")
+    mine = (await _mint(client, reg["access_token"], fid, key="mint-shared-01")).json()
+    theirs = await _mint(client, other["access_token"], other_fid, key="mint-shared-01")
+    assert theirs.status_code == 201, theirs.text
+    assert await _live(mine["token"]) and await _live(theirs.json()["token"])
 
 
 async def test_mint_hidden_when_flag_off(client):
@@ -430,14 +501,13 @@ async def test_reserve_key_shares_the_reserve_body(client):
         replay = await idempotency.reserve_key(session, user_id, endpoint, "mcp-key-0001")
         assert isinstance(replay, idempotency.Replayed)
         assert replay.resource_id == first.resource_id
-        other = idempotency.form_endpoint("mcp_event", uuid.UUID(fid))
+        other = idempotency.queue_endpoint("mcp_event", uuid.UUID(fid))
         with pytest.raises(HTTPException) as reused:
             await idempotency.reserve_key(session, user_id, other, "mcp-key-0001")
         assert reused.value.status_code == 409
         with pytest.raises(ValueError):
             await idempotency.reserve_key(session, user_id, endpoint, "bad key!")
-    assert {"mcp_measurement", "mcp_dose"} <= idempotency.QUEUE_KINDS
-    assert "mcp_event" in idempotency.FORM_KINDS
+    assert {"mcp_measurement", "mcp_dose", "mcp_event"} <= idempotency.QUEUE_KINDS
 
 
 async def test_pat_bulk_revoke_counts_both_and_keeps_others(client, connector_on):

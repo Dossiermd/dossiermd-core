@@ -253,7 +253,7 @@
       "POST /me/devices/{device_id}/revoke": "X-security",
       "POST /me/inbound-address": "X-inbound",
       "POST /me/mcp/authorize/{handle}": "X-auth",
-      "POST /me/mcp/tokens": "X-security",
+      "POST /me/mcp/tokens": "X-security: keyed (mcp_token); a repeat replaces the token whose answer was lost",
       "POST /me/trusted-senders": "X-inbound",
       "POST /units": "X-unit",
       "POST /units/{family_id}/connection-code": "X-capability: one-time connection or identity claim authority issuance",
