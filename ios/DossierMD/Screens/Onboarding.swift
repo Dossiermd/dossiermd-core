@@ -105,6 +105,9 @@ struct GettingStartedCard: View {
     // file and move every screen after it. TWIN: Android `documentsPage`.
     @State private var documentsPage: Bool?
     private var documentsOn: Bool { documentsPage ?? session.flag("documents") }
+    private func fixDocumentsPage() {
+        if step > 0 && documentsPage == nil && session.flagResolution == .resolved { documentsPage = documentsOn }
+    }
     // Fixed once the goal question is left: a page switched off later must not take away a step the
     // person is typing in, or one that holds an unconfirmed save. TWIN: Android `stepCtx`.
     @State private var stepCtx: GoalContext?
@@ -326,7 +329,8 @@ struct GettingStartedCard: View {
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
-            .onChange(of: step) { _, now in if now > 0 && documentsPage == nil { documentsPage = documentsOn } }
+            .onChange(of: step) { _, _ in fixDocumentsPage() }
+            .onChange(of: session.flagResolution) { _, _ in fixDocumentsPage() }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },

@@ -251,7 +251,7 @@ internal fun GettingStartedCard(
     }
     var step by remember { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
     val started = step > 0 // read here, so leaving the first screen recomposes and runs the effect
-    androidx.compose.runtime.SideEffect { if (started && documentsPage == null) documentsPage = documentsOn }
+    androidx.compose.runtime.SideEffect { if (started && documentsPage == null && session.flagResolution == com.dossiermd.data.FlagResolution.RESOLVED) documentsPage = documentsOn }
     // Replay setup starts over with no leftovers from the last run (TWIN: iOS `onChange(of: forceOpen)`):
     // the recap, the goals (back to the stored ones), any goals error, and the first screen.
     LaunchedEffect(forceOpen) {

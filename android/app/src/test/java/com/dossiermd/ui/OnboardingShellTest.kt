@@ -200,6 +200,7 @@ class OnboardingWizardShellTest {
     /** The flags the wizard sees; a test can switch one while it is open. */
     private val liveFlags = androidx.compose.runtime.mutableStateOf(emptyMap<String, Boolean>())
 
+    private val liveResolution = androidx.compose.runtime.mutableStateOf(com.dossiermd.data.FlagResolution.RESOLVED)
     private val liveDocuments = androidx.compose.runtime.mutableStateOf<List<com.dossiermd.data.DocumentOut>?>(emptyList())
 
     private fun host(goals: List<String> = emptyList(), usage: com.dossiermd.data.UsageOut? = null, flags: Map<String, Boolean>? = null) {
@@ -209,7 +210,7 @@ class OnboardingWizardShellTest {
         }
         liveFlags.value = flags ?: session.featureFlags
         val self = MemberDto("mem-1", "Robert Ellison", is_self = true)
-        compose.renderScreen { GettingStartedCard(vm, session.copy(featureFlags = liveFlags.value), true, listOf(self), emptyList(), emptyList(), liveDocuments.value) }
+        compose.renderScreen { GettingStartedCard(vm, session.copy(featureFlags = liveFlags.value, flagResolution = liveResolution.value), true, listOf(self), emptyList(), emptyList(), liveDocuments.value) }
     }
 
     private fun skipBaseSteps() {
@@ -308,6 +309,18 @@ class OnboardingWizardShellTest {
         liveDocuments.value = null // the read has only just started
         compose.waitForIdle()
         compose.onNodeWithText("Anna").assertExists()
+    }
+
+    @Test fun theDocumentStepReturnsWhenTheFlagsReloadAfterTheFirstScreen() {
+        host()
+        liveResolution.value = com.dossiermd.data.FlagResolution.PENDING
+        compose.waitForIdle()
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        liveResolution.value = com.dossiermd.data.FlagResolution.RESOLVED
+        compose.waitForIdle()
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Upload a document")
     }
 
     @Test fun targetsLeaveOutThePagesThatAreSwitchedOff() {

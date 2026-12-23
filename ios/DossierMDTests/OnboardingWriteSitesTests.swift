@@ -352,7 +352,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains("var documentsOn: Bool { documentsPage ?? session.flag(\"documents\") }"), "the document step ignores its flag")
         XCTAssertTrue(source.contains("if documentsOn {\n            baseSteps.append("), "the document step is always offered")
         XCTAssertTrue(source.contains("documentsEnabled: documentsOn"), "the goal steps ignore the documents flag")
-        XCTAssertTrue(source.contains("if now > 0 && documentsPage == nil { documentsPage = documentsOn }"), "Documents switched off later takes the step away")
+        XCTAssertTrue(source.contains("if step > 0 && documentsPage == nil && session.flagResolution == .resolved { documentsPage = documentsOn }"), "Documents switched off later takes the step away")
         XCTAssertTrue(source.contains("if !begun && (documents == nil || medications == nil) { return nil }"), "a page switched on mid-setup closes the wizard")
         let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
         XCTAssertTrue(host.contains("documents: session.flag(\"documents\") || session.flagResolution != .resolved ? documents.value : []"), "the wizard waits for a read that is switched off")

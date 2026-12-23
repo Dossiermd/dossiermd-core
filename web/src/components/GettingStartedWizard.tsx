@@ -238,7 +238,7 @@ export function useOnboardingState() {
     records.isSuccess &&
     medications.known &&
     measurements.isSuccess &&
-    ((flags.status === "resolved" && !documentsOn) || (documents.isSuccess && collections.isSuccess));
+    ((flags.raw !== undefined && !documentsOn) || (documents.isSuccess && collections.isSuccess));
   const self = members.data?.find((m) => m.is_self) ?? null;
   const hasRealActivity =
     (members.data?.length ?? 0) > 1 ||
@@ -1064,7 +1064,7 @@ export function GettingStartedWizard({
   const self = members.data?.find((m) => m.is_self);
   const caps = useUnitCapabilities();
   const solo = caps.soloMembers;
-  const { flag, status: flagStatus } = useFeatureFlagState();
+  const { flag, raw: rawFlags } = useFeatureFlagState();
   // Fixed once the welcome screen is left: the document step going away later would drop a chosen
   // file and move every screen after it.
   const [documentsPage, setDocumentsPage] = useState<boolean | null>(null);
@@ -1124,7 +1124,7 @@ export function GettingStartedWizard({
   }, []);
   // Any way past the welcome screen counts (a resume skips "Get started"), but only a known flag.
   useEffect(() => {
-    if (screen > 0 && documentsPage === null && flagStatus === "resolved") setDocumentsPage(flag("documents"));
+    if (screen > 0 && documentsPage === null && rawFlags !== undefined) setDocumentsPage(flag("documents"));
   });
   const resolved = useRef(false);
   // Reset to the welcome screen each time it opens (stored goals pre-ticked); arm the settle-on-close.
