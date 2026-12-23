@@ -119,6 +119,26 @@ class RealtimeClientRecoveryTest {
         }
     }
 
+    /** Twin of iOS `RealtimeClientTests.testAnEventReachesTheCallback`. */
+    @Test fun theServersPingIsIgnoredAndTheNextHintStillArrives() {
+        val tickets = Tickets { SseTicket("t$it") }
+        val transport = streams(
+            AtomicInteger(),
+            ": connected\n\nevent: ping\ndata: {}\n\ndata: {\"resource\":\"profile\"}\n\n",
+        )
+        val client = RealtimeClient(tickets.service)
+        ReflectionHelpers.setField(client, "client", transport)
+        val resources = Collections.synchronizedList(mutableListOf<String>())
+        try {
+            client.connect { resources += it }
+            assertTrue(waitFor(5_000) { resources.isNotEmpty() })
+            assertEquals("profile", resources.first())
+        } finally {
+            client.close()
+            transport.dispatcher.executorService.shutdownNow()
+        }
+    }
+
     @Test fun busy503AndReplay503TicketRefusalsWaitForTheFloorAndKeepTheSession() {
         for ((status, code) in listOf(503 to "restore_gate_busy", 503 to "restore_replay_pending")) {
             val tickets = Tickets { if (it == 1) refusal(status, code, "2") else SseTicket("t$it") }

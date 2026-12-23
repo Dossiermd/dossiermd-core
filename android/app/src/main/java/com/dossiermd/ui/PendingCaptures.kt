@@ -236,7 +236,7 @@ internal fun RefusedIntakeReceipts(repo: DossierMDRepository, writes: List<Offli
  * an unchanged retry retains the original immutable payload/key. */
 internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: OfflineQueue.PendingWrite?,
     body: Any, sourceDocumentId: String? = previous?.sourceDocumentId,
-    write: suspend () -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
+    write: suspend (idempotencyKey: String) -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
     val queue = repo.offlineQueue()
     val unchanged = previous != null && com.google.gson.Gson().toJsonTree(body) ==
         com.google.gson.JsonParser.parseString(previous.bodyJson)
@@ -247,7 +247,7 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
         }
     }
     val receipt = try {
-        CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, sourceDocumentId = sourceDocumentId)) { write() })
+        CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, sourceDocumentId = sourceDocumentId)) { write(key) })
     } catch (e: Throwable) {
         // The corrected copy may already be durably queued when the write throws afterwards;
         // leaving the refused one beside it would replay the same entry twice.

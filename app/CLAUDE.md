@@ -2283,6 +2283,14 @@ validated server-side against the member's OWN records on write (put_entry) and 
 to names client-side. `text` is now optional so a **mood-only / tags-only / condition-only**
 quick entry is valid (Daylio-style); a wholly-empty entry is 422'd.
 
+**A save names the version it replaces.** `JournalEntryOut.updated_at` is the entry's revision (opaque
+to clients); `JournalEntryUpsert.expected_updated_at` must match it, and null means "none was saved",
+so a missing base never replaces an entry. A mismatch, or losing the race to create the day, is 409
+`journal_entry_conflict` with nothing stored and no idempotency receipt spent (an earlier receipt still
+answers first). A sealed voice note names it too (`journal_expected_updated_at`). Clients keep the typed
+words, show the saved entry and offer "Keep mine" / "Use the saved one"; phones hold a refused capture
+and never resend it as it stands.
+
 **A journal is PRIVATE TO ITS AUTHOR by default**. `FamilyMember.journal_visibility` (Tier-0, `private`|`family`, `native_enum=False`)
 gates reads: only the login linked to that person may read it — **not the unit owner, not an
 admin** — until the author opts in to `family`, which grants **READ only** (nobody writes in
@@ -3259,6 +3267,14 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
+  ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
+  reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at
+  most) for `RealtimeSubscriber.ready()` before it opens. The heartbeat is a real `event: ping` frame
+  (`data: {}`, no `resource`), sent as the stream opens and then every 20 s, because EventSource
+  hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
+  reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
+  have a read timeout for that and ignore the ping.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:

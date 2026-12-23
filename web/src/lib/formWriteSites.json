@@ -397,6 +397,7 @@
     "android:android/app/src/main/java/com/dossiermd/ui/TreeScreen.kt:TreeContent:createMember:1": {"presentation": "decl:android:android/app/src/main/java/com/dossiermd/ui/PeopleDialogs.kt:AddMemberDialog"},
     "android:android/app/src/main/java/com/dossiermd/ui/UsersScreen.kt:UsersScreen:inviteMember:1": {"presentation": "InviteDialog"},
     "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:VoiceAssistantContent:confirm:1": {"editor": "confirm", "presentation": "VoiceAssistantContent", "case": "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:voiceIntentApplyBatch:1"},
+    "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:VoiceAssistantContent:confirm:2": {"editor": "confirm", "presentation": "VoiceAssistantContent", "case": "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:voiceIntentApplyBatch:1"},
     "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:send:1": {"editor": "send", "presentation": "VoiceAssistantContent", "case": "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:voiceIntentApplyBatch:1"},
     "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:send:2": {"editor": "send", "presentation": "VoiceAssistantContent", "case": "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:voiceIntentApplyBatch:1"},
     "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:send:voiceIntentApplyBatch:1": {"presentation": "VoiceAssistantContent", "case": "android:android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt:confirm:voiceIntentApplyBatch:1"},
@@ -491,7 +492,7 @@
     "ios:ios/DossierMD/Screens/IntakeWizard.swift:IntakeWizardBody:submit:1": {"editor": "submit", "presentation": "IntakeWizardBody", "case": "ios:ios/DossierMD/Screens/IntakeWizard.swift:submit:submitIntake:1"},
     "ios:ios/DossierMD/Screens/IntakeWizard.swift:dispatch:submitIntake:1": {"presentation": "IntakeWizardBody", "case": "ios:ios/DossierMD/Screens/IntakeWizard.swift:submit:submitIntake:1"},
     "ios:ios/DossierMD/Screens/IntakeWizard.swift:submit:dispatch:1": {"editor": "dispatch", "presentation": "IntakeWizardBody", "case": "ios:ios/DossierMD/Screens/IntakeWizard.swift:submit:submitIntake:1"},
-    "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2": {},
+    "ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2": {},
     "ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:createLabPanel:1": {"editor": "AddLabPanelDialog"},
     "ios:ios/DossierMD/Screens/MeasurementDaySheet.swift:runDay:submitMeasurement:2": {"presentation": "MeasurementDaySheet"},
     "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:MeasurementsScreen:content:1": {"editor": "content", "presentation": "MeasurementsScreen", "case": "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:notesCard:createAnnotation:1"},
@@ -573,6 +574,7 @@
     "ios:ios/DossierMD/Screens/UsersScreen.swift:UsersScreen:sendInvite:2": {"editor": "UsersScreen.sendInvite", "presentation": "InviteDialog", "case": "ios:ios/DossierMD/Screens/UsersScreen.swift:UsersScreen:inviteMember:1"},
     "ios:ios/DossierMD/Screens/UsersScreen.swift:sendInvite:inviteMember:1": {"presentation": "InviteDialog", "case": "ios:ios/DossierMD/Screens/UsersScreen.swift:UsersScreen:inviteMember:1"},
     "ios:ios/DossierMD/Screens/VoiceAssistant.swift:VoiceAssistant:confirm:1": {"editor": "confirm", "presentation": "VoiceAssistant", "case": "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"},
+    "ios:ios/DossierMD/Screens/VoiceAssistant.swift:VoiceAssistant:confirm:2": {"editor": "confirm", "presentation": "VoiceAssistant", "case": "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"},
     "ios:ios/DossierMD/Screens/VoiceAssistant.swift:VoiceAssistant:dispatch:1": {"editor": "dispatch", "presentation": "VoiceAssistant", "case": "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"},
     "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:send:1": {"editor": "send", "presentation": "VoiceAssistant", "case": "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"},
     "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:send:2": {"editor": "send", "presentation": "VoiceAssistant", "case": "ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"},
@@ -705,6 +707,10 @@
     "web:web/src/pages/TreatmentsPage.tsx:CycleDialog:createTreatmentCycle:1": {}
   },
   "headless": {
+    "Keep mine on a refused capture: recaptureReviewed replaces that capture with a corrected one under its own key; no form.": {
+      "android:android/app/src/main/java/com/dossiermd/ui/JournalDraft.kt:RefusedJournalCapture:saveJournalEntry:1": null,
+      "ios:ios/DossierMD/Screens/JournalScreen.swift:keepMine:saveJournalEntry:2": null
+    },
     "The repository's capture and replay path: no form. A captured entry keeps one key until the server answers.": {
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:createImmunization:createImmunization:1": null,
       "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:createPregnancy:createPregnancy:1": null,

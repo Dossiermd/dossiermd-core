@@ -185,7 +185,7 @@ import SwiftUI
             // A resolved episode (the default status) needs how long it lasted before Save.
             prepare: [.tap("Log episode")], fill: [.text("How long (hours)", "2"), .text("Notes (optional)", "Fixture headache · café")], submit: "Save",
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2"],
+        Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalDayEditor:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
             fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
             view: { c in

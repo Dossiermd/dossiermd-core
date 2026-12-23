@@ -4865,6 +4865,8 @@ data class JournalEntryOut(
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
     val author_user_id: String? = null,
+    // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
+    val updated_at: String? = null,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -4886,6 +4888,8 @@ data class JournalEntryUpsert(
     val tags: List<String> = emptyList(),
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
+    // The revision this save replaces; null = no entry was saved. A stale one is refused (409).
+    val expected_updated_at: String? = null,
 )
 
 // --- lifestyle: social history + weight goals -------------------------------------
@@ -5448,6 +5452,8 @@ data class VoiceApplyRequest(
     // A sealed dictated note (the author's private journal): the `0x04` ciphertext a typed entry
     // carries, with `journal_text` left out. TWIN: web api.ts `sealVoiceJournalAction`.
     val encrypted_text: String? = null,
+    // The sealed text replaces the day's prose, so this names the entry it was built on.
+    val journal_expected_updated_at: String? = null,
     val symptom_kind: String? = null,
     val severity: Int? = null,
     val ongoing: Boolean? = null,
