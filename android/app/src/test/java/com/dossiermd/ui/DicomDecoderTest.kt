@@ -49,6 +49,15 @@ class DicomDecoderTest {
         assertNotNull(DicomDecoder.decode(bytes))
     }
 
+    // Same vectors on iOS: a width no integer result can hold, and one that isn't a number (automatic).
+    @Test fun drawsWithAnImpossibleBrightnessWindow() {
+        for ((width, darkest) in listOf("1e-30" to 127, "NaN" to 0)) {
+            val image = DicomDecoder.decode(dicom(rows = 2, columns = 2, pixels = byteArrayOf(0, 1, 2, -1), window = width))!!
+            assertEquals(width, listOf(darkest, darkest, darkest), rgb(image, 0, 0))
+            assertEquals(width, listOf(255, 255, 255), rgb(image, 1, 1))
+        }
+    }
+
     // Shared with web/src/lib/dicom.test.ts and iOS DicomDecoderTests.swift: an encapsulated JPEG
     // states its own size, which must equal the (capped) DICOM Rows × Columns.
     @Test fun rejectsAnEncapsulatedJpegLargerThanItsHeader() {
@@ -122,7 +131,7 @@ class DicomDecoderTest {
         return out.toByteArray()
     }
 
-    private fun dicom(rows: Int, columns: Int, pixels: ByteArray): ByteArray {
+    private fun dicom(rows: Int, columns: Int, pixels: ByteArray, window: String? = null): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(ByteArray(132).also { "DICM".toByteArray().copyInto(it, 128) })
         out.write(element(0x0002, 0x0010, "UI", "1.2.840.10008.1.2.1".toByteArray().padded(0)))
@@ -131,6 +140,10 @@ class DicomDecoderTest {
         out.write(element(0x0028, 0x0010, "US", u16(rows)))
         out.write(element(0x0028, 0x0011, "US", u16(columns)))
         out.write(element(0x0028, 0x0100, "US", u16(8)))
+        if (window != null) {
+            out.write(element(0x0028, 0x1050, "DS", "0 ".toByteArray()))
+            out.write(element(0x0028, 0x1051, "DS", window.toByteArray().padded(0x20)))
+        }
         out.write(element(0x7fe0, 0x0010, "OB", pixels))
         return out.toByteArray()
     }

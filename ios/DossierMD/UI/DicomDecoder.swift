@@ -184,9 +184,10 @@ enum DicomDecoder {
             let low = wc! - ww! / 2.0
             let invert = h.photometric == "MONOCHROME1"
             for i in 0 ..< n {
-                // Clamped before the cast: Int() of a huge value or NaN, which a file can cause, crashes.
+                // Clamped before the cast: Int() of a huge value, which a file can cause, crashes.
                 let shade = ((raw[i] - low) / ww!) * 255.0
-                var g = shade.isNaN ? 0 : Int(min(max(shade, 0), 255))
+                if shade.isNaN { return nil }
+                var g = Int(min(max(shade, 0), 255))
                 if invert { g = 255 - g }
                 let gv = UInt32(g)
                 pixels[i] = (0xFF << 24) | (gv << 16) | (gv << 8) | gv
@@ -239,16 +240,8 @@ enum DicomDecoder {
     /// the DICOM's (already capped) Rows × Columns. The embedded JPEG states its own size, so
     /// without this a small header could carry a decompression bomb past the pixel cap.
     private static func encapsulatedJpegFrame(_ bytes: [UInt8], _ h: Header, _ frame: Int) -> Data? {
-        guard let fragments = jpegFragments(bytes, h.pixelDataOffset) else { return nil }
-        // One image owns every fragment. Several images are only told apart at one fragment each.
-        let jpeg: [UInt8]
-        if h.numberOfFrames == 1 {
-            jpeg = fragments.flatMap { bytes[$0] }
-        } else if fragments.count == h.numberOfFrames {
-            jpeg = Array(bytes[fragments[frame]])
-        } else {
-            return nil
-        }
+        guard let fragments = frameFragments(bytes, h, frame) else { return nil }
+        let jpeg = fragments.flatMap { bytes[$0] }
         guard let header = jpegFrameSize(jpeg), header.rows == h.rows, header.cols == h.cols else { return nil }
         // The platform decoder draws only 8-bit JPEG, would show MONOCHROME1 as a negative, and
         // guesses the colours when the JPEG doesn't state them, wrongly for RGB.
@@ -256,13 +249,31 @@ enum DicomDecoder {
         return Data(jpeg)
     }
 
-    /// Where each fragment lies: a Basic Offset Table item, one item per fragment, then the
-    /// delimiter. Nil when the list is damaged or cut off, which would show part of an image.
-    private static func jpegFragments(_ bytes: [UInt8], _ offset: Int) -> [Range<Int>]? {
+    /// The frame's fragments: all of them for a single image, one each when the counts match, else
+    /// by the Basic Offset Table. Nil when nothing says which fragments are the frame's.
+    private static func frameFragments(_ bytes: [UInt8], _ h: Header, _ frame: Int) -> [Range<Int>]? {
+        guard let items = pixelItems(bytes, h.pixelDataOffset) else { return nil }
+        let fragments = Array(items.dropFirst())
+        if h.numberOfFrames == 1 { return fragments }
+        if fragments.count == h.numberOfFrames { return [fragments[frame]] }
+        // Each offset counts from the first fragment's item to the first item of that frame.
+        guard let first = fragments.first else { return nil }
+        let table = stride(from: items[0].lowerBound, to: items[0].upperBound, by: 4).map { readUInt32(bytes, $0) }
+        guard table.count == h.numberOfFrames else { return nil }
+        let starts = fragments.map { $0.lowerBound - first.lowerBound }
+        guard let from = starts.firstIndex(of: table[frame]),
+              let to = frame + 1 < table.count ? starts.firstIndex(of: table[frame + 1]) : fragments.count,
+              from < to else { return nil }
+        return Array(fragments[from ..< to])
+    }
+
+    /// Where each item lies: the Basic Offset Table, one item per fragment, then the delimiter.
+    /// Nil when the list is damaged or cut off, which would show part of an image.
+    private static func pixelItems(_ bytes: [UInt8], _ offset: Int) -> [Range<Int>]? {
         var items: [Range<Int>] = []
         var pos = offset
         while pos + 8 <= bytes.count {
-            if readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD { return Array(items.dropFirst()) }
+            if readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD { return items }
             let len = readUInt32(bytes, pos + 4)
             let start = pos + 8
             guard readItemTag(bytes, pos), len >= 0, len <= bytes.count - start else { return nil }
@@ -495,6 +506,6 @@ enum DicomDecoder {
     private static func readDecimal(_ b: [UInt8], _ off: Int, _ len: Int) -> Double? {
         let raw = readString(b, off, len)
         let first = raw.split(separator: "\\").first.map(String.init) ?? raw
-        return Double(first.trimmingCharacters(in: .whitespaces))
+        return Double(first.trimmingCharacters(in: .whitespaces)).flatMap { $0.isFinite ? $0 : nil }
     }
 }

@@ -182,7 +182,9 @@ object DicomDecoder {
             val low = wc - ww / 2.0
             val invert = h.photometric == "MONOCHROME1"
             for (i in 0 until n) {
-                var g = (((raw[i] - low) / ww) * 255.0).toInt()
+                val shade = ((raw[i] - low) / ww) * 255.0
+                if (shade.isNaN()) return null
+                var g = shade.toInt()
                 if (g < 0) g = 0 else if (g > 255) g = 255
                 if (invert) g = 255 - g
                 pixels[i] = (0xff shl 24) or (g shl 16) or (g shl 8) or g
@@ -210,13 +212,8 @@ object DicomDecoder {
      * without this a small header could carry a decompression bomb past the pixel cap.
      */
     private fun encapsulatedJpegFrame(bytes: ByteArray, h: Header, frame: Int): ByteArray? {
-        val fragments = jpegFragments(bytes, h.pixelDataOffset) ?: return null
-        // One image owns every fragment. Several images are only told apart at one fragment each.
-        val jpeg = when (h.numberOfFrames) {
-            1 -> ByteArrayOutputStream().apply { fragments.forEach { write(bytes, it.first, it.last + 1 - it.first) } }.toByteArray()
-            fragments.size -> bytes.copyOfRange(fragments[frame].first, fragments[frame].last + 1)
-            else -> return null
-        }
+        val fragments = frameFragments(bytes, h, frame) ?: return null
+        val jpeg = ByteArrayOutputStream().apply { fragments.forEach { write(bytes, it.first, it.last + 1 - it.first) } }.toByteArray()
         val header = jpegFrameSize(jpeg) ?: return null
         if (header.rows != h.rows || header.cols != h.cols) return null
         // The platform decoder draws only 8-bit JPEG, would show MONOCHROME1 as a negative, and
@@ -225,13 +222,29 @@ object DicomDecoder {
         return jpeg
     }
 
-    /** Where each fragment lies: a Basic Offset Table item, one item per fragment, then the
-     *  delimiter. Null when the list is damaged or cut off, which would show part of an image. */
-    private fun jpegFragments(bytes: ByteArray, offset: Int): List<IntRange>? {
+    /** The frame's fragments: all of them for a single image, one each when the counts match, else
+     *  by the Basic Offset Table. Null when nothing says which fragments are the frame's. */
+    private fun frameFragments(bytes: ByteArray, h: Header, frame: Int): List<IntRange>? {
+        val items = pixelItems(bytes, h.pixelDataOffset) ?: return null
+        val fragments = items.drop(1)
+        if (h.numberOfFrames == 1) return fragments
+        if (fragments.size == h.numberOfFrames) return listOf(fragments[frame])
+        // Each offset counts from the first fragment's item to the first item of that frame.
+        val table = items.firstOrNull()?.step(4)?.map { readUInt32(bytes, it) }
+        if (table?.size != h.numberOfFrames || fragments.isEmpty()) return null
+        val starts = fragments.map { it.first - fragments[0].first }
+        val from = starts.indexOf(table[frame])
+        val to = if (frame + 1 < table.size) starts.indexOf(table[frame + 1]) else fragments.size
+        return if (from in 0 until to) fragments.subList(from, to) else null
+    }
+
+    /** Where each item lies: the Basic Offset Table, one item per fragment, then the delimiter.
+     *  Null when the list is damaged or cut off, which would show part of an image. */
+    private fun pixelItems(bytes: ByteArray, offset: Int): List<IntRange>? {
         val items = mutableListOf<IntRange>()
         var pos = offset
         while (pos + 8 <= bytes.size) {
-            if (readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD) return items.drop(1)
+            if (readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD) return items
             val len = readUInt32(bytes, pos + 4)
             val start = pos + 8
             if (!readItemTag(bytes, pos) || len < 0 || len > bytes.size - start) return null
@@ -466,5 +479,5 @@ object DicomDecoder {
 
     /** A DICOM DecimalString (DS) — may be multi-valued ("a\b"); take the first. */
     private fun readDecimal(b: ByteArray, off: Int, len: Int): Double? =
-        readString(b, off, len).split('\\').firstOrNull()?.trim()?.toDoubleOrNull()
+        readString(b, off, len).split('\\').firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 }

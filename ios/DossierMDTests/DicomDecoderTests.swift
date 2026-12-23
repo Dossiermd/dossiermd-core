@@ -27,9 +27,12 @@ final class DicomDecoderTests: XCTestCase {
         XCTAssertNotNil(DicomDecoder.decode(bytes))
     }
 
-    func testSurvivesABrightnessWindowNoIntegerCanHold() {
-        for width in ["1e-30 ", "nan "] {
-            XCTAssertNotNil(DicomDecoder.decode(dicom(rows: 2, columns: 2, pixels: Data([0, 1, 2, 255]), window: width)), width)
+    // Same vectors on Android: a width no integer result can hold, and one that isn't a number (automatic).
+    func testDrawsWithAnImpossibleBrightnessWindow() throws {
+        for (width, darkest) in [("1e-30", 127), ("NaN", 0)] {
+            let image = try XCTUnwrap(DicomDecoder.decode(dicom(rows: 2, columns: 2, pixels: Data([0, 1, 2, 255]), window: width)), width)
+            XCTAssertEqual(try rgb(image, 0, 0), [darkest, darkest, darkest], width)
+            XCTAssertEqual(try rgb(image, 1, 1), [255, 255, 255], width)
         }
     }
 
