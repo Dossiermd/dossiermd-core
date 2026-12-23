@@ -327,7 +327,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/rag/retrieval.py", from: 131, to: 154, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/config.py", from: 479, contains: "ai_external_enabled: bool = False" },
+      { path: "app/config.py", from: 454, contains: "ai_external_enabled: bool = False" },
     ],
   },
 ];

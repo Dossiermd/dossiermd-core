@@ -26,7 +26,6 @@ export function sessionHarness(realm: "user" | "admin" = "user", browser = brows
       return json({ context_id: CONTEXT, epoch });
     }
     if (path.endsWith("logout")) { cookie = false; epoch++; return new Response(null, { status: 204 }); }
-    if (path.endsWith("legacy-exchange")) { cookie = true; return json(access(0)); }
     return cookie ? json(access(generation)) : refusal();
   });
   const events = firstTab.events;

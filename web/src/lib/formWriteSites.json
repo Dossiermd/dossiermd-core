@@ -137,7 +137,6 @@
       "POST /auth/email/resend": "X-auth",
       "POST /auth/email/verify": "X-auth",
       "POST /auth/invitations/verify": "X-auth",
-      "POST /auth/legacy-exchange": "X-auth: session, identity or recent-auth challenge protocol",
       "POST /auth/login": "X-auth",
       "POST /auth/logout": "X-auth",
       "POST /auth/opaque/change-password/finish": "X-auth: password-never-sent (OPAQUE) credential ceremony; single-use server ceremony state",

@@ -128,7 +128,7 @@ Compaction is **off by default**. An operator sets `DM_MEASUREMENT_COMPACTION` t
 A chunk's plain-text columns hold only its identity, its time window and a reading count. They
 never hold a minimum, maximum, average or sum: those are health data even in aggregate.
 
-Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#L1925),
+Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#L1952),
 which merges rows and unpacked chunks into one ascending series. If a row and a packed sample
 share an exact timestamp, the row wins. Unpacked readings carry synthetic ids made from the
 chunk id and sample index, so editing or deleting one still works: the server rewrites the chunk.

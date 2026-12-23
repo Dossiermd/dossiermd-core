@@ -13,7 +13,6 @@ from sqlalchemy.exc import InvalidRequestError, OperationalError
 from app.models import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     Notification,
     RefreshCredential,
     User,
@@ -88,7 +87,7 @@ async def test_lost_reply_recovers_after_grace(pg_race):
         assert retry.result.generation == first.result.generation == 1
         assert retry.result.idle_expires_at == first.result.idle_expires_at
         assert retry.result.created_at == c.initial.created_at
-        assert (await c.device()).last_seen_at == (await c.read_session()).last_refreshed_at
+        assert (await c.device()).last_seen_at == c.now + timedelta(seconds=1)
         async with pg_race.observer() as session:
             assert (
                 await session.scalar(
@@ -133,7 +132,7 @@ async def test_published_successor_acknowledges_without_rotation(pg_race):
         same_secret(answer.result.refresh_token, first.result.refresh_token)
         assert answer.result == first.result
         assert len(await c.credentials()) == 2
-        assert (await c.read_session()).last_refreshed_at == c.now
+        assert (await c.device()).last_seen_at == c.now
 
 
 async def test_rotation_never_extends_login_age_or_stamps_clock_expiry(pg_race):
@@ -151,7 +150,6 @@ async def test_rotation_never_extends_login_age_or_stamps_clock_expiry(pg_race):
         assert expired.result is None and expired.failure.code == "refresh_expired"
         after = await c.read_session()
         assert after.current_generation == 3
-        assert after.last_refreshed_at == before.last_refreshed_at
         assert after.idle_expires_at == before.idle_expires_at
         assert (await c.device()).last_seen_at == device_before.last_seen_at
 
@@ -226,7 +224,6 @@ async def test_create_captures_authority_and_caps_context(pg_race, realm, transp
         if realm == "user":
             device = await c.device()
             assert device.auth_epoch == row.device_epoch == 1
-            assert device.legacy_refresh_allowed is False
             assert row.admin_user_id is row.admin_install_hash is None
             if absent:
                 from app.models.audit import AuditAction, AuditLog
@@ -265,8 +262,6 @@ async def test_create_captures_authority_and_caps_context(pg_race, realm, transp
 async def test_new_login_retires_old_chain_and_envelopes(pg_race):
     async with session_case(pg_race) as c:
         await c.rotate(c.initial.refresh_token, request_id(1))
-        # A legacy retry envelope must also be retired by a fresh login.
-        await c.seed_legacy()
         second = await c.create(now=c.now + timedelta(seconds=10))
         assert second.failure is None
         distinct_chain = second.result.session_id != c.initial.session_id
@@ -275,27 +270,9 @@ async def test_new_login_retires_old_chain_and_envelopes(pg_race):
         assert old.revoked_at is not None and old.device_epoch == 1
         assert (await c.device()).auth_epoch == 2
         assert all(row.retry_envelope is None for row in await c.credentials())
-        async with pg_race.observer() as session:
-            assert (
-                await session.scalar(
-                    select(LegacyRefreshExchange.retry_envelope).where(
-                        LegacyRefreshExchange.session_id == old.id
-                    )
-                )
-                is None
-            )
         assert (
             await c.rotate(c.initial.refresh_token, request_id(1))
         ).failure.code == "device_revoked"
-
-
-async def test_fixture_cleanup_is_repeatable(pg_race):
-    for _ in range(2):
-        async with session_case(pg_race) as c:
-            owned_id = await c.seed_legacy()
-        async with pg_race.observer() as session:
-            cleaned = await session.get(LegacyRefreshExchange, owned_id) is None
-            assert cleaned, "fixture-owned tombstone survived cleanup"
 
 
 @pytest.mark.parametrize(
@@ -511,7 +488,6 @@ async def test_database_failure_rolls_back_before_return(pg_race, operation, sta
 )
 async def test_escaping_exception_cannot_be_committed(pg_race, operation, stage, monkeypatch):
     async with session_case(pg_race) as c:
-        legacy_id = await c.seed_legacy()
         before, device_before = await c.read_session(), await c.device()
         defect = RuntimeError("injected programming defect after mutation")
 
@@ -550,7 +526,6 @@ async def test_escaping_exception_cannot_be_committed(pg_race, operation, stage,
         after, device_after = await c.read_session(), await c.device()
         assert after.current_generation == 0
         assert after.revoked_at is None
-        assert after.last_refreshed_at == before.last_refreshed_at
         assert after.idle_expires_at == before.idle_expires_at
         assert device_after.auth_epoch == device_before.auth_epoch
         assert device_after.last_seen_at == device_before.last_seen_at
@@ -576,8 +551,6 @@ async def test_escaping_exception_cannot_be_committed(pg_race, operation, stage,
                 await session.scalar(select(User.display_name).where(User.id == c.user_id))
                 == "Caller after failure"
             )
-            legacy = await session.get(LegacyRefreshExchange, legacy_id)
-            assert legacy.retry_envelope == b"fixture-ciphertext"
 
 
 async def test_dirty_session_and_programming_error_are_not_database_refusals(pg_race, monkeypatch):
@@ -799,7 +772,6 @@ SEQUENTIAL_CASES = [
     test_published_successor_acknowledges_without_rotation,
     test_new_login_retires_old_chain_and_envelopes,
     test_rotation_never_extends_login_age_or_stamps_clock_expiry,
-    test_fixture_cleanup_is_repeatable,
     test_revoked_device_alone_refuses_rotation_without_mutation,
     test_revoked_session_alone_refuses_rotation_without_mutation,
     test_idle_expiry_alone_refuses_rotation_without_mutation,
@@ -816,7 +788,6 @@ async def test_reuse_error_is_durable_before_http_refusal(pg_race):
 
     async with session_case(pg_race) as c:
         first = await c.rotate(c.initial.refresh_token, request_id(1))
-        await c.seed_legacy()
         with patch("app.db.SessionLocal", c.harness.observer):
             dependency = get_session()
             session = await anext(dependency)
@@ -835,15 +806,6 @@ async def test_reuse_error_is_durable_before_http_refusal(pg_race):
         assert chain.reuse_alerted_at is not None
         assert (await c.counts()).reuse_audits == (await c.counts()).reuse_notices == 1
         assert all(row.retry_envelope is None for row in await c.credentials())
-        async with pg_race.observer() as session:
-            assert (
-                await session.scalar(
-                    select(LegacyRefreshExchange.retry_envelope).where(
-                        LegacyRefreshExchange.id == c.legacy_ids[0]
-                    )
-                )
-                is None
-            )
         refused = await c.rotate(first.result.refresh_token, request_id(3))
         assert refused.failure.code == "revoked"
         # The same dependency rollback after a post-commit mail/realtime error.
@@ -862,7 +824,6 @@ async def test_reuse_notice_failure_preserves_committed_revocation(pg_race, monk
 
     async with session_case(pg_race) as c:
         first = await c.rotate(c.initial.refresh_token, request_id(1))
-        await c.seed_legacy()
         if failure == "target":
             async with pg_race.observer() as session:
                 await session.execute(
@@ -904,10 +865,6 @@ async def test_reuse_notice_failure_preserves_committed_revocation(pg_race, monk
         assert (await c.counts()).reuse_notices == 0
         assert (await c.counts()).reuse_intents == (await c.counts()).pending_intents == 1
         assert all(row.retry_envelope is None for row in await c.credentials())
-        async with pg_race.observer() as session:
-            assert (
-                await session.get(LegacyRefreshExchange, c.legacy_ids[0])
-            ).retry_envelope is None
         if failure == "target":
             async with pg_race.observer() as session:
                 await session.execute(
@@ -1038,7 +995,6 @@ async def test_logout_does_not_need_valid_access_or_rotation(pg_race):
         assert (await c.read_session()).revoked_at is not None
         device = await c.device()
         assert device.auth_epoch == c.initial_device_epoch + 1
-        assert device.legacy_refresh_allowed is False
         assert (await c.counts()).credentials == 2
         await c.logout(c.initial.refresh_token)
         assert (await c.device()).auth_epoch == device.auth_epoch
@@ -1100,13 +1056,12 @@ async def test_stale_account_device_and_no_autoflush_on_bulk_revoke(pg_race):
             await c.advance_account_version()
             await c.advance_device_epoch()
             user.token_version = 0
-            device.auth_epoch, device.legacy_refresh_allowed = 0, True
+            device.auth_epoch = 0
             await core.revoke_all(stale, user_id=c.user_id, reason="sign_out_all", now=c.now)
             await stale.commit()
         async with pg_race.observer() as session:
             assert (await session.get(User, c.user_id)).token_version == 2
         assert (await c.device()).auth_epoch == c.initial_device_epoch + 2
-        assert (await c.device()).legacy_refresh_allowed is False
 
 
 JOB_C_SEQUENTIAL_CASES = [

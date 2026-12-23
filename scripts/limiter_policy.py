@@ -2428,7 +2428,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("admin", "refresh", "app.api.admin_auth.admin_refresh", "browser_refresh"),
         ("user", "logout", "app.api.auth.logout", "browser_logout"),
         ("admin", "logout", "app.api.browser_sessions.admin_browser_logout", "browser_logout"),
-        ("user", "legacy", "app.api.browser_sessions.patient_legacy_exchange", None),
     )
     for realm in ("user", "admin"):
         refs = []

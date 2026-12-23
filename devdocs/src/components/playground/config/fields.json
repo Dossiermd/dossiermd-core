@@ -86,9 +86,6 @@
   "DM_AUTH_DEPLOYMENT_EPOCH": {
     "type": "uuid"
   },
-  "DM_LEGACY_REGIONAL_KEYS_ATTESTED": {
-    "type": "bool"
-  },
   "DM_BROWSER_USER_ORIGINS": {
     "type": "json_list"
   },
