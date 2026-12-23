@@ -1558,7 +1558,9 @@ Device/health_app readings older than a watermark (`DM_MEASUREMENT_COMPACT_AFTER
 30 — beyond the connectors' 2-day incremental overlap; a full-lookback pull dedups against chunks
 too — LibreView via `open_chunk_reading_keys`, direct OAuth connectors via the source-scoped
 `connector_ingest.persist_pulled_samples`, `/measurements/batch` `overwrite` via
-`overwrite_chunk_readings` — so neither re-inserts a packed reading; a non-overwrite batch item
+`overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
+read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
+beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
 still doesn't dedup, against rows or chunks) are packed by a nightly cron
 (`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
@@ -1593,7 +1595,7 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
-**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+**The 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
 `app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
 tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
 first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
@@ -1601,7 +1603,10 @@ reading left out of calculations, so the picker, the latest figures, the person 
 composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
 `tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
 name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
-compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+compares it with the full read. Both phones use it too: the Measurements screen for a window inside the 90 days,
+and the person page through `personReadings` (Android `ui/TileSeries.kt` ↔ iOS `UI/TileSeries.swift`), with day
+buckets for the lines of a dense series and the raw read only when the buckets cannot draw. Offline, the saved
+measurements answer as a complete index.
 
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
@@ -1697,7 +1702,9 @@ sum only when no summary answers. A window holding at most
 `RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
 rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
 buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
-one daily mean per day. Android and iOS still read raw (tracked as an issue).
+one daily mean per day. On both phones the person page, and Android's Me page, draw the same way from `personReadings`;
+iOS's Measurements screen reads its tiles' lines apart from the chart, by the same rule. iOS's Me page still reads raw, because its readiness card needs every reading (tracked
+as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
 analytics panel: **blood_glucose** renders the richer `GlucoseAnalyticsCard` (Time-in-Range/eA1c); every
@@ -2401,12 +2408,18 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+stored readings, a stored reading at that time that can't be read, a copy in another
 family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
 leaves out and counts malformed, future-dated and out-of-range points.
+**An unreadable stored row, by path:** an `overwrite` upload replaces the row it matches, readable or
+not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
+and the day can be read again. A sync leaves the row: a correction has to compare the old value and
+carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
+unreadable one is never matched and the upload is stored beside it. A file import leaves out, and
+reports, every file reading that unreadable stored data may already hold (`UnreadableStored`).
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a

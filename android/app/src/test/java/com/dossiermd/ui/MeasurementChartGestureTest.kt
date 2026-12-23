@@ -265,8 +265,9 @@ class MeasurementChartGestureTest {
         awaitExactCounts(
             "$base/members" to 2,
             "$base/notifications" to 1,
-            // The window's three reads, the analytics read, and the series' one all-time probe.
-            "$base/measurements" to 5,
+            // The index, the window's two reads, the analytics read, and the series' one all-time probe.
+            "$base/measurements/index" to 1,
+            "$base/measurements" to 4,
             "$base/metric-ranges" to 1,
             "$base/measurements/daily" to 1,
             "$base/measurement-annotations" to 1,
@@ -292,8 +293,8 @@ class MeasurementChartGestureTest {
 
     private fun assertMeasurementQueryShapes() {
         val urls = api.requestUrls.filter { it.substringBefore('?').endsWith("/$base/measurements") }
-        assertEquals(5, urls.size)
-        assertEquals(1, urls.count { it.contains("max_points=1000") })
+        assertEquals(4, urls.size)
+        assertEquals(0, urls.count { it.contains("max_points=1000") })
         assertEquals(3, urls.count { it.contains("limit=50") })
         assertEquals(1, urls.count { it.contains("metric_type=blood_pressure") && !it.contains("limit=") })
         // The all-time series probe (sparse-series rules): this series, limit only — no

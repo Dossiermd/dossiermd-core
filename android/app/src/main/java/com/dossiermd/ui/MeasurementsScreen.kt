@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.MeasurementDailyOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MetricRangeFavorite
 import com.dossiermd.data.MetricRangeOut
@@ -1151,14 +1152,17 @@ fun MeasurementSparklines(
     // Each tile's latest label is judged against the delivered server policy covering it.
     repo: com.dossiermd.data.DossierMDRepository? = null,
     familyId: String? = null,
+    // The lines of a dense history ([PersonReadings.days]); null when [points] holds every reading.
+    days: List<MeasurementDailyOut>? = null,
 ) {
     if (points.isEmpty()) return
     val latestOriginals = remember(points) {
         points.groupBy { measurementComputationKey(it) }.values.map { rows -> rows.maxBy { measuredMillis(it.measured_at) } }
     }
-    val policyFor = rememberReadingPolicies(repo, familyId, latestOriginals)
+    // A bucketed day total comes from the policy read, so a changed history must read it again.
+    val policyFor = rememberReadingPolicies(repo, familyId, latestOriginals, refresh = days?.let { points to it })
     val policies = latestOriginals.associate { it.id to policyFor(it) }
-    val allTiles = remember(points, overrides, me, policies) {
+    val allTiles = remember(points, days, overrides, me, policies) {
         points.groupBy { measurementComputationKey(it) }
             .map { (key, rows) ->
                 val sorted = rows.mapNotNull { measurementForAccount(it, me) }.sortedByInstant()
@@ -1166,6 +1170,21 @@ fun MeasurementSparklines(
                 val latest = measurementForAccount(original, me)
                 val label = prettyMetric(original.metric_type,original.custom_metric) + if(original.metric_type == "other") " (${original.unit.orEmpty()})" else ""
                 if (latest == null) return@map SparkTile(key,label,"—",emptyList(),original.measured_at,"Unit needs review — excluded from calculations","neutral",original.metric_type,original.custom_metric,rows.size)
+                val policy = policies[original.id] ?: SummaryState.Unavailable()
+                val line = lineDays(rows, days)?.let { bucketTileLine(it, original, accountDisplayUnit(original.metric_type, me)) }
+                if (line != null) {
+                    // A day bucket is a UTC day; the headline is the account's own, from the server.
+                    val count = maxOf(line.count, rows.size)
+                    if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
+                        val total = (policy as? SummaryState.Ready)?.summary?.daily_totals?.last
+                            ?: return@map SparkTile(key, label, "—", line.values, latest.measured_at,
+                                if ((policy as? SummaryState.Unavailable)?.pending == true) "" else DAY_TOTAL_UNAVAILABLE, "neutral", latest.metric_type, latest.custom_metric, count)
+                        val (sl, st) = sparkStatus(latest.metric_type, latest.custom_metric, latest.unit, total, null, original, policy)
+                        return@map SparkTile(key, label, fmtReadingValue(total) + latest.unit?.let { " $it" }.orEmpty(), line.values, latest.measured_at, sl, st, latest.metric_type, latest.custom_metric, count)
+                    }
+                    val (sl, st) = sparkStatus(latest.metric_type, latest.custom_metric, latest.unit, latest.value, latest.value2, original, policy)
+                    return@map SparkTile(key, label, latest.display(), line.values, latest.measured_at, sl, st, latest.metric_type, latest.custom_metric, count)
+                }
                 // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
                 // must match, else it shows the last partial reading (~0) vs the chart's total.
                 if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {

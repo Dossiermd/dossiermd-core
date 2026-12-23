@@ -1483,7 +1483,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
-                resume_paused=bool(args.family),
+                resume_paused=True,
             )
             await session.commit()
             complete = (await rollup_coverage(session, fid))["complete"]
@@ -1982,7 +1982,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rollups.add_argument(
         "--family",
-        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+        help="limit to one unit, including one paused within the last week "
+        "(default: all needing a rebuild)",
     )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(

@@ -163,7 +163,7 @@ describe("ImportPreviewCard", () => {
     render(
       <ImportPreviewCard {...baseProps} preview={makePreview({ duplicates: 0, rows: 4120 })} />,
     );
-    expect(screen.getByText("Nothing here duplicates what you already have.")).toBeTruthy();
+    expect(screen.getByText("No duplicates found in this file.")).toBeTruthy();
   });
 
   it("itemises refused readings and the tidied units (the block harvested from the retired import dialog)", () => {

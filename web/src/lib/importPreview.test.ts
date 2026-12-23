@@ -91,6 +91,7 @@ describe("import preview presentation", () => {
     "20000 reading(s) are already in this person's history",
     "refused 1 implausible reading(s)", "only the first 20000 readings were imported",
     "skipped 1 reading(s) already imported",
+    "left out 3 reading(s) from a time when stored readings can't be read",
   ])("recognizes operational copy in either legacy channel: %s", (warning) => {
     const p = preview({ warnings: [warning], errors: [warning] });
     expect(importPreviewWarnings(p)).toEqual([warning]);

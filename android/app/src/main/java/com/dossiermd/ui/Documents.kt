@@ -2172,7 +2172,9 @@ suspend fun openDownloaded(
                     val safety = classifyStoredFile(filename, contentType ?: responseType, out.inputStream().use(::readFileSignature))
                     val named = File(dir, safeFileName(fileId, safety))
                     ensureActive()
-                    if (!out.renameTo(named)) error("Could not prepare original")
+                    if (!LocalPhi.withGeneration(generation) {
+                        if (!out.renameTo(named)) error("Could not prepare original")
+                    }) throw CancellationException("File owner changed")
                     named to safety.contentType
                 } catch (error: Throwable) { out.delete(); throw error }
             }

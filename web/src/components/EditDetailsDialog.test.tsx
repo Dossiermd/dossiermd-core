@@ -96,9 +96,10 @@ describe("EditDetailsDialog", () => {
         birth_date: "2000-01-01",
         birth_year: 2000,
         is_deceased: true,
-        deceased_on: "1990-01-01",
+        deceased_on: "2010-01-01",
       }),
     );
+    fireEvent.change(screen.getByLabelText(/Date of passing/), { target: { value: "1990-01-01" } });
     expect(screen.getByRole("alert").textContent).toMatch(
       /Date of passing can['’]t be before the date of birth\./,
     );
@@ -128,10 +129,43 @@ describe("EditDetailsDialog", () => {
 
   it("announces a future birth year once and blocks Save", () => {
     const nextYear = new Date().getFullYear() + 1;
-    open(member({ birth_year: nextYear }));
+    open(member({ birth_year: 1950 }));
+    fireEvent.change(document.getElementById("bdf-input") as HTMLElement, {
+      target: { value: String(nextYear) },
+    });
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0].textContent).toMatch(/Birth year can['’]t be in the future\./);
+    expect(save().disabled).toBe(true);
+  });
+
+  // A person stored with an impossible pair of dates, from before the server refused them.
+  const impossible = member({
+    birth_date: "2000-01-01",
+    birth_year: 2000,
+    is_deceased: true,
+    deceased_on: "1990-01-01",
+  });
+
+  it("renames a person whose stored dates are impossible, leaving the dates out", async () => {
+    state.updateMember.mockResolvedValue(impossible);
+    open(impossible);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rose Ellen" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(state.updateMember).toHaveBeenCalledWith("f1", "m1", {
+        display_name: "Rose Ellen",
+        sex: "female",
+        blood_type: null,
+      }),
+    );
+  });
+
+  it("checks impossible stored dates again as soon as one of them is edited", () => {
+    open(impossible);
+    fireEvent.change(screen.getByLabelText(/Date of passing/), { target: { value: "1991-01-01" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/before the date of birth/);
     expect(save().disabled).toBe(true);
   });
 });
