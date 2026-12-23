@@ -6,9 +6,7 @@ import UIKit
 @MainActor final class DecimalFormHost<Content: View> {
     private let window: UIWindow
     private let controller: UIHostingController<Content>
-    private let clipboard = UIPasteboard.general.items
     private var closed = false
-    private var keyboardShown = false
     private weak var previousWindow: UIWindow?
 
     init(_ content: Content, inScene: Bool = false) {
@@ -119,26 +117,24 @@ import UIKit
 
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
         // A form that has just saved keeps its fields locked until the answer is applied.
-        try await waitFor(file: file, line: line) { field.isEnabled && field.becomeFirstResponder() }
-        if !keyboardShown {
-            // The first focus brings the keyboard up and redraws the form; text pasted before that is lost.
-            keyboardShown = true
-            try await settle()
-        }
-        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-        if text.isEmpty {
-            field.deleteBackward()
-        } else if text.unicodeScalars.contains(where: { $0.properties.isWhitespace && $0 != " " }) {
-            // UIKit turns a pasted no-break space into a plain space; type it instead, so the
-            // form sees the exact characters the vector names.
-            field.insertText(text)
-        } else {
-            UIPasteboard.general.string = text
-            field.paste(nil)
+        try await waitFor(file: file, line: line) { field.isEnabled }
+        // The field is told what the keyboard would tell it, but never becomes first responder:
+        // on a shared CI simulator the system keyboard can hang for minutes.
+        let delegate = field.delegate
+        _ = delegate?.textFieldShouldBeginEditing?(field)
+        delegate?.textFieldDidBeginEditing?(field)
+        field.sendActions(for: .editingDidBegin)
+        let all = NSRange(location: 0, length: (field.text ?? "").utf16.count)
+        if delegate?.textField?(field, shouldChangeCharactersIn: all, replacementString: text) ?? true {
+            field.text = text
+            field.sendActions(for: .editingChanged)
+            delegate?.textFieldDidChangeSelection?(field)
         }
         try await waitFor(file: file, line: line) { field.text == text }
         try await settle()
-        field.resignFirstResponder()
+        _ = delegate?.textFieldShouldEndEditing?(field)
+        delegate?.textFieldDidEndEditing?(field)
+        field.sendActions(for: .editingDidEnd)
         try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
     }
@@ -182,7 +178,6 @@ import UIKit
     func close() {
         guard !closed else { return }
         closed = true
-        UIPasteboard.general.items = clipboard
         window.isHidden = true
         previousWindow?.makeKeyAndVisible()
     }
