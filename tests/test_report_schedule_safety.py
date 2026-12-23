@@ -14,6 +14,7 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family, FamilyMember
 from app.models.idempotency import IdempotencyKey
 from app.models.report import ProfileShareLink, ReportSchedule
+from app.security.locks import FamilyKeyChangeRunning
 from app.services import report_schedule, share_link
 from app.services.instance_settings import DEMO_KEY, set_setting
 from app.services.units import ACCESS_PAUSED_STATUS
@@ -89,7 +90,10 @@ async def test_cron_freezes_connected_families_before_schedule_mutation(client, 
         )
 
 
-async def test_cron_continues_after_retryable_family_freeze_timeout(client, mail, monkeypatch):
+@pytest.mark.parametrize("key_change", [False, True])
+async def test_cron_continues_after_retryable_family_freeze_timeout(
+    client, mail, monkeypatch, key_change
+):
     from app.services.inbound_mail import retention
 
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: mail)
@@ -107,6 +111,8 @@ async def test_cron_continues_after_retryable_family_freeze_timeout(client, mail
         nonlocal failed
         if not failed:
             failed = True
+            if key_change:
+                raise FamilyKeyChangeRunning()
             raise OperationalError("synthetic lock timeout", {}, LockTimeout())
         return await acquire(session, family_id, **kwargs)
 

@@ -40,6 +40,7 @@ _ARGUMENTS = {
     "bulk_code_import_job": (("icd10", "https://catalog.example/data", None), {}),
     "bulk_supplement_import_job": (("https://catalog.example/data", 10), {}),
     "build_export_job": ((_ID,), {}),
+    "change_family_keys": ((_ID, _ID), {}),
     "demo_seed_job": ((), {"days": 7}),
 }
 

@@ -388,6 +388,7 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     ),
     "audit_logs": "append-only operational log, not user data",
     "export_jobs": "transient async export/import job state + TTL'd artifacts, not user data",
+    "family_key_changes": "the state of one background key change; holds no user data",
     "ai_jobs": "transient durable-queue state for background AI work, not user data",
     "notifications": "derived reminder state; regenerated from events",
     "record_chunks": "RAG index; rebuilt by reindex",

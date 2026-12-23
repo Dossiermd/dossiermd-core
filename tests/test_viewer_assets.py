@@ -53,6 +53,7 @@ FLAGS_WITH_NO_VIEWER_SURFACE = {
     "imaging_viewer": (
         "gates in-app DICOM rendering; the archive ships pre-rendered slice previews instead"
     ),
+    "family_key_change": "changing a LIVE family's keys — an owner's action, not health data",
     "food_estimate": (
         "estimating food from a typed description — a live action inside the Nutrition "
         "page; the archive shows the RESULT (the source/confidence chip), not the tool"
