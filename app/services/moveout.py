@@ -127,16 +127,15 @@ def scope_graduation_bundle(bundle: VaultKeyBundle) -> VaultKeyBundle:
 
     NEVER includes the parent family's ``dk_private`` or ``priv_vault_private_seed``:
     a graduation invite only transfers the graduating member's standard records and must
-    never expose the parent family's Tier-2 private slot keys.
+    never expose the parent family's Tier-2 private slot keys. Nor ``priv_vault_seed``: it
+    also opens what other families sealed to the parent family.
     """
     return VaultKeyBundle(
         family_id=bundle.family_id,
         key_epoch=bundle.key_epoch,
         dk_standard=bytearray(bundle.dk_standard),
         dk_private=None,
-        priv_vault_seed=(
-            bytearray(bundle.priv_vault_seed) if bundle.priv_vault_seed is not None else None
-        ),
+        priv_vault_seed=None,
         priv_vault_private_seed=None,
     )
 

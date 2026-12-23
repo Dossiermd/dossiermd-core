@@ -411,7 +411,7 @@ struct ReportsScreen: View {
             Button { doctorOpen = true } label: {
                 Text(DoctorSharingCopy.ENTRY).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .accessibilityIdentifier("doctor.entry")
             MutedText(ACCESS_KINDS.first { $0.key == "reports" }?.copy ?? "")
             MutedText(

@@ -233,11 +233,11 @@ struct IntakeWizardBody: View {
                     Button("Skip") { step += 1 }
                         .disabled(busy || write.editsLocked)
                     Button { step += 1 } label: { Text("Next") }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(busy || write.editsLocked)
                 } else {
                     Button { submit() } label: { Text(busy ? "Saving…" : "Submit") }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(busy || invalidDose || write.editsLocked)
                 }
             }
@@ -838,7 +838,7 @@ struct SendIntakeLinkDialog: View {
                 } label: {
                     Text(busy ? "Creating…" : "Create link").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(busy || parseMaxUses(maxUses) == nil)
 
                 // Shown ONCE, right after creation — the token is hashed at rest and the password
@@ -1163,7 +1163,7 @@ private struct PendingSubmissionRow: View {
             }
             HStack(spacing: 8) {
                 Button("Approve") { onApprove() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(!canApprove)
                 Button {
                     if confirmReject { onReject() } else { confirmReject = true }

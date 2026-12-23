@@ -37,7 +37,7 @@ struct HubsScreen: View {
             MutedText(builder ? HubCopy.INDEX_BUILD : HubCopy.INDEX_READ)
             if builder && memberId != nil {
                 Button { newOpen = true } label: { Text(HubCopy.NEW_HUB).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(offline)
                 if offline { MutedText(HubCopy.OFFLINE) }
             }

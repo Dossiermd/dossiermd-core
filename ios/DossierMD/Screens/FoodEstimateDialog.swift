@@ -279,7 +279,7 @@ struct FoodEstimatePanel: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(busy || (descriptionText.isBlank && pendingPhoto == nil))
     }
 
@@ -308,7 +308,7 @@ struct FoodEstimatePanel: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(busy || !confirmValid)
         Button("Start over") { reset() }
             .buttonStyle(.borderless)
@@ -722,7 +722,7 @@ struct MealPhotoCaptureDialog: View {
                             Button { camera.capture() } label: {
                                 Text("Capture").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.brandProminent)
                         } else if !hasCamera {
                             MutedText("Camera unavailable — choose a photo from your library instead.")
                             Button {

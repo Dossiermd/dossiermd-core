@@ -261,8 +261,8 @@ test("a new person signs up, sets up, opens their files, downloads an archive an
 
   await step("Open the uploaded text file", async () => {
     await page.goto("/documents");
-    // The worker reads uploads with the keys they left for it. Two at once may put one off for minutes.
-    await expect(page.getByText(/· Parsed$/).first()).toBeVisible({ timeout: 90_000 });
+    // The worker reads both uploads with the keys they left for it, one after the other.
+    await expect(page.getByText(/· Parsed$/).nth(1)).toBeVisible({ timeout: 90_000 });
     await page.getByRole("link", { name: /notes\.txt/ }).first().click();
     await expect(page.getByText("Take the blue tablets with food.")).toBeVisible({ timeout: 90_000 });
   });

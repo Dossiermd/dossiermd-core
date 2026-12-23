@@ -507,7 +507,9 @@ async def process_inbound_message(
             )
         )
         hint = (
-            len((await extract_candidates_isolated(text, family_id=family_id)).labs) if text else 0
+            len((await extract_candidates_isolated(text, family_id=family_id, wait=True)).labs)
+            if text
+            else 0
         )
         if text:
             texts.append(text[:AI_TEXT_MAX])

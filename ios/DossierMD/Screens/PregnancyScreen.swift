@@ -582,7 +582,7 @@ private struct StartPregnancyCard: View {
                     Text("Start tracking")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(!ready || offline.offline)
                 }.disabled(submit.editsLocked)
                 FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline),
@@ -747,7 +747,7 @@ private struct KickCounterCard: View {
                         Text("Record a kick")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(pending != nil)
                     Button {
                         save(
@@ -785,7 +785,7 @@ private struct KickCounterCard: View {
                     Text("Start & count first kick")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
         }
         .modifier(Ticker(active: startedAt != nil && pending == nil, now: $now))
@@ -856,7 +856,7 @@ private struct ContractionTimerCard: View {
                     Text("Start a contraction")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
             if stats.count > 0 {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1010,7 +1010,7 @@ private struct ManageCard: View {
                 Text("Save due date")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(busy || due == (p.due_date ?? ""))
             Button {
                 onUpdate(PregnancyUpdate(active: false, ended_on: pregTodayIso()))

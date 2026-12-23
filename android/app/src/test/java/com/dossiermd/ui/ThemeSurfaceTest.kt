@@ -68,6 +68,23 @@ class ThemeSurfaceTest {
         }
     }
 
+    // The web's check-contrast.mjs gates the shared values. These are the pairs only the phone's
+    // own colour roles make.
+    @Test fun coloursReadInTheNormalThemesAndEveryAccent() {
+        for (dark in listOf(false, true)) for (accent in Accent.entries) {
+            val scheme = dossierColorScheme(dark, accent)
+            for (surface in listOf(scheme.background, scheme.surface, scheme.surfaceVariant)) {
+                for (ink in listOf(scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.error)) {
+                    assertContrast(ink, surface, 4.5f)
+                }
+            }
+            assertContrast(scheme.primary, scheme.secondaryContainer, 4.5f)
+            assertContrast(scheme.onPrimary, scheme.primary, 4.5f)
+            assertContrast(scheme.onSecondary, scheme.secondary, 4.5f)
+            assertContrast(scheme.onError, scheme.error, 4.5f)
+        }
+    }
+
     private fun assertContrast(foreground: Color, background: Color, minimum: Float) {
         val a = foreground.luminance() + 0.05f
         val b = background.luminance() + 0.05f

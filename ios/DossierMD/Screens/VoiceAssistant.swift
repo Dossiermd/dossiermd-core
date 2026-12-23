@@ -200,7 +200,7 @@ struct VoiceAssistant: View {
                     .accessibilityAddTraits(.updatesFrequently)
                 HStack(spacing: 12) {
                     Button("Stop") { speech.stop() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                     Button("Cancel") { speech.cancel() }
                 }
             } else {
@@ -211,7 +211,7 @@ struct VoiceAssistant: View {
                             Text("Speak")
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(parsing)
                     .accessibilityLabel("Start speaking")
                     if parsing {
@@ -293,19 +293,19 @@ struct VoiceAssistant: View {
     @ViewBuilder private var primaryAction: some View {
         if saved != nil {
             Button { close() } label: { Text("Done").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
         } else if !parsed {
             Button { parse(typed, []) } label: {
                 Text("Parse").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || parsing || speech.listening)
         } else if rows.contains(where: { $0.kind != "unknown" }) {
             Button { confirm() } label: {
                 Text(applying ? "Saving…" : VoiceLabels.confirmLabel(anyPrompt, acknowledged))
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(!canConfirm)
         }
     }

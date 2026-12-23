@@ -103,7 +103,7 @@ private struct AiAssistantsContent: View {
                         GrantRow(grant: grant, busy: busy) { error = nil; status = nil; disconnectFor = grant }
                     }
                     if data.available, !session.activeFamilyId.isEmpty {
-                        Button(CREATE_TOKEN) { createOpen = true }.buttonStyle(.borderedProminent)
+                        Button(CREATE_TOKEN) { createOpen = true }.buttonStyle(.brandProminent)
                     } else {
                         MutedText(AI_ASSISTANTS_UNAVAILABLE)
                     }
@@ -229,7 +229,7 @@ private struct CreateTokenSheet: View {
                             }
                             CopyValueRow(label: CLAUDE_DESKTOP_LABEL, value: claudeDesktopConfig(endpointUrl, minted), sensitive: true)
                             MutedText(BRIDGE_PATH_NOTE)
-                            Button(TOKEN_DONE) { token.clear(); onClose() }.buttonStyle(.borderedProminent)
+                            Button(TOKEN_DONE) { token.clear(); onClose() }.buttonStyle(.brandProminent)
                         } else {
                             MutedText(CREATE_TOKEN_DESCRIPTION)
                             Field(TOKEN_NAME_LABEL, text: Binding(get: { name }, set: { name = String($0.prefix(120)) }))

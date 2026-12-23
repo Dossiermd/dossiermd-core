@@ -59,7 +59,7 @@ struct UsersScreen: View {
                     } label: {
                         Text("Invite").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     if let invite = lastInvitation {
                         InviteLinkResult(invite: invite)
                     }

@@ -138,7 +138,7 @@ struct AllergiesScreen: View {
                 } label: {
                     Text("Add allergy or intolerance").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
 
             if !emergencies.isEmpty {

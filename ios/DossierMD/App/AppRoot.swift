@@ -189,7 +189,7 @@ struct DisclaimerGate: View {
                     Text(saving ? "Saving…" : "I understand — continue")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(!agreed || saving)
                 Button("Sign out") { signOutAsked = true }
                     .frame(maxWidth: .infinity)
@@ -250,7 +250,7 @@ struct BiometricLockScreen: View {
             // happened" — a static screen with a dead button.
             UnlockProgress(unlocking: vm.unlocking)
             Button("Unlock") { vm.unlock() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(vm.unlocking)
             Button("Use password instead") {
                 Task {
@@ -333,9 +333,9 @@ struct UnreachableScreen: View {
                 .foregroundStyle(Color.brandMutedFg)
                 .multilineTextAlignment(.center)
             if let onReauthenticate {
-                Button("Sign in again", action: onReauthenticate).buttonStyle(.borderedProminent)
+                Button("Sign in again", action: onReauthenticate).buttonStyle(.brandProminent)
             } else {
-                Button("Try again", action: onRetry).buttonStyle(.borderedProminent)
+                Button("Try again", action: onRetry).buttonStyle(.brandProminent)
             }
             Button("Sign out", action: onSignOut)
         }
@@ -442,7 +442,7 @@ struct PinLockScreen: View {
             }
             UnlockProgress(unlocking: vm.unlocking)
             Button("Unlock") { submit() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(!canSubmit)
             Button("Use password instead") { signOutAsked = true }
         }
@@ -512,7 +512,7 @@ struct LoginScreen: View {
                         Text(vm.loggingIn ? "Verifying…" : vm.authRetries.label("factor", "Verify"))
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(vm.loggingIn || code.isEmpty || !vm.authRetries.canRetry("factor"))
                     Button("Back") { signinLink.clear(); code = ""; vm.cancelTwofa() }
                 } else if let challenge = vm.passkeyChallenge {
@@ -531,7 +531,7 @@ struct LoginScreen: View {
                         Text(vm.loggingIn ? "Verifying…" : vm.authRetries.label("factor", "Use a passkey"))
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(vm.loggingIn || !vm.authRetries.canRetry("factor"))
                     Button("Back") { signinLink.clear(); vm.cancelTwofa() }
                         .task(id: challenge) { vm.completePasskeyFactor(passkeys) }
@@ -571,7 +571,7 @@ struct LoginScreen: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(vm.loggingIn || email.isEmpty || password.isEmpty || !signinLink.canSubmit(vm.authRetries, "signin"))
                     // TWIN: Android AuthScreens.kt `openSignup`.
                     Button("New to DossierMD? Create account") { vm.openSignup() }

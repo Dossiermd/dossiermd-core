@@ -238,10 +238,10 @@ struct MeasurementDaySheet: View {
                         Button("Add row") { rows.append(DayRowDraft(id: UUID().uuidString)) }
                             .frame(minHeight: 44).disabled(started || rows.count >= MAX_DAY_READINGS)
                         if rows.allSatisfy({ handedOff($0.id) }) {
-                            Button("Done") { forget(); onDone() }.buttonStyle(.borderedProminent).frame(minHeight: 44)
+                            Button("Done") { forget(); onDone() }.buttonStyle(.brandProminent).frame(minHeight: 44)
                         } else {
                             Button(rows.contains { $0.softAck && !handedOff($0.id) } ? "Save readings anyway" : "Save readings", action: runDay)
-                                .buttonStyle(.borderedProminent).frame(minHeight: 44).disabled(running)
+                                .buttonStyle(.brandProminent).frame(minHeight: 44).disabled(running)
                                 .accessibilityIdentifier("measurement-day-save")
                         }
                         Button("Enter one reading", action: onSingle).frame(minHeight: 44).disabled(started)

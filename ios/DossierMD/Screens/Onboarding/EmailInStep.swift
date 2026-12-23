@@ -21,6 +21,6 @@ struct EmailInStep: View {
         Button { scope.onDone() } label: {
             Text("Done").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
     }
 }

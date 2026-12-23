@@ -267,7 +267,7 @@ struct EmailCodeField: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(!writable || busy || !isCompleteCode(code) || !retries.canRetry("confirm"))
             Button(retries.label("resend", RESEND_COPY)) {
                 guard writable, !busy, !cooldown, retries.canRetry("resend") else { return }
@@ -712,7 +712,7 @@ struct CloseAccountDialog: View {
                             }
                             if let error = state.error { ErrorText(error) }
                             Button(state.error == nil ? "Close account" : "Try again", role: .destructive) { close(mode) }
-                                .buttonStyle(.borderedProminent).disabled(!confirmEnabled)
+                                .buttonStyle(.brandProminent).disabled(!confirmEnabled)
                         } else {
                             Text("You won't be able to sign in again. Families only you can sign into will be deleted. " +
                                  "Choose what stays in shared families and what happens to copies you shared with relatives.")
@@ -1170,7 +1170,7 @@ struct IntimacyDialog: View {
                             } label: {
                                 Text(submit.saving && choice == "protected" ? "Saving…" : "Protected").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.brandProminent)
                             .disabled(submit.editsLocked || (receipt != nil && refused == nil))
                             Button {
                                 log("unprotected")

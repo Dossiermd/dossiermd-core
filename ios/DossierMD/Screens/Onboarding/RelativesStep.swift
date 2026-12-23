@@ -46,7 +46,7 @@ struct RelativesStep: View {
                     .accessibilityAddTraits(.updatesFrequently)
                 HStack {
                     Button("Add another") { justSaved = false }.buttonStyle(.bordered)
-                    Button("Done") { scope.onDone() }.buttonStyle(.borderedProminent)
+                    Button("Done") { scope.onDone() }.buttonStyle(.brandProminent)
                 }
             } else {
                 FormActionMessage(error: submit.error,

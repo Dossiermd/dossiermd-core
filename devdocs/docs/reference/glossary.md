@@ -39,7 +39,7 @@ both are given.
 
 **Co-membership.** Several logins managing one family and sharing its key, such as two spouses. See [the family model](../explanation/design/family-model.md#three-ways-people-relate-to-a-familys-data).
 
-**Compaction.** An optional nightly job that packs device readings older than a watermark into day chunks, then deletes the packed rows. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
+**Compaction.** Optional packing of device readings older than a watermark into day chunks, after which the packed rows are deleted. A nightly job does it, or a chart read for a zero-standing-key family. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
 
 **Connection.** A two-sided, revocable consent link between two separate families. Connected families never share keys. See [the family model](../explanation/design/family-model.md).
 
