@@ -618,6 +618,52 @@ func keepReleases(_ kept: KeptReleases, _ reqs: [BreakGlassRequestOut]) -> [Brea
     }
 }
 
+/// What the grantee's row for one person says or offers. TWIN: Android `BreakGlassRow`, web `GranteeRequests`.
+enum BreakGlassRow: Equatable { case unknown, open, noCopy, linkLost, pending, readyForAdmin, request, askAdmin }
+
+/// The row for a person whose live (pending or released) request is `req`. `requestsKnown` is false
+/// until the requests have been read once: a Request there could start a new veto window over a
+/// report that is already released. A released request without a link this screen can open is
+/// `.linkLost`; only an owner or admin may request, or replace a link. A viewer's read never
+/// releases, so a window that has passed waits for an admin. TWIN: Android `breakGlassRow`.
+func breakGlassRow(_ req: BreakGlassRequestOut?, requestsKnown: Bool, canManage: Bool, now: Date = Date()) -> BreakGlassRow {
+    guard requestsKnown else { return .unknown }
+    if let req, req.status == "released" {
+        if let release = req.emergency { return release.snapshot == nil ? .noCopy : .open }
+        // A server-supplied link opens only as https (the same guard as OAuth links).
+        if let releasedUrl = req.url, safeAuthorizeUrl(releasedUrl) != nil { return .open }
+        return .linkLost
+    }
+    if let req, req.status == "pending" {
+        if !canManage, let deadline = isoMillis(req.veto_deadline),
+           Date(timeIntervalSince1970: TimeInterval(deadline) / 1000) <= now { return .readyForAdmin }
+        return .pending
+    }
+    return canManage ? .request : .askAdmin
+}
+
+// TWIN: Android ui/BreakGlassPanel.kt (same names, copy); all but the last also web BreakGlassPanel.tsx.
+let BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
+let BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
+let BREAK_GLASS_NEW_LINK = "Get a new link"
+let BREAK_GLASS_REQUEST_AGAIN = "Request again"
+let BREAK_GLASS_NEW_LINK_FAILED = "Could not get a new link."
+let BREAK_GLASS_NEW_LINK_UNCONFIRMED = "We couldn't confirm the new link. Press Get a new link again."
+func breakGlassLinkIssued(_ releasedAt: String?) -> String {
+    "Released\(releasedAt.map { " \(fmtDateTime($0))" } ?? "") — the one-time link was already issued."
+}
+
+/// What a failed "Get a new link" says. Only a lost answer or a server failure is "unconfirmed":
+/// the old link may already have stopped working, and asking again replaces it once more.
+/// TWIN: Android `breakGlassNewLinkFailure`.
+func breakGlassNewLinkFailure(_ error: Error) -> String {
+    if breakGlassOff(error) { return BREAK_GLASS_OFF_MESSAGE }
+    if let refused = reportRefusal(error) { return refused.message }
+    if let wait = authErrorMessage(error) { return wait }
+    if passwordWriteOutcomeUnknown(error) { return BREAK_GLASS_NEW_LINK_UNCONFIRMED }
+    return friendlyWriteError(error, BREAK_GLASS_NEW_LINK_FAILED)
+}
+
 /** A safety code and what to do with it: the digits in a monospaced, selectable line. */
 private struct SafetyCodeLine: View {
     let code: String
@@ -680,8 +726,11 @@ private struct GranteeRequests: View {
     // released link, the Request button — vanished, and the poll keyed on that emptied list stopped.
     @State private var available = PolledRead<[BreakGlassGrantOut]>()
     @State private var outgoing = PolledRead<[BreakGlassRequestOut]>()
-    // The member whose request is being sent, and a failed request's line, per member.
+    // One request or new link at a time on this connection: the member whose request is being
+    // sent, or the request whose link is being replaced. A failure's line is per member.
     @State private var requesting: String?
+    @State private var replacing: String?
+    @StateObject private var sharing = RecentAuthState(purpose: "sharing")
     @State private var requestErrors: [String: String] = [:]
     // A sealed release this device could not open (no vault seed, or shares that don't open).
     @State private var openErrors: [String: String] = [:]
@@ -695,6 +744,11 @@ private struct GranteeRequests: View {
         let grants = available.value ?? []
         let reqs = keepReleases(keptReleases, outgoing.value ?? [])
         let failed = available.failure != nil || outgoing.failure != nil
+        let manage = canManage(session)
+        let sending = requesting != nil || replacing != nil
+        // Not while something is being sent, nor while the list is re-read: the rows kept from the
+        // last read do not have a new request in them yet.
+        let canRequest = !sending && !outgoing.loading
 
         // A VStack, not a Group: a modifier on a Group is applied to each of its children, and a
         // hidden section has none — so the reads below, attached to an empty Group, never ran and
@@ -723,19 +777,7 @@ private struct GranteeRequests: View {
                     let req = reqs.first {
                         $0.member_id == g.member_id && ($0.status == "pending" || $0.status == "released")
                     }
-                    // A device-sealed release: the key is derived here from both shares, and
-                    // only that device-built URL is used, never a server-supplied one.
-                    let sealedRelease: BreakGlassRequestOut? = req?.status == "released" && req?.emergency != nil ? req : nil
-                    let releasedUrl: String? = {
-                        guard sealedRelease == nil, let req, req.status == "released", let url = req.url, !url.isEmpty else { return nil }
-                        return url
-                    }()
-                    let pending = req?.status == "pending" ? req : nil
-                    // No successful read of the requests yet (the first load, or it failed): whether
-                    // this person already has one is unknown. The server reuses a PENDING request
-                    // but not a released one, so a Request here could open a second — never offered
-                    // while one is released, even when its link was never seen here (no reissue yet).
-                    let offersRequest = req?.status != "released" && pending == nil && outgoing.value != nil
+                    let row = breakGlassRow(req, requestsKnown: outgoing.value != nil, canManage: manage)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -748,44 +790,52 @@ private struct GranteeRequests: View {
                                 )
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            if let releasedUrl {
-                                Button("Open report") {
-                                    if let safe = safeAuthorizeUrl(releasedUrl), let u = URL(string: safe) { openURL(u) }
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Color.brandPrimary)
-                            } else if let sealedRelease, sealedRelease.emergency?.snapshot != nil {
-                                Button("Open report") { openSealed(sealedRelease) }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(Color.brandPrimary)
-                            } else if let pending {
-                                MutedText("Pending until \(fmtDateTime(pending.veto_deadline))")
-                            } else if offersRequest {
+                            if row == .open, let req {
+                                openButton(req)
+                            } else if row == .request {
                                 Button(requesting == g.member_id ? "Requesting…" : "Request") { request(g) }
                                     .buttonStyle(.bordered)
-                                    // Not while a request is being sent, nor while the list is
-                                    // re-read: the rows kept from the last read do not have the new
-                                    // request in them yet.
-                                    .disabled(requesting != nil || outgoing.loading)
+                                    .disabled(!canRequest)
                             }
                         }
-                        if let sealedRelease {
-                            if sealedRelease.emergency?.snapshot == nil {
-                                MutedText(OutwardSharingCopy.emergencyNoneContact(connection.other_family_name))
-                            } else if let at = sealedRelease.released_at {
-                                MutedText(OutwardSharingCopy.emergencyReleasedNote(fmtDate(at)))
+                        rowNote(row, req)
+                        if row == .linkLost, manage, let req {
+                            HStack(spacing: 8) {
+                                Button(BREAK_GLASS_NEW_LINK) { newLink(req) }
+                                    .disabled(sending)
+                                Button(BREAK_GLASS_REQUEST_AGAIN) { request(g) }
+                                    .disabled(!canRequest)
                             }
-                            if let error = openErrors[sealedRelease.id] {
-                                Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
-                            }
+                            .buttonStyle(.bordered)
                         }
-                        if offersRequest, let error = requestErrors[g.member_id] {
+                        if row == .linkLost || row == .request, let error = requestErrors[g.member_id] {
                             Text(error)
                                 .font(.footnote)
                                 .foregroundStyle(Color.brandDestructive)
                         }
                     }
                     .padding(.vertical, 2)
+                }
+
+                // The rows above hang off the grants, so while those have never been read a
+                // released report has no row to sit in: show the live requests by name until they are.
+                if available.value == nil {
+                    ForEach(reqs.filter { $0.status == "released" || $0.status == "pending" }) { r in
+                        let row = breakGlassRow(r, requestsKnown: true, canManage: manage)
+                        if row != .linkLost {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text(r.member_name ?? "Someone")
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if row == .open { openButton(r) }
+                                }
+                                rowNote(row, r)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
                 }
 
                 ForEach(reqs.filter { $0.status == "vetoed" || $0.status == "cancelled" }) { r in
@@ -805,6 +855,71 @@ private struct GranteeRequests: View {
         // settled, and through a failed one ([breakGlassOutgoingPollNext]).
         .settledPoll(id: connectionId, refresh: refresh, into: $outgoing, next: breakGlassOutgoingPollNext) { [repo] in
             try await repo.api.breakGlassOutgoing(connectionId)
+        }
+        .sharingAuthHost(sharing, repo: repo, familyId: session.activeFamilyId)
+    }
+
+    private func openButton(_ r: BreakGlassRequestOut) -> some View {
+        Button("Open report") {
+            // A device-sealed release: the key is derived here from both shares, and only that
+            // device-built URL is used, never a server-supplied one.
+            if r.emergency != nil {
+                openSealed(r)
+            } else if let releasedUrl = r.url, let safe = safeAuthorizeUrl(releasedUrl), let u = URL(string: safe) {
+                openURL(u)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.brandPrimary)
+    }
+
+    /// The line under a row: where its request stands, in web's words.
+    @ViewBuilder
+    private func rowNote(_ row: BreakGlassRow, _ r: BreakGlassRequestOut?) -> some View {
+        switch row {
+        case .open:
+            if r?.emergency != nil, let at = r?.released_at {
+                MutedText(OutwardSharingCopy.emergencyReleasedNote(fmtDate(at)))
+            }
+        case .noCopy: MutedText(OutwardSharingCopy.emergencyNoneContact(connection.other_family_name))
+        case .linkLost: MutedText(breakGlassLinkIssued(r?.released_at))
+        case .pending: MutedText("Pending until \(fmtDateTime(r?.veto_deadline))")
+        case .readyForAdmin: MutedText(BREAK_GLASS_READY_FOR_ADMIN)
+        case .askAdmin: MutedText(BREAK_GLASS_ASK_ADMIN)
+        case .unknown, .request: EmptyView()
+        }
+        if let r, let error = openErrors[r.id] {
+            Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
+        }
+    }
+
+    /// Replace a lost one-time link: same scope and expiry, and the old link stops working. The
+    /// answer goes straight into the kept releases, and clearing `replacing` redraws the rows from
+    /// them. Never through `keepReleases`, which reads its list as every release that still stands
+    /// and would drop the other people's links.
+    @MainActor
+    private func newLink(_ r: BreakGlassRequestOut) {
+        guard requesting == nil, replacing == nil else { return }
+        let connectionId = connection.id
+        let requestId = r.id
+        let memberId = r.member_id
+        let kept = keptReleases
+        let login = repo.tokens.loginGeneration()
+        replacing = requestId
+        requestErrors[memberId] = nil
+        Task { @MainActor [repo] in
+            defer { replacing = nil }
+            do {
+                let fresh = try await sharing.runSharing(repo) { [repo] stepUp in try await repo.api.reissueBreakGlass(connectionId, requestId, stepUpToken: stepUp) }
+                // An answer that outlived its login is not the next person's to open.
+                guard repo.tokens.loginGeneration() == login else { return }
+                kept.byId[requestId] = fresh
+                if breakGlassRow(fresh, requestsKnown: true, canManage: true) == .linkLost {
+                    requestErrors[memberId] = BREAK_GLASS_NEW_LINK_FAILED
+                }
+            } catch {
+                requestErrors[memberId] = breakGlassNewLinkFailure(error)
+            }
         }
     }
 
@@ -835,7 +950,7 @@ private struct GranteeRequests: View {
     /// on the connection is disabled while one is sending.
     @MainActor
     private func request(_ g: BreakGlassGrantOut) {
-        guard requesting == nil else { return }
+        guard requesting == nil, replacing == nil else { return }
         let memberId = g.member_id
         let connectionId = connection.id
         requesting = memberId

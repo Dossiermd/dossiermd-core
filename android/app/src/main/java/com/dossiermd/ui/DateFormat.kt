@@ -149,7 +149,7 @@ private fun dateFormatter(context: FormatContext): DateTimeFormatter = DateTimeF
     }, Locale.ENGLISH)
 private fun timeFormatter(context: FormatContext): DateTimeFormatter =
     DateTimeFormatter.ofPattern(if (context.hourCycle == "h12") "h:mm a" else "HH:mm", Locale.ENGLISH)
-private fun instantMillis(value: String): Long? {
+internal fun instantMillis(value: String): Long? {
     if (!Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,9})?)?(?:Z|[+-]\\d{2}:\\d{2})").matches(value)) return null
     if (value.take(4).toIntOrNull()?.let { it > 0 } != true) return null
     return runCatching { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
