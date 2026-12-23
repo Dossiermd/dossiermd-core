@@ -249,6 +249,16 @@ import UIKit
         XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: nil, familyDefault: nil), true)
     }
 
+    /// A refused capture fills only the person and day it was made for. TWIN: Android RefusedReviewScopeTest.
+    func testAReviewedCaptureNeverFillsAnotherDay() {
+        let write = OfflineQueue.PendingWrite(idempotencyKey: "refused-day-aaaa", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs",
+            bodyJson: #"{"member_id":"m1","logged_on":"2023-05-04","symptoms":[]}"#, capturedAtEpochMs: 1, failureStatus: 409)
+        XCTAssertEqual(reviewDayFor(write, memberId: "m1", date: "2023-05-04")?.idempotencyKey, "refused-day-aaaa")
+        XCTAssertNil(reviewDayFor(write, memberId: "m1", date: "2023-05-05"))
+        XCTAssertNil(reviewDayFor(write, memberId: "m2", date: "2023-05-04"))
+        XCTAssertNil(reviewDayFor(nil, memberId: "m1", date: "2023-05-04"))
+    }
+
     /// Same vectors: web cycle.test.ts, Android CycleOlderDayTest.
     func testOnlyADayTheListCannotSpeakForIsReadByItself() throws {
         let listed = try JSONDecoder().decode([CycleLogOut].self, from: Data("""
