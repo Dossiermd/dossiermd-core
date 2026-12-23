@@ -732,6 +732,7 @@ enum CreateRetryFixtures {
         reads["/families/family-1/members/m/report-links"] = "[]"
         reads["/families/family-1/members/m/intake-links"] = "[]"
         reads["/units/family-1/connections"] = "[]"
+        reads["/families/family-1/measurements/index"] = #"{"complete":true,"readings":[]}"#
         reads["/families/family-1/measurements/summary"] = "[]"
         reads["/families/family-1/measurements/daily"] = #"{"coverage":{"version":1,"complete":true,"rebuilding":false,"truncated":false},"days":[]}"#
         reads["/families/family-1/members/m/trigger-analysis"] = #"{"pack":"migraine","status":"insufficient_data","attacks_logged":0,"attacks_needed":5,"window_days":90,"findings":[]}"#
