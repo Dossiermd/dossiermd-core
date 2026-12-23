@@ -37,6 +37,16 @@ WRITE_TOOLS = {"log_measurement", "log_dose", "add_event"}
 PROMPTS = {"weekly_review", "doctor_visit_prep", "medication_check"}
 
 
+class _Instant:
+    """Equal to any ISO instant with a zone."""
+
+    def __eq__(self, other: object) -> bool:
+        return datetime.datetime.fromisoformat(str(other)).tzinfo is not None
+
+
+WRITTEN_AT = _Instant()
+
+
 @pytest.fixture
 def store(client, monkeypatch):
     """One in-memory Redis for the root app and the mounted /api/v1 (app/api/v1/state.py)."""
@@ -241,6 +251,7 @@ async def test_log_measurement_commit_and_replay(client, store, connector_on):
     assert replay == {
         "written": True,
         "already_written": True,
+        "written_at": WRITTEN_AT,
         "id": written["id"],
         "_is_error": False,
     }
@@ -303,6 +314,7 @@ async def test_late_retry_answers_already_written(client, store, connector_on, m
         same = {
             "written": True,
             "already_written": True,
+            "written_at": WRITTEN_AT,
             "id": written["id"],
             "_is_error": False,
         }
@@ -362,8 +374,8 @@ async def test_a_repeat_is_compared_with_what_was_confirmed_not_with_the_row(
             assert answer["code"] == "idempotency_key_used", (guess, answer)
 
 
-async def test_an_entry_timed_now_repeats_for_a_day(client, store, connector_on):
-    """A key reused for tomorrow's dose or reading must not be told it is already saved."""
+async def test_an_entry_timed_now_repeats_for_an_hour(client, store, connector_on):
+    """A key reused for the next dose or reading must not be told it is already saved."""
     _, fid, member_id, raw = await _writer(client, "mcp-writes-now@example.com")
     args = _weight(member_id, idempotency_key="weight-every-day")
     dated = _weight(
@@ -375,7 +387,7 @@ async def test_an_entry_timed_now_repeats_for_a_day(client, store, connector_on)
     async with db.SessionLocal() as session:
         await session.execute(
             update(IdempotencyKey).values(
-                created_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1, hours=1)
+                created_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
             )
         )
         await session.commit()

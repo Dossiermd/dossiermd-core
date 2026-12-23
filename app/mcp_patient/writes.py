@@ -220,24 +220,32 @@ async def _fingerprint(ctx: ToolContext, prepared: Prepared, key: str) -> uuid.U
 # Facts of the call, not of the entry: the connection's name, the account's time zone, and the
 # day "now" fell on.
 _NOT_COMPARED = frozenset({"source_app", "timezone", "taken_on"})
-# How long an entry timed "now" can still be the same one.
-_NOW_REPEATS_FOR = datetime.timedelta(days=1)
+# How long an entry timed "now" can still be the same one: a later "now" may be the next dose.
+_NOW_REPEATS_FOR = datetime.timedelta(hours=1)
 
 
 async def _replayed(ctx: ToolContext, prepared: Prepared, key: str) -> ToolResult | None:
     """A committed key's answer, or None for a key that wrote nothing yet. The same entry is
     ``already_written``; a different one under a reused key (two previews, one key) is
     ``idempotency_key_used``, so the user is never told an entry they confirmed was saved when
-    it was not."""
+    it was not. Both say when the key wrote, so the assistant can tell which entry that was."""
     receipt = await _receipt(ctx, prepared.endpoint, key)
     if receipt is None:
         return None
+    written_at = _aware(receipt.created_at)
     timed_now = any(prepared.entry.get(at, "") is None for at in ("measured_at", "taken_at"))
-    if (timed_now and ctx.now - _aware(receipt.created_at) > _NOW_REPEATS_FOR) or (
+    if (timed_now and ctx.now - written_at > _NOW_REPEATS_FOR) or (
         receipt.id != await _fingerprint(ctx, prepared, key)
     ):
-        return ToolResult(would_fail("idempotency_key_used"))
-    return ToolResult({"written": True, "already_written": True, "id": receipt.resource_id})
+        return ToolResult(would_fail("idempotency_key_used", written_at=_iso(written_at)))
+    return ToolResult(
+        {
+            "written": True,
+            "already_written": True,
+            "written_at": _iso(written_at),
+            "id": receipt.resource_id,
+        }
+    )
 
 
 async def _record(

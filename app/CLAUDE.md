@@ -4987,7 +4987,7 @@ reads (`reads.py`) `list_people`,
 `-32000` error with `code: "rate_limited"` + `retry_after_seconds`); writes (`writes.py`,
 scope `write`, listed only while the login can still write) `log_measurement`, `log_dose`,
 `add_event`, each preview → confirm through the app's own quick-log service paths, idempotent on
-`idempotency_keys` (the receipt is read BEFORE the preview token: a preview or confirm of an entry its key already wrote answers `already_written`, at any token age; the receipt's own id is a hash of the confirmed entry under the family key, so the row's later edits, deletion or privacy never change the answer, and a different entry under a reused key answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
+`idempotency_keys` (the receipt is read BEFORE the preview token: a preview or confirm of an entry its key already wrote answers `already_written`, at any token age (for an hour when it was timed "now"); the receipt's own id is a hash of the confirmed entry under the family key, so the row's later edits, deletion or privacy never change the answer, and a different entry under a reused key answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
 `ClientSourceText` refuse it on every client schema), with `source_app` = the grant name frozen at
 consent (`tokens.consent_label`: "Claude (claude.ai)"). Prompts (`prompts.py`):
 `weekly_review(member_id)`, `doctor_visit_prep(member_id, days: 30|90|180)`,

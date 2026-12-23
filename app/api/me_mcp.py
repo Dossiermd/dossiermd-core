@@ -201,7 +201,8 @@ async def create_mcp_token(
     redis: Any = Depends(get_redis),
 ) -> McpTokenCreatedOut:
     """Mint a connector token (``dmc_…``) for a local assistant. Shown once."""
-    arrived = datetime.now(UTC)
+    # Stamped by the access middleware, before sign-in or a database wait can hold the request.
+    arrived: datetime = request.state.started_at
     await admit_mcp_manage(redis, current.user_id)
     await _target_family(session, current.user_id, req.family_id)
     if req.scope == "write" and not await user_can_write(session, current.user_id, req.family_id):

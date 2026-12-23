@@ -9,14 +9,15 @@ every account-security event that revokes PATs revokes it too, and sign-out-ever
 from __future__ import annotations
 
 import datetime
+import inspect
 import uuid
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import delete, event, select, update
 
 import app.db as db
-from app.api import me_mcp
+from app.deps import get_redis
 from app.main import app
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
@@ -156,15 +157,16 @@ async def test_a_stalled_first_mint_never_ends_the_retrys_token(client, connecto
     """The first request stalls, the person tries again and copies that token. When the first
     one finally runs, it must not replace the token in use."""
     reg, fid = await _account(client, "mcp-mint-stall@example.com")
-    admitted = me_mcp.admit_mcp_manage
     retried: list = []
+    current = app.dependency_overrides.get(get_redis, get_redis)
 
-    async def stalls_once(*args):
-        monkeypatch.setattr(me_mcp, "admit_mcp_manage", admitted)
+    async def stalls_once(request: Request):
+        # Before the handler: a slow sign-in check or a wait for a database connection.
+        monkeypatch.setitem(app.dependency_overrides, get_redis, current)
         retried.append(await _mint(client, reg["access_token"], fid, key="mint-stall-01"))
-        return await admitted(*args)
+        return current(request) if inspect.signature(current).parameters else current()
 
-    monkeypatch.setattr(me_mcp, "admit_mcp_manage", stalls_once)
+    monkeypatch.setitem(app.dependency_overrides, get_redis, stalls_once)
     stalled = await _mint(client, reg["access_token"], fid, key="mint-stall-01")
 
     assert retried[0].status_code == 201 and stalled.status_code == 409, stalled.text
