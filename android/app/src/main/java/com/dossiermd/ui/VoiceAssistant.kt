@@ -287,6 +287,7 @@ private fun VoiceAssistantContent(
     }
 
     fun startListening(attempt: Int = 0) {
+        if (HiddenShell.hidden) return
         if (OfflineState.offline || parsing || applying || parseMember == null) return
         val rec = recognizer ?: return
         // A recogniser still busy with a previous session answers ERROR_RECOGNIZER_BUSY/CLIENT.
@@ -374,7 +375,7 @@ private fun VoiceAssistantContent(
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted && open && !HiddenShell.hidden) startListening() else if (!granted) speechError = speechErrorMessage(ERR_INSUFFICIENT_PERMISSIONS, sdk)
+        if (granted && open) startListening() else if (!granted) speechError = speechErrorMessage(ERR_INSUFFICIENT_PERMISSIONS, sdk)
     }
 
     fun onMicTap() {

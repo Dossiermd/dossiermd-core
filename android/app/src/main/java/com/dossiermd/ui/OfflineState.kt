@@ -222,8 +222,8 @@ object OfflineState {
     }
 
     /** Mounted screens read again at an unlock: they were still behind the lock, so what they show can
-     *  be hours old. It stays on screen until the answer lands. */
-    fun refreshAfterUnlock() { recoveryVersion++ }
+     *  be hours old. It stays on screen until the answer lands, and offline until the return online. */
+    fun refreshAfterUnlock() { if (!offline) recoveryVersion++ }
 
     /**
      * The user asked again — let the reissued calls through the short-circuit.

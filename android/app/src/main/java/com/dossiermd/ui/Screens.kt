@@ -3086,6 +3086,8 @@ internal fun ZeroKnowledgeCustodyCard(
                         (!vk.has_secret_key || strictSecretKey.isNotBlank()),
                     onClick = {
                         if (busy) return@TextButton
+                        val password = strictPassword
+                        val oldSecretKey = strictSecretKey
                         val code = factorCode
                         busy = true
                         strictError = null
@@ -3095,9 +3097,9 @@ internal fun ZeroKnowledgeCustodyCard(
                                     familyId = familyId,
                                     nextStrict = nextStrict,
                                     email = userEmail,
-                                    password = strictPassword,
+                                    password = password,
                                     hasSecretKey = vk.has_secret_key,
-                                    currentSecretKey = strictSecretKey,
+                                    currentSecretKey = oldSecretKey,
                                     keysUnlocked = { com.dossiermd.security.VaultCustody.hasBundle(familyId) },
                                     challenge = { body -> repo.api.setStrictTno(body) },
                                     sealRecoveryCopy = sealRecoveryCopy,
