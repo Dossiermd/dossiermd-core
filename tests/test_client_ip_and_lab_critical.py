@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.services.ratelimit import ClientIdentity, client_identity, network_bucket
 from scripts.limiter_policy import limiter_registry
 from tests.account_acceptance import valid_acceptance
+from tests.window_counter import CountsInWindow
 
 
 def _request(host, xff=None):
@@ -42,7 +43,7 @@ def test_client_ip_requires_a_single_assertion_from_an_exact_peer(monkeypatch):
 # --- 429 carries Retry-After; trusted-proxy clients keep separate buckets -----------
 
 
-class _StubRedis:
+class _StubRedis(CountsInWindow):
     """The incr/expire surface rate_limit uses — proves the 429 path without a real Redis."""
 
     def __init__(self) -> None:

@@ -57,6 +57,7 @@ from app.services.inbound_mail.gate import (
     require_email_in,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.window_counter import CountsInWindow
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -156,7 +157,7 @@ async def enable_email_in(
         await session.commit()
 
 
-class FakeRedis:
+class FakeRedis(CountsInWindow):
     """Just enough of redis/arq for rate limits and the AI-queue wake."""
 
     def __init__(self) -> None:

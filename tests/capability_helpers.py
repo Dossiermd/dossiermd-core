@@ -89,9 +89,9 @@ class HandleStore:
 
     async def eval(self, script, numkeys, *keys_and_args):  # type: ignore[no-untyped-def]
         from app.services.cost_admission import _ANONYMOUS_ADMIT
-        from app.services.ratelimit import _RECORD_FAILURE
+        from app.services.ratelimit import _COUNT_IN_WINDOW
 
-        if script == _RECORD_FAILURE:  # a share-password guess that failed
+        if script == _COUNT_IN_WINDOW:
             key, window_s = keys_and_args[0], int(keys_and_args[1])
             if not self._live(key):
                 self.values[key] = b"0"

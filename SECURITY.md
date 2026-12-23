@@ -1522,8 +1522,8 @@ leaves rows pending and counts `audit_sink_failed`. The prune keeps a pending ro
 database cannot rewrite what already left it, and they can still stop new rows from leaving.
 
 **Detection.** `app/services/secops/audit_rules.py`, the minute `secops_audit_rules` cron, single
-flight, with a 5-second statement limit per rule on PostgreSQL. It runs whatever
-`DM_SECOPS_ENABLED` says, and no console mute, closure or alert cap applies to it.
+flight, with a 5-second statement limit per rule on PostgreSQL. A run that takes over 45 seconds
+stops and leaves the rest to the next minute's. It runs whatever `DM_SECOPS_ENABLED` says, and no console mute, closure or alert cap applies to it.
 
 | Rule | Fires on | Goes to |
 |---|---|---|

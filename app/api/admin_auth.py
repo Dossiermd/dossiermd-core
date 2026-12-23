@@ -15,7 +15,6 @@ route is admitted before any account lookup, KDF or ceremony work.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -72,7 +71,7 @@ from app.services.cost_admission import (
     admit_operator_password_change,
     admit_operator_step_up,
 )
-from app.services.email import MailIntent, send_email
+from app.services.email import MailIntent, send_email, spawn_email
 from app.services.password_screening import screen_new_password
 from app.services.ratelimit import (
     browser_auth_admission,
@@ -102,9 +101,6 @@ StepUpReceipt = Header(
 _STEP_UP_REFUSAL: dict[int | str, dict[str, Any]] = {
     403: {"model": AuditErrorOut, "description": "Fresh operator step-up required"}
 }
-
-# Strong refs for fire-and-forget alert emails, so the tasks aren't GC'd mid-send.
-_BG_EMAIL_TASKS: set[asyncio.Task] = set()
 
 
 def _now() -> datetime:
@@ -136,11 +132,7 @@ def _spawn_security_email(
         f"\nDevice: {device}\n\nIf this wasn't you, ask another super admin to reset your "
         f"operator passkey and deactivate the account."
     )
-    task = asyncio.get_running_loop().create_task(
-        _send_security_email(to, subject=subject, text=text, user_id=user_id)
-    )
-    _BG_EMAIL_TASKS.add(task)
-    task.add_done_callback(_BG_EMAIL_TASKS.discard)
+    spawn_email(_send_security_email(to, subject=subject, text=text, user_id=user_id))
 
 
 def account_out(a: AdminUser) -> AdminAccountOut:

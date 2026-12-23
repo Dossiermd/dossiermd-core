@@ -50,10 +50,15 @@ async def compute_hereditary_risk(
     ``include_relative_names=False`` drops the relative's name from each item (the
     physician report sets this): a relative is a *third party* who never consented to
     a clinician seeing their name, and the name carries no clinical value — family
-    history is meaningful by relationship + condition + onset, not by who. The
+    history is meaningful by relationship + condition + onset, not by who. The catalogue
+    code goes with it: it only serves the app's own grouping of duplicate records. The
     relationship itself is still re-identifying in a small family, so this is data
     minimisation, not anonymisation."""
-    from app.services.records import decrypt_details
+    from app.services.records import (
+        decrypt_concept,
+        decrypt_details,
+        normalise_record_code_system,
+    )
 
     members = list(
         (
@@ -97,6 +102,9 @@ async def compute_hereditary_risk(
                 r.title_ciphertext, context=r.aad_context("title_ciphertext")
             )
             details = decrypt_details(cipher, r)
+            # As ``record_out`` reads it: a system outside the taxonomy means uncoded.
+            system = normalise_record_code_system(r.code_system) if include_relative_names else None
+            code = decrypt_concept(cipher, r)[0] if system else None
         except PrivateSlotUnavailableError:
             if cipher._dk_private is None:
                 continue
@@ -104,6 +112,8 @@ async def compute_hereditary_risk(
         out.append(
             HereditaryRiskItem(
                 title=title,
+                code_system=system if code else None,
+                code=code,
                 relative_id=r.member_id,
                 relative_name=(
                     names.get(r.member_id, "Relative") if include_relative_names else None
