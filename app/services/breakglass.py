@@ -1181,7 +1181,12 @@ async def _release_sealed(
         if isinstance(wrapped_b, str):
             req.status = "cancelled"
             return req, None
-        moved = await _move_snapshot_to_release(session, grant)
+        try:
+            moved = await _move_snapshot_to_release(session, grant)
+        except ReportSelectionError:
+            # A stored scope this server no longer knows releases nothing, never a broader copy.
+            req.status = "cancelled"
+            return req, None
         snapshot = None
         if moved is not None:
             link, token, blob = moved
