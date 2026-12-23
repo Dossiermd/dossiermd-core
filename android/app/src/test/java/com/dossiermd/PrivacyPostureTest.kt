@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 class PrivacyPostureTest {
     private val tokens = TokenStore(RuntimeEnvironment.getApplication())
 
-    @Before fun setup() = runBlocking { tokens.save(NativeRefreshFixtures.legacyPair()) }
+    @Before fun setup() { runBlocking { tokens.save(NativeRefreshFixtures.legacyPair()) } }
 
     @After
     fun cleanup() {

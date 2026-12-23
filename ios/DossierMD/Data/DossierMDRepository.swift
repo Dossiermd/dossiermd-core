@@ -656,45 +656,46 @@ final class DossierMDRepository: @unchecked Sendable {
     /// The second half: send the finish body with the emailed code, then save the session and
     /// store the keys made in ``startSignup``. TWIN: Android `finishSignup`.
     func finishSignup(_ pending: PendingSignup, emailCode: String?) async throws -> OpaqueRegisterOutcome {
+        let login = tokens.loginGeneration()
         var finishIn = pending.built.finishIn
         finishIn.email_code = emailCode.map(normalizeCode)
         let pair = try await rawApi.opaqueRegisterFinish(finishIn)
         let phrase = pending.built.recoveryPhrase
         // The account exists from here on: its one-time recovery phrase is returned whatever
         // happens next, or it would be lost. A session or keys this device could not keep are
-        // dropped (no keys, no session) and the person signs in after saving the phrase.
+        // dropped (no keys, no session) and the person signs in after saving the phrase. So is an
+        // answer that came after another login began or ended, and that login is left alone.
         // TWIN: Android `finishSignup`.
+        var mine: Int?
         do {
-            try tokens.save(pair)
-            VaultCustody.markZeroKnowledgeSession()
-            let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+            let saved = try saveSignIn(pair, login: login)
+            mine = saved
             let epochOut = try? await rawApi.vaultEpoch()
             let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
-            try VaultCustody.storeBundles(
-                [pending.built.bundle],
-                epoch: epoch,
-                appLockEnabled: lockEnabled,
-                baseURL: rawApi.resolvedBaseURL
-            )
-            VaultCustody.storeJournalKey(
-                pending.userId,
-                vkJournal: pending.built.vkJournal,
-                persistWrap: true,
-                appLockEnabled: lockEnabled
-            )
+            try tokens.withLogin(saved) {
+                let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+                try VaultCustody.storeBundles(
+                    [pending.built.bundle],
+                    epoch: epoch,
+                    appLockEnabled: lockEnabled,
+                    baseURL: rawApi.resolvedBaseURL
+                )
+                VaultCustody.storeJournalKey(
+                    pending.userId,
+                    vkJournal: pending.built.vkJournal,
+                    persistWrap: true,
+                    appLockEnabled: lockEnabled
+                )
+            }
         } catch {
             // The server key check's refusal keeps its own warning.
             let keyProblem = (error as? VaultCustody.ServerKeyUnverifiedError)?.errorDescription
-            abandonSignIn()
+            if let mine { abandonSignIn(mine) }
             return OpaqueRegisterOutcome(session: nil, recoveryPhrase: phrase, signInRequired: true, keyProblem: keyProblem)
         }
-        let session: Session?
-        do {
-            session = try await loadSession()
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            session = nil
+        let session = try? await loadSession()
+        if tokens.loginGeneration() != mine {
+            return OpaqueRegisterOutcome(session: nil, recoveryPhrase: phrase, signInRequired: true)
         }
         return OpaqueRegisterOutcome(session: session, recoveryPhrase: phrase)
     }
@@ -719,9 +720,11 @@ final class DossierMDRepository: @unchecked Sendable {
     /// The vault could not be unlocked after DossierMD accepted the sign-in: the key bundle could
     /// not be fetched, failed verification, or the second factor outlived the key it waited for.
     /// Carries the cause for classification only (reachable or not) — never key material, and
-    /// nothing here is logged. TWIN: Android DossierMDRepository.kt.
+    /// nothing here is logged. `login` is the one the sign-in saved, to give up; nil when it saved
+    /// none. TWIN: Android DossierMDRepository.kt.
     struct VaultUnlockError: Error {
         let underlying: Error?
+        var login: Int?
     }
 
     #if DEBUG
@@ -730,23 +733,32 @@ final class DossierMDRepository: @unchecked Sendable {
     static var opaqueLoginRandomnessForTest: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)?
     #endif
 
+    /// Every sign-in and sign-up is saved here. Its password must never be sent, and that is
+    /// recorded first, so no saved session is ever without the mark. TWIN: Android `saveSignIn`.
+    private func saveSignIn(_ pair: TokenPair, login: Int) throws -> Int {
+        VaultCustody.markZeroKnowledgeSession()
+        return try tokens.save(pair, login: login)
+    }
+
     /// Fetch and unlock this login's key bundle. A failure is thrown, not swallowed: the session
-    /// would otherwise open with every family request locked and nothing saying why.
-    private func unlockVault(muk: Data) async throws {
-        let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+    /// would otherwise open with every family request locked and nothing saying why. `login` is the
+    /// one its save began: nothing is stored once another took its place.
+    private func unlockVault(muk: Data, login: Int) async throws {
         let keys: VaultKeysOut
         do {
             let vk = try await rawApi.vaultKeys()
             keys = vk
-            _ = try VaultCustody.unlockFromVaultKeys(
-                vk,
-                muk: muk,
-                appLockEnabled: lockEnabled,
-                baseURL: rawApi.resolvedBaseURL
-            )
+            try tokens.withLogin(login) {
+                _ = try VaultCustody.unlockFromVaultKeys(
+                    vk,
+                    muk: muk,
+                    appLockEnabled: tokens.biometricEnabled() || tokens.pinLockEnabled(),
+                    baseURL: rawApi.resolvedBaseURL
+                )
+            }
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-            throw VaultUnlockError(underlying: error)
+            throw VaultUnlockError(underlying: error, login: login)
         }
         onVaultUnlocked()
         // An email change left a 72-hour recovery copy under the old address: seal it again now
@@ -755,19 +767,25 @@ final class DossierMDRepository: @unchecked Sendable {
         if (keys.family_keys ?? []).contains(where: { $0.recovery_escrow_stale == true }) {
             let api = rawApi
             let baseURL = rawApi.resolvedBaseURL
+            let tokens = tokens
             Task.detached {
                 await VaultCustody.resealStaleRecoveryCopies(
                     keys,
                     baseURL: baseURL,
                     email: { try await api.me().email },
+                    // The address and the keys are this login's only while it lasts.
                     pubRecovery: { try await api.vaultEpoch().pub_recovery },
-                    send: { _ = try await api.setStrictTno($0) }
+                    send: {
+                        try tokens.withLogin(login)
+                        _ = try await api.setStrictTno($0)
+                    }
                 )
             }
         }
     }
 
     private func opaqueLogin(email: String, password: String, secretKey: String?) async throws -> LoginOutcome {
+        let login = tokens.loginGeneration()
         #if DEBUG
         let fixed = Self.opaqueLoginRandomnessForTest
         #else
@@ -796,27 +814,27 @@ final class DossierMDRepository: @unchecked Sendable {
             VaultCustody.stashPendingTwofaMuk(fin.muk, challenge: challenge)
             return .passkey(challenge: challenge)
         }
-        try tokens.save(r.tokenPair())
-        VaultCustody.markZeroKnowledgeSession()
-        try await unlockVault(muk: fin.muk)
+        try await unlockVault(muk: fin.muk, login: saveSignIn(r.tokenPair(), login: login))
         return .ok(session: try await loadSession())
     }
 
-    private func unlockStashedTwofaVault(challenge: String) async throws {
-        VaultCustody.markZeroKnowledgeSession()
+    /// Save the second step's session and unlock with the key the password step left behind, taken
+    /// before the save clears it. A key that is gone is a failed unlock too, and saves nothing.
+    private func finishSecondStep(challenge: String, pair: TokenPair, login: Int) async throws {
         guard let pendingMuk = VaultCustody.consumePendingTwofaMuk(challenge: challenge) else {
             throw VaultUnlockError(underlying: nil)
         }
-        try await unlockVault(muk: pendingMuk)
+        try await unlockVault(muk: pendingMuk, login: saveSignIn(pair, login: login))
     }
 
     /// Second login step: exchange the challenge + an OTP/recovery code for a session.
     func verifyTwofa(challenge: String, code: String) async throws -> Session {
-        try tokens.save(await api.twofaVerify(TwoFAVerifyRequest(
+        let login = tokens.loginGeneration()
+        let pair = try await api.twofaVerify(TwoFAVerifyRequest(
             challenge: challenge,
             code: code.trimmingCharacters(in: .whitespacesAndNewlines)
-        )))
-        try await unlockStashedTwofaVault(challenge: challenge)
+        ))
+        try await finishSecondStep(challenge: challenge, pair: pair, login: login)
         return try await loadSession()
     }
 
@@ -827,8 +845,9 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Second login step for a passkey-only account: joins the path behind ``verifyTwofa``.
     func passkeyFactorComplete(challenge: String, handle: String, credential: [String: JSONValue]) async throws -> Session {
-        try tokens.save(await api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge: challenge, handle: handle, credential: credential)))
-        try await unlockStashedTwofaVault(challenge: challenge)
+        let login = tokens.loginGeneration()
+        let pair = try await api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge: challenge, handle: handle, credential: credential))
+        try await finishSecondStep(challenge: challenge, pair: pair, login: login)
         return try await loadSession()
     }
 
@@ -1560,13 +1579,17 @@ final class DossierMDRepository: @unchecked Sendable {
     /// saved. Data the round had already claimed back from a hold (``reconcileHeldVault(_:)`` runs as
     /// soon as /me answers, with three reads still ahead) is held again, not wiped with the round's
     /// tokens — that round opened no session, so the data is still its user's to claim at their next
-    /// sign-in. Everything else goes as ``clearLocalSession()`` does. Twin: Android `abandonSignIn`.
-    func abandonSignIn() {
+    /// sign-in. Everything else goes as ``clearLocalSession()`` does. Does nothing once `login`, the
+    /// one the round saved, is no longer current: what is there then is not the round's.
+    /// Twin: Android `abandonSignIn`.
+    func abandonSignIn(_ login: Int? = nil) {
+        let login = login ?? tokens.loginGeneration()
+        if tokens.loginGeneration() != login { return }
         let claimed = withSweepState { claimedHold }
         if let claimed, vault?.activeScope()?.user == claimed {
             endExpiredSession()
-        } else {
-            clearLocalSession()
+        } else if tokens.clearLogin(login) {
+            discardSessionData()
         }
     }
 
@@ -2698,7 +2721,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // Both must succeed BEFORE the cursor is cleared (Android
         // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
         // too), and a swallowed delete let the sync re-post a year over the rows still there.
-        let hcSourceId = try await ensureSource(session.activeFamilyId, memberId)
+        let hcSourceId = try await ensureSource(session.activeFamilyId, memberId, login)
         try await api.deleteMeasurementsBySource(
             session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
         )
@@ -2718,7 +2741,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs
         // to the login it began under: the next one must not inherit a cursor for history it never sent.
         let login = login ?? tokens.loginGeneration()
-        let sourceId = try await ensureSource(familyId, memberId)
+        let sourceId = try await ensureSource(familyId, memberId, login)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is
         // pulled, not just data created since install. Then incremental from the cursor.
@@ -2769,7 +2792,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
                 // foreign source as "no source"), but if this id is ever reported gone, forget
                 // it so the NEXT sync recreates one instead of reusing a dead id forever.
-                if (error as? ApiError)?.status == 404 { tokens.clearHealthSourceId() }
+                if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearHealthSourceId() } }
                 throw error
             }
         }
@@ -2999,9 +3022,9 @@ final class DossierMDRepository: @unchecked Sendable {
     /// the server already has, with no cursor here (a re-login cleared it), arms the first-sync resume
     /// flag, so that sync posts `overwrite` and dedups against the readings already stored; a freshly
     /// registered source keeps the fast insert path. Twin: Android `ensureSource`.
-    private func ensureSource(_ familyId: String, _ memberId: String) async throws -> String {
+    private func ensureSource(_ familyId: String, _ memberId: String, _ login: Int) async throws -> String {
+        try tokens.withLogin(login)
         if let id = tokens.healthSourceId() { return id }
-        let login = tokens.loginGeneration()
         let existing = try await api.healthSources(familyId, memberId: memberId)
             .first { $0.kind == "apple_health" }
         let id: String
@@ -3046,14 +3069,14 @@ final class DossierMDRepository: @unchecked Sendable {
     ) async throws -> Int {
         guard !drafts.isEmpty else { return 0 }
         let login = tokens.loginGeneration()
-        let sourceId = try await ensureSource(familyId, memberId)
+        let sourceId = try await ensureSource(familyId, memberId, login)
         for chunk in drafts.chunked(2000) {
             try tokens.withLogin(login)
             do {
                 _ = try await api.batch(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
             } catch {
                 // Defence in depth — see syncHealth's batch call for the full rationale.
-                if (error as? ApiError)?.status == 404 { tokens.clearHealthSourceId() }
+                if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearHealthSourceId() } }
                 throw error
             }
         }
@@ -3075,19 +3098,19 @@ final class DossierMDRepository: @unchecked Sendable {
         _ familyId: String,
         _ memberId: String,
         _ readings: [GlucoseReading],
-        _ watermark: Int64?
+        _ watermark: Int64?,
+        _ login: Int
     ) async throws -> IngestOutcome {
         let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
         if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
-        let login = tokens.loginGeneration()
-        let sourceId = try await ensureCgmSource(familyId, memberId)
+        let sourceId = try await ensureCgmSource(familyId, memberId, login)
         for chunk in drafts.chunked(2000) {
             try tokens.withLogin(login)
             do {
                 _ = try await api.batch(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
             } catch {
                 // Defence in depth — see syncHealth's batch call for the full rationale.
-                if (error as? ApiError)?.status == 404 { tokens.clearCgmSourceId() }
+                if (error as? ApiError)?.status == 404 { try? tokens.withLogin(login) { tokens.clearCgmSourceId() } }
                 throw error
             }
         }
@@ -3134,7 +3157,7 @@ final class DossierMDRepository: @unchecked Sendable {
         //    the server-pull connector saves the row and reflects the sync outcome in its status. This
         //    avoids the inconsistent "connected but no worker, told it failed" state.
         do {
-            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, nil)
+            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, nil, login)
             // Only for the login this began under: another's watermark would skip their readings.
             try tokens.withLogin(login) {
                 if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
@@ -3153,15 +3176,17 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Pull new glucose since the watermark and push it. Swallows its own errors onto the stored
     /// status (called from the background refresh + a manual "Sync now"), never throws.
-    func syncCgm(_ session: Session) async -> CgmSyncResult {
+    /// `login` is for a caller whose work began earlier, before its own first request.
+    func syncCgm(_ session: Session, login: Int? = nil) async -> CgmSyncResult {
         guard let store = cgmCreds else { return CgmSyncResult(created: 0, error: "CGM storage unavailable") }
-        let login = tokens.loginGeneration()
+        let login = login ?? tokens.loginGeneration()
+        guard (try? tokens.withLogin(login)) != nil else { return CgmSyncResult(created: 0, error: "Not connected") }
         let familyId = session.activeFamilyId
         guard let memberId = tokens.cgmMemberId() else { return CgmSyncResult(created: 0, error: "Not connected") }
         guard let sealed = tokens.cgmSealedCreds() else { return CgmSyncResult(created: 0, error: "Not connected") }
         guard let creds = store.open(sealed) else {
             let m = "Stored LibreView credentials are unreadable — reconnect."
-            tokens.setCgmLastError(m)
+            try? tokens.withLogin(login) { tokens.setCgmLastError(m) }
             return CgmSyncResult(created: 0, error: m)
         }
         let pinned = tokens.cgmPatientId()
@@ -3187,7 +3212,7 @@ final class DossierMDRepository: @unchecked Sendable {
             }
         }) != nil else { return CgmSyncResult(created: 0, error: "Sync failed") }
         do {
-            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark())
+            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark(), login)
             // Only for the login this began under: another's watermark would skip their readings.
             try tokens.withLogin(login) {
                 if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
@@ -3217,9 +3242,9 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Reuse this device's registered CGM source, or create one once (kind="device").
-    private func ensureCgmSource(_ familyId: String, _ memberId: String) async throws -> String {
+    private func ensureCgmSource(_ familyId: String, _ memberId: String, _ login: Int) async throws -> String {
+        try tokens.withLogin(login)
         if let id = tokens.cgmSourceId() { return id }
-        let login = tokens.loginGeneration()
         let existing = ((try? await api.healthSources(familyId, memberId: memberId)) ?? [])
             .first { $0.kind == "device" && $0.label == Self.CGM_SOURCE_LABEL }
         let id: String

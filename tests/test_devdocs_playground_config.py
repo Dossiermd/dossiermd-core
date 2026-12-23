@@ -47,7 +47,6 @@ _VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:([-?])([^}]*))?\}")
 _MODEL_MESSAGES = {
     "Patient and operator browser origins must be separate.": "DM_BROWSER_ADMIN_ORIGINS",
     "Loopback cookies require development and loopback origins.": "DM_BROWSER_COOKIE_MODE",
-    "Verified tailnet ingress is deferred; select unverified_proxy.": "DM_CLIENT_IP_MODE",
 }
 _KMS_TOKENS = ("DM_KMS_SERVICE_TOKEN", "DM_KMS_WORKER_TOKEN", "DM_KMS_PROBE_TOKEN")
 _KMS_INTS = ("DM_KMS_SPREAD_WINDOW_SECONDS", "DM_KMS_API_SPREAD_ALERT", "DM_KMS_API_SPREAD_LIMIT")

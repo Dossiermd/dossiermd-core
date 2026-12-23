@@ -1442,7 +1442,7 @@ async def test_reset_without_email_claim_does_not_mark_the_address_verified(clie
                 "pwf": _pw_fingerprint(user.password_hash),
             },
             settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
+            algorithm="HS256",
         )
     r = await client.post(
         "/auth/reset-password", json={"token": token, "new_password": "a brand new password"}

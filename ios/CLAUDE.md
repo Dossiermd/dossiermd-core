@@ -17,8 +17,9 @@ login security (devices) & offline vault").
 passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
 block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
 names any failure that is not on that list, so check it for your change. When you fix a listed test,
-delete its line in the same change: a listed test that passes fails the lane. The UI tests are
-compiled, not run.
+delete its line in the same change: a listed test that passes fails the lane. So does a test that
+never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
+and names any that still have no result. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -375,4 +376,6 @@ A port of the Android Inbox wiring; names follow `ios/PORTING.md`. Architecture:
 
 ### File safety
 
-File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` ShareLink; pending uploader bytes cannot leave the app.
+File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` share button; pending uploader bytes cannot leave the app.
+
+Every system share sheet opens through `ShareButton`/`ShareSecretButton` (`UI/SharePasswords.swift`) or `presentFileShareSheet`, so `OpenShareSheets` can close it when the app locks. Never use SwiftUI's `ShareLink`: nothing can close it, and it stays above the lock screen.
