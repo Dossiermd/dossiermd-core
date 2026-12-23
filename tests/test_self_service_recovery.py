@@ -176,14 +176,15 @@ async def test_archive_export_import_with_passphrase(client):
     assert enc.status_code == 200
     assert archive_crypto.looks_encrypted(enc.content[:8])
 
-    refused = await client.get(
-        f"/families/{fid}/archive",
-        headers=await proof_headers(
-            client, _auth(token) | {"X-Archive-Passphrase": "seven77"}, fid
-        ),
-    )
-    assert refused.status_code == 422 and "8 to 256 characters" in refused.text
-    assert "seven77" not in refused.text
+    for header in ("", "seven77"):
+        refused = await client.get(
+            f"/families/{fid}/archive",
+            headers=await proof_headers(
+                client, _auth(token) | {"X-Archive-Passphrase": header}, fid
+            ),
+        )
+        assert refused.status_code == 422 and "8 to 256 characters" in refused.text
+        assert "seven77" not in refused.text
 
     # Import needs the passphrase; wrong/missing is rejected, right one imports.
     def _upload(pw_header=None):

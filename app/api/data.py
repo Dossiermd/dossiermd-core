@@ -372,7 +372,8 @@ async def download_archive(
     for selected in member_id or []:
         await get_member(session, family_id, selected, allow_missing=True)
     member_scope = set(member_id) if member_id else None
-    if passphrase:
+    # An empty header is refused too: never a plain ZIP for someone who asked for a protected one.
+    if passphrase is not None:
         try:
             passphrase = archive_crypto.passphrase_from_header(passphrase)
         except archive_crypto.ArchivePassphraseError:
