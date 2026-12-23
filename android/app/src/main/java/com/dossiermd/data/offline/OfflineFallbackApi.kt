@@ -1,5 +1,6 @@
 package com.dossiermd.data.offline
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ConditionPackCatalog
 import com.dossiermd.data.HubDataOut
 import com.dossiermd.data.HubDataRequest
@@ -45,7 +46,6 @@ import com.dossiermd.ui.readFailure
 import com.dossiermd.ui.savedCopyFailure
 import kotlinx.coroutines.currentCoroutineContext
 import com.dossiermd.ui.OfflineState
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -102,7 +102,7 @@ class OfflineFallbackApi(
     private val changed: (String) -> Unit = {},
 ) : ApiService by delegate {
 
-    private val gson = Gson()
+    private val gson = AppGson
 
     /** The saved copy, or null when there is none. One that is there and cannot be opened throws
      *  [SavedCopyUnreadableException]: it is never reported as nothing saved. */

@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.security.MemoryRecoveryRequestStore
 import com.dossiermd.security.PrefsRecoveryRequestStore
@@ -190,7 +191,7 @@ class RecoveryEscrowTest {
 
     private fun api(): ApiService = Retrofit.Builder()
         .baseUrl(server.url("/api/"))
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 

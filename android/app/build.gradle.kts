@@ -139,9 +139,10 @@ android {
             enableUnitTestCoverage = true
         }
         release {
-            optimization {
-                enable = false
-            }
+            // R8: ships only the code and resources the app reaches. A mistake in the rules shows only at run time.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -230,6 +231,8 @@ dependencies {
     // --- DossierMD companion: API client, secure storage, Health Connect ---
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
+    // Which properties of a data class are nullable or have a default (data/AppGson.kt).
+    implementation(libs.kotlin.metadata)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.okhttp.sse)

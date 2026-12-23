@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.DossierMDApp
 import com.dossiermd.SCREENSHOT_CHANGE_THRESHOLD
 import com.dossiermd.awaitWithTimeout
@@ -316,7 +317,7 @@ class FakeApi {
     fun service(client: okhttp3.OkHttpClient? = null): ApiService = Retrofit.Builder()
         .baseUrl(server.url("/"))
         .client(client ?: trackedClient())
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 

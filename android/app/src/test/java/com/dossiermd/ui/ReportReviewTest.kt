@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.HubOut
 import com.dossiermd.data.HubWindow
@@ -207,7 +208,7 @@ class ReportReviewTest {
         }.build()
         try {
             val raw = Retrofit.Builder().baseUrl(server.url("/")).client(client)
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val service = OfflineFallbackApi(raw, vault, io)
             fun conflict(code: String) = MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json")
                 .setBody("""{"detail":{"code":"$code","message":"server copy"}}""")
@@ -312,7 +313,7 @@ class ReportReviewTest {
         assertNull(legacyLinkReviewNote(false))
         api.on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert"}]""")
             .on("families/$FAMILY_ID/report-templates", """[{"id":"t1","member_id":"mem-1","name":"Legacy pack","sections":["profile"],"created_at":"2026-08-24","selection_policy_version":"legacy-safe-v1"},{"id":"t2","member_id":"mem-1","name":"Reviewed pack","sections":["profile"],"created_at":"2026-08-24","selection_policy_version":"doctor-v1"}]""")
-            .on("families/$FAMILY_ID/report-schedules", """[{"id":"s1","template_id":"t1","template_name":"Legacy pack","recipient_email":"robert@example.test","cadence":"monthly","active":false,"password_set":true,"last_status":"$REVIEW_REQUIRED_STATUS","next_run_at":"2026-09-24","created_at":"2026-08-24"},{"id":"s2","template_id":"t1","template_name":"Legacy paused","recipient_email":"robert@example.test","cadence":"weekly","active":false,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
+            .on("families/$FAMILY_ID/report-schedules", """[{"id":"s1","member_id":"mem-1","template_id":"t1","template_name":"Legacy pack","recipient_email":"robert@example.test","cadence":"monthly","active":false,"password_set":true,"last_status":"$REVIEW_REQUIRED_STATUS","next_run_at":"2026-09-24","created_at":"2026-08-24"},{"id":"s2","member_id":"mem-1","template_id":"t1","template_name":"Legacy paused","recipient_email":"robert@example.test","cadence":"weekly","active":false,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
             .on("$base/report", """{"member_name":"Robert","generated_at":"2026-08-24","expires_at":"2026-09-24","sections":["profile"]}""")
         val vm = compose.loggedInTestViewModel(api.repository())
         compose.renderScreen(heightDp = 1600) { ReportsScreen(vm, testSession()) }

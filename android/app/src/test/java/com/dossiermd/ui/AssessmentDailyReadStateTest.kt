@@ -21,7 +21,7 @@ class AssessmentDailyReadStateTest {
         ActivePerson.memberId = "mem-1"
         api = FakeApi()
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":null}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", "[]")
         api.on("$base/events", "[]")
         api.on("$base/measurements", "[]")

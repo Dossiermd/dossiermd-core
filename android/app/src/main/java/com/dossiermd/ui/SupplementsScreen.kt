@@ -82,6 +82,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.AdherenceAvailabilityOut
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDto
@@ -118,7 +119,6 @@ import com.dossiermd.ui.theme.toneColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
@@ -2438,7 +2438,7 @@ internal fun legacyTiming(s: SupplementOut): String? =
     s.timing?.takeIf { it.isNotBlank() && movableTiming(s, scheduleOf(s, today())) == null }
 
 // Builds the tree: the default Gson leaves every null field out of it.
-private val supplementTreeGson = Gson()
+private val supplementTreeGson = AppGson
 
 // Writes the tree: serializeNulls, so the JsonNull members [toBody] put in reach the wire. A
 // default writer (Retrofit's converter included) silently drops them.

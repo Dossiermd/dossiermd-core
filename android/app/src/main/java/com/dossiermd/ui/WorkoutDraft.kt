@@ -7,11 +7,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.RoutePoint
 import com.dossiermd.data.TrackKey
 import com.dossiermd.data.offline.VaultCodec
 import com.dossiermd.notify.RouteRecorder
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.security.GeneralSecurityException
 import java.security.ProviderException
@@ -183,7 +183,7 @@ object LocalPhi {
     }
 }
 
-private val gson = Gson()
+private val gson = AppGson
 
 /** One set's editor state, serialised exactly as typed (display-unit strings, not kg). */
 data class WorkoutDraftSet(

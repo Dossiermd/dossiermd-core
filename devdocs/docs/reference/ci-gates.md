@@ -154,17 +154,19 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
   no binary bytes, no logcat in shipped code, no default lambda that uses another parameter, no dialog,
-  sheet or menu the app lock cannot hide),
+  sheet or menu the app lock cannot hide, no Gson but the app's own),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
-  debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
+  contract dropped), [scripts/check_android_routes.py](gh:scripts/check_android_routes.py) (no
+  endpoint the contract lacks), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug
+  assembleRelease` (the phone and watch apps, the release ones shrunk by R8; their R8 mapping
+  files are kept as an artifact), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
   one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
   from the default branch. Every run checks the libraries it downloads against the SHA-256 in
   [android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml).
-- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
-  in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
+- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug assembleRelease verifyRoborazziDebug`
+  in `android/` (without `-Pdm.testShard` every test class runs), and the three Python scripts from
   the repository root.
 
 ### iOS

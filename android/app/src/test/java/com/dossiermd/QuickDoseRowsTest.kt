@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DoseSlotDto
@@ -247,7 +248,7 @@ class QuickDoseRowsTest {
         item("Metformin", schedule = oneDose(slot)).copy(timing = timing)
 
     /** What goes over the wire: the body through `ApiService.updateSupplement`'s DECLARED
-     *  `@Body` type and the app's converter (Network.kt: `GsonConverterFactory.create()`).
+     *  `@Body` type and the app's converter (Network.kt: `GsonConverterFactory.create(AppGson)`).
      *  Checking the in-memory JSON tree proves nothing: a default Gson writer silently drops a
      *  `JsonNull` member, so a `JsonObject` body whose tree holds `timing: null` still sends no
      *  `timing` at all. */
@@ -255,7 +256,7 @@ class QuickDoseRowsTest {
         val bodyType = ApiService::class.java.methods.first { it.name == "updateSupplement" }.genericParameterTypes[2]
         val retrofit = Retrofit.Builder()
             .baseUrl("http://localhost/")
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
         val request = retrofit.requestBodyConverter<Any>(bodyType, emptyArray(), emptyArray()).convert(body)!!
         assertEquals("json", request.contentType()?.subtype)

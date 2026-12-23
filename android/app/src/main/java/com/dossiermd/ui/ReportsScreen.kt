@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.RecordListBody
@@ -231,7 +232,7 @@ internal class ReportScheduleWrites(private val scope: CoroutineScope) {
         errorScheduleId = null
         val captured = draft.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs().also { draft.capturedAtEpochMs = it }
         val frozen = WriteSnapshot(WriteOwner(null, "", fid, tpl.id, "report-schedules"),
-            com.google.gson.Gson().toJson(request), draft.key, captured)
+            AppGson.toJson(request), draft.key, captured)
         val sending = form
         sending.runKeyed(frozen, write = { attempt ->
             if (retired || generation != epoch) throw CancellationException("Report schedule owner changed")

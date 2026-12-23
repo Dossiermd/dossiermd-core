@@ -84,7 +84,7 @@ class FormWriteIntegrationTest {
         enterReading(); readingFailureAndRetry()
     }
     @Test fun reminderUsesSharedEditorAndRetriesTheOriginalSubjectBodyAndKey() {
-        api.on("$base/events", """[{"id":"reminder-1","member_id":"mem-1","event_type":"measurement","metric_type":"weight"}]""")
+        api.on("$base/events", """[{"id":"reminder-1","member_id":"mem-1","event_type":"measurement","title":"Weigh in","scheduled_for":"2026-09-07","status":"scheduled","metric_type":"weight"}]""")
         val repo = api.repository()
         compose.renderScreen { LogMeasurementScreen(repo, testSession(), "reminder-1", { readingDone++ }) }
         compose.awaitText("Save reading")

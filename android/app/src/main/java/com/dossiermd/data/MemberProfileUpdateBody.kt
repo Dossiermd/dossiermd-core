@@ -1,6 +1,5 @@
 package com.dossiermd.data
 
-import com.google.gson.Gson
 import com.google.gson.JsonNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -10,7 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * Twin: iOS Data/MemberProfileUpdateBody.swift; web EditDetailsDialog sends explicit null.
  */
 internal fun FamilyMemberCreate.toMemberProfileUpdateBody(previousBirthDate: String?): RequestBody {
-    val json = Gson().toJsonTree(this).asJsonObject
+    val json = AppGson.toJsonTree(this).asJsonObject
     if (!previousBirthDate.isNullOrBlank() && birth_date == null) {
         json.add("birth_date", JsonNull.INSTANCE)
     }

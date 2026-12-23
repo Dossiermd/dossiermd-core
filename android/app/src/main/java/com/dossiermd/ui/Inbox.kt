@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InboxCountsOut
 import com.dossiermd.data.InboxFileAppointment
@@ -17,7 +18,6 @@ import com.dossiermd.data.MedicalExpenseCreate
 import com.dossiermd.data.MedicalExpenseOut
 import com.dossiermd.data.SupplementCreate
 import com.dossiermd.data.SupplementOut
-import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
@@ -550,8 +550,8 @@ fun inboxEmailDate(sentAt: String?, receivedAt: String?, zone: java.time.ZoneId 
     (isoToEpochMs(sentAt) ?: isoToEpochMs(receivedAt))
         ?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() }
 
-// Default Gson: a record's null fields stay out of its tree, so only what a change sets lays over it.
-private val overlayGson = Gson()
+// Nulls left out: a record's null fields stay out of its tree, so only what a change sets lays over it.
+private val overlayGson = AppGson
 
 /** [record] as wire JSON, as this client holds it: what an update's change set is computed against
  *  ([changedFields]). A field it holds as null is left out, which [changedFields] reads as null. */

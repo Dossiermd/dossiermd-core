@@ -161,7 +161,7 @@ class RecordExplanationInstrumentedTest {
         }
         val api = Retrofit.Builder().baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(if (heldOriginalCheck) 5 else 1, TimeUnit.SECONDS).build())
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val vault = if (saved || reconnectSaved || cacheLive) {
             cacheDir = File(context.cacheDir, "explanation-test-${java.util.UUID.randomUUID()}")
             OfflineVault(cacheDir!!) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }.also { it.setActiveScope("user", family) }
@@ -171,7 +171,7 @@ class RecordExplanationInstrumentedTest {
         if (cacheLive) runBlocking { repo.readRecordExplanation(family, out.id) }
         if (reconnectSaved) { runBlocking { repo.readRecordExplanation(family, out.id) }; disconnected = true; OfflineState.markOffline(null) }
         if (saved) { runBlocking { repo.readRecordExplanation(family, out.id) }; server.shutdown(); stopped = true }
-        val session = Session(Me("user", "fixture@example.invalid", "Signed-in fixture"), family, "different-self", mapOf("record_explanations" to true), if (viewer) "viewer" else "member")
+        val session = Session(Me("user", "fixture@example.invalid", "Signed-in fixture", units = emptyList()), family, "different-self", mapOf("record_explanations" to true), if (viewer) "viewer" else "member")
         compose.setContent { DossierMDTheme(mode = ThemeMode.LIGHT) { RecordExplanation(repo, session, source) {} } }
     }
     @Test fun guidedReaderStartsCollapsedWithHonestBasicHeading() {

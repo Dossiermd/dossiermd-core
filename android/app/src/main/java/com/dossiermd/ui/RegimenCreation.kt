@@ -21,12 +21,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.RegimenDuplicateCandidate
 import com.dossiermd.data.RegimenDuplicateReviewDetail
 import com.dossiermd.data.RegimenIntentChangedDetail
 import com.dossiermd.data.SupplementSpanOut
 import com.dossiermd.data.offline.OfflinePolicy
-import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
@@ -101,7 +101,7 @@ internal fun duplicateReview(error: Throwable?, memberId: String?, kind: String?
     val detail = conflictDetail(error)?.takeIf { it.text("code") in DUPLICATE_CODES } ?: return null
     if (detail.text("member_id") != memberId || detail.text("kind") != kind || detail.text("review_version") == null ||
         detail.get("candidates")?.isJsonArray != true) return null
-    return runCatching { Gson().fromJson(detail, RegimenDuplicateReviewDetail::class.java) }.getOrNull()
+    return runCatching { AppGson.fromJson(detail, RegimenDuplicateReviewDetail::class.java) }.getOrNull()
 }
 
 /** The entry a 409 `regimen_intent_changed` names. */
