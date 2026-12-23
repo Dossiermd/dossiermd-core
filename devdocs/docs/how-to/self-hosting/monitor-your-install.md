@@ -120,7 +120,7 @@ shows operational figures only, never health data
 
 **Recent errors** lists every `5xx` answer of the last 7 days, from every API process. Repeats of
 one error share one row with a count. An entry holds the route pattern, the status, the error's
-class name, the lines of code it came from, the version and the request id. It never holds the
+class name, the lines of code it came from, the version, the build and the request id. It never holds the
 address of the request, an error message or anything a person entered
 ([`app/observability/recent_errors.py`](gh:app/observability/recent_errors.py)).
 
@@ -135,6 +135,8 @@ If someone could use the error to reach data that isn't theirs, do not open an i
 **Report it privately** instead.
 
 A `503` means that something the server needs was busy or down. Check that service first.
+
+A person who hung up during an upload and a network you blocked are not in the list.
 
 The list is kept in Redis, so it survives a restart of the API but not the loss of Redis's data.
 An error that happens while Redis is down is only in the API's log.

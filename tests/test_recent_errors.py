@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import datetime
-import json
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.main import create_app
 from app.observability import recent_errors as module
@@ -18,12 +19,14 @@ pytestmark = pytest.mark.asyncio
 
 
 class Store:
-    """The four hash commands the list uses, answering bytes as the real client does."""
+    """The hash commands the list uses, answering bytes as the real client does."""
 
     def __init__(self) -> None:
         self.hashes: dict[str, dict[bytes, bytes]] = {}
+        self.answers: list[dict[bytes, bytes]] = []
 
     def pipeline(self, transaction: bool) -> Store:
+        self.answers = []
         return self
 
     def hset(self, name, key, value):
@@ -37,14 +40,10 @@ class Store:
         assert ttl == datetime.timedelta(days=7)
 
     async def execute(self):
-        return []
+        return self.answers
 
-    async def hgetall(self, name):
-        return dict(self.hashes.get(name, {}))
-
-    async def hdel(self, name, *keys):
-        for key in keys:
-            self.hashes.get(name, {}).pop(key.encode(), None)
+    def hgetall(self, name):
+        self.answers.append(dict(self.hashes.get(name, {})))
 
 
 @pytest.fixture
@@ -110,6 +109,13 @@ async def test_a_refusal_with_a_server_status_names_where_it_was_raised(app_and_
     assert "private words" not in str(store.hashes)
 
 
+async def test_the_version_names_the_build_of_a_published_image(monkeypatch):
+    monkeypatch.delenv("DOSSIERMD_BUILD", raising=False)
+    plain = server_version()
+    monkeypatch.setenv("DOSSIERMD_BUILD", "abc123")
+    assert server_version() == f"{plain} (build abc123)"
+
+
 async def test_an_error_in_an_extension_is_marked(monkeypatch):
     store = Store()
     monkeypatch.setattr(module, "_extension_modules", lambda: ["tests"])
@@ -124,15 +130,121 @@ async def test_an_error_in_an_extension_is_marked(monkeypatch):
     assert error.extension is True
 
 
-async def test_errors_older_than_a_week_leave_the_list():
+async def test_the_count_is_of_the_last_seven_days(monkeypatch):
     store = Store()
-    await note_error(store, method="GET", route="/old", status=500, request_id="1")
-    entries = store.hashes["errors:recent"]
-    [(key, raw)] = entries.items()
-    old = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=8)
-    entries[key] = json.dumps({**json.loads(raw), "last_at": old.isoformat()}).encode()
+    start = datetime.datetime.now(datetime.UTC)
+
+    class Clock(datetime.datetime):
+        today = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.today
+
+    monkeypatch.setattr(module.datetime, "datetime", Clock)
+    for ago in range(20, -1, -1):
+        Clock.today = start - datetime.timedelta(days=ago)
+        await note_error(store, method="GET", route="/daily", status=500, request_id=str(ago))
+        if ago == 15:
+            await note_error(store, method="GET", route="/old", status=500, request_id="old")
+    [error] = await recent_errors(store)
+    assert (error.route, error.count, error.request_id) == ("/daily", 7, "0")
+
+
+async def test_a_database_error_names_our_line_and_two_queries_stay_apart(app_and_store):
+    app, store = app_and_store
+    engine = create_async_engine("sqlite+aiosqlite://")
+
+    async def first(session):
+        await session.execute(text("SELECT 1 FROM nowhere"))
+
+    async def second(session):
+        await session.execute(text("SELECT 1 FROM nowhere"))
+
+    @app.get("/__db")
+    async def db(which: int):
+        async with AsyncSession(engine) as session:
+            await (first, second)[which](session)
+
+    async with _client(app) as client:
+        await client.get("/__db", params={"which": 0})
+        await client.get("/__db", params={"which": 1})
+    await engine.dispose()
+    errors = await recent_errors(store)
+    assert [error.count for error in errors] == [1, 1]
+    for error, name in zip(errors, ("second", "first"), strict=True):
+        assert any(frame.endswith(f" in {name}") for frame in error.frames)
+        assert sum(frame.startswith(("sqlalchemy/", "aiosqlite/")) for frame in error.frames) == 2
+
+
+async def test_a_crash_answered_from_none_still_names_the_crash(app_and_store):
+    app, store = app_and_store
+
+    def inner():
+        raise LookupError("private words")
+
+    @app.get("/__hidden")
+    async def hidden():
+        try:
+            inner()
+        except LookupError:
+            raise HTTPException(500, "Internal Server Error") from None
+
+    async with _client(app) as client:
+        await client.get("/__hidden")
+    [error] = await recent_errors(store)
+    assert error.error == "HTTPException from LookupError"
+    assert error.frames[-1].endswith(" in inner")
+    assert "private words" not in str(store.hashes)
+
+
+async def test_hanging_up_is_not_an_error_of_the_server(app_and_store):
+    app, store = app_and_store
+
+    @app.post("/__upload")
+    async def upload(request: Request):
+        async for _ in request.stream():
+            pass
+
+    sent = []
+    parts = iter([{"type": "http.request", "body": b"a", "more_body": True}])
+
+    async def receive():
+        return next(parts, {"type": "http.disconnect"})
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/__upload",
+        "raw_path": b"/__upload",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"t")],
+        "client": ("127.0.0.1", 1),
+        "server": ("t", 80),
+    }
+    await app(scope, receive, send)
+    assert sent[0]["status"] == 500
     assert await recent_errors(store) == []
-    assert store.hashes == {"errors:recent": {}, "errors:recent:counts": {}}
+
+
+async def test_a_blocked_network_is_not_an_error_of_the_server(app_and_store):
+    app, store = app_and_store
+
+    @app.get("/__blocked")
+    async def blocked(request: Request):
+        request.state.blocked = True
+        raise HTTPException(503)
+
+    async with _client(app) as client:
+        await client.get("/__blocked")
+    assert await recent_errors(store) == []
 
 
 async def test_an_unreadable_store_is_unknown_not_empty(app_and_store):
@@ -140,9 +252,6 @@ async def test_an_unreadable_store_is_unknown_not_empty(app_and_store):
 
     class Down(Store):
         async def execute(self):
-            raise ConnectionError
-
-        async def hgetall(self, name):
             raise ConnectionError
 
     @app.get("/__down")

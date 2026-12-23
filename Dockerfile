@@ -120,6 +120,9 @@ LABEL org.dossiermd.operator-security="1"
 # Postgres max_connections). Startup migrations are advisory-locked (app/main.py),
 # so concurrent workers are safe.
 ENV DM_API_WORKERS=2
+# Which build this is, for the operator console's bug reports. Empty for a build from source.
+ARG DOSSIERMD_BUILD=""
+ENV DOSSIERMD_BUILD=${DOSSIERMD_BUILD}
 CMD ["sh", "-c", "exec uvicorn app.main:app --no-access-log --no-server-header --no-proxy-headers --host 0.0.0.0 --port 8000 --workers ${DM_API_WORKERS:-2}"]
 
 # --- The edge (target `edge`): Caddy serving the built web app and operator console, with the

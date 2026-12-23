@@ -272,6 +272,7 @@ class NetworkBlockMiddleware:
 
         from app.main import _stamp_security_headers
 
+        scope.setdefault("state", {})["blocked"] = True  # not one of the server's errors
         response = block_refusal(scope["path"], min(left, BLOCK_RETRY_AFTER_MAX_S))
         _stamp_security_headers(response.headers, scope["path"], status_code=response.status_code)
         await response(scope, receive, send)

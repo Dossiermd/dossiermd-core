@@ -13,6 +13,18 @@ const refused = (error: RecentError) => error.status > 500;
 
 export function RecentErrors({ errors }: { errors: RecentError[] | null }) {
   const [open, setOpen] = useState<RecentError | null>(null);
+  // The page asks again every few seconds. An open report outlives a list that changed or failed.
+  return (
+    <>
+      <List errors={errors} onReport={setOpen} />
+      <Drawer open={open !== null} title="Report this error" onClose={() => setOpen(null)}>
+        {open && <Report error={open} />}
+      </Drawer>
+    </>
+  );
+}
+
+function List({ errors, onReport }: { errors: RecentError[] | null; onReport: (error: RecentError) => void }) {
   if (errors === null)
     return (
       <Card className="text-sm text-muted-foreground">
@@ -40,7 +52,7 @@ export function RecentErrors({ errors }: { errors: RecentError[] | null }) {
               <Button
                 variant="outline"
                 aria-label={`Report ${error.status} on ${error.method} ${error.route}`}
-                onClick={() => setOpen(error)}
+                onClick={() => onReport(error)}
               >
                 Report
               </Button>
@@ -51,9 +63,6 @@ export function RecentErrors({ errors }: { errors: RecentError[] | null }) {
       <p className="mt-2 text-xs text-muted-foreground">
         From every API process, for the last 7 days. An entry never holds an address, a name or health data.
       </p>
-      <Drawer open={open !== null} title="Report this error" onClose={() => setOpen(null)}>
-        {open && <Report error={open} />}
-      </Drawer>
     </>
   );
 }

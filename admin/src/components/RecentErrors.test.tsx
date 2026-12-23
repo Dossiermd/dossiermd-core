@@ -33,6 +33,14 @@ it("shows the whole report, with what the person typed, before anything leaves",
   expect(screen.getByRole("link", { name: "Report it privately" })).toBeTruthy();
 });
 
+it("keeps an open report when the list cannot be read again", async () => {
+  const { rerender } = render(<RecentErrors errors={[error]} />);
+  await userEvent.click(screen.getByRole("button", { name: /^Report / }));
+  await userEvent.type(screen.getByLabelText(/What was happening/), "Typing");
+  rerender(<RecentErrors errors={null} />);
+  expect((screen.getByLabelText(/What was happening/) as HTMLTextAreaElement).value).toBe("Typing");
+});
+
 it("keeps an extension's error off the public repository", async () => {
   await open({ ...error, extension: true });
   expect(screen.queryByRole("link")).toBeNull();

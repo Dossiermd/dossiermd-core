@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qsl
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Match, Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -156,6 +156,12 @@ def _secops_observe(scope: Scope, method: str, template: str, status: int) -> No
         _note_secops_fault(exc)
 
 
+def _is_disconnect(exc: BaseException) -> bool:
+    if isinstance(exc, BaseExceptionGroup):
+        return all(_is_disconnect(inner) for inner in exc.exceptions)
+    return isinstance(exc, ClientDisconnect)
+
+
 class AccessLogMiddleware:
     """URL-free outer ASGI boundary, including error responses and streamed bodies."""
 
@@ -193,6 +199,7 @@ class AccessLogMiddleware:
         scope["state"]["started_at"] = started_at
         root_app = scope.get("app")  # a mount replaces it
         failure: Failure | None = None
+        hung_up = False
         secops_token = _secops_bind(scope)
 
         async def capture(message: Message) -> None:
@@ -218,6 +225,7 @@ class AccessLogMiddleware:
             from app.observability.private_logging import exception_class, exception_frames
 
             failure = describe(exc)
+            hung_up = _is_disconnect(exc)
             logging.getLogger("dossiermd.errors").error(
                 "request failed request_id=%s error=%s frames=%s",
                 request_id,
@@ -265,7 +273,8 @@ class AccessLogMiddleware:
 
                 _secops_observe(scope, method, template, status)
                 unbind_scope(secops_token)
-        if response_started and status >= 500:
+        # A person who hung up and a network the operator blocked are not the server's errors.
+        if response_started and status >= 500 and not hung_up and not scope["state"].get("blocked"):
             state = getattr(root_app, "state", None)
             await note_error(
                 getattr(state, "redis", None),
