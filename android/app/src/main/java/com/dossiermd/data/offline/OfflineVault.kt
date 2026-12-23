@@ -269,8 +269,9 @@ class OfflineVault(
 
     /** What opening one dataset found, for data that exists only on this device: a file that cannot
      *  be opened is never "nothing there" ([read] says null for both). Damaged only when no later
-     *  read can succeed: it fails its check under the right key, or its key is gone or will never
-     *  open. Never cached. TWIN: iOS `OfflineVault.open`. */
+     *  read can succeed: it fails its check under the right key, or its key is gone. A `vault.key` that
+     *  never opens is not this file's damage: the shell's notice discards the key first
+     *  ([QueueDamage]), and until then nothing new could be kept in its place. Never cached. TWIN: iOS `OfflineVault.open`. */
     fun open(userId: String, familyId: String, dataset: String): SavedFile {
         val file = File(familyDir(userId, familyId), "$dataset.bin")
         val blob = try { file.readBytes() } catch (_: Exception) {
@@ -278,8 +279,6 @@ class OfflineVault(
         }
         val plain = try {
             VaultCodec.open(blob, VaultCodec.aad(userId, familyId, dataset), key) { dataKey.get(mintIfAbsent = false) }
-        } catch (error: VaultKeyCannotOpenException) {
-            return SavedFile.CannotOpen(damaged = !error.newer)
         } catch (_: VaultKeyAbsentException) {
             return SavedFile.CannotOpen(damaged = true)
         } catch (_: Exception) {

@@ -573,6 +573,7 @@ private struct JournalDayEditor: View {
             if phase != .active { flushDraft() }
             // Words that did not open may open now: read them again, unless that would replace words on screen.
             else if draftReady && unreadable.contains(where: { !$0.damaged }) && !editor.dirty && !locked {
+                editor.seed(JournalDraft(), nil)
                 draftReady = false
                 draftRound += 1
             }
@@ -756,6 +757,7 @@ private struct JournalDayEditor: View {
         // They may open again: read them, unless that would replace words on screen.
         unreadable = unreadable.map { $0 == draft ? UnreadableJournalDraft(day: draft.day, damaged: false) : $0 }
         if !editor.dirty && !locked {
+            editor.seed(JournalDraft(), nil)
             draftReady = false
             draftRound += 1
         }

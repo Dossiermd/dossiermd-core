@@ -347,6 +347,8 @@ class JournalConflictTest {
             .also { it.setActiveScope("user-1", FAMILY_ID) }
         val repo = api.signedInRepository(fragile)
         val older = "2026-09-01"
+        // Today's saved entry says the same: that must not make the older day's words look saved.
+        stored = entry("Half a thought", "r1")
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", older, StoredJournalDraft("Half a thought"))
         assertEquals(older, runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().first)
         answers = false
@@ -371,8 +373,23 @@ class JournalConflictTest {
         // Coming back to the app reads them again.
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.awaitText("Entry for ${fmtDate(older)}")
         holds("Half a thought")
+        compose.awaitText(JournalConflictCopy.RESTORED)
         compose.onNodeWithText(UnreadableDraftCopy.line(fmtDate(older), damaged = false)).assertDoesNotExist()
+        assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
+    }
+
+    /** The shell's notice discards the key; until then nothing new could be kept in the words' place. */
+    @Test fun wordsUnderADeadVaultKeyAreNotOfferedForDeletion() {
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Lost words"))
+        runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
+        val keyFile = tmp.root.walk().single { it.name == "vault.key" }
+        keyFile.writeBytes(ByteArray(3) { 1 })
+        assertEquals(listOf(UnreadableJournalDraft(today.toString(), false)), runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.unreadable)
+        keyFile.delete()
+        assertEquals(listOf(UnreadableJournalDraft(today.toString(), true)), runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.unreadable)
     }
 
     @Test fun aNewerBuildsWordsAndUnknownShapesAreNotDamage() {
