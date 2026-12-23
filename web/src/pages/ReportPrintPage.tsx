@@ -85,7 +85,7 @@ function PrintHold({ back, error }: { back: ReportPrintScope | null; error?: str
   return (
     <main className="mx-auto max-w-3xl space-y-3 px-4 py-8">
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+      <p role="status" className="rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
         {DOCTOR_SHARING_COPY.PRINT_SCOPE_UNSUPPORTED}
       </p>
       <Link className="text-sm underline" to={backHref(back)}>
@@ -177,7 +177,7 @@ function ScopedPrint({ scope }: { scope: ReportPrintScope }) {
           </dl>
           <p className="text-xs text-muted-foreground">{REPORT_REVIEW_COPY.UNSUPPORTED_DOMAINS}</p>
           {needsAck && (
-            <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
               <input
                 id={`${ackId}-ack`}
                 type="checkbox"

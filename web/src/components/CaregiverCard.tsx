@@ -130,7 +130,7 @@ export function CaregiverCard({ familyId, member }: { familyId: string; member: 
             <dt className="text-sm text-muted-foreground">{row.label}</dt>
             <dd
               className={`text-sm font-medium ${
-                row.warn ? "text-amber-600 dark:text-amber-400" : "text-ink-1"
+                row.warn ? "text-ochre" : "text-ink-1"
               }`}
             >
               {row.to ? (
@@ -145,7 +145,7 @@ export function CaregiverCard({ familyId, member }: { familyId: string; member: 
         ))}
       </dl>
       {falls >= 2 && (
-        <p className="mt-1 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+        <p className="mt-1 rounded-lg bg-ochre-tint px-3 py-2 text-xs text-ochre">
           Two or more falls in six months is the point clinicians recommend a falls
           assessment — consider the STEADI questionnaire and a doctor's visit.
         </p>

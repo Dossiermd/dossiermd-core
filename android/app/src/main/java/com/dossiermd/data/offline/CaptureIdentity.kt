@@ -11,10 +11,13 @@ class CaptureIdentity(val idempotencyKey: String, val notificationId: String? = 
 /** Enqueue failed before dispatch; a form may correct its retained draft. TWIN: Swift CaptureStorageError. */
 class CaptureStorageException(message: String = "Could not save on this device. Your details are still here.") : Exception(message)
 
-/** The enqueue failure a form shows: the queue's own line when it cannot be opened, else the default. */
-internal fun captureStorageFailure(cause: Throwable): CaptureStorageException =
-    if (generateSequence(cause) { it.cause }.take(8).any { it is QueueCannotOpenException }) {
-        CaptureStorageException(QUEUE_CANNOT_OPEN_MESSAGE)
-    } else {
-        CaptureStorageException()
+/** The enqueue failure a form shows: that and the queue's own line when it cannot be opened, what to do when
+ *  nothing is waiting but the vault key is damaged for good, else the default. */
+internal fun captureStorageFailure(cause: Throwable): CaptureStorageException {
+    val chain = generateSequence(cause) { it.cause }.take(8).toList()
+    return when {
+        chain.any { it is QueueCannotOpenException } -> CaptureStorageException("${CaptureStorageException().message} $QUEUE_CANNOT_OPEN_MESSAGE")
+        chain.any { it is VaultKeyDamagedException } -> CaptureStorageException(VAULT_KEY_DAMAGED_MESSAGE)
+        else -> CaptureStorageException()
     }
+}
