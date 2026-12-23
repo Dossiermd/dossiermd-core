@@ -203,11 +203,11 @@ class OfflineBannerTest {
         assertEquals("1 entry waiting to be sent can't be read by this app. It is kept.", unreadableEntriesLine(1))
         assertEquals("2 entries waiting to be sent can't be read by this app. They are kept.", unreadableEntriesLine(2))
         assertEquals(
-            "These entries were never sent to DossierMD. Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay.",
+            "These entries were waiting to be sent, and DossierMD may never have received them. Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay. Check your saved history before you enter any of them again.",
             discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.ENTRIES),
         )
         assertEquals(
-            "The entries waiting on this device were never sent to DossierMD. Discarding deletes all of them from this device, and they can't be recovered.",
+            "The entries on this device were waiting to be sent, and DossierMD may never have received them. Discarding deletes all of them from this device, and they can't be recovered. Check your saved history before you enter any of them again.",
             discardUnreadableBody(com.dossiermd.data.offline.QueueDamage.FILE),
         )
         assertEquals("Entry", unreadableEntryLabel(com.dossiermd.data.offline.UnreadableEntry(null, null)))

@@ -36,16 +36,21 @@ internal fun unreadableEntriesLine(count: Int): String =
     if (count == 1) "1 entry waiting to be sent can't be read by this app. It is kept."
     else "$count entries waiting to be sent can't be read by this app. They are kept."
 
-/** What the person agrees to lose, said before anything is deleted. */
+/** What the person agrees to lose, said before anything is deleted. "May": the queue also holds an
+ *  entry whose answer was lost, or that DossierMD accepted a moment ago, and unreadable ones can't say. */
 internal fun discardUnreadableBody(damage: QueueDamage): String = when (damage) {
-    QueueDamage.ENTRIES -> "These entries were never sent to DossierMD. Discarding deletes them from this device, " +
-        "and they can't be recovered. Entries that can be read stay."
-    QueueDamage.FILE -> "The entries waiting on this device were never sent to DossierMD. Discarding deletes all of them " +
-        "from this device, and they can't be recovered."
+    QueueDamage.ENTRIES -> "These entries were waiting to be sent, and DossierMD may never have received them. " +
+        "Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay. " +
+        CHECK_HISTORY_FIRST
+    QueueDamage.FILE -> "$DISCARD_ALL_UNREADABLE $CHECK_HISTORY_FIRST"
     // Android only: the key that no longer opens also sealed the journal drafts.
-    QueueDamage.KEY -> "The entries waiting on this device were never sent to DossierMD. Discarding deletes all of them " +
-        "from this device, and they can't be recovered. Journal words you haven't saved yet are lost too."
+    QueueDamage.KEY -> "$DISCARD_ALL_UNREADABLE Journal words you haven't saved yet are lost too. $CHECK_HISTORY_FIRST"
 }
+
+private const val DISCARD_ALL_UNREADABLE =
+    "The entries on this device were waiting to be sent, and DossierMD may never have received them. " +
+        "Discarding deletes all of them from this device, and they can't be recovered."
+private const val CHECK_HISTORY_FIRST = "Check your saved history before you enter any of them again."
 
 /** "Measurement · 3 Sep 2026 09:41", from what the entry still says about itself. */
 internal fun unreadableEntryLabel(entry: UnreadableEntry): String = listOfNotNull(

@@ -32,8 +32,8 @@ import XCTest
         XCTAssertEqual(DISCARD_UNREADABLE_FAILED, "Couldn't discard the unreadable entries. Try again.")
         XCTAssertEqual(unreadableEntriesLine(1), "1 entry waiting to be sent can't be read by this app. It is kept.")
         XCTAssertEqual(unreadableEntriesLine(2), "2 entries waiting to be sent can't be read by this app. They are kept.")
-        XCTAssertEqual(discardUnreadableBody(.entries), "These entries were never sent to DossierMD. Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay.")
-        XCTAssertEqual(discardUnreadableBody(.file), "The entries waiting on this device were never sent to DossierMD. Discarding deletes all of them from this device, and they can't be recovered.")
+        XCTAssertEqual(discardUnreadableBody(.entries), "These entries were waiting to be sent, and DossierMD may never have received them. Discarding deletes them from this device, and they can't be recovered. Entries that can be read stay. Check your saved history before you enter any of them again.")
+        XCTAssertEqual(discardUnreadableBody(.file), "The entries on this device were waiting to be sent, and DossierMD may never have received them. Discarding deletes all of them from this device, and they can't be recovered. Check your saved history before you enter any of them again.")
         XCTAssertEqual(unreadableEntryLabel(UnreadableEntry(kind: nil, capturedAtEpochMs: nil)), "Entry")
         XCTAssertEqual(unreadableEntryLabel(UnreadableEntry(kind: "dose_log", capturedAtEpochMs: capturedAt)), "Dose log · \(fmtInstant(capturedAt))")
     }

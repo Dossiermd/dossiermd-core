@@ -133,7 +133,13 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         //
         // The caller may have left while the attempt was failing: no snapshot, no offline flag.
         try Task.checkCancellation()
-        guard allowCached, let saved = try cached(familyId, dataset, filter: filter) else { throw failure }
+        guard allowCached else { throw failure }
+        let copy: (value: T, syncedAt: Int64, json: String)?
+        do { copy = try cached(familyId, dataset, filter: filter) } catch {
+            // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
+            throw readFailure(failure).kind == .server ? failure : error
+        }
+        guard let saved = copy else { throw failure }
         await MainActor.run { OfflineState.shared.markOffline(saved.syncedAt) }
         onCached?(saved.syncedAt, saved.json)
         ReadObservation.current?.record(failure: readFailure(failure), syncedAt: saved.syncedAt)
