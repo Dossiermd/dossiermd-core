@@ -39,6 +39,17 @@ import UIKit
         XCTAssertEqual(host.accessibleObjects.filter { $0.accessibilityLabel == DECIMAL_HINT }.count, 0)
     }
 
+    func testHintIsDrawnOnlyUnderAnEntryThatCannotBeRead() {
+        func height(_ raw: String) -> CGFloat {
+            UIHostingController(rootView: DecimalField("Amount", text: .constant(raw), onChange: { _, _ in }))
+                .sizeThatFits(in: CGSize(width: 320, height: 1000)).height
+        }
+        let calm = height("")
+        XCTAssertEqual(height("6,"), calm, accuracy: 0.5)
+        XCTAssertGreaterThan(height("1,200.5"), calm + 10)
+        XCTAssertEqual(height("1200.5"), calm, accuracy: 0.5)
+    }
+
     func testGroupedFieldsRetainTheHintAndTheirOwnError() async throws {
         for compact in [false, true] {
             for error in [nil, "Enter a number.", DECIMAL_HINT] as [String?] {

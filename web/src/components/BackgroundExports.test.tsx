@@ -106,7 +106,7 @@ const job = (over: Partial<ExportJob>): ExportJob => ({
 });
 
 function renderWith(jobs: ExportJob[]) {
-  vi.spyOn(api,"twofaStatus").mockResolvedValue({enabled:false,recovery_acknowledged:false,recovery_codes_remaining:0});
+  vi.spyOn(api,"twofaStatus").mockResolvedValue({enabled:false,recovery_acknowledged:false,recovery_codes_remaining:0,has_passkey:false});
   vi.spyOn(api,"stepUp").mockResolvedValue({step_up_token:"sentinel",expires_at:"2099-01-01T00:00:00Z"});
   vi.mocked(api.listExports).mockResolvedValue(jobs);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

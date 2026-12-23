@@ -14,7 +14,7 @@ from app.backup.runner import (
     RestoreSpool,
     prepare_backup_restore,
 )
-from restore_runner.protocol import read_frame, write_frame
+from restore_runner.protocol import frame, read_frame, write_frame
 
 
 @pytest.mark.parametrize("length", [1048575, 1048576, 1048577])
@@ -328,6 +328,48 @@ async def test_cancellation_is_preserved_when_engine_cleanup_also_fails(tmp_path
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_a_refusal_survives_a_cleanup_that_times_out(tmp_path, monkeypatch, caplog):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    output = asyncio.StreamReader()
+    output.feed_data(frame(b"X", b"input_limit_exceeded"))
+
+    class Input:
+        def write(self, raw):
+            pass
+
+        async def drain(self):
+            pass
+
+    async def stalled(*args):
+        await asyncio.Event().wait()
+
+    runner = OperatorRestoreRunner(image="sha256:" + "a" * 64, directory=tmp_path / "operator")
+    runner.profile = replace(RestoreProfile(), spool_bytes=8192)
+
+    async def recover():
+        runner.runtime.ready = True
+
+    monkeypatch.setattr(runner.runtime, "recover", recover)
+    monkeypatch.setattr(runner.runtime, "_command", AsyncMock(return_value=b"a" * 64))
+    monkeypatch.setattr(runner.runtime, "_verify_started", AsyncMock())
+    monkeypatch.setattr(runner.runtime, "_watch", stalled)
+    monkeypatch.setattr(runner.runtime, "_inspect", stalled)
+    monkeypatch.setattr(
+        asyncio,
+        "create_subprocess_exec",
+        AsyncMock(return_value=SimpleNamespace(stdin=Input(), stdout=output)),
+    )
+    # Through both cleanups: the one after the run and the one that closes the runner.
+    with pytest.raises(BackupValidationError) as refusal:
+        await prepare_backup_restore(io.BytesIO(b"{}"), runner=runner)
+    assert refusal.value.code == "input_limit_exceeded"
+    assert f"dm-restore-{runner.job_id} (id {'a' * 64}) may remain" in caplog.text
+    assert not list((tmp_path / "operator").glob("restore-*"))
 
 
 async def test_runtime_rejects_gid_mapping_to_operator_group(tmp_path, monkeypatch):

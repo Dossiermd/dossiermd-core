@@ -33,7 +33,7 @@ it("does not install a prior owner's mutation wait after a session switch", asyn
 });
 
 it.each(["password", "email change", "email verify", "email resend", "factor setup", "factor enable", "factor disable", "passkey add", "passkey remove"])("keeps the denied %s action and its fields until Retry", async (action) => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: action === "factor disable", recovery_acknowledged: false, recovery_codes_remaining: action === "factor disable" ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: action === "factor disable", recovery_acknowledged: false, recovery_codes_remaining: action === "factor disable" ? 10 : 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue(action === "passkey remove" ? [{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z" }] as never : []);
   vi.spyOn(api, "twofaSetup").mockResolvedValue({ secret: "secret", uri: "otpauth://totp/test" });
   const method = ({ password: "changePassword", "email change": "changeEmail", "email verify": "startEmailVerify", "email resend": "resendEmailCode", "factor setup": "twofaSetup", "factor enable": "twofaEnable", "factor disable": "twofaDisable", "passkey add": "passkeyRegisterBegin", "passkey remove": "deletePasskey" } as const)[action];
@@ -124,7 +124,7 @@ it("cannot submit credentials while its owner exchange is pending", async () => 
 });
 
 it("requires current password before spending the protected factor-disable grant", async () => {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: true, recovery_codes_remaining: 10 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: true, recovery_acknowledged: true, recovery_codes_remaining: 10, has_passkey: false });
   vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "owner-grant", expires_in: 300 });
   const disable = vi.spyOn(api, "twofaDisable").mockResolvedValue(undefined);
   const user = { id: "owner", email: "ada@example.com" } as Me;

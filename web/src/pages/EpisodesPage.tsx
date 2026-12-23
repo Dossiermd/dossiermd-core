@@ -579,8 +579,8 @@ function AddEpisodeDialog({ familyId, memberId }: { familyId: string; memberId: 
                       {p.label}
                     </button>
                   ))}
-                  <DecimalInput label="Duration in hours" id="ep-duration" className="w-24" placeholder="hours" value={durationH} onChange={(raw) => setDurationH(raw)} error={durationH.trim() && (parseNumber(durationH) == null || parseNumber(durationH)! <= 0) ? "Enter a positive duration." : undefined} />
                 </div>
+                <DecimalInput label="Duration in hours" id="ep-duration" className="w-24" placeholder="hours" value={durationH} onChange={(raw) => setDurationH(raw)} error={durationH.trim() && (parseNumber(durationH) == null || parseNumber(durationH)! <= 0) ? "Enter a positive duration." : undefined} />
               </div>
             )}
             {AURA_KINDS.has(kindValue()) && (

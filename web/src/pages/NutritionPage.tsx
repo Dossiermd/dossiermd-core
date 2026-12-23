@@ -884,7 +884,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
 
   const parsedCustom = parseNumber(custom);
   const customError = custom.trim() && (parsedCustom === null || parsedCustom <= 0)
-    ? "Enter a positive amount using a dot or comma." : undefined;
+    ? "Enter a positive amount." : undefined;
   const addCustom = () => {
     const v = parsedCustom;
     if (v === null || v <= 0 || pending) return;
@@ -937,47 +937,48 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
       {excluded > 0 && <p className="mt-2 text-xs text-muted-foreground">{excluded} excluded from calculations for ml — other units or readings need review.</p>}
       {pendingReadings > 0 && <p className="text-xs text-muted-foreground">{pendingReadings} pending reading{pendingReadings === 1 ? "" : "s"} — awaiting refresh.</p>}
       <WriteGate block>
-        <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mt-3 flex flex-wrap items-center gap-2">
-          {waterQuickAdds(units).map((q) => (
-            <Button
-              key={q.label}
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => submitLog(q.ml)}
-            >
-              {q.label}
-            </Button>
-          ))}
-          <div className="flex items-center gap-1">
-            <DecimalInput
-              label={`Custom amount in ${waterUnit(units)}`}
-              className="h-8 w-24" placeholder={waterUnit(units)} value={custom}
-              onChange={setCustom} error={customError}
-              onKeyDown={(e) => e.key === "Enter" && addCustom()}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pending || parsedCustom === null || parsedCustom <= 0}
-              onClick={addCustom}
-              aria-label="Add custom amount"
-            >
-              <Plus className="size-4" />
-            </Button>
+        <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mb-2 mt-4 space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {waterQuickAdds(units).map((q) => (
+              <Button
+                key={q.label}
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => submitLog(q.ml)}
+              >
+                {q.label}
+              </Button>
+            ))}
           </div>
-          {anyToday && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={undo.isPending}
-              onClick={undoLast}
-              aria-label="Undo last drink"
-              title="Undo last"
-            >
-              <Undo2 className="size-4" />
-            </Button>
-          )}
+          <DecimalInput
+            label={`Custom amount in ${waterUnit(units)}`}
+            className="w-24" placeholder={waterUnit(units)} value={custom}
+            onChange={setCustom} error={customError}
+            onKeyDown={(e) => e.key === "Enter" && addCustom()}
+            action={<>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending || parsedCustom === null || parsedCustom <= 0}
+                onClick={addCustom}
+                aria-label="Add custom amount"
+              >
+                <Plus /> Add
+              </Button>
+              {anyToday && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={undo.isPending}
+                  onClick={undoLast}
+                  aria-label="Undo last drink"
+                >
+                  <Undo2 /> Undo last
+                </Button>
+              )}
+            </>}
+          />
         </fieldset>
         <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </WriteGate>

@@ -1,0 +1,205 @@
+"""What the API hands to a SEPARATE worker process for a family whose keys live on devices.
+
+The other suites run both in one process, where the process's own ticket memory and grant epoch
+hide a missing hand-over: a scanned document was then never read, a background archive always
+failed, and a job without keys was retried as a key service outage."""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
+
+import app.db as _appdb
+from app.config import get_settings
+from app.models.ai_job import AiJob
+from app.models.document import Document, DocumentType, ParseStatus, ScanStatus
+from app.models.export_job import ExportJob
+from app.security import worker_ticket as wt
+from app.security.grant_context import (
+    EPOCH_STORE,
+    GrantRequestContext,
+    _grant_ctx,
+    vault_locked_exception,
+    with_vault_bundle,
+)
+from app.security.principal import Principal
+from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from app.services.ai_queue import KIND_PARSE_DOCUMENT, STATUS_FAILED, process_next_ai_job
+from app.services.documents import UploadedFile, store_documents
+from app.services.file_scan import scan_stored_file
+from app.tasks import ArqDispatcher
+from tests.session_cases import issue_access
+from tests.test_auth_step_up import MemoryRedis
+from tests.test_export_jobs import _allow_archive_import
+from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+
+pytestmark = pytest.mark.asyncio
+
+
+class _Pool(MemoryRedis):
+    async def enqueue_job(self, *_args, **_kwargs):
+        return None
+
+
+class _Clean:
+    async def verdict(self, _data: bytes, _filename: str) -> str:
+        return "clean"
+
+
+async def _scanned_in_another_process(redis: _Pool, *, lose_ticket: bool = False):
+    """Upload in a request, then scan as a worker that shares only Redis with it."""
+    wt.reset_worker_tickets_for_tests()
+    uid, fid, mid, _tv, dk_std, dk_priv, _vkp, _vpkp = await _seed_tno_family(
+        email=f"handover-{uuid.uuid4().hex}@example.com"
+    )
+    dispatcher = ArqDispatcher(redis)
+    bundle = VaultKeyBundle(
+        family_id=fid,
+        key_epoch=1,
+        dk_standard=bytearray(dk_std),
+        dk_private=bytearray(dk_priv),
+    )
+    async with _appdb.SessionLocal() as session:
+        with with_vault_bundle(bundle):
+            _grant_ctx.get().redis = redis
+            (doc,) = await store_documents(
+                session,
+                family_id=fid,
+                member_id=mid,
+                files=[UploadedFile("letter.txt", "text/plain", b"Clinic letter")],
+                document_type=DocumentType.other,
+                document_date=None,
+                exclude_from_processing=False,
+                principal=Principal.user(str(uid)),
+                scan_status=ScanStatus.pending,
+            )
+            await dispatcher.scan_file(session, "document", doc.id, scanner=_Clean())
+            scan_ticket = wt._LOCAL_SCAN_TICKETS[f"scan_ticket:document:{doc.id}"][1]
+            await session.commit()
+            doc_id = doc.id
+    wt._LOCAL_SCAN_TICKETS.clear()  # the worker is another process
+    if lose_ticket:
+        await redis.delete(f"parse_ticket:{doc_id}")
+    async with _appdb.SessionLocal() as session:
+        out = await scan_stored_file(
+            session,
+            "document",
+            doc_id,
+            scanner=_Clean(),
+            dispatcher=dispatcher,
+            redis=redis,
+            worker_ticket=scan_ticket,
+        )
+    assert out == "clean"
+    return fid, doc_id
+
+
+async def test_the_parse_job_queued_after_a_scan_carries_the_uploads_ticket(client):
+    redis = _Pool()
+    fid, doc_id = await _scanned_in_another_process(redis)
+    async with _appdb.SessionLocal() as session:
+        job = await session.scalar(select(AiJob).where(AiJob.family_id == fid))
+    # Before the fix: no ticket, so the job could never store the text.
+    _tid, _exp, bundle = wt.open_vault_ticket(
+        job.payload["_worker_ticket"],
+        expected_purpose=KIND_PARSE_DOCUMENT,
+        expected_family_id=fid,
+        expected_resource_id=doc_id,
+    )
+    assert bundle.dk_private is None
+    bundle.zeroize()
+    assert f"parse_ticket:{doc_id}" not in redis.values  # taken once
+
+
+async def test_a_document_whose_keys_are_gone_says_so_and_can_be_read_again(client):
+    redis = _Pool()
+    fid, doc_id = await _scanned_in_another_process(redis, lose_ticket=True)
+    assert await process_next_ai_job(_appdb.SessionLocal, redis=redis)
+    async with _appdb.SessionLocal() as session:
+        job = await session.scalar(select(AiJob).where(AiJob.family_id == fid))
+        doc = await session.get(Document, doc_id)
+    assert (job.status, job.error) == (STATUS_FAILED, "vault_locked")
+    assert doc.parse_status is ParseStatus.failed
+
+
+async def test_a_scan_verdict_survives_a_redis_outage(client):
+    class Broken(_Pool):
+        async def get(self, key):
+            if key.startswith("parse_ticket:"):
+                raise ConnectionError("redis is away")
+            return await super().get(key)
+
+    _fid, doc_id = await _scanned_in_another_process(Broken())
+    async with _appdb.SessionLocal() as session:
+        doc = await session.get(Document, doc_id)
+    assert doc.scan_status is ScanStatus.clean
+
+
+async def test_a_worker_without_a_grant_epoch_still_reports_a_locked_vault(monkeypatch):
+    EPOCH_STORE.reset_for_tests()
+    monkeypatch.setattr(get_settings(), "kms_backend", "service")
+    refused = vault_locked_exception(family_id=uuid.uuid4())
+    assert (refused.status_code, refused.detail["code"]) == (428, "vault_locked")
+
+    # A request needs the epoch to unlock, so there it stays a key service outage.
+    token = _grant_ctx.set(GrantRequestContext(method="GET", path="/x"))
+    try:
+        with pytest.raises(HTTPException) as caught:
+            vault_locked_exception()
+    finally:
+        _grant_ctx.reset(token)
+    assert caught.value.status_code == 503
+
+
+@pytest.mark.parametrize("path", ["exports", "exports/import", "exports/{job}/download"])
+async def test_a_background_archive_asks_for_the_private_key_up_front(client, path):
+    """Ordering, importing and downloading: a 428 the device answers, never a failed job or a
+    server error."""
+    uid, fid, _mid, _tv, dk_std, dk_priv, _vkp, _vpkp = await _seed_tno_family(
+        email=f"handover-{uuid.uuid4().hex}@example.com"
+    )
+    await _allow_archive_import(fid)
+    async with _appdb.SessionLocal() as session:
+        job = ExportJob(family_id=fid, requested_by=uid, kind="archive", status="ready")
+        session.add(job)
+        await session.commit()
+        url = f"/families/{fid}/{path.format(job=job.id)}"
+    method, body = {
+        "exports": ("POST", {"json": {"kind": "archive"}}),
+        "exports/import": ("POST", {"files": {"file": ("a.zip", b"no", "application/zip")}}),
+        "exports/{job}/download": ("GET", {}),
+    }[path]
+    token = await issue_access(uid)
+
+    async def send(*, standard: bool, private: bool) -> tuple[int, str]:
+        headers = {"Authorization": f"Bearer {token}"}
+        if standard:
+            headers["X-Vault-Grant"] = seal_vault_grant(
+                epoch=EPOCH_STORE.current_epoch(),
+                bundle=VaultKeyBundle(
+                    family_id=fid,
+                    key_epoch=1,
+                    dk_standard=bytearray(dk_std),
+                    dk_private=bytearray(dk_priv) if private else None,
+                ),
+                bearer_token=token,
+                method=method,
+                path=url,
+                timestamp=int(time.time()),
+            )
+        response = await client.request(method, url, headers=headers, **body)
+        detail = response.json()["detail"]
+        return response.status_code, detail["code"] if isinstance(detail, dict) else detail
+
+    assert await send(standard=False, private=False) == (428, "vault_locked")
+    assert await send(standard=True, private=False) == (428, "vault_private_key_required")
+    # With both keys it goes on to the route's next check.
+    status, code = await send(standard=True, private=True)
+    assert not code.startswith("vault_") and status < 500, (status, code)
+    async with _appdb.SessionLocal() as session:
+        jobs = await session.scalars(select(ExportJob.id).where(ExportJob.family_id == fid))
+        assert len(jobs.all()) == 1

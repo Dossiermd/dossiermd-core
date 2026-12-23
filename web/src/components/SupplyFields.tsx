@@ -196,13 +196,13 @@ export function SupplyFields({
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <DecimalInput id={`${idPrefix}-perdose`} label={SUPPLY_COPY.field_per_dose} value={value.fields.per_dose}
-              onChange={set("per_dose")} error={errors.per_dose} showHint={false} />
+              onChange={set("per_dose")} error={errors.per_dose} />
             <DecimalInput id={`${idPrefix}-packsize`} label={SUPPLY_COPY.field_pack_size} value={value.fields.pack_size}
-              onChange={set("pack_size")} error={errors.pack_size} showHint={false} />
+              onChange={set("pack_size")} error={errors.pack_size} />
           </div>
           {asNeeded ? (
             <DecimalInput id={`${idPrefix}-warnleft`} label={SUPPLY_COPY.field_warn_left} value={value.fields.warn_left}
-              onChange={set("warn_left")} error={errors.warn_left} showHint={false}
+              onChange={set("warn_left")} error={errors.warn_left}
               placeholder={perDose !== null && perDose > 0 ? formatQuantity(WARN_LEFT_DOSES * perDose) : undefined} />
           ) : (
             <Field label={warnDaysLabel(warnDaysShown(value))} htmlFor={`${idPrefix}-warndays`} error={errors.warn_days}>

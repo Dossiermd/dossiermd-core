@@ -370,7 +370,7 @@
       "DecimalField.body": [". decimalPad", ". decimalPad"]
     },
     "web/src/components/DecimalInput.tsx": {
-      "content": ["inputMode = \"decimal\""]
+      "input": ["inputMode = \"decimal\""]
     }
   },
   "E08: Canonical strict decimal grammar conversion or exponent-free numeric edit expansion.": {

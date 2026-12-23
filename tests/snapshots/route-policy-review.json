@@ -9795,10 +9795,10 @@
       ],
       "authority": {
         "enforcement": [],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Authenticated account owner reads only enabled state, saved-generation acknowledgement and remaining-code count. No generation, secret, hash or code is returned. The existing security-read user budget precedes the response.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Authenticated account owner reads only enabled state, saved-generation acknowledgement, remaining-code count and whether it has a passkey. No generation, secret, hash or code is returned. The existing security-read user budget precedes the response.",
         "role": null,
         "scope": null,
-        "subject_rule": "Validated session and security-read user admission return only the current user's factor status; no family decrypt or KMS. Authenticated account owner reads only enabled state, saved-generation acknowledgement and remaining-code count. No generation, secret, hash or code is returned. The existing security-read user budget precedes the response."
+        "subject_rule": "Validated session and security-read user admission return only the current user's factor status; no family decrypt or KMS. Authenticated account owner reads only enabled state, saved-generation acknowledgement, remaining-code count and whether it has a passkey. No generation, secret, hash or code is returned. The existing security-read user budget precedes the response."
       },
       "capability": null,
       "cost": [

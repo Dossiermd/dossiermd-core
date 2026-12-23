@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { FormWriteHandle } from "@/lib/useFormWrite";
@@ -25,7 +26,7 @@ export function FormWriteError({ id, write, onRetry, onStartNewAfterReview, reco
   useEffect(() => { if (!canStartNew) setReviewOpen(false); }, [canStartNew]);
   if (!write.error) {
     const message = write.phase === "confirmed" ? "Saved" : write.phase === "queued" ? "Saved on this device — waiting to sync." : null;
-    return message ? <p id={id} role="status" className="text-sm">{message}</p> : null;
+    return message ? <p id={id} role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check aria-hidden className="size-3.5 shrink-0" />{message}</p> : null;
   }
   return (
     <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
