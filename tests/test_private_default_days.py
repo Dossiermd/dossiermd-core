@@ -46,11 +46,13 @@ def _request(path: str, unit: str, me: str) -> tuple[str, str, dict]:
 
 @pytest.mark.security_foundation
 @pytest.mark.parametrize("default_private", [False, True])
-@pytest.mark.parametrize("explicit", [None, False, True])
-@pytest.mark.parametrize("path", ["treatment", "cycle_day", "cycle_patch", "intimacy"])
+@pytest.mark.parametrize(
+    ("path", "explicit"),
+    [(path, e) for path in ("treatment", "cycle_day", "cycle_patch") for e in (None, False, True)]
+    # The quick log has no privacy choice.
+    + [("intimacy", None)],
+)
 async def test_a_new_entry_follows_the_family_default(client, default_private, explicit, path):
-    if path == "intimacy" and explicit is not None:
-        pytest.skip("the quick log has no privacy choice")
     h, unit, me = await _family(client, "default-days@example.com", default_private)
     if path == "treatment":
         from tests.test_schedule import _enable_treatments_for_family
