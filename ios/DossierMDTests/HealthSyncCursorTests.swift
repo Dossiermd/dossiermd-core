@@ -719,13 +719,23 @@ final class HealthSyncCursorTests: XCTestCase {
         let serve = Self.server()
         RepoStubURLProtocol.respond { [self] request in
             if request.url?.path.hasSuffix("/measurements/batch") == true {
-                try! tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+                let store = tokens!
+                let done = DispatchSemaphore(value: 0)
+                Task.detached {
+                    let owner = store.refreshOwner()!
+                    let new = TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer")
+                    let saved = try! await store.saveRefreshed(owner, new)
+                    XCTAssertTrue(saved)
+                    done.signal()
+                }
+                done.wait()
             }
             return serve(request)
         }
 
         _ = try await repo.syncHealth(session())
 
+        XCTAssertEqual(tokens.refreshToken(), "refresh-2")
         XCTAssertNotNil(tokens.lastSync())
     }
 

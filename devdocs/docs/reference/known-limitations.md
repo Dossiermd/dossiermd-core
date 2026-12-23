@@ -671,8 +671,15 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Cloud connections read at most 90 days back, with a two-day overlap. One sync waits at most 60
   seconds in total for rate limits; after that it is partial and the next run retries. A reading
-  that conflicts with your own edit holds that connection's sync position until it ages out of the
-  90 days. There is no per-reading review of conflicts.
+  that conflicts with a stored one is left out and the stored one stays as it is. There is no
+  per-reading review of conflicts.
+- When stored readings can't be decrypted, a cloud sync leaves out what it brings for the same
+  times, because it can't tell whether that is already stored. It does not ask for it again.
+- A stored reading that can't be decrypted does not block other readings on its day, but it keeps
+  the family's prepared chart totals switched off. After you delete it, an operator has to run
+  `python -m app.cli backfill-rollups --family <id>` to switch them on again. For a
+  zero-standing-key family the server can't do that: its long charts keep showing single readings
+  over a shorter period.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
