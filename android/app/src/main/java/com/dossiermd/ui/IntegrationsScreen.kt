@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +57,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.RetainedDataBanner
@@ -245,6 +245,8 @@ private fun IntegrationsContent(
     // Finish an OAuth connect once the provider redirected back to dossiermd://oauth-callback
     // (delivered into PendingOAuth by MainActivity). Exchanges the code for tokens server-side.
     LaunchedEffect(PendingOAuth.code, PendingOAuth.state, owner) {
+        // The code works once, so it is sent after the unlock, and a lock never restarts a send.
+        HiddenShell.awaitShown()
         val code = PendingOAuth.code
         val state = PendingOAuth.state
         val provider = PendingOAuth.provider
@@ -1340,7 +1342,7 @@ private fun ConnectLibreViewDialog(
     val defaultMember = ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id ?: ""
     var memberId by remember { mutableStateOf(defaultMember) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
     var region by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 

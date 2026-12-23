@@ -1294,7 +1294,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = preferenceGeneration)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
@@ -1445,7 +1445,7 @@ class DossierMDRepository(
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
-            sessionEpoch = preferenceGeneration,
+            sessionEpoch = tokens.formEpoch.value,
         )
     }
 
@@ -1889,7 +1889,8 @@ class DossierMDRepository(
     suspend fun logWorkout(familyId: String, bodyJson: String, idempotencyKey: String): QuickLogOutcome = withContext(Dispatchers.IO) {
         // On IO: both callers run on Main, and the owner checks take TokenStore's session monitor.
         val owner = offlineScope()
-        val authOwner = tokens.refreshOwner()?.generation ?: throw kotlinx.coroutines.CancellationException("Workout needs an unlocked session")
+        if (tokens.refreshOwner() == null) throw kotlinx.coroutines.CancellationException("Workout needs an unlocked session")
+        val authOwner = tokens.formEpoch.value
         val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
         if (identity?.ownerGeneration != null && identity.ownerGeneration != authOwner) throw kotlinx.coroutines.CancellationException("Workout owner changed")
         val publication = synchronized(vaultSweepLock) { vaultPublication }
@@ -1901,7 +1902,7 @@ class DossierMDRepository(
             (identity?.idempotencyKey != null && identity.idempotencyKey != idempotencyKey))
             throw kotlinx.coroutines.CancellationException("Workout scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, "workout", familyId, "workout-sessions", identity?.frozenBodyJson ?: bodyJson, identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis())
-        fun current() = offlineScope() == owner && offlineQueue() === queue && tokens.refreshOwner()?.generation == authOwner && publication.active
+        fun current() = offlineScope() == owner && offlineQueue() === queue && tokens.formEpoch.value == authOwner && publication.active
         val outcome = com.dossiermd.data.offline.captureWorkout(queue, entry, !com.dossiermd.ui.OfflineState.offline, ::current,
             capture = {
                 if (queue != null) {
@@ -2137,11 +2138,11 @@ class DossierMDRepository(
 
     /** TWIN: iOS enqueueCaptured. Owner checks and disk publication share the vault boundary. */
     private fun enqueueCaptured(queue: OfflineQueue, entry: OfflineQueue.PendingWrite, user: String,
-        generation: Long?, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
+        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
         var captured = false
         publication.publish {
             vault?.publishForQueue(queue, user, entry.familyId) {
-                if (tokens.refreshOwner()?.generation != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+                if (tokens.formEpoch.value != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
                 queue.enqueueNow(entry, replaceRefused)
                 captured = true
             }
@@ -2170,7 +2171,7 @@ class DossierMDRepository(
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
-        val generation = tokens.refreshOwner()?.generation
+        val generation = tokens.formEpoch.value
         if (identity?.ownerGeneration != null && identity.ownerGeneration != generation)
             throw kotlinx.coroutines.CancellationException("Capture owner changed")
         // A caller's explicit key is the canonical runner's own key, never a second identity.
@@ -2190,7 +2191,7 @@ class DossierMDRepository(
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
             notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
-        fun current() = tokens.refreshOwner()?.generation == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
+        fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
             kotlinx.coroutines.withTimeout(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(entry) }
@@ -2235,7 +2236,8 @@ class DossierMDRepository(
                     } catch (error: Exception) {
                         if (!current()) return@launch
                         if (OfflinePolicy.isUnreachable(error)) {
-                            if (!headless) com.dossiermd.ui.OfflineState.markOffline(null)
+                            // Refused by the app lock: the entry waits, and the connection is not to blame.
+                            if (!headless && error !is com.dossiermd.data.offline.AppLockedException) com.dossiermd.ui.OfflineState.markOffline(null)
                         } else {
                             // A malformed create ACK is unknown, never a fabricated 422.
                             // TWIN: iOS sendCaptured.
@@ -2656,6 +2658,10 @@ class DossierMDRepository(
     // derived client-side in ui/CycleScreen.kt; see web/src/lib/cycle.ts twin).
     suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
         api.cycleLogs(familyId, memberId)
+
+    /** One day however old, null when none is saved: [cycleLogs] holds only the latest days. */
+    suspend fun cycleDay(familyId: String, memberId: String, day: String): CycleLogOut? =
+        api.cycleLogs(familyId, memberId, since = day, until = day).firstOrNull { it.logged_on == day }
 
     suspend fun deleteCycle(familyId: String, entryId: String) =
         api.deleteCycle(familyId, entryId)
