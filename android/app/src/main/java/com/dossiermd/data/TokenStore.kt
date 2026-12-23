@@ -818,7 +818,10 @@ class TokenStore(
     private var condemned: String? = null
         get() = field ?: runCatching { condemnedFile.readText().ifEmpty { ANY_CREDENTIAL } }.getOrNull()
         set(value) {
-            val stored = runCatching { if (value != null) condemnedFile.writeText(value) else condemnedFile.delete() }.isSuccess
+            val stored = runCatching {
+                // A note that will not go names no session instead: left as it was, it could end the next one.
+                if (value != null || (!condemnedFile.delete() && condemnedFile.exists())) condemnedFile.writeText(value ?: "none")
+            }.isSuccess
             field = value.takeUnless { stored }
         }
 

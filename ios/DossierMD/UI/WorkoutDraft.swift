@@ -116,11 +116,15 @@ enum WorkoutDraftStore {
     }
 
     /// The same user signed back in: put the kept draft back, never over a newer one. A move that
-    /// fails leaves it where it is, for the next session read.
+    /// fails leaves it where it is, for the next start of the app. A later version of the same workout
+    /// means it was back already.
     static func restore(from kept: URL) {
         lock.lock(); defer { lock.unlock() }
-        guard FileManager.default.fileExists(atPath: kept.path),
-              !FileManager.default.fileExists(atPath: file.path) else { return }
+        guard FileManager.default.fileExists(atPath: kept.path) else { return }
+        if FileManager.default.fileExists(atPath: file.path) {
+            if let old = submissionKey(at: kept), old == submissionKey(at: file) { try? FileManager.default.removeItem(at: kept) }
+            return
+        }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.moveItem(at: kept, to: file)
     }

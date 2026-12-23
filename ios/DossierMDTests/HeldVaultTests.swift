@@ -156,6 +156,21 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(WorkoutDraftStore.load(), newer)
     }
 
+    /// TWIN: Android aKeptCopyOfTheSameWorkoutIsDropped.
+    func testAKeptCopyOfTheSameWorkoutIsDropped() throws {
+        var draft = try leaveADraft()
+        draft.submissionKey = "key-1"
+        try WorkoutDraftStore.save(XCTUnwrap(WorkoutDraftStore.toJson(draft)), generation: LocalPHI.generation)
+        WorkoutDraftStore.keep(at: keptDraft)
+        draft.title = "Pull day"
+        try WorkoutDraftStore.save(XCTUnwrap(WorkoutDraftStore.toJson(draft)), generation: LocalPHI.generation)
+
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .none)
+
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keptDraft.path))
+    }
+
     /// Holding failed and the session stays open, with its draft. TWIN: Android aHoldThatFailsLeavesNoCopyBehind.
     func testAHoldThatFailsPutsTheDraftBack() throws {
         let draft = try leaveADraft()

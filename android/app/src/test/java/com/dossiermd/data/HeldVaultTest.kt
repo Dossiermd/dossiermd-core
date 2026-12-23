@@ -257,6 +257,21 @@ class HeldVaultTest {
         assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
     }
 
+    /** Still recording when the session expires: the points since the last checkpoint are kept too. */
+    @Test fun aRouteStillBeingRecordedIsKeptUpToNow() {
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        com.dossiermd.notify.RouteRecorder.begin("mem-1")
+        com.dossiermd.notify.RouteRecorder.points.addAll(route.points)
+        try {
+            runBlocking { repo.endExpiredSession() }
+        } finally {
+            com.dossiermd.notify.RouteRecorder.discard()
+        }
+
+        val kept = vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK)?.first
+        assertEquals(route.points, kept?.let(PendingTrackStore::fromJson)?.points)
+    }
+
     /** An older workout is still waiting to go back: the one typed since must not replace it. */
     @Test fun anotherWorkoutAlreadyKeptIsNotReplaced() {
         leaveWorkUnsaved()

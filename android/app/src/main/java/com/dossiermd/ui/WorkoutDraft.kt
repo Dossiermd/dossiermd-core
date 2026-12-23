@@ -284,8 +284,10 @@ object PendingTrackStore {
 
     /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
      *  inside the edit (edits run one at a time), so a late one never replaces the finished track
-     *  or brings back a deleted one. Call on the main thread, which owns the recorder. */
+     *  or brings back a deleted one. Call on the main thread, which owns the recorder; a hold, which
+     *  ends the session anyway, calls it from its own. */
     suspend fun checkpoint(context: Context) {
+        if (!RouteRecorder.recording) return
         val points = RouteRecorder.points.toList()
         val last = points.lastOrNull() ?: return
         val startMs = RouteRecorder.startedAtMs

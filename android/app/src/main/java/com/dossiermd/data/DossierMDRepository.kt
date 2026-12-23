@@ -2169,7 +2169,10 @@ class DossierMDRepository(
         }
         return mapOf(
             work(WorkoutDraftStore::sameWorkout, VaultDatasets.WORKOUT_DRAFT) { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
-            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
+            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) {
+                PendingTrackStore.checkpoint(context) // a route still being recorded, up to now
+                PendingTrackStore.load(context)?.let(PendingTrackStore::toJson)
+            },
         )
     }
 
