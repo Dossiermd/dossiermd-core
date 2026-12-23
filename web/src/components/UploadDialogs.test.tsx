@@ -470,6 +470,18 @@ describe("Keep private while the family's default loads", () => {
     expect(isOn()).toBe(true);
   });
 
+  it("a lost upload keeps showing what Retry sends", async () => {
+    state.uploadDocument.mockRejectedValue(new Error("offline"));
+    const qc = newClient();
+    const dialog = open(qc);
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    pick(dialog, "#doc-file", [fileOf("letter.pdf", 10)]);
+    uploadDocument(dialog);
+    await screen.findByRole("button", { name: "Retry" });
+    await act(async () => { qc.setQueryData(["usage", "family-1"], { default_private: true }); });
+    expect(isOn()).toBe(false);
+  });
+
   it("a slow answer never undoes a newer private one", async () => {
     let answer!: (usage: { default_private: boolean }) => void;
     state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));

@@ -160,6 +160,8 @@ export function UploadDocumentDialog({
       reset();
     },
   });
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownPriv = upload.editsLocked && upload.snapshot ? !!upload.snapshot.body.exclude_from_processing : priv;
   const submit = () => {
     if (!privacyReady) return;
     const file = fileRef.current?.files?.[0];
@@ -296,7 +298,7 @@ export function UploadDocumentDialog({
                   </label>
                   <p className="text-xs text-muted-foreground">Never analysed or auto-shared.</p>
                 </div>
-                <Switch id="doc-priv" checked={priv} disabled={!privacyReady} onCheckedChange={setPrivChoice} />
+                <Switch id="doc-priv" checked={shownPriv} disabled={!privacyReady} onCheckedChange={setPrivChoice} />
               </div>
             </Disclosure>
 

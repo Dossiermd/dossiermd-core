@@ -1067,6 +1067,34 @@ describe("Keep private while the family's default loads", () => {
   );
 
   it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
+    "%s tab: a lost add shows what Retry sends, also after the form is opened again",
+    async (tab, fill) => {
+      state.unitUsage.mockResolvedValueOnce({ default_private: false }).mockRejectedValue(new Error("offline"));
+      state.addSupplement.mockRejectedValue(new Error("response lost"));
+      const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+      const view = (open: boolean) => (
+        <QueryClientProvider client={client}>
+          <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open={open} onOpenChange={() => {}} />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(view(true));
+      const user = userEvent.setup();
+      await fill(user);
+      await waitFor(() => expect(add().disabled).toBe(false));
+      await user.click(add());
+      await screen.findByRole("button", { name: "Retry" });
+      expect(isOn()).toBe(false);
+
+      rerender(view(false));
+      rerender(view(true));
+      if (tab === "Custom") await user.click(screen.getByRole("tab", { name: "Custom" }));
+      await screen.findByRole("button", { name: "Retry" });
+      await waitFor(() => expect(state.unitUsage).toHaveBeenCalledTimes(2));
+      expect([isOn(), createBody().exclude_from_processing]).toEqual([false, undefined]);
+    },
+  );
+
+  it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
     "%s tab: a failed default leaves the medication private",
     async (_tab, fill) => {
       state.unitUsage.mockRejectedValue(new Error("offline"));

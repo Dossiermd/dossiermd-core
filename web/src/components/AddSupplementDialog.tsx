@@ -862,6 +862,9 @@ function SearchTab({
     add.correct(captured); void add.submit(captured);
   }
 
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownDefault = add.editsLocked && add.snapshot ? !!add.snapshot.body.payload.exclude_from_processing : defaultPrivate;
+
   if (selected) {
     return renderContent((
       <>
@@ -891,7 +894,7 @@ function SearchTab({
         </div>
         <RegimenDoseFields value={dose} onChange={setDose} idPrefix="as-search" />
         <DerivedNutrientHint name={selected.name} dose={dose} />
-        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
+        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={shownDefault} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
           hideSupply={!!onSubmitDraft} form={selected.form} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
         <Button
           ref={addButton}
@@ -1117,6 +1120,8 @@ function CustomTab({
 
   useEffect(() => { if (initialName && !add.snapshot) setName(initialName); }, [initialName, add.snapshot]);
   const saving = add.editsLocked;
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownDefault = add.editsLocked && add.snapshot ? !!add.snapshot.body.payload.exclude_from_processing : defaultPrivate;
   const submit = async () => {
     if (saving || !privacyReady || !name.trim() || invalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
     // Keep both writes on the same validated draft across the catalog await.
@@ -1183,7 +1188,7 @@ function CustomTab({
           dose={dose}
         />
       )}
-      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
+      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={shownDefault} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
         hideSupply={!!onSubmitDraft} form={form.trim() || null} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
       <Disclosure label="More details (optional)">
         <div className="space-y-3">
