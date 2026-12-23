@@ -2,6 +2,7 @@
 
 import io
 import json
+import zipfile
 from collections import deque
 from dataclasses import replace
 
@@ -80,6 +81,32 @@ def host_restore_runner(monkeypatch, tmp_path_factory, request):
         "OperatorRestoreRunner",
         lambda **kwargs: HostRestoreRunner(directory=directory, **kwargs),
     )
+
+
+async def backup_bytes(session, family_id, principal) -> bytes:
+    """The family's encrypted backup, as the file an operator would keep."""
+    from app.backup.archive import create_backup_archive
+
+    spool, _ = await create_backup_archive(session, family_id, principal)
+    with spool:
+        return spool.read()
+
+
+def unpack_backup(raw: bytes) -> tuple[dict, dict[str, bytes]]:
+    """A backup's manifest and its blob members, by name."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        blobs = {name: archive.read(name) for name in archive.namelist() if name != "manifest.json"}
+        return json.loads(archive.read("manifest.json")), blobs
+
+
+def pack_backup(manifest: dict, blobs: dict[str, bytes]) -> bytes:
+    """The reverse of ``unpack_backup``, for a test that edited the manifest."""
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        for name, data in blobs.items():
+            archive.writestr(name, data)
+    return result.getvalue()
 
 
 async def replay_restored(session=None) -> int:

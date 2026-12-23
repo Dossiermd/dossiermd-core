@@ -7,6 +7,7 @@ import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.health.HealthConnectManager
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Collections
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
@@ -173,6 +174,66 @@ class MeasurementsRawRefusalTest {
         assertNull(snapshot.seriesRaw)
         val promotion = rawWindowReads().single { it.queryParameter("metric_type") == "weight" }
         assertEquals(RAW_PROMOTE_MAX_READINGS.toString(), promotion.queryParameter("max_points"))
+    }
+
+    // ── the index read, for a window inside its 90 days ────────────────────
+
+    private fun recent(metric: String): MeasurementsQuery {
+        val w = measurementFetchBounds(TimeRangeSel(preset = "14d"), ZoneOffset.UTC)
+        return query.copy(start = w.start, end = w.end, pickerStart = w.start, bucketStart = LocalDate.parse(w.startDate),
+            bucketEnd = LocalDate.parse(w.endDate), requestedMetric = metric, bucketWindow = w)
+    }
+
+    private fun serveIndex(complete: Boolean, refused: Boolean = false) {
+        val now = Instant.now()
+        fun row(id: String, metric: String, daysAgo: Long) =
+            """{"id":"$id","member_id":"mem-1","metric_type":"$metric","unit":"${if (metric == "weight") "kg" else "bpm"}","value":70,"source":"manual","measured_at":"${now.minus(java.time.Duration.ofDays(daysAgo))}"}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                requests += url
+                val json = MockResponse().setHeader("Content-Type", "application/json")
+                return when {
+                    url.encodedPath.endsWith("/measurements/index") && refused -> json.setResponseCode(422).setBody(refusal)
+                    url.encodedPath.endsWith("/measurements/index") -> json.setBody(
+                        """{"complete":$complete,"readings":[${row("old", "weight", 60)},${row("w", "weight", 2)},${row("hr", "heart_rate", 1)}]}""")
+                    url.encodedPath.endsWith("/measurements/daily") -> json.setBody(daily(true))
+                    url.encodedPath.endsWith("/measurements") -> json.setBody("[${row("own", url.queryParameter("metric_type") ?: "heart_rate", 1)}]")
+                    else -> json.setBody("[]")
+                }
+            }
+        }
+    }
+
+    @Test fun aSmallHistoryIsChartedFromTheIndexAlone() = runBlocking {
+        serveIndex(complete = true)
+        val snapshot = readMeasurements(repo, recent("weight"))
+        assertEquals("only the window's readings", listOf("w", "hr"), snapshot.readings.map { it.id })
+        assertFalse(snapshot.rawRefused)
+        assertEquals(emptyList<okhttp3.HttpUrl>(), rawWindowReads())
+    }
+
+    @Test fun aDenseHistoryReadsOnlyTheShownSeriesInFull() = runBlocking {
+        serveIndex(complete = false)
+        val snapshot = readMeasurements(repo, recent("weight"))
+        assertEquals("the picker still names every series", listOf("w", "hr"), snapshot.readings.map { it.id })
+        assertEquals("weight", snapshot.metric)
+        assertEquals(listOf("own"), snapshot.seriesRaw?.map { it.id })
+        assertEquals(listOf("weight"), rawWindowReads().map { it.queryParameter("metric_type") })
+    }
+
+    @Test fun aWindowTooDenseForTheIndexIsStillReadRaw() = runBlocking {
+        serveIndex(complete = false, refused = true)
+        val snapshot = readMeasurements(repo, recent("heart_rate"))
+        assertEquals(listOf("own"), snapshot.readings.map { it.id })
+        assertFalse(snapshot.rawRefused)
+        assertEquals(listOf<String?>(null), rawWindowReads().map { it.queryParameter("metric_type") })
+    }
+
+    @Test fun aWindowPastTheIndexKeepsTheRawRead() = runBlocking {
+        serve(complete = true)
+        readMeasurements(repo, query)
+        assertTrue(requests.none { it.encodedPath.endsWith("/measurements/index") })
     }
 
     private companion object {

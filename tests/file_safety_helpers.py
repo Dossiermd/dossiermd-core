@@ -12,6 +12,8 @@ from uuid import UUID
 
 import pytest_asyncio
 
+from tests.archive_helpers import archive_manifest
+
 FIXTURE_NOW_ISO = "2026-10-16T12:00:00Z"
 FIXTURE_NOW = datetime(2026, 10, 16, 12, 0, 0, 0, tzinfo=UTC)
 PHOTO_A_VERSION = FIXTURE_NOW
@@ -110,12 +112,7 @@ def portable_file(filename: str, content_type: str, data: bytes, *, photo: bool 
     return fixture_zip(
         {
             "manifest.json": json.dumps(
-                {
-                    "format": "dossiermd.archive.v2",
-                    "schema_version": 3,
-                    "created_at": FIXTURE_NOW_ISO,
-                    "family": {"id": str(UUID(int=26)), "name": "Synthetic"},
-                }
+                archive_manifest(UUID(int=26), created_at=FIXTURE_NOW_ISO)
             ).encode(),
             "data/members.json": json.dumps([member]).encode(),
             "data/documents.json": json.dumps(documents).encode(),

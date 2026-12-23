@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
+from tests.archive_helpers import archive_manifest
 from tests.crypto_write_cases import seed_crypto_family
 from tests.test_portable import DOC, PNG
 
@@ -50,7 +51,7 @@ async def test_cli_archive_import_scans_committed_files(client, tmp_path, monkey
     with zipfile.ZipFile(archive, "w") as output:
         output.writestr(
             "manifest.json",
-            json.dumps({"format": "dossiermd.archive.v2", "family": {"id": source_family}}),
+            json.dumps(archive_manifest(source_family)),
         )
         output.writestr("data/members.json", json.dumps([member]))
         output.writestr("data/documents.json", json.dumps(documents))

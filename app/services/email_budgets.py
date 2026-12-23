@@ -24,6 +24,7 @@ MailPurpose = Literal[
     "security",
     "export_notice",
     "secops",
+    "takeover_alert",
     "ordinary",
 ]
 MailOutcome = Literal["sent", "failed", "suppressed", "uncertain"]
@@ -38,6 +39,9 @@ POLICY = {
     # co-member orders can never use up the "security" mail the sign-in and reset alerts need.
     "export_notice": (5, 10, None, None, None),
     "secops": (60, 1440, None, None, None),
+    # The account-takeover rules' mail to operators. Failed sign-ins on ever new accounts keep it
+    # coming, so it has its own allowance and cannot use up the "secops" digests'.
+    "takeover_alert": (30, 240, None, None, None),
     "ordinary": (10, 30, 20, 50, 200),
 }
 PARTITIONS = {
@@ -48,6 +52,7 @@ PARTITIONS = {
     "security": 30,
     "export_notice": 10,
     "secops": 1440,
+    "takeover_alert": 240,
     # Invite-proof codes across every inviting family: only recipient-requested mail spends it.
     "invite_proof": 20,
 }
@@ -325,7 +330,15 @@ async def reserve_email(intent: MailIntent) -> MailReservation:
         partition = (
             intent.purpose
             if intent.purpose
-            in ("access", "inbox_reset", "verification", "security", "export_notice", "secops")
+            in (
+                "access",
+                "inbox_reset",
+                "verification",
+                "security",
+                "export_notice",
+                "secops",
+                "takeover_alert",
+            )
             else "ordinary"
         )
         bucket(f"partition:{recipient}:{partition}", PARTITIONS[partition], 86400)

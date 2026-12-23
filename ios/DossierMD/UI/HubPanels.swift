@@ -873,7 +873,7 @@ struct HubGlucosePanel: View {
         let requestEnd: String? = ctx.resolvedWindow.map { measurementExclusiveEnd($0.end) } ?? window.end
         Group {
         if offlineState.offline {
-            MutedText("Individual glucose analytics need a connection.")
+            MutedText(GLUCOSE_NEEDS_CONNECTION)
         } else {
         ListState(
             state: points,

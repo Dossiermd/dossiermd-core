@@ -728,8 +728,10 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   `GET auth/vault-keys`, then `VaultCustody.refreshFamilyBundle` → `unlockFromVaultKeys(onlyFamilyId)`,
   the unlock path itself. It stores a bundle only at a strictly NEWER key epoch and never another
   family's. This app keeps no user private key after unlock and has no demo session
-  (`VaultCustody.acceptDemoBundles` stays false), so a real family's new wrap waits for the next
-  sign-in. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
+  (`VaultCustody.acceptDemoBundles` stays false), so for a real family the interceptor raises
+  `VaultUnlockPrompt`: a dialog once per change, then a banner. The password opens the new copy
+  through `DossierMDRepository.unlockVaultInPlace`, which never ends the session (a sign-out would
+  delete unsent entries) and seals the new keys behind the app lock too. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay

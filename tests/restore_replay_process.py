@@ -39,7 +39,7 @@ async def _setup(config: dict) -> None:
 
 async def _restore(config: dict) -> None:
     import app.db as app_db
-    from app.backup.archive import restore_backup, restore_backup_archive
+    from app.backup.archive import restore_backup_archive
     from app.security.principal import Principal
     from app.services.erasure.restore import recovery_scope
 
@@ -47,14 +47,7 @@ async def _restore(config: dict) -> None:
     data = Path(config["backup_path"]).read_bytes()
     async with recovery_scope():
         async with app_db.SessionLocal() as session:
-            if config["format"] == "v1":
-                await restore_backup(
-                    session, json.loads(data), phrase, Principal.worker("restore-proof")
-                )
-            else:
-                await restore_backup_archive(
-                    session, data, phrase, Principal.worker("restore-proof")
-                )
+            await restore_backup_archive(session, data, phrase, Principal.worker("restore-proof"))
             await session.commit()  # Rows + pending marker become visible together.
         print("rows_committed", flush=True)
         sys.stdin.readline()  # Parked before replay; the parent SIGKILLs us here.

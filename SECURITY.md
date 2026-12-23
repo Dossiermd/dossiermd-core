@@ -487,8 +487,8 @@ emails or health content**; errors use the exception class plus a fixed message,
 at most 200 characters. Audit actor UUIDs can outlive a deleted login until the
 audit window expires; the erasure record survives audit pruning.
 
-Both v2 and v1 backup restore check the record and mirror **before writing** and
-refuse an erased family, without an override. After **any database restore**, run
+Backup restore checks the record and mirror **before writing** and
+refuses an erased family, without an override. After **any database restore**, run
 `python -m app.cli reapply-erasures` before opening traffic. Production startup
 refuses unfinished reapply requests; missing or unverifiable history (the
 append-only, hash-chained `erasure-ledger-index/` checked by one bounded startup pass
@@ -544,7 +544,7 @@ primitives provide its separate fixed streaming profile; no in-process fallback
 exists. The parent independently validates row fields and blob references, reserves
 bounded ciphertext spool capacity, and applies only a complete admitted result.
 Backup emission uses the same limits and a refreshed coherent snapshot. Actual
-runtime isolation/resource proof and frozen pre-package/largest-family recovery
+runtime isolation/resource proof and largest-family recovery
 remain release gates; host tests alone do not establish them.
 
 `DM_BACKUP_MAX_DAYS=35` bounds every operator backup. The nightly regional backup deletes its
@@ -742,7 +742,8 @@ fence**, and is documented as such rather than being relied on for enforcement.
 reviewed detection rules, alerts pushed off the host, and human-led containment, reached through
 the console's **Security** page and `python -m app.cli secops`. **It defaults to off.** Off, every
 hook returns at once, the detection, notification and feed jobs stop at the flag, and no new
-personal data is processed by secops. Two secops jobs keep running. The nightly `secops_prune` only
+personal data is processed by secops. Three secops jobs keep running. The account-takeover rules
+(see "Account takeover defences") read the audit log and write no secops row. The nightly `secops_prune` only
 closes, deletes and clears, and retention must hold after a rollback. The off-host key service alarm
 runs whenever a webhook is usable, and its payload holds counts and fixed names with no identifier
 and no patient or staff data. Two records outside secops are written whatever the switch says. In
@@ -1520,8 +1521,9 @@ leaves rows pending and counts `audit_sink_failed`. The prune keeps a pending ro
 `SINK_PENDING_GRACE_DAYS` (90) past its window, then it goes, copied or not. So someone holding the
 database cannot rewrite what already left it, and they can still stop new rows from leaving.
 
-**Detection.** `app/services/security_detection.py`, the minute `security_detect` cron, single
-flight, with a 5-second statement limit per rule on PostgreSQL.
+**Detection.** `app/services/secops/audit_rules.py`, the minute `secops_audit_rules` cron, single
+flight, with a 5-second statement limit per rule on PostgreSQL. It runs whatever
+`DM_SECOPS_ENABLED` says, and no console mute, closure or alert cap applies to it.
 
 | Rule | Fires on | Goes to |
 |---|---|---|
@@ -1534,11 +1536,12 @@ flight, with a 5-second statement limit per rule on PostgreSQL.
 Group results are capped at 100; `ip_stuffing` reads at most 20,000 rows a window, newest first,
 and groups them in Python. Rows have no `ip` under `client_ip_mode` `unverified_proxy`, so there
 `ip_stuffing` never fires. An alert writes one `security_alert` row with reason
-`rule=<id>`, then carries only the rule, the count and an opaque key: a user UUID, an address masked
-to /24 (IPv4) or /48 (IPv6), or `global`. Never an email address, a name or a full address. The
-webhook goes through `net_guard.validate_public_url` with redirects off. The cool-down is one alert
-per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour starts when
-the alert is attempted, so a failed delivery counts `security_alert_failed` and is not retried.
+`rule=<id>`, and the operator gets one message for each rule that fired, with rule names and counts
+only: the signed security operations webhook, and mail to `DM_SECOPS_ALERT_EMAILS`. The cool-down
+is one alert per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour
+starts when the alert is attempted, so a failed or refused delivery to the operator counts
+`security_alert_failed` and is not retried. That mail has its own allowance (`takeover_alert`, 30 an
+hour), so a long attack cannot use up the one the security operations digests need.
 The owner's `account_failures` mail has its own cool-down of 24 hours per account: anyone who knows
 an address can keep the failures going, and the operator still hears hourly.
 

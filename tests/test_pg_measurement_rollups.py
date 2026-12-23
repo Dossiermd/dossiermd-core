@@ -35,6 +35,7 @@ from app.services.measurement import (
     rollup_coverage,
 )
 from app.tasks import InlineDispatcher
+from tests.archive_helpers import archive_manifest
 from tests.measurement_helpers import ROLLUP_PRINCIPAL, seed_readings
 from tests.quota_cases import family_owner
 from tests.restore_helpers import restore_in_scope
@@ -317,14 +318,10 @@ async def _wait_advisory_wait(pid):
     await asyncio.wait_for(observe(), 10)
 
 
-def _portable_measurement_archive(schema_version=3):
+def _portable_measurement_archive(*, forged=False):
     member_id = str(uuid.uuid4())
     entries = {
-        "manifest.json": {
-            "format": "dossiermd.archive.v2",
-            "schema_version": schema_version,
-            "family": {"id": str(uuid.uuid4())},
-        },
+        "manifest.json": archive_manifest(),
         "data/members.json": [{"id": member_id, "display_name": "Imported person"}],
         "data/measurements.json": [
             {
@@ -337,7 +334,7 @@ def _portable_measurement_archive(schema_version=3):
             }
         ],
     }
-    if schema_version == 4:
+    if forged:
         entries["manifest.json"]["measurement_units"] = {"registry_version": 99}
         entries["data/measurements.json"][0].update(
             canonical_value=999,
@@ -353,12 +350,12 @@ def _portable_measurement_archive(schema_version=3):
     return blob.getvalue()
 
 
-@pytest.mark.parametrize("schema_version", [3, 4])
-async def test_portable_import_waits_for_the_family_lock(pg_client, monkeypatch, schema_version):
+@pytest.mark.parametrize("forged", [False, True])
+async def test_portable_import_waits_for_the_family_lock(pg_client, monkeypatch, forged):
     from app.models.family import FamilyMember
 
     fid, _ = await _stale_family(pg_client, 1)
-    blob = _portable_measurement_archive(schema_version)
+    blob = _portable_measurement_archive(forged=forged)
     async with db.SessionLocal() as s:
         before_members = await s.scalar(
             select(func.count()).select_from(FamilyMember).where(FamilyMember.family_id == fid)
@@ -734,11 +731,10 @@ async def test_pg_erased_family_restore_is_refused(pg_client, tmp_path, monkeypa
     family, blob, code = await _backup_then_erase(pg_client, _unique_email("repair-erased"))
     fid = uuid.UUID(family)
     async with db.SessionLocal() as s:
-        with zipfile.ZipFile(io.BytesIO(blob)) as zf:
-            with pytest.raises(ErasedFamilyError):
-                await restore_in_scope(
-                    backup_module.restore_backup_zip, s, zf, code, ROLLUP_PRINCIPAL
-                )
+        with pytest.raises(ErasedFamilyError):
+            await restore_in_scope(
+                backup_module.restore_backup_archive, s, blob, code, ROLLUP_PRINCIPAL
+            )
         await s.rollback()
     async with db.SessionLocal() as s:
         assert await s.scalar(select(FamilyKey.id).where(FamilyKey.family_id == fid)) is None

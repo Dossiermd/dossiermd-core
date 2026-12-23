@@ -163,9 +163,7 @@ async def test_current_backup_recovers_with_new_master_through_cli_and_exports(
 
     case = backup_case
     manifest = case.manifest
-    documents = manifest.get("tables", manifest).get("documents", [])
-    if manifest["format"].endswith("v2"):
-        documents[0]["scan_status"] = "clean"
+    manifest["tables"]["documents"][0]["scan_status"] = "clean"
     if cli_entrypoint:
         path = tmp_path / "backup"
         path.write_bytes(case.encode(manifest))

@@ -16,9 +16,9 @@ import com.dossiermd.data.MeasurementOut
 
 /** The validated summary state for one exact scope; unavailable without a repo, family or scope. */
 @Composable
-internal fun rememberSummaryState(repo: DossierMDRepository?, familyId: String?, scope: SummaryScope?): SummaryState {
+internal fun rememberSummaryState(repo: DossierMDRepository?, familyId: String?, scope: SummaryScope?, refresh: Any? = null): SummaryState {
     if (repo == null || familyId == null || scope == null) return SummaryState.Unavailable()
-    val read by load(listOf(repo, familyId, scope, "summary-scope")) { repo.measurementSummaryState(familyId, scope) }
+    val read by load(listOf(repo, familyId, scope, "summary-scope", refresh)) { repo.measurementSummaryState(familyId, scope) }
     return stateForScope(read, scope)
 }
 
@@ -31,7 +31,8 @@ internal fun stateForScope(read: Result<SummaryState>?, scope: SummaryScope): Su
     when (val state = read?.getOrNull()) {
         is SummaryState.Ready -> summaryForScope(state.summary, scope)
         // A window too large to summarise says so, in the read-budget copy.
-        null -> readBudgetMessage(read?.exceptionOrNull())?.let { SummaryState.Unavailable(it) } ?: SummaryState.Unavailable()
+        null -> readBudgetMessage(read?.exceptionOrNull())?.let { SummaryState.Unavailable(it) }
+            ?: SummaryState.Unavailable(pending = read == null)
         else -> state
     }
 
@@ -45,6 +46,8 @@ internal fun rememberReadingPolicies(
     repo: DossierMDRepository?,
     familyId: String?,
     rows: List<MeasurementOut>,
+    // Reads the policies again when it changes, for a caller that shows a day's total from them.
+    refresh: Any? = null,
 ): (MeasurementOut) -> SummaryState {
     val zone = displayZone()
     val groups = rows.groupBy(::summarySeriesKey)
@@ -52,7 +55,7 @@ internal fun rememberReadingPolicies(
     for ((series, group) in groups) {
         key(series) {
             val scope = visibleSpanScope(group, zone)
-            states[series] = rememberSummaryState(repo, familyId, scope)
+            states[series] = rememberSummaryState(repo, familyId, scope, refresh)
         }
     }
     return { row -> states[summarySeriesKey(row)] ?: SummaryState.Unavailable() }

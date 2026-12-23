@@ -1336,7 +1336,21 @@
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
-       "owner": "MeasurementSparklines.allTiles.label",
+       "owner": "MeasurementSparklines.allTiles.count",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles.count",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles.total",
        "kind": "call",
        "callee": "sparkStatus",
        "ordinal": 1
@@ -1347,6 +1361,13 @@
        "kind": "call",
        "callee": "sparkStatus",
        "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
+       "owner": "MeasurementSparklines.allTiles",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 2
       },
       {
        "path": "android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt",
@@ -1543,6 +1564,20 @@
        "kind": "call",
        "callee": "drawableBand",
        "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "PersonGlucoseAnalytics",
+       "kind": "render",
+       "callee": "GlucoseAnalyticsCard",
+       "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt",
+       "owner": "PersonHealthSections",
+       "kind": "render",
+       "callee": "GlucoseAnalyticsCard",
+       "ordinal": 1
       }
      ]
     },
@@ -1657,6 +1692,20 @@
        "kind": "call",
        "callee": "sparkStatus",
        "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.bucketTile",
+       "kind": "call",
+       "callee": "sparkStatus",
+       "ordinal": 1
+      },
+      {
+       "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
+       "owner": "MeasurementSparklines.bucketTile",
+       "kind": "field",
+       "callee": "daily_totals",
+       "ordinal": 1
       },
       {
        "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
