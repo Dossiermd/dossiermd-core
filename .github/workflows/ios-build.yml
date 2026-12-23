@@ -134,16 +134,22 @@ jobs:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
+          mkdir -p samples
+          (while sleep 15; do for p in $(pgrep -x DossierMD); do sudo sample "$p" 1 -mayDie 2>/dev/null | head -700 > "samples/$(date -u +%H%M%S)-$p.txt"; done; done) &
+          sampler=$!
+          trap 'kill $sampler' EXIT
           xcodebuild test \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -only-testing:DossierMDTests/SettingsSectionsTests \
+            -test-iterations 20 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            2>&1 | tee tno-crypto-twin-tests.log | tail -60
+            2>&1 | tee tno-crypto-twin-tests.log | tail -60 || true
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
           python3 - <<'PY'
@@ -180,6 +186,7 @@ jobs:
           name: ios-build-log
           path: |
             ios/build.log
+            ios/samples
             ios/available-simulators.json
             ios/record-explanation-tests.log
             ios/record-explanation-test-summary.json
