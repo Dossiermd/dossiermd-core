@@ -392,6 +392,40 @@ class JournalConflictTest {
         assertEquals(listOf(UnreadableJournalDraft(today.toString(), true)), runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.unreadable)
     }
 
+    /** Typed words stay on screen, and are kept again once the dead key and the lost words are discarded. */
+    @Test fun discardingADeadKeyReachesAnOpenJournal() {
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Lost words"))
+        runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
+        tmp.root.walk().single { it.name == "vault.key" }.writeBytes(ByteArray(3) { 1 })
+        render(repo)
+        compose.awaitText(UnreadableDraftCopy.line(fmtDate(today.toString()), damaged = false) + " " + UnreadableDraftCopy.NOT_KEPT)
+        type("New words")
+        runBlocking { assertTrue(repo.offlineQueue()!!.discardUnreadable(com.dossiermd.data.offline.QueueDamage.KEY_ONLY)) }
+        compose.awaitText(UnreadableDraftCopy.line(fmtDate(today.toString()), damaged = true) + " " + UnreadableDraftCopy.NOT_KEPT)
+        holds("New words")
+        tap(UnreadableDraftCopy.DISCARD)
+        compose.onNodeWithText("Discard").performClick()
+        until { runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.singleOrNull()?.second?.text == "New words" }
+    }
+
+    /** A password reset makes a new journal key; words sealed with the old one never open again. */
+    @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
+        val repo = api.signedInRepository(vault)
+        val day = today.toString()
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day))
+        fun unreadable() = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1").unreadable
+        fun discard() = runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", day) }
+        assertEquals(emptyList<UnreadableJournalDraft>(), unreadable())
+        VaultCustody.lockInMemory()
+        assertEquals("a locked key may come back", listOf(UnreadableJournalDraft(day, false)), unreadable())
+        assertFalse(discard())
+        VaultCustody.storeJournalKey("user-1", ByteArray(32) { 8 })
+        assertEquals(listOf(UnreadableJournalDraft(day, true)), unreadable())
+        assertTrue(discard())
+        assertEquals(emptyList<UnreadableJournalDraft>(), unreadable())
+    }
+
     @Test fun aNewerBuildsWordsAndUnknownShapesAreNotDamage() {
         val repo = api.signedInRepository(vault)
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-05", StoredJournalDraft("Newer"))

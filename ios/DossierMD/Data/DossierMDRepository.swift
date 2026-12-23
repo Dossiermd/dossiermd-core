@@ -2311,8 +2311,13 @@ final class DossierMDRepository: @unchecked Sendable {
             Self.journalDraftLane.async {
                 var gone = false
                 publication.publish {
-                    guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId,
-                          vault.open(userId, familyId, dataset) == .cannotOpen(damaged: true) else { return }
+                    guard let scope = vault.activeScope(), scope.user == userId, scope.family == familyId else { return }
+                    switch vault.open(userId, familyId, dataset) {
+                    case .cannotOpen(damaged: true): break
+                    case .opened(let json):
+                        guard let draft = try? JSONDecoder().decode(StoredJournalDraft.self, from: Data(json.utf8)), draft.neverOpens(userId, day) else { return }
+                    default: return
+                    }
                     vault.remove(userId, familyId, dataset)
                     gone = !vault.hasSnapshot(userId, familyId, dataset)
                 }

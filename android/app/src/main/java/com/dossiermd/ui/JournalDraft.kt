@@ -23,6 +23,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.JournalEntryUpsert
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.security.TnoCrypto
 import com.dossiermd.security.VaultCustody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,11 @@ internal data class StoredJournalDraft(
         return JournalDraft(words, mood, tags, conditions)
     }
 
+    /** The author's journal key is here and does not fit: it was replaced (a password reset makes a
+     *  new one), and the old one is gone for good. */
+    fun neverOpens(userId: String, day: String): Boolean = encrypted_text != null &&
+        TnoCrypto.isJournalProse(encrypted_text) && VaultCustody.hasJournalKey(userId) && open(userId, day) == null
+
     companion object {
         /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
         fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String): StoredJournalDraft? {
@@ -98,10 +104,11 @@ internal data class RestoredJournalDraft(val day: String, val words: JournalDraf
 internal data class OpenedJournalDrafts(val newest: RestoredJournalDraft?, val unreadable: List<UnreadableJournalDraft>)
 
 /** The newest words that open, and every day whose words do not. Sealed text whose journal key is not
- *  here may open later, so it is never damaged. TWIN: iOS `openJournalDrafts`. */
+ *  here may open later, so it is not damaged. TWIN: iOS `openJournalDrafts`. */
 internal fun openJournalDrafts(stored: StoredJournalDrafts, userId: String): OpenedJournalDrafts {
     val opened = stored.kept.map { (day, draft) -> Triple(day, draft.open(userId, day), draft.base) }
-    val sealed = opened.filter { it.second == null }.map { UnreadableJournalDraft(it.first, damaged = false) }
+    val sealed = stored.kept.filter { (day, draft) -> draft.open(userId, day) == null }
+        .map { (day, draft) -> UnreadableJournalDraft(day, damaged = draft.neverOpens(userId, day)) }
     val newest = opened.firstOrNull { it.second?.isEmpty == false }
     return OpenedJournalDrafts(
         newest?.let { RestoredJournalDraft(it.first, it.second!!, it.third) },

@@ -1175,6 +1175,10 @@ object TnoCrypto {
         return b64uEncode(concat(byteArrayOf(SLOT_JOURNAL), nonce, ct))
     }
 
+    /** Is this journal text in the one format this build writes? Another build's may be another. */
+    fun isJournalProse(encryptedTextB64: String): Boolean =
+        runCatching { b64uDecode(encryptedTextB64).let { it.size >= 29 && it[0] == SLOT_JOURNAL } }.getOrDefault(false)
+
     fun decryptJournalProse(
         vkJournal: ByteArray,
         encryptedTextB64: String,

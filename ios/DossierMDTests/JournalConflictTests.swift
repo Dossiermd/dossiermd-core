@@ -275,6 +275,24 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// A password reset makes a new journal key; words sealed with the old one never open again.
+    func testWordsSealedWithAReplacedJournalKeyCanBeDiscarded() async throws {
+        let sealed = try XCTUnwrap(StoredJournalDraft.of(JournalDraft(text: "Sealed"), base: nil, sealAuthor: "user-1", day: today))
+        repo.keepJournalDraft("user-1", "family-1", "m1", today, sealed)
+        let opens = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
+        XCTAssertEqual(opens.unreadable, [])
+        VaultCustody.lockInMemory()
+        let locked = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
+        XCTAssertEqual(locked.unreadable, [UnreadableJournalDraft(day: today, damaged: false)], "a locked key may come back")
+        let early = await repo.discardJournalDraft("user-1", "family-1", "m1", today)
+        XCTAssertFalse(early)
+        VaultCustody.storeJournalKey("user-1", vkJournal: Data(repeating: 8, count: 32))
+        let replaced = openJournalDrafts(await repo.journalDrafts("user-1", "family-1", "m1"), "user-1")
+        XCTAssertEqual(replaced.unreadable, [UnreadableJournalDraft(day: today, damaged: true)])
+        let gone = await repo.discardJournalDraft("user-1", "family-1", "m1", today)
+        XCTAssertTrue(gone)
+    }
+
     func testWordsThatMayOpenLaterAreKeptAndNeverDamaged() async throws {
         var answers = true
         let key = SymmetricKey(size: .bits256)

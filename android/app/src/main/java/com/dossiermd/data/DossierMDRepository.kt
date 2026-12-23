@@ -1791,17 +1791,19 @@ class DossierMDRepository(
                     is com.dossiermd.data.offline.SavedFile.CannotOpen -> unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, found.damaged)
                     // Words that open but are not a draft this build knows are another build's: kept, never offered for deletion.
                     is com.dossiermd.data.offline.SavedFile.Opened ->
-                        runCatching {
-                            // Gson fills in what is missing, so another shape would read as an empty draft and be removed.
-                            val fields = com.google.gson.JsonParser.parseString(found.json).asJsonObject
-                            check(listOf("text", "tags", "conditions").all(fields::has))
-                            gson.fromJson(fields, com.dossiermd.ui.StoredJournalDraft::class.java)
-                        }.getOrNull()
+                        storedJournalDraft(found.json)
                             ?.let { kept += day to it } ?: run { unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, damaged = false) }
                 }
             }
             com.dossiermd.ui.StoredJournalDrafts(kept, unreadable)
         }
+
+    private fun storedJournalDraft(json: String): com.dossiermd.ui.StoredJournalDraft? = runCatching {
+        // Gson fills in what is missing, so another shape would read as an empty draft and be removed.
+        val fields = com.google.gson.JsonParser.parseString(json).asJsonObject
+        check(listOf("text", "tags", "conditions").all(fields::has))
+        gson.fromJson(fields, com.dossiermd.ui.StoredJournalDraft::class.java)
+    }.getOrNull()
 
     /** Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
      *  nothing deleted, unless they can still never be opened. TWIN: iOS DossierMDRepository.discardJournalDraft. */
@@ -1813,7 +1815,12 @@ class DossierMDRepository(
             var gone = false
             publication.publish {
                 if (v.activeScope() != (userId to familyId)) return@publish
-                if ((v.open(userId, familyId, dataset) as? com.dossiermd.data.offline.SavedFile.CannotOpen)?.damaged != true) return@publish
+                val damaged = when (val found = v.open(userId, familyId, dataset)) {
+                    com.dossiermd.data.offline.SavedFile.Absent -> false
+                    is com.dossiermd.data.offline.SavedFile.CannotOpen -> found.damaged
+                    is com.dossiermd.data.offline.SavedFile.Opened -> storedJournalDraft(found.json)?.neverOpens(userId, day) == true
+                }
+                if (!damaged) return@publish
                 v.remove(userId, familyId, dataset)
                 gone = !v.hasSnapshot(userId, familyId, dataset)
             }

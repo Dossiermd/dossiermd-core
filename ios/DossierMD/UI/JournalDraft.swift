@@ -55,6 +55,13 @@ struct StoredJournalDraft: Codable, Equatable {
         return JournalDraft(text: words, mood: mood, tags: tags, conditions: conditions)
     }
 
+    /// The author's journal key is here and does not fit: it was replaced (a password reset makes a
+    /// new one), and the old one is gone for good.
+    func neverOpens(_ userId: String, _ day: String) -> Bool {
+        guard let encrypted_text, TnoCrypto.isJournalProse(encrypted_text), VaultCustody.hasJournalKey(userId) else { return false }
+        return open(userId, day) == nil
+    }
+
     /// Nil when the text must be sealed and the key is not here: it is then kept in memory only.
     static func of(_ draft: JournalDraft, base: String?, sealAuthor: String?, day: String) -> StoredJournalDraft? {
         var stored = StoredJournalDraft(text: draft.text, mood: draft.mood, tags: draft.tags, conditions: draft.conditions, base: base)
@@ -86,12 +93,12 @@ struct RestoredJournalDraft: Equatable {
 }
 
 /// Every day's words that open, newest first, and every day whose words do not. Sealed text whose
-/// journal key is not here may open later, so it is never damaged. TWIN: Android `openJournalDrafts`.
+/// journal key is not here may open later, so it is not damaged. TWIN: Android `openJournalDrafts`.
 func openJournalDrafts(_ stored: StoredJournalDrafts, _ userId: String) -> (opened: [RestoredJournalDraft], unreadable: [UnreadableJournalDraft]) {
     var opened: [RestoredJournalDraft] = [], unreadable = stored.unreadable
     for (day, draft) in stored.kept {
         if let words = draft.open(userId, day) { opened.append(RestoredJournalDraft(day: day, words: words, base: draft.base)) }
-        else { unreadable.append(UnreadableJournalDraft(day: day, damaged: false)) }
+        else { unreadable.append(UnreadableJournalDraft(day: day, damaged: draft.neverOpens(userId, day))) }
     }
     return (opened.filter { !$0.words.isEmpty }, unreadable.sorted { $0.day > $1.day })
 }

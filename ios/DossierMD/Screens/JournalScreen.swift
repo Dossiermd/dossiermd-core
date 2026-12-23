@@ -571,12 +571,7 @@ private struct JournalDayEditor: View {
         // Leaving the screen or the app inside that half second still keeps the last words.
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { flushDraft() }
-            // Words that did not open may open now: read them again, unless that would replace words on screen.
-            else if draftReady && unreadable.contains(where: { !$0.damaged }) && !editor.dirty && !locked {
-                editor.seed(JournalDraft(), nil)
-                draftReady = false
-                draftRound += 1
-            }
+            else { Task { await lookAgain() } }
         }
         .onDisappear { flushDraft() }
         .retainsCreateSubmit(owner: journalOwner)
@@ -737,6 +732,20 @@ private struct JournalDayEditor: View {
         draftReady = true
     }
 
+    /// Words that did not open may open now, or be lost for good. Never replaces words on screen.
+    private func lookAgain() async {
+        guard draftReady, unreadable.contains(where: { !$0.damaged }) else { return }
+        if !editor.dirty && !locked {
+            editor.seed(JournalDraft(), nil)
+            draftReady = false
+            draftRound += 1
+            return
+        }
+        let now = openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
+        // A day that opens by now stays listed, so nothing writes over it before it is shown.
+        unreadable = unreadable.map { old in now.first { $0.day == old.day && $0.damaged } ?? old }
+    }
+
     private func flushDraft() {
         guard draftReady, !draftUnopened, editor.dirty,
               let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day) else { return }
@@ -753,7 +762,7 @@ private struct JournalDayEditor: View {
             unreadable.removeAll { $0.day == draft.day }
             return true
         }
-        if await repo.journalDrafts(session.me.id, fid, memberId).unreadable.contains(draft) { return false }
+        if openJournalDrafts(await repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable.contains(draft) { return false }
         // They may open again: read them, unless that would replace words on screen.
         unreadable = unreadable.map { $0 == draft ? UnreadableJournalDraft(day: draft.day, damaged: false) : $0 }
         if !editor.dirty && !locked {
