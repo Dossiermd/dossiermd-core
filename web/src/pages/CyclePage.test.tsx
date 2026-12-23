@@ -373,9 +373,9 @@ describe("the cycle status waits for what could rule it out", () => {
   }));
   const failed = () => Promise.reject(new Error("network unavailable"));
   /** Day 12 of the cycle: inside the fertile window unless something rules it out. */
-  const show = (flags: Record<string, boolean> = { cycle: true, pregnancy: true }) => {
+  const show = (flags: Record<string, boolean> = { cycle: true, pregnancy: true }, updatedAt?: number) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], flags);
+    client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], flags, { updatedAt });
     render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><CyclePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
   };
   const fertileDays = () => screen.queryAllByRole("button", { name: /fertile/i });
@@ -431,6 +431,16 @@ describe("the cycle status waits for what could rule it out", () => {
     vi.mocked(api.featureFlags).mockResolvedValue({ cycle: true, pregnancy: false });
     vi.mocked(api.listPregnancies).mockImplementation(failed);
     show({ cycle: true, pregnancy: false });
+    expect(await screen.findByText("Insights")).toBeTruthy();
+    expect(api.listPregnancies).not.toHaveBeenCalled();
+    expect(screen.queryByText(COPY)).toBeNull();
+  });
+
+  it("keeps pregnancies switched off when a later check of the switches fails", async () => {
+    vi.mocked(api.featureFlags).mockImplementation(failed);
+    vi.mocked(api.listPregnancies).mockImplementation(failed);
+    show({ cycle: true, pregnancy: false }, 1);
+    expect(await screen.findByText(/Couldn't check whether this page is available/)).toBeTruthy();
     expect(await screen.findByText("Insights")).toBeTruthy();
     expect(api.listPregnancies).not.toHaveBeenCalled();
     expect(screen.queryByText(COPY)).toBeNull();

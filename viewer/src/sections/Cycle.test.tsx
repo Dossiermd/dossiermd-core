@@ -98,9 +98,11 @@ describe("the cycle page", () => {
     deliverFixtureArchive();
     show();
     expect(fertileDays().length).toBeGreaterThan(0);
+    expect(screen.getByText("Where symptoms fell")).toBeTruthy();
     act(() => setDatasetState("cycle_preferences", { status: "error", rows: [] }));
     expect(fertileDays()).toHaveLength(0);
     expect(screen.getByText(/pregnancies or cycle settings in this archive couldn't be read/)).toBeTruthy();
+    expect(screen.queryByText("Where symptoms fell")).toBeNull();
     expect(screen.getByText("28 d")).toBeTruthy();
   });
 

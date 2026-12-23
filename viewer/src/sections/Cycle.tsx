@@ -79,7 +79,10 @@ export function Cycle() {
     [logs, exportedOn, pregnancies, pref, basis],
   );
   const byDay = useMemo(() => new Map(logs.map((log) => [log.logged_on, log])), [logs]);
-  const patterns = useMemo(() => symptomPhasePatterns(logs, stats), [logs, stats]);
+  const patterns = useMemo(
+    () => (basis === "settled" ? symptomPhasePatterns(logs, stats) : []),
+    [logs, stats, basis],
+  );
 
   const last = stats.lastPeriodStart ?? logs[logs.length - 1]?.logged_on ?? exportedOn;
   const [month, setMonth] = useState(() => monthOf(last));
