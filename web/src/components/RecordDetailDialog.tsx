@@ -2,9 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Tag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
-import { useUnitRole } from "@/lib/roles";
 import { RecordDocumentLinks } from "@/components/RecordDocumentLinks";
 import { WriteGate } from "@/components/WriteGate";
 import { UnderstandRecordButton } from "@/components/record-explanations/UnderstandRecordButton";
@@ -61,14 +59,7 @@ function RecordDetailContent({
 }) {
   useFormatPreferences();
   const qc = useQueryClient();
-  const { canEdit } = useUnitRole();
-  const { user } = useAuth();
   const heading = useRef<HTMLHeadingElement>(null);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const repairButton = useRef<HTMLButtonElement>(null);
-  const [repairError, setRepairError] = useState<string | null>(null);
-  const [needsReview, setNeedsReview] = useState(false);
   const hubFlag = useFeatureFlags();
   // The record's hub, from the server's matcher (the client catalog is retired).
   const memberHubs = useMemberHubs(familyId, record?.member_id ?? "");
@@ -120,39 +111,6 @@ function RecordDetailContent({
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete."),
   });
 
-  // Twin: native repository repairCatalogRecord — explicit, online, scoped to this saved record.
-  const repair = useMutation({
-    mutationFn: async () => {
-      const epoch = sessionIdentity();
-      const current = () => mounted.current && epoch === sessionIdentity();
-      const originalRows = new Set(qc.getQueriesData<MedicalRecord[]>({ queryKey: ["records", familyId] })
-        .flatMap(([, rows]) => rows ?? []));
-      setRepairError(null);
-      try {
-        const updated = await api.repairCatalogRecord(familyId, record!.id);
-        if (!current()) return;
-        await Promise.all([
-          ["records", familyId], ["family-history"], ["hereditary-risk", familyId],
-          ["hubs", familyId], ["hub-data", familyId],
-          ["record-explanation-source", familyId], ["record-explanations", familyId],
-        ].map(queryKey => qc.invalidateQueries({ queryKey }, { throwOnError: true })));
-        if (!current()) return;
-        // A refresh may contain a newer edit; only replace unchanged cached snapshots.
-        qc.setQueriesData<MedicalRecord[]>({ queryKey: ["records", familyId] }, rows =>
-          rows?.map(row => originalRows.has(row) && row.id === updated.id && row.member_id === updated.member_id ? updated : row));
-        void qc.invalidateQueries({ queryKey: ["records", familyId], refetchType: "none" });
-        onOpenChange(false);
-      } catch (error) {
-        if (!current()) return;
-        if (error instanceof ApiError && error.status === 409) setNeedsReview(true);
-        setRepairError("Couldn't correct the code. Try again.");
-      }
-    },
-  });
-  useEffect(() => {
-    if (repairError && !repair.isPending) repairButton.current?.focus();
-  }, [repairError, repair.isPending]);
-
   return (
     <Dialog
       open={!!record}
@@ -201,26 +159,6 @@ function RecordDetailContent({
               />
             )}
 
-            {(record.catalog_repair_status === "needs_review" || needsReview) && (
-              <p className="mt-3 text-sm" role="status">This code may need review</p>
-            )}
-            {editing && record.catalog_repair_status === "available" && (
-              <p className="mt-3 text-sm">Save or discard your changes before correcting the code.</p>
-            )}
-            {!editing && record.catalog_repair_status === "available" && (
-              <WriteGate block>
-                <div className="mt-3 space-y-2">
-                  <Button ref={repairButton} variant="outline" disabled={repair.isPending || del.isPending || !canEdit || !!user?.is_demo}
-                    onClick={() => { if (!repair.isPending && canEdit && !user?.is_demo) repair.mutate(); }}>
-                    Correct catalogue code
-                  </Button>
-                  <p role="status" aria-label="Catalogue correction" aria-live="polite" aria-atomic="true" className="text-sm">
-                    {repair.isPending ? "Correcting catalogue code…" : ""}
-                  </p>
-                  {repairError && <p role="alert" aria-atomic="true" className="text-sm text-destructive">{repairError}</p>}
-                </div>
-              </WriteGate>
-            )}
             {editing && value ? (
               <div className="mt-3 space-y-4">
                 <RecordForm familyId={familyId} member={{ id: record.member_id }} value={value} onChange={setValue}
@@ -275,10 +213,10 @@ function RecordDetailContent({
                 <RecordDocumentLinks familyId={familyId} recordId={record.id} />
                 <WriteGate block>
                   <div className="mt-4 flex justify-end gap-2">
-                    <Button variant="ghost" onClick={() => setConfirmDel(true)} disabled={del.isPending || repair.isPending}>
+                    <Button variant="ghost" onClick={() => setConfirmDel(true)} disabled={del.isPending}>
                       <Trash2 /> Delete
                     </Button>
-                    <Button variant="outline" onClick={() => setEditing(true)} disabled={repair.isPending}>
+                    <Button variant="outline" onClick={() => setEditing(true)}>
                       <Pencil /> Edit
                     </Button>
                   </div>

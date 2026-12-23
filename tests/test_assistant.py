@@ -1,6 +1,6 @@
-"""AI assistant fallbacks — verifiable without the AI microservice or pgvector.
+"""AI assistant fallbacks — verifiable without the AI microservice or Postgres.
 
-The vector retrieval itself needs Postgres+pgvector (skipped in the SQLite suite), so these
+The vector retrieval itself needs Postgres (skipped in the SQLite suite), so these
 cover the graceful-degradation paths that must hold when the AI service is absent.
 """
 
@@ -105,7 +105,7 @@ def test_phi_paths_fail_closed_on_a_host_that_cannot_be_resolved(monkeypatch):
         get_settings.cache_clear()
 
 
-# --- persisted conversations (thread CRUD; no pgvector needed) -----------------------------
+# --- persisted conversations (thread CRUD; no Postgres needed) -----------------------------
 
 import pytest  # noqa: E402
 

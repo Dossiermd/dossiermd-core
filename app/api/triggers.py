@@ -222,32 +222,6 @@ async def create_checkin(
     )
 
 
-@router.delete("/daily-checkins/{checkin_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_checkin(
-    family_id: uuid.UUID,
-    checkin_id: uuid.UUID,
-    current: CurrentUser = Depends(require_family_member),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> None:
-    # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
-    await require_keys_to_replace(session, family_id)
-    entry = await session.get(DailyCheckin, checkin_id)
-    if entry is None or entry.family_id != family_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "check-in not found")
-    await session.delete(entry)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(current.user.id),
-        action=AuditAction.checkin_delete,
-        family_id=family_id,
-        resource=str(checkin_id),
-    )
-    await session.commit()
-    await publish_change(redis, family_id, "checkins")
-
-
 # --- Active-stand tests (POTS / dysautonomia) -------------------------------
 
 

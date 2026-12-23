@@ -19,9 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

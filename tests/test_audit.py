@@ -683,7 +683,6 @@ def test_security_path_templates_survive_write_repair_and_read(action, reason):
     [
         (AuditAction.api_token_revoke, "revoked all {count} API tokens"),
         (AuditAction.measurement_create, "bulk create {count} measurements"),
-        (AuditAction.backup_restore, "Restored backup; catalogue corrections: {count}"),
     ],
 )
 @pytest.mark.parametrize("count", [0, 1, 2, 5, 2**63 - 1])

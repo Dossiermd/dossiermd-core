@@ -88,7 +88,7 @@ internal suspend fun <T> emailInSessionWrite(
 
 @Composable
 fun EmailInSettings(repo: DossierMDRepository, session: Session, onOpenHelp: (() -> Unit)?, onOpenInbox: (() -> Unit)? = null, focusOnOpen: Boolean = false) {
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = sessionGeneration(repo)
     key(repo, session.me.id, generation, session.activeFamilyId, session.role, session.flag("email_in")) {
         if (canEdit(session)) {
             EmailInSettingsContent(repo, generation, session.flag("email_in"), onOpenHelp, onOpenInbox, focusOnOpen)
@@ -237,7 +237,7 @@ private fun EmailInSettingsContent(repo: DossierMDRepository, generation: Long?,
                             if (generation != currentGeneration()) return@OutlinedButton
                             // ↔ iOS Screens/EmailInSettings.swift: the address is a capability.
                             copyShareText(context, "DossierMD address", value, sensitive = true)
-                            Toast.makeText(context, "Address copied", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Address copied", Toast.LENGTH_SHORT).showUnlessLocked()
                         }) { Text("Copy") }
                     }
                     OutlinedButton(enabled = !busy, onClick = {
@@ -303,7 +303,7 @@ private fun EmailInSettingsContent(repo: DossierMDRepository, generation: Long?,
                             sendersRefresh++
                             // ↔ web EmailInCard / iOS EmailInSettings: a verified sign-in email is trusted at once.
                             val message = if (confirmed) "Added $added" else "Confirmation sent to $added"
-                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).showUnlessLocked()
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

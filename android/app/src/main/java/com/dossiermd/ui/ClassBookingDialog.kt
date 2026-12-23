@@ -18,9 +18,9 @@ internal fun ClassBookingDialog(
     onSaved: () -> Unit,
     onPartialChange: () -> Unit,
     open: Boolean = true,
-) = key(repo, fid, repo.tokens.refreshOwner()?.generation) {
+) = key(repo, fid, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = formEpoch(repo)
     var attempts by remember { mutableStateOf<List<Pair<WriteSnapshot, FormWriteState>>>(emptyList()) }
     var acknowledged by remember { mutableStateOf(setOf<String>()) }
     var draftRevision by remember { mutableIntStateOf(0) }
@@ -57,7 +57,7 @@ internal fun ClassBookingDialog(
             attempts = requests.mapIndexed { index, request ->
                 val owner = WriteOwner(generation, repo.offlineScope()?.first.orEmpty(), fid, request.member_id, "events")
                 val write = if (index == 0) firstWrite else FormWriteState(scope, isCurrent = { submitted ->
-                    repo.tokens.refreshOwner()?.generation == submitted.epoch &&
+                    repo.tokens.formEpoch.value == submitted.epoch &&
                         (repo.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
                 })
                 WriteSnapshot(owner, com.google.gson.Gson().toJson(request), newCreateKey(), capturedAt) to write

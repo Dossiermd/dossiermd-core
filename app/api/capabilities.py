@@ -2,14 +2,11 @@
 
 ``POST /capabilities/open`` exchanges (never consumes) a token the browser captured from a
 URL fragment for a ten-minute handle; every other route here is a POST that carries that
-handle in ``X-Capability-Handle`` and calls the SAME domain action as its legacy token-URL
-adapter (``app/api/public.py`` and friends), so password, inbox-proof, current-authority and
-final-consumption rules cannot diverge. Each action spends the fixed global admission before
+handle in ``X-Capability-Handle`` and calls the domain action behind it (``app/api/public.py``
+and friends). Each action spends the fixed global admission before
 reading the handle store, then rechecks the stored row's current authority. Unavailable
 authority answers one 404 ``capability_unavailable``; existing domain errors (a wrong share
 password, a closed thread, a wrong code) keep their meaning. Nothing here redirects.
-
-Registered before ``public.router`` (``app/api/__init__.py``); the ordering is asserted.
 """
 
 from __future__ import annotations
@@ -29,12 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import admit_request, held_reset_response, signin_owner_context
 from app.api.auth_email import _require_enabled, verify_email_link_action
-from app.api.legacy_capabilities import (
-    RETIRED_RESPONSES,
-    is_retired_open_envelope,
-    legacy_link_retired_error,
-    reject_legacy_body_authority,
-)
 from app.api.public import (
     _INTAKE_MAX_BYTES,
     _read_body_capped,
@@ -189,7 +180,6 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     response_model=CapabilityOpenOut,
     responses={
         **CAPABILITY_RESPONSES,
-        **RETIRED_RESPONSES,
         409: {
             "model": CapabilityResetTransportOut,
             "description": (
@@ -215,10 +205,6 @@ async def open_capability(
             422,
             {"code": "invalid_request", "message": "The request could not be accepted."},
         ) from None
-    if is_retired_open_envelope(req.token):
-        # The former compound invitation envelope (a still-open older tab's
-        # retry). Recognised by shape alone, before admission or any lookup.
-        raise legacy_link_retired_error()
     return await caps.open_capability(session, redis, request, purpose=req.purpose, token=req.token)
 
 
@@ -263,9 +249,8 @@ async def invite_preview(
 @router.post(
     "/invite/accept",
     response_model=UnitOut,
-    responses={**INVITE_RESPONSES, **CAPABILITY_RESPONSES, **RETIRED_RESPONSES},
+    responses={**INVITE_RESPONSES, **CAPABILITY_RESPONSES},
     response_description="Invitation accepted",
-    dependencies=[Depends(reject_legacy_body_authority)],
 )
 async def invite_accept(
     req: CapabilityInvitationAcceptRequest,
