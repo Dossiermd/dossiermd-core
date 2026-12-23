@@ -907,7 +907,6 @@
       "sleepSchedule.wakes": ["it . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt": {
-      "AdherenceLine.frac": ["adherence . toFloat ( )"],
       "AdherenceRing.frac": ["adherence . toFloat ( )"],
       "supplementAdherenceLabel.pct": ["adherence . toFloat ( )"],
       "trimDose": ["Long . MAX_VALUE . toDouble ( )", "Long . MIN_VALUE . toDouble ( )"],

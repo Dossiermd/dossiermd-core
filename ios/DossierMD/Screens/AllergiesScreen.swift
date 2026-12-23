@@ -73,15 +73,6 @@ struct AllergiesScreen: View {
         return 2
     }
 
-    private func repairCode(_ rec: RecordOut) async throws {
-        _ = try await repo.repairCatalogRecord(fid, rec.id)
-        try Task.checkCancellation()
-        guard edit?.id == rec.id else { throw CancellationError() }
-        edit = nil
-        refresh += 1
-        HubsRefresh.shared.bump(.DATA)
-    }
-
     private func deleteAllergy(_ rec: RecordOut) {
         // The sheet goes first: a failure is said, with its retry, on the list behind it.
         edit = nil
@@ -195,7 +186,7 @@ struct AllergiesScreen: View {
         }
         .actionWriteErrors(actions)
         .background { addDialog(memberId: memberId, preferred: preferred) }
-        .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred, editable: editable) }
+        .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred) }
         .onChange(of: fid) { _, _ in edit = nil }
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
@@ -231,10 +222,8 @@ struct AllergiesScreen: View {
         }
     }
 
-    private func editDialog(_ rec: RecordOut, preferred: String, editable: Bool) -> some View {
-        var repair: (@MainActor () async throws -> Void)? = nil
-        if editable { repair = { @MainActor () async throws -> Void in try await repairCode(rec) } }
-        return AddRecordDialog(
+    private func editDialog(_ rec: RecordOut, preferred: String) -> some View {
+        AddRecordDialog(
             memberId: rec.member_id,
             repo: repo,
             familyId: fid,
@@ -249,8 +238,7 @@ struct AllergiesScreen: View {
             },
             preferredTaxonomy: preferred,
             existing: rec,
-            onDelete: { deleteAllergy(rec) },
-            onRepairCatalogCode: repair
+            onDelete: { deleteAllergy(rec) }
         )
         .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
     }

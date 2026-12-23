@@ -9,14 +9,14 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -154,9 +155,10 @@ fun VoiceAssistant(
     autoStart: Boolean = false,
     open: Boolean = true,
 ) {
-    var started by remember(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) { mutableStateOf(false) }
+    val login by repo.tokens.formEpoch.collectAsState()
+    var started by remember(repo, session.me.id, session.activeFamilyId, login) { mutableStateOf(false) }
     if (open) androidx.compose.runtime.SideEffect { started = true }
-    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) {
+    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, login) {
         VoiceAssistantContent(repo, session, onDismiss, initialMemberId, today, autoStart, open)
     }
 }
@@ -285,6 +287,7 @@ private fun VoiceAssistantContent(
     }
 
     fun startListening(attempt: Int = 0) {
+        if (HiddenShell.hidden) return
         if (OfflineState.offline || parsing || applying || parseMember == null) return
         val rec = recognizer ?: return
         // A recogniser still busy with a previous session answers ERROR_RECOGNIZER_BUSY/CLIENT.
@@ -365,6 +368,10 @@ private fun VoiceAssistantContent(
         level = 0f
     }
 
+    // The microphone never runs behind the app lock.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) cancelListening() }
+
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -372,14 +379,14 @@ private fun VoiceAssistantContent(
     }
 
     fun onMicTap() {
-        if (!open || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
+        if (!open || HiddenShell.hidden || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) startListening() else audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(open, plan, defaultMember) {
-        if (open && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
+    LaunchedEffect(open, plan, defaultMember, locked) {
+        if (open && !locked && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
             autoStarted = true
             onMicTap()
         }
@@ -488,7 +495,7 @@ private fun VoiceAssistantContent(
             }
             undoing = false
             if (failed == 0) {
-                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).showUnlessLocked()
                 onDismiss()
             } else {
                 error = "Couldn't undo everything — remove the rest where it was logged."

@@ -578,36 +578,6 @@
     ]
   },
   {
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "routes": [
-      "GET /invitations/lookup",
-      "GET /invitations/lookup/",
-      "GET /shared/intake/{token}",
-      "GET /shared/intake/{token}/",
-      "GET /shared/intake/{token}/meta",
-      "GET /shared/intake/{token}/meta/",
-      "GET /shared/report/{token}",
-      "GET /shared/report/{token}/",
-      "GET /shared/report/{token}/meta",
-      "GET /shared/report/{token}/meta/",
-      "GET /shared/{token}",
-      "GET /shared/{token}/",
-      "GET /shared/{token}/meta",
-      "GET /shared/{token}/meta/",
-      "POST /auth/email/verify-link",
-      "POST /auth/email/verify-link/",
-      "POST /inbound/confirm-sender",
-      "POST /inbound/confirm-sender/",
-      "POST /invitations/accept",
-      "POST /invitations/accept/",
-      "POST /shared/intake/{token}",
-      "POST /shared/intake/{token}/"
-    ],
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ]
-  },
-  {
     "reason": "explicit bodyless 204 status response; no file bytes",
     "routes": [
       "DELETE /me/mcp/grants/{grant_id}"

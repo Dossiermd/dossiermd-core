@@ -234,6 +234,8 @@ class DevicesListStateTest {
                 val session = testSession().let {
                     it.copy(me = it.me.copy(date_style = v[1], time_style = v[2], timezone = v[0]))
                 }
+                // A login ends with its screens gone; one still up would read again for the next login.
+                compose.runOnIdle { screenVm.value = null }
                 val vm = compose.loggedInTestViewModel(repo, session)
                 compose.waitUntil(5_000) {
                     ShadowLooper.idleMainLooper()

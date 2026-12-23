@@ -460,18 +460,6 @@ async def require_locked_family_admin(
     return await require_family_admin(family_id, current, session)
 
 
-async def require_site_admin(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Ensure the caller is a site-level operator (legacy patient ``is_superuser``).
-
-    DEPRECATED for the admin console — that now authenticates against the separate
-    ``admin_users`` realm via ``require_admin``. Kept only for any remaining
-    patient-token operator paths; new admin endpoints MUST use ``require_admin``.
-    """
-    if not current.user.is_superuser:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "site admin only")
-    return current
-
-
 # --- Admin console realm (admin_users, separate from patient logins) -------------
 
 

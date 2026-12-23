@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cycleDayNeedsRead,
   addDaysIso,
   analyzeCycles,
   bbtSeries,
@@ -72,6 +73,21 @@ describe("analyzeCycles pregnancy + expected-length options", () => {
     });
     expect(s.avgCycleLength).toBe(27);
     expect(s.nextPeriod).toBe("2026-02-24"); // 2026-01-28 + 27, not + 40
+  });
+});
+
+// Same vectors: Android CycleOlderDayTest, iOS CycleDayEditorSeedTests.
+describe("cycleDayNeedsRead", () => {
+  const listed = [{ logged_on: "2026-08-30" }, { logged_on: "2026-08-10" }];
+  it.each([
+    ["2023-05-04", listed, true],
+    ["2026-08-09", listed, true],
+    ["2026-08-10", listed, false],
+    ["2026-08-20", listed, false],
+    ["2026-08-30", [], false],
+    ["2026-08-29", [], true],
+  ] as const)("%s", (day, rows, expected) => {
+    expect(cycleDayNeedsRead(day, rows, "2026-08-30")).toBe(expected);
   });
 });
 

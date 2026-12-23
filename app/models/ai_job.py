@@ -63,6 +63,3 @@ class AiJob(UUIDPrimaryKey, Timestamps, Base):
     started_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
-    finished_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )

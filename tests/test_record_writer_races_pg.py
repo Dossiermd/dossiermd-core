@@ -4,9 +4,7 @@ Each case parks a holder at its real lock, proves the waiter is blocked on that 
 (``pg_blocking_pids``), releases it and inspects committed state from a fresh observer. DEK
 rotation and master re-wrap against the record PATCH are already covered by
 ``tests/test_family_crypto_transactions_pg.py`` (route case ``api-record-edit``, which names
-``app.services.records.update_record``); catalogue repair against PATCH by
-``tests/test_condition_catalog_repair_pg.py`` (``test_edit_waits_for_record_repair``,
-``test_edit_first_repair_reloads_title_and_privacy``)."""
+``app.services.records.update_record``)."""
 
 from __future__ import annotations
 

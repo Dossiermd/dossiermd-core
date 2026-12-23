@@ -112,7 +112,7 @@ options:
 
 6. Write `downgrade()` so it undoes `upgrade()`, also with `IF EXISTS` guards.
 
-7. If the migration needs PostgreSQL-only SQL (pgvector, `pg_trgm`, partial indexes), check the
+7. If the migration needs PostgreSQL-only SQL (`pg_trgm`, partial indexes), check the
    dialect and skip or adapt the statement on SQLite, as some existing migrations do with
    `if bind.dialect.name == "postgresql":`.
 

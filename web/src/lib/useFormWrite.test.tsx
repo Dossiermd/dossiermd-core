@@ -56,7 +56,7 @@ describe("a sharing proof that was declined or refused", () => {
 });
 
 describe("multipart and capability adoption", () => {
-  const capability = (): CapabilityWriteOwner => ({ realm: "capability", epoch: 0, scopeId: "mounted-intake", endpoint: "/shared/intake/{token}" });
+  const capability = (): CapabilityWriteOwner => ({ realm: "capability", epoch: 0, scopeId: "mounted-intake", endpoint: "/capabilities/intake/submit" });
   const reviewCopy = {
     spent: "Ask the sender to check pending submissions before trying again.",
     expired: "This attempt is too old. Ask the sender to check pending submissions.",

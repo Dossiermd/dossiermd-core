@@ -35,8 +35,8 @@ def test_adopted_kinds_use_registered_receipts():
         if mode not in KEYED_MODES:
             continue
         if kind == "intake_public":
-            # Its receipt belongs to the link. The legacy token route and its handle twin share it.
-            assert path in {"/shared/intake/{token}", "/capabilities/intake/submit"}
+            # Its receipt belongs to the link.
+            assert path == "/capabilities/intake/submit"
             continue
         if kind not in (QUEUE_KINDS if mode == "queue" else FORM_KINDS):
             missing.append(kind)
