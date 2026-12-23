@@ -779,6 +779,8 @@ struct CycleScreen: View {
                             reviewPick = nil
                             unsentPick = save
                             dayReseed += 1
+                            // It may have arrived with only its answer lost: read the day before it is changed.
+                            if !OfflineState.shared.offline { refresh += 1 }
                         },
                         onReload: { refresh += 1 },
                         // A reviewed refusal, else this person's retained attempt for the shown day.
@@ -850,7 +852,12 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     // Sent and read back: the editor shows the saved day again, keeping what was typed.
-                    .onChange(of: unsentChange?.landed == true, initial: true) { _, landed in if landed { unsentPick = nil } }
+                    .onChange(of: unsentChange?.landed == true && !daySubmit.editsLocked, initial: true) { _, landed in
+                        guard landed else { return }
+                        // A change refused while the save was on its way is typed input again.
+                        daySubmit.clear()
+                        unsentPick = nil
+                    }
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
                     // Only a landed read re-seeds: while the day reloads it reads nil, and an editor
                     // made then would lose the day it shows (and its privacy) until the read lands.
@@ -1360,7 +1367,8 @@ struct UnsentDayChange: Equatable {
 /// already shows that very save (it arrived and only its answer was lost), the revision it created.
 /// Once it was sent, the change waits for the read that shows it: nil until then. A read showing
 /// anything else is a change made elsewhere, so the old revision is kept and DossierMD refuses the save
-/// for review, as it does when the unsent save itself was refused.
+/// for review, as it does when the unsent save itself was refused. One that was discarded was never
+/// saved, so the change is made against the same day.
 /// TWIN: Android `unsentDayChange`.
 func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingWrite], _ current: CycleLogOut?) -> UnsentDayChange? {
     let entry = pending.first { $0.idempotencyKey == unsent.key }
@@ -1369,7 +1377,7 @@ func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingW
     if entry?.willReplay == true { return UnsentDayChange(replaces: unsent.key, revision: shown != nil ? shown?.updated_at : named) }
     if let entry, entry.confirmedId == nil { return UnsentDayChange(replaces: nil, revision: named) }
     if let shown { return UnsentDayChange(replaces: nil, revision: shown.updated_at, landed: true) }
-    guard let current, current.updated_at != named else { return nil }
+    if entry != nil && (current == nil || current?.updated_at == named) { return nil }
     return UnsentDayChange(replaces: nil, revision: named)
 }
 
@@ -1711,7 +1719,7 @@ private struct DayEditorCard: View {
                 // the person had not seen (the lock the medication form has too). Offline with no
                 // day shown it is open: a new day there saves create-only.
                 ToggleRow(label: "Keep this day private", checked: keepPrivate,
-                          enabled: landed != nil || (offlineState.offline && shownDay == nil)) { chosenPrivacy = $0 }
+                          enabled: !unsentUnopened && (landed != nil || (offlineState.offline && shownDay == nil))) { chosenPrivacy = $0 }
                 if !privacyReady {
                     MutedText(privacyFailed ? "Couldn't load the privacy default. Choose privacy for this day or retry."
                         : "Loading privacy default. You can choose privacy for this day.")

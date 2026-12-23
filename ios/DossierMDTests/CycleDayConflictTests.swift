@@ -55,15 +55,16 @@ final class CycleDayConflictTests: XCTestCase {
         XCTAssertEqual(unsentDayChange(unsent, [entry(failure: 409)], before), asBefore)
         // Sent, and the day not read since.
         XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], before))
-        XCTAssertNil(unsentDayChange(unsent, [], before))
         var first = body; first.expected_updated_at = nil
-        XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [], nil))
+        XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [entry(confirmed: "c1")], nil))
         // Sent, and read back as sent.
         XCTAssertEqual(unsentDayChange(unsent, [], landed), UnsentDayChange(replaces: nil, revision: "r2", landed: true))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
         XCTAssertEqual(unsentDayChange(unsent, [], try day("light", "other", "r2")), asBefore)
         // Not read, or answered from an offline copy without that day: nothing is known yet.
-        XCTAssertNil(unsentDayChange(unsent, [], nil))
+        XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], nil))
+        // Discarded: it was never saved, so the change is made against the same day.
+        XCTAssertEqual(unsentDayChange(unsent, [], before), asBefore)
         // A privacy the person chose is part of the day.
         var open = body; open.exclude_from_processing = false
         XCTAssertEqual(unsentDayChange(UnsentCycleDay(key: "k1", body: open), [], landed), asBefore)

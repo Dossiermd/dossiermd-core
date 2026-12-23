@@ -861,11 +861,12 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                     if (dayWrite.editsLocked) return@ChipRow
                     logChip = chip
                     reviewDayKey = null
+                    if (unsentDay != null) dayMemory.resetFields()
                     unsentPick = null
                     dayWrite.clear()
                     editorOpen = true
                 }
-                if (editorOpen) TextButton(enabled = !dayWrite.editsLocked, onClick = { editorOpen = false; logChip = ""; reviewDayKey = null; unsentPick = null; dayWrite.clear() }) { Text("Close day editor") }
+                if (editorOpen) TextButton(enabled = !dayWrite.editsLocked, onClick = { editorOpen = false; logChip = ""; reviewDayKey = null; if (unsentDay != null) dayMemory.resetFields(); unsentPick = null; dayWrite.clear() }) { Text("Close day editor") }
             }
             queuedCycleLogs(pending.filter { it.failureStatus != null }, fid, memberId).forEach { q ->
                 val refused = pending.first { it.idempotencyKey == q.idempotencyKey }
@@ -898,6 +899,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                         logChip = ""
                         reviewDayKey = null
                         unsentPick = UnsentCycleDay(it.idempotencyKey, it.body)
+                        // It may have arrived with only its answer lost: read the day before it is changed.
+                        if (!OfflineState.offline) refresh++
                     }
                 },
                 defaultPrivate = privacyDefault?.getOrNull(),
@@ -1316,7 +1319,8 @@ internal data class UnsentDayChange(val replaces: String?, val revision: String?
  * already shows that very save (it arrived and only its answer was lost), the revision it created.
  * Once it was sent, the change waits for the read that shows it: null until then. A read showing
  * anything else is a change made elsewhere, so the old revision is kept and DossierMD refuses the save
- * for review, as it does when the unsent save itself was refused.
+ * for review, as it does when the unsent save itself was refused. One that was discarded was never
+ * saved, so the change is made against the same day.
  * TWIN: iOS `unsentDayChange`.
  */
 internal fun unsentDayChange(
@@ -1329,7 +1333,7 @@ internal fun unsentDayChange(
         entry?.willReplay == true -> UnsentDayChange(unsent.key, if (shown != null) shown.updated_at else named)
         entry != null && entry.confirmedId == null -> UnsentDayChange(null, named)
         shown != null -> UnsentDayChange(null, shown.updated_at, landed = true)
-        current == null || current.updated_at == named -> null
+        entry != null && (current == null || current.updated_at == named) -> null
         else -> UnsentDayChange(null, named)
     }
 }
@@ -1474,7 +1478,7 @@ private fun DayEditorCard(
         // The unsent save these fields came from is the saved day now: typed input stays, and
         // replaces that day. TWIN: iOS `adoptLandedSave`.
         val sent = from?.source?.getOrNull(1) as? CycleLogCreate
-        if (from != null && sent != null && draft == null && from.source.first() == date && current != null && isSentCycleDay(current, sent)) {
+        if (from != null && sent != null && draft == null && from.source.first() == date && from.source.last() == prefill && current != null && isSentCycleDay(current, sent)) {
             base = current
             seeded = CycleDaySeed(source, from.fields)
             return@LaunchedEffect

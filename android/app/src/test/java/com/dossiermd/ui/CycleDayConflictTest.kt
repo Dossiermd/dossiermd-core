@@ -59,14 +59,16 @@ class CycleDayConflictTest {
         assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, listOf(entry.copy(failureStatus = 409)), before))
         // Sent, and the day not read since.
         assertEquals(null, unsentDayChange(unsent, listOf(entry.copy(confirmedId = "c1")), before))
-        assertEquals(null, unsentDayChange(unsent, emptyList(), before))
-        assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), emptyList(), null))
+        val sent = listOf(entry.copy(confirmedId = "c1"))
+        assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), sent, null))
         // Sent, and read back as sent.
         assertEquals(UnsentDayChange(null, "r2", landed = true), unsentDayChange(unsent, emptyList(), landed))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
         assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), landed.copy(notes = "other")))
         // Not read, or answered from an offline copy without that day: nothing is known yet.
-        assertEquals(null, unsentDayChange(unsent, emptyList(), null))
+        assertEquals(null, unsentDayChange(unsent, sent, null))
+        // Discarded: it was never saved, so the change is made against the same day.
+        assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), before))
         // A privacy the person chose is part of the day.
         assertEquals(UnsentDayChange(null, "r1"),
             unsentDayChange(UnsentCycleDay("k1", body.copy(exclude_from_processing = false)), emptyList(), landed))
