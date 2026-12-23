@@ -82,7 +82,7 @@ for (const mode of ["contrast", "motion"] as const) {
     await signIn(page, user);
     await page.emulateMedia(mode === "contrast" ? {forcedColors: "active", contrast: "more"} : {reducedMotion: "reduce"});
     const writes: string[] = [];
-    page.on("request", r => { if (["POST", "PATCH", "DELETE"].includes(r.method()) && /\/events(?:\/|\?|$)/.test(r.url())) writes.push(r.method()); });
+    page.on("request", r => { if (["POST", "PATCH", "DELETE"].includes(r.method()) && /\/families\/[^/]+\/events(?:\/|\?|$)/.test(r.url())) writes.push(r.method()); });
     await page.goto(`/calendar?member=${user.selfMemberId}`);
     const grid = page.getByRole("grid");
     await expect(grid.getByRole("row")).toHaveCount(6);
