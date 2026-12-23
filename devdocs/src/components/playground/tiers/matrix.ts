@@ -120,7 +120,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
       { path: "app/backup/archive.py", from: 476, to: 492, contains: "return select(model).where(model.family_id == family_id)" },
-      { path: "app/api/data.py", from: 303, to: 307, contains: "Depends(require_family_admin)" },
+      { path: "app/api/data.py", from: 304, to: 308, contains: "Depends(require_family_admin)" },
     ],
   },
   {
@@ -342,7 +342,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/models/record.py", from: 109, to: 145, contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", from: 334, to: 338, contains: "if not self.strict_versioned:" },
     { path: "app/security/boundary.py", from: 1181, to: 1187, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
-    { path: "app/security/grant_context.py", from: 747, contains: "raise vault_locked_exception(family_id=family_id)" },
+    { path: "app/security/grant_context.py", from: 748, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 55, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 555, contains: "allow_private is restricted to exports and key changes" },
     { path: "app/cli.py", from: 1967, contains: 'sub.add_parser("export"' },

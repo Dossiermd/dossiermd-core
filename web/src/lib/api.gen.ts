@@ -39835,7 +39835,7 @@ export interface operations {
                 member_id?: string[] | null;
             };
             header?: {
-                /** @description Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line. */
+                /** @description Optional: wrap the archive in an Argon2id + AES-256-GCM container so a leaked file is useless without it. You'll be asked for the same passphrase on import. There is no way to recover a forgotten archive passphrase. 8 to 256 characters, sent as percent-encoded UTF-8. Sent as a header (never the URL query) so a self-custody secret can't be co-logged with the request line. */
                 "X-Archive-Passphrase"?: string | null;
                 "X-Step-Up-Token"?: string | null;
                 authorization?: string;
@@ -39917,7 +39917,7 @@ export interface operations {
                 force?: boolean;
             };
             header?: {
-                /** @description Passphrase if the archive was exported protected. */
+                /** @description Passphrase if the archive was exported protected, as percent-encoded UTF-8. */
                 "x-archive-passphrase"?: string | null;
                 authorization?: string;
             };

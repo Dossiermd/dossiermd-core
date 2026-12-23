@@ -42,7 +42,7 @@ export function TrainingHero({
   return (
     <section
       aria-label={eyebrow}
-      className="rounded-2xl bg-[hsl(38_22%_11%)] p-6 text-[hsl(40_30%_92%)] sm:p-7"
+      className="ink-band rounded-2xl bg-[hsl(38_22%_11%)] p-6 text-[hsl(40_30%_92%)] sm:p-7"
     >
       {(topLeft || actions) && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

@@ -16,7 +16,7 @@ import { getShareRecipients } from "@/lib/shareRecipients";
  * An optional inline `error` (rendered under the field, which is marked invalid and
  * described by it) and `inputRef` so a form can focus the field after its submit preflight
  * (lib/reportRecipients.ts) or a server recipient 422. Enter picks only a suggestion the
- * person arrowed to, so it never swaps the typed address for a similar one; Escape still closes the suggestions before the dialog.
+ * person arrowed to, so it never swaps the typed address for a similar one.
  */
 export function RecipientEmailField({
   familyId,
@@ -25,7 +25,6 @@ export function RecipientEmailField({
   id = "recipient-email",
   error,
   inputRef,
-  onSuggestionsOpenChange,
 }: {
   familyId: string;
   value: string;
@@ -33,9 +32,6 @@ export function RecipientEmailField({
   id?: string;
   error?: string | null;
   inputRef?: Ref<HTMLInputElement>;
-  /** Whether the suggestions are VISIBLE, so the enclosing dialog's own Escape handler can let
-   *  Escape close them first (Radix listens on the document, before the field's handler). */
-  onSuggestionsOpenChange?: (open: boolean) => void;
 }) {
   const errorId = `${id}-error`;
   const providers = useQuery({
@@ -79,7 +75,6 @@ export function RecipientEmailField({
         items={items}
         filter={false}
         highlightFirst={false}
-        onOpenChange={onSuggestionsOpenChange}
         placeholder="doctor@clinic.example"
         className="pl-8"
       />
