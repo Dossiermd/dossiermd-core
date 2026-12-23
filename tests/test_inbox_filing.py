@@ -715,6 +715,7 @@ async def test_filing_external_raw_blob_is_deleted_only_after_commit(client, mon
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "file-blob@example.com")
     ref = msg.raw_storage_ref
@@ -747,6 +748,7 @@ async def test_failed_filing_commit_keeps_raw_blob_and_rolls_back_every_write(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(
         client, monkeypatch, "file-rollback@example.com", ics_request(sender=SENDER, uid=UID)
     )

@@ -5341,6 +5341,20 @@
     "reason": "E10: Whole-number check on the decrypted emergency-approval JSON delay_hours; machine codec, no editable string input."
   },
   {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ExerciseScreen.kt",
+    "symbol": "WorkoutFinishSummary.durationSeconds",
+    "expression": "( onRealLengthChange != null ) ( realLength ?: 0 L ) . toDouble ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WorkoutFinishSummary.durationSeconds; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/WorkoutSaveRequirement.kt",
+    "symbol": "realLengthPrompt",
+    "expression": "elapsedSeconds . toDouble ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in realLengthPrompt; no editable string input."
+  },
+  {
     "path": "ios/DossierMD/Security/OutwardSeal.swift",
     "symbol": "OutwardSeal.EmergencyApproval.jsonInt",
     "expression": "Double ( n . intValue )",
@@ -5367,5 +5381,19 @@
     "expression": "Double ( nowMs + wait * 1000 )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in PinAttemptStore.recordFailure; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Screens/WorkoutEditor.swift",
+    "symbol": "WorkoutFinishSummary.body.durationSeconds",
+    "expression": "Double ( realLengthSeconds ?? 0 )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WorkoutFinishSummary.body.durationSeconds; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/WorkoutSaveRequirement.swift",
+    "symbol": "realLengthPrompt",
+    "expression": "Double ( elapsedSeconds )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in realLengthPrompt; no editable string input."
   }
 ]
