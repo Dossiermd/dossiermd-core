@@ -75,6 +75,8 @@ class DocumentsOwnerStateTest {
     fun settledUploadReceiptDisappearsSynchronouslyWhenTheDocumentsOwnerChanges() {
         val counts = ReadCounts()
         val vm = testViewModel(libraryRepository(counts = counts))
+        // The tokenless cold start ends in a session boundary, which would clear the receipt.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
         var currentSession by mutableStateOf(session(OLD_ACCOUNT, OLD_FAMILY))
         val file = uploadFile()
         lateinit var actionScope: CoroutineScope

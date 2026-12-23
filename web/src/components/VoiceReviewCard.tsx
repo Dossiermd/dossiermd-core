@@ -433,7 +433,7 @@ function VoiceActionRow({
           )}
 
           {prompt && (
-            <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+            <p role="status" className="text-[13px] text-ochre">
               {prompt}
             </p>
           )}

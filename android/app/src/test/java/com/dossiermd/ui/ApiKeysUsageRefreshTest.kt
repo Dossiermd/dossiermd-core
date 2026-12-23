@@ -89,6 +89,8 @@ class ApiKeysUsageRefreshTest {
         api.on(usagePath, """{"key_id":"key-1","points":[{"day":"2026-10-25","requests":1,"errors":0}]}""")
         compose.onNodeWithText("Retry usage").performClick()
         compose.awaitText("1 request in the last 30 days")
+        // Refresh does nothing while a read is still on its way.
+        compose.settleFakeApi()
         api.on(usagePath, "{}", statusCode = 503)
         compose.onNodeWithText("Refresh usage").performClick()
         compose.awaitText("Couldn't refresh usage. Showing the last successful usage.")
