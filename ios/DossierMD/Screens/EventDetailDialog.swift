@@ -32,22 +32,6 @@ func recurrenceSummary(_ e: EventOut) -> String? {
     @Published var cancelChoice = false
 }
 
-/// One draft per event, made when first asked for. A class, because SwiftUI can build a sheet from
-/// state read before the tap: every build must get the same draft, or the next redraw closes the
-/// open Reschedule form and drops the picked date.
-@MainActor final class EventDetailDrafts {
-    private var drafts: [String: EventDetailDraft] = [:]
-
-    func draft(for eventId: String) -> EventDetailDraft {
-        if let draft = drafts[eventId] { return draft }
-        let draft = EventDetailDraft()
-        drafts[eventId] = draft
-        return draft
-    }
-    func remove(_ eventId: String) { drafts[eventId] = nil }
-    func removeAll() { drafts.removeAll() }
-}
-
 /// Event detail — mirrors the web EventDetailDialog. A past, still-scheduled event
 /// can be resolved (attended / cancelled / missed); events outside a supplement schedule
 /// can be rescheduled (clones the same details onto a future date).
