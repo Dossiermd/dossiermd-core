@@ -59,6 +59,7 @@ import {
   regimenNextDueLabel,
   todayIn,
   isDueToday,
+  quickDoseDay,
   scheduleOf,
   slotsCarryWhen,
 } from "@/lib/doseSchedule";
@@ -620,9 +621,10 @@ function SupplementRow({
   });
 
   function submitLogEarlierDose() {
+    const takenAt = zonedIso(earlierDate, earlierTime);
     const capturedBody: { payload: Parameters<typeof api.logSupplement>[2]; target: string } = { payload: {
-          taken_on: earlierDate,
-          taken_at: zonedIso(earlierDate, earlierTime),
+          taken_on: quickDoseDay(supplement, takenAt, earlierDate),
+          taken_at: takenAt,
         }, target: supplement.id };
     logEarlierDose.correct(capturedBody);
     void logEarlierDose.submit(capturedBody);
@@ -982,7 +984,8 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
     return () => { live.current = false; window.removeEventListener(SESSION_ENDED_EVENT, retire); };
   }, []);
   const current = () => live.current && epoch.current === sessionEpoch();
-  const today = todayIso();
+  // The day a dose taken now is filed on, which can be ahead of the account's.
+  const today = quickDoseDay(supplement, new Date().toISOString(), todayIso());
   const rangeStart = range.preset === "custom" && range.start && range.end
     ? [range.start, range.end].sort()[0]
     : rangeDays(range) != null ? addDays(today, -rangeDays(range)!) : undefined;

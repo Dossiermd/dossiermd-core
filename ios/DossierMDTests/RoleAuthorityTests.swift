@@ -17,8 +17,8 @@ final class RoleAuthorityTests: XCTestCase {
         // Only the person whose login it is may move out, whatever the caller's role, so the page
         // reads no roster. TWIN: Android PersonScreen.canMoveOut.
         XCTAssertTrue(source.contains("return m.user_id == session.me.id && m.linked_unit_name == nil"))
-        XCTAssertTrue(source.contains("if !canMoveOut { moveOutOpen = false }"))
-        XCTAssertTrue(source.contains("if let m = member.value, canMoveOut {"), "a retired move-out sheet cannot keep actions mounted")
+        XCTAssertTrue(source.contains("if let m, canMoveOut {"))
+        XCTAssertTrue(source.contains("vm.movingOut = MoveOutDraft("), "the root sheet owns the form: a re-read of the person must not close it over its answer")
         let people = MembersRefresh.shared.version
         let access = MembershipsRefresh.shared.version
         for target in ["admin", "member", "owner", "viewer"] {

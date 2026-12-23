@@ -203,11 +203,13 @@ final class MainViewModel: ObservableObject {
     private var uploadGeneration = 0
     // TWIN: Android MainViewModel acceptedLeave / pending-leave recovery. Memory only.
     @Published var leavingFamily: LeaveFamilyDraft?
+    @Published var movingOut: MoveOutDraft?
     @Published var acceptedLeave: AcceptedLeave?
     @Published private(set) var leaveSessionRefreshing = false
     @Published private(set) var leaveSessionRefreshFailed = false
     private var leaveSessionFamilyId: String?
     private var leaveSessionDestinationFamilyId: String?
+    private var leaveSessionUnconfirmed = false
     private var leaveSessionJob: Task<Void, Never>?
     private var leaveSessionEpoch = 0
     var canPresentAcceptedLeave: Bool {
@@ -1323,6 +1325,8 @@ final class MainViewModel: ObservableObject {
 
     func dismissAcceptedLeave() {
         let accepted = acceptedLeave
+        // Read now, not when the answer was lost: the server may still have been working then.
+        if accepted?.unconfirmed == true { refreshAfterLeave() }
         acceptedLeave = nil
         accepted?.onDismiss()
     }
@@ -1330,7 +1334,10 @@ final class MainViewModel: ObservableObject {
     func acceptLeave(_ accepted: AcceptedLeave) {
         guard !sessionEnding, case .LoggedIn(let session) = auth, session.me.id == accepted.userId else { return }
         acceptedLeave = accepted
-        refreshAfterLeave()
+        // The form is done, also when it was hidden (a lock) while the answer came in.
+        leavingFamily = nil
+        movingOut = nil
+        if !accepted.unconfirmed { refreshAfterLeave() } // Else when the notice is dismissed.
     }
 
     /// Read/adopt after acceptance, never POST leave again. Receipt dismissal and family-scoped
@@ -1343,6 +1350,8 @@ final class MainViewModel: ObservableObject {
         leaveSessionFamilyId = familyId // Also records pending adoption when acceptance arrives locked.
         leaveSessionDestinationFamilyId = acceptedLeave?.result.copy_family_id ?? acceptedLeave?.result.new_family_id
             ?? leaveSessionDestinationFamilyId
+        if let accepted = acceptedLeave { leaveSessionUnconfirmed = accepted.unconfirmed }
+        let unconfirmed = leaveSessionUnconfirmed
         let preferredFamilyId = leaveSessionDestinationFamilyId
         guard !locked else { return }
         leaveSessionJob?.cancel()
@@ -1375,7 +1384,7 @@ final class MainViewModel: ObservableObject {
             do {
                 try Task.checkCancellation()
                 guard current() else { return }
-                if session.activeFamilyId == familyId { WidgetRefresh.clear() }
+                if session.activeFamilyId == familyId, !unconfirmed { WidgetRefresh.clear() }
                 try Task.checkCancellation()
                 for attempt in 0..<3 {
                     if attempt > 0 {
@@ -1389,6 +1398,10 @@ final class MainViewModel: ObservableObject {
                     try Task.checkCancellation()
                     guard current() else { return }
                     if let fresh, fresh.me.id == userId {
+                        // A lost answer: the family may still be theirs, so only now is this known.
+                        if unconfirmed, session.activeFamilyId == familyId, !fresh.me.units.contains(where: { $0.id == familyId }) {
+                            WidgetRefresh.clear()
+                        }
                         self.repo.applySessionPrefs(fresh.me) // iOS preference application is synchronous.
                         try Task.checkCancellation()
                         guard current() else { return }
@@ -1423,6 +1436,7 @@ final class MainViewModel: ObservableObject {
         leaveSessionRefreshing = false
         leaveSessionRefreshFailed = false
         leavingFamily = nil
+        movingOut = nil
         acceptedLeave = nil
     }
 

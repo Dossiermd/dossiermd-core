@@ -29,6 +29,34 @@ function ErrorHeading({ children }: { children: ReactNode }) {
   return <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold">{children}</h1>;
 }
 
+function ErrorMessage({ title, action, children }: { title: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-lg py-16 text-center">
+      <ErrorHeading>{title}</ErrorHeading>
+      <p className="mt-2 text-sm text-muted-foreground">{children}</p>
+      <div className="mt-6 flex justify-center gap-2">
+        {action}
+        <Button variant="outline" onClick={() => (window.location.href = "/")}>
+          Go home
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The router's `errorElement`: a crash outside every ErrorBoundary (the shell, a dialog mounted
+ *  above the page) shows this instead of the router's own page, which prints the stack trace.
+ *  The router logs the error to the console itself. */
+export function RouteErrorPage() {
+  return (
+    <main className="px-4"><div role="alert">
+      <ErrorMessage title="Something went wrong" action={<Button onClick={() => window.location.reload()}>Reload</Button>}>
+        DossierMD hit a problem and had to stop. Reload to carry on. If it happens again, go to the home page.
+      </ErrorMessage>
+    </div></main>
+  );
+}
+
 /**
  * Catches render errors in the page tree so one component's bug shows a
  * recoverable message instead of blanking the whole app. Wraps the routed content
@@ -68,18 +96,12 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       const notLoaded = this.state.error instanceof PageLoadError;
       return (
-        <div className="mx-auto max-w-lg py-16 text-center">
-          <ErrorHeading>{notLoaded ? "This page couldn't load" : "Something went wrong on this page"}</ErrorHeading>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {notLoaded ? "Check your connection and try again." : "The rest of the app still works — try again, or go back."}
-          </p>
-          <div className="mt-6 flex justify-center gap-2">
-            <Button onClick={this.tryAgain}>Try again</Button>
-            <Button variant="outline" onClick={() => (window.location.href = "/")}>
-              Go home
-            </Button>
-          </div>
-        </div>
+        <ErrorMessage
+          title={notLoaded ? "This page couldn't load" : "Something went wrong on this page"}
+          action={<Button onClick={this.tryAgain}>Try again</Button>}
+        >
+          {notLoaded ? "Check your connection and try again." : "The rest of the app still works — try again, or go back."}
+        </ErrorMessage>
       );
     }
     return this.props.children;

@@ -63,6 +63,7 @@ class SharedChoiceError(ValueError):
             "invalid_successor",
             "successor_unverified",
             "owner_only",
+            "no_owner_left",
             "erasure_pending",
         ],
     ) -> None:
@@ -109,6 +110,20 @@ async def has_active_successor(
         )
     )
     return any(successor_is_selectable(pending_by_user[u.id], u) for u in users)
+
+
+async def leaves_without_owner(
+    session: AsyncSession, memberships: Sequence[Membership], user_id: uuid.UUID
+) -> bool:
+    """Whether this owner's departure leaves no active owner and nobody able to become one."""
+    caller = next((m for m in memberships if m.user_id == user_id), None)
+    return (
+        caller is not None
+        and caller.role == Role.owner
+        and len(memberships) > 1
+        and not await has_surviving_owner(session, caller.family_id, user_id)
+        and not await has_active_successor(session, memberships, user_id)
+    )
 
 
 def successor_is_selectable(membership: Membership, user: User) -> bool:

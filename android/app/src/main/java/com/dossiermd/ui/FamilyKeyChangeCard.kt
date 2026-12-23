@@ -179,7 +179,7 @@ internal fun FamilyKeyChangeOffer(repo: DossierMDRepository, session: Session, r
 /** An owner changes the family's keys ([FamilyKeyChange]), usually after somebody left.
  *  TWIN: web components/FamilyKeyChangeCard.tsx ↔ iOS UI/FamilyKeyChangeCard.swift. */
 @Composable
-internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, offline: Boolean) {
+internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, offline: Boolean, onPhraseSaved: () -> Unit = {}) {
     val familyId = session.activeFamilyId
     val pending = FamilyKeyChange.pending
     val mine = pending?.takeIf { it.familyId == familyId }
@@ -230,7 +230,7 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
         }
     }
     if (mine?.done == true) {
-        RecoveryPhraseResultDialog(mine.recoveryPhrase, KeyChangeCopy.DONE, onAcknowledged = FamilyKeyChange::forget)
+        RecoveryPhraseResultDialog(mine.recoveryPhrase, KeyChangeCopy.DONE, onAcknowledged = { FamilyKeyChange.forget(); onPhraseSaved() })
     }
 }
 

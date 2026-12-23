@@ -44,7 +44,8 @@ NOTICE_TEMPLATES: dict[str, tuple[str, str]] = {
         "A family you belonged to on DossierMD was deleted",
         "A family you were a member of was deleted by its owner. We've set you up with a "
         "fresh, empty account of your own so you're never without one — sign in any time "
-        "to continue.",
+        "to continue. Then make a recovery phrase for it in Settings → Security: without one you "
+        "could lose what you add if you forget your password.",
     ),
     "member_left": (
         "Someone left your family on DossierMD",

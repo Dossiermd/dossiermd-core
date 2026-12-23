@@ -649,10 +649,17 @@ class RecoverAccountRequest(BaseModel):
     )
 
 
+_ACCEPT_NO_OWNER = (
+    "Confirms leaving the family without an owner, when nobody left can become one. "
+    "Without it that departure is refused with 409 `no_owner_left`."
+)
+
+
 class SharedFamilyChoice(BaseModel):
     family_id: uuid.UUID
     stays: Literal["everything", "placeholder", "placeholder_hereditary", "nothing"]
     new_owner_user_id: uuid.UUID | None = None
+    accept_no_owner: bool = Field(default=False, description=_ACCEPT_NO_OWNER)
 
 
 class OwnerCandidate(BaseModel):
@@ -673,6 +680,8 @@ class ClosePreviewShared(BaseModel):
     family_id: uuid.UUID
     name: str
     is_last_owner: bool
+    # The caller is the only active owner and nobody left can take over yet.
+    left_without_owner: bool = False
     candidates: list[OwnerCandidate]
 
 
@@ -712,7 +721,9 @@ class CloseAccountConflictOut(BaseModel):
     detail: (
         CloseAccountMembershipChanged
         | Literal[
-            "reauthentication_required: confirm this action again", "erasure already requested"
+            "reauthentication_required: confirm this action again",
+            "erasure already requested",
+            "no_owner_left",
         ]
     )
 
@@ -775,6 +786,7 @@ class LeaveFamilyRequest(PasskeyReauthRequest):
     stays: Literal["everything", "placeholder", "placeholder_hereditary", "nothing"]
     take_copy: bool = False
     new_owner_user_id: uuid.UUID | None = None
+    accept_no_owner: bool = Field(default=False, description=_ACCEPT_NO_OWNER)
     password: str
     totp_code: str | None = None
 
@@ -1090,6 +1102,9 @@ class MeResponse(BaseModel):
     reset_hold_kind: Literal["reset", "recovery", "recovery_ready"] | None = None
     # TOTP on, or any passkey: false offers the second-factor prompt.
     mfa_enrolled: bool = False
+    # Families the caller owns whose recovery phrase nobody holds: until an owner makes a new one
+    # (``POST /units/{id}/recovery-phrase``) no phrase can reset a forgotten password there.
+    recovery_phrase_needed: list[uuid.UUID] = []
     # Whether this instance really sends email (SMTP configured) rather than printing it to the
     # console. Lets a client say "we'll email" only where that is true, instead of hedging.
     email_configured: bool = True

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 import { api, ApiError } from "@/lib/api";
+import { ERASURE_COPY, noOwnerWarning } from "@/lib/erasure";
 import { LeaveFamilyDialog } from "./LeaveFamilyDialog";
 import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
 import { AuthContext } from "@/providers/AuthProvider";
@@ -29,10 +30,10 @@ const labels = [
   "Nothing stays — remove me completely",
 ];
 let client: QueryClient;
-async function openDialog(isLastOwner = false) {
+async function openDialog(isLastOwner = false, leftWithoutOwner = false) {
   render(<QueryClientProvider client={client}>
     <LeaveFamilyResultProvider>
-      <LeaveFamilyDialog familyId="f1" familyName="Doe family" isLastOwner={isLastOwner}
+      <LeaveFamilyDialog familyId="f1" familyName="Doe family" isLastOwner={isLastOwner} leftWithoutOwner={leftWithoutOwner}
         candidates={[{ user_id: "u2", display_name: "Robin" }]} />
     </LeaveFamilyResultProvider>
   </QueryClientProvider>);
@@ -123,8 +124,31 @@ describe("LeaveFamilyDialog", () => {
     await user.selectOptions(screen.getByLabelText("New owner"), "u2");
     await user.click(screen.getByRole("button", { name: "Leave family" }));
     await waitFor(() => expect(api.leaveFamily).toHaveBeenCalledWith("f1", {
-      stays: "nothing", take_copy: true, new_owner_user_id: "u2", password: "password123", totp_code: "123456",
+      stays: "nothing", take_copy: true, accept_no_owner: false, new_owner_user_id: "u2", password: "password123", totp_code: "123456",
     }));
+  });
+
+  it("warns before leaving a family without an owner, and says so to the server", async () => {
+    const user = await openDialog(false, true);
+    expect(screen.getByText(noOwnerWarning("Doe family"))).toBeTruthy();
+    expect(screen.queryByLabelText("New owner")).toBeNull();
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Leave family" }));
+    await waitFor(() => expect(api.leaveFamily).toHaveBeenCalledWith("f1", expect.objectContaining({ accept_no_owner: true })));
+  });
+
+  it("shows the warning when the server finds the last possible owner gone, and accepts only on the next press", async () => {
+    vi.mocked(api.leaveFamily).mockRejectedValueOnce(new ApiError(409, "no_owner_left"));
+    const user = await openDialog();
+    expect(screen.queryByText(noOwnerWarning("Doe family"))).toBeNull();
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Leave family" }));
+    expect(await screen.findByText(noOwnerWarning("Doe family"))).toBeTruthy();
+    expect(screen.getByText(ERASURE_COPY.noOwnerLeft)).toBeTruthy();
+    expect(vi.mocked(api.leaveFamily).mock.calls[0][1].accept_no_owner).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Leave family" }));
+    await screen.findByText("You have left Doe family.");
+    expect(vi.mocked(api.leaveFamily).mock.calls[1][1].accept_no_owner).toBe(true);
   });
 
   it("shows a copied family's recovery phrase once alongside pending status, then refreshes on dismissal", async () => {

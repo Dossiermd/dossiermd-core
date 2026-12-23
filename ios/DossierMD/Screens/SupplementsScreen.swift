@@ -439,7 +439,7 @@ private struct RegimenScreenContent: View {
                 onLog: { draft in
                     let owner = earlierOwner(s)
                     guard submitStore.peek(owner)?.editsLocked != true else { return }
-                    let body = SupplementIntakeCreate(taken_on: draft.date, taken_at: isoAtLocal(draft.date, draft.time))
+                    let body = earlierDose(s, draft)
                     do { sendEarlier(s.id, try formWriteSnapshot(body, owner: owner, submit: submitStore[owner])) }
                     catch { submitStore[owner].end(formWriteFailureMessage(error, "Couldn't log this dose.")) }
                 }
@@ -749,21 +749,29 @@ func isoAtLocal(_ date: String, _ time: String) -> String {
     return ISO8601DateFormatter().string(from: d)
 }
 
+/// The dose a "Log earlier" draft sends: the typed account-zone instant, filed on the schedule's
+/// own day like every other dose. TWIN: Android SupplementsScreen.kt, web SupplementsPage.tsx.
+func earlierDose(_ s: SupplementOut, _ draft: LogEarlierDraft) -> SupplementIntakeCreate {
+    let takenAt = isoAtLocal(draft.date, draft.time)
+    return SupplementIntakeCreate(taken_on: quickDoseDay(s, takenAt, draft.date), taken_at: takenAt)
+}
+
 /// The day and account-zone wall clock a retained "Log earlier" attempt was SENT with — the inverse
-/// of `isoAtLocal`. Read from the frozen snapshot, so a dialog reopened after its re-keyed screen
+/// of `isoAtLocal`. Both come from the instant: `taken_on` is the schedule's own day, which can
+/// differ from the date picked. Read from the frozen snapshot, so a dialog reopened after its re-keyed screen
 /// was rebuilt (a person switch and return) shows exactly what Retry sends; nil without one.
 func logEarlierDraft(_ snapshot: WriteSnapshot?) -> LogEarlierDraft? {
     guard let snapshot, let body = try? snapshot.decoded(SupplementIntakeCreate.self) else { return nil }
     return logEarlierDraft(body)
 }
 func logEarlierDraft(_ body: SupplementIntakeCreate) -> LogEarlierDraft? {
-    guard let day = body.taken_on, let at = body.taken_at,
+    guard let at = body.taken_at,
           let instant = ISO8601DateFormatter().date(from: at) else { return nil }
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = displayZone()
     let c = cal.dateComponents([.hour, .minute], from: instant)
     guard let hour = c.hour, let minute = c.minute else { return nil }
-    return LogEarlierDraft(date: day, time: String(format: "%02d:%02d", hour, minute))
+    return LogEarlierDraft(date: isoDate(instant, in: displayZone()), time: String(format: "%02d:%02d", hour, minute))
 }
 
 /// ↔ web lib/supplements.ts doseChipLabel ↔ Android ui/SupplementsScreen.kt doseChipLabel
@@ -1445,7 +1453,8 @@ private struct MedChangeCard: View {
                 onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner, row: changeRow) } } },
                 onSave: { notes, date in
                     guard !write.editsLocked else { return }
-                    let body = EpisodeCreate(member_id: memberId, started_at: "\(date)T09:00:00Z", kind: "dose_change", notes: notes)
+                    guard let started = doseChangeStart(date) else { return }
+                    let body = EpisodeCreate(member_id: memberId, started_at: started, kind: "dose_change", notes: notes)
                     do { sendChange(try formWriteSnapshot(body, owner: owner, submit: write)) }
                     catch { submitStore[owner, row: changeRow].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
                 }

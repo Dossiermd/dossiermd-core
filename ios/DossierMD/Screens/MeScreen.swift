@@ -262,6 +262,7 @@ private struct MeScreenContent: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Group {
                         UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
+                        RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
                         MfaPromptCard(me: session.me, onSetUp: onOpenSecurity,
                             onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
                     }

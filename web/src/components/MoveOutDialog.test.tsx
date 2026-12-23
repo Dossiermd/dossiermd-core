@@ -1,7 +1,9 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError } from "@/lib/api";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { api, ApiError, NetworkError } from "@/lib/api";
+import { LeaveFamilyResultProvider, MOVE_OUT_UNCONFIRMED } from "@/providers/LeaveFamilyResultProvider";
 import type { Member } from "@/lib/types";
 import { toast } from "sonner";
 import { MoveOutDialog } from "./MoveOutDialog";
@@ -9,11 +11,12 @@ import { passwordHashAccount } from "@/test/accountMode";
 // These suites describe a password-hash account: the form sends its password as before.
 beforeEach(() => { passwordHashAccount(); });
 
-// The signed-in login; each test sets whether it is the person moving out.
-const auth = { user: { id: "user_admin" }, refreshUser: vi.fn() };
+// The server lets people move only themselves.
+const setActiveUnitId = vi.fn();
+const auth = { user: { id: "user_alex" }, refreshUser: vi.fn() };
 vi.mock("@/providers/AuthProvider", async (importOriginal) => ({ ...await importOriginal<typeof import("@/providers/AuthProvider")>(), useAuth: () => auth }));
 vi.mock("@/providers/UnitProvider", () => ({
-  useUnit: () => ({ activeUnit: { id: "fam", name: "Rivera family" } }),
+  useUnit: () => ({ activeUnit: { id: "fam", name: "Rivera family" }, setActiveUnitId }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -42,14 +45,21 @@ const alex: Member = {
 
 function renderDialog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = (member: Member) => (
+  const tree = (mounted: boolean) => (
     <QueryClientProvider client={client}>
-      <MoveOutDialog familyId="fam" member={member} />
+      <MemoryRouter initialEntries={["/people/mem_alex"]}>
+        <LeaveFamilyResultProvider>
+          <Routes>
+            <Route path="/" element={<p>Home page</p>} />
+            <Route path="/people/:id" element={mounted ? <MoveOutDialog familyId="fam" member={alex} /> : <p>Person not found</p>} />
+          </Routes>
+        </LeaveFamilyResultProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
-  const { rerender } = render(tree(alex));
+  const { rerender } = render(tree(true));
   fireEvent.click(screen.getByRole("button", { name: /move out to own family/i }));
-  return (member: Member) => rerender(tree(member));
+  return (mounted: boolean) => rerender(tree(mounted));
 }
 
 // Moving out takes the caller's password before the button enables.
@@ -57,20 +67,23 @@ async function enterPassword() {
   fireEvent.change(await screen.findByLabelText("Your password"), { target: { value: "password123" } });
 }
 
-async function moveOut() {
-  const rerender = renderDialog();
+async function sendMove() {
+  const setMounted = renderDialog();
   await enterPassword();
   fireEvent.click(await screen.findByRole("button", { name: /^move out$/i }));
   await waitFor(() => expect(api.moveOutMember).toHaveBeenCalledTimes(1));
+  return setMounted;
+}
+
+async function moveOut() {
+  const setMounted = await sendMove();
   await screen.findByRole("heading", { name: /new family is ready/i });
-  return rerender;
+  return setMounted;
 }
 
 beforeEach(() => {
-  // Cleared here, not after each test: unmounting the previous test's open result runs its
-  // held-back refresh after that test ends.
   vi.clearAllMocks();
-  auth.user = { id: "user_admin" };
+  auth.user = { id: "user_alex" };
   vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.moveOutMember).mockResolvedValue({
     recovery_phrase: PHRASE_WORDS.join(" "),
@@ -80,131 +93,88 @@ beforeEach(() => {
 });
 
 describe("MoveOutDialog result", () => {
-  // An owner/admin who moved SOMEONE ELSE out must not see that person's recovery
-  // phrase — it isn't theirs, and the server no longer accepts it for account recovery.
-  it("never shows the phrase to an admin who moved someone else out", async () => {
-    await moveOut();
-    expect(
-      screen.getByText(
-        /^Alex Rivera now has their own family with a copy of their data\. Its recovery phrase isn['’]t shown to you, because it belongs to Alex Rivera: once they['’]ve signed in, they can create their own under Settings → Security\.$/,
-      ),
-    ).toBeTruthy();
-    const html = document.body.innerHTML;
-    for (const word of PHRASE_WORDS) expect(html).not.toContain(word);
-    expect(document.body.textContent).not.toMatch(/only way/i);
-  });
-
-  // The mover's own phrase is shown once, without claiming it is the only way back in.
-  it("shows the phrase to a person who moved themselves out", async () => {
-    auth.user = { id: "user_alex" };
+  it("shows the mover their new family's phrase, then opens that family's home", async () => {
     await moveOut();
     for (const word of PHRASE_WORDS) expect(screen.getByText(word)).toBeTruthy();
-    // The frozen self copy itself — RecoveryReveal says "reset it by email" too, so a
-    // looser match would pass whatever this dialog said.
     expect(
       screen.getByText(
-        /^You now have your own family with a copy of your data\. It has its own recovery phrase, shown once below\.$/,
+        "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below.",
       ),
     ).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/only way/i);
-  });
-
-  // Guard: the move detaches the login, so the refetched person arrives with no user_id while
-  // the phrase is on screen. Who moved is decided when the move succeeds, not re-derived later.
-  it("keeps a self mover's phrase on screen after their person is refetched", async () => {
-    auth.user = { id: "user_alex" };
-    const rerender = await moveOut();
-    rerender({ ...alex, user_id: null });
-    for (const word of PHRASE_WORDS) expect(screen.getByText(word)).toBeTruthy();
-    expect(screen.queryByText(/isn['’]t shown to you/)).toBeNull();
-  });
-});
-
-// Shaped like PersonPage: it renders MoveOutDialog only while the person still has a login
-// (`canMoveOut`), so refetching them after the move — they come back without one — unmounts it.
-let personOnServer: Member = alex;
-function PersonPageShaped() {
-  const person = useQuery({
-    queryKey: ["member", "fam", "mem_alex"],
-    queryFn: () => personOnServer,
-  });
-  if (!person.data) return null;
-  if (!person.data.user_id) return <p>No login here any more</p>;
-  return <MoveOutDialog familyId="fam" member={person.data} />;
-}
-
-async function moveOutOnPersonPage() {
-  personOnServer = alex;
-  vi.mocked(api.moveOutMember).mockImplementation(async () => {
-    personOnServer = { ...alex, user_id: null };
-    return { recovery_phrase: PHRASE_WORDS.join(" "), new_family_id: "fam_new", purged_counts: {} };
-  });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <PersonPageShaped />
-    </QueryClientProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: /move out to own family/i }));
-  await enterPassword();
-  fireEvent.click(await screen.findByRole("button", { name: /^move out$/i }));
-  await screen.findByRole("heading", { name: /new family is ready/i });
-  // Give any refetch the move set off time to land.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  return view;
-}
-
-describe("MoveOutDialog on the person page", () => {
-  // Refreshing the moved person on success unmounted the dialog within a second, taking a self
-  // mover's one-time phrase with it — the refresh now waits until the result is dismissed.
-  it("keeps a self mover's phrase until they press Done, then refreshes them", async () => {
-    auth.user = { id: "user_alex" };
-    await moveOutOnPersonPage();
-    for (const word of PHRASE_WORDS) expect(screen.getByText(word)).toBeTruthy();
+    // The phrase can't be dismissed by accident.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByText("quasar")).toBeTruthy();
     expect(auth.refreshUser).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(await screen.findByText("No login here any more")).toBeTruthy();
+    expect(await screen.findByText("Home page")).toBeTruthy();
     expect(screen.queryByText("quasar")).toBeNull();
+    expect(setActiveUnitId).toHaveBeenCalledWith("fam_new");
     expect(auth.refreshUser).toHaveBeenCalledTimes(1);
   });
 
-  it("refreshes the person once an admin dismisses the result", async () => {
-    await moveOutOnPersonPage();
-    expect(screen.getByText(/isn['’]t shown to you/)).toBeTruthy();
-    expect(auth.refreshUser).not.toHaveBeenCalled();
+  // #160: the moved person comes back without a login, so the page stops rendering this dialog.
+  it("keeps the phrase when the page drops the dialog after a refetch", async () => {
+    const setMounted = await moveOut();
+    setMounted(false);
+    expect(screen.queryByRole("button", { name: /move out to own family/i })).toBeNull();
+    for (const word of PHRASE_WORDS) expect(screen.getByText(word)).toBeTruthy();
+  });
+
+  it("shows the phrase when the page drops the dialog before the answer arrives", async () => {
+    let answer!: (value: Awaited<ReturnType<typeof api.moveOutMember>>) => void;
+    vi.mocked(api.moveOutMember).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const setMounted = await sendMove();
+    setMounted(false);
+    await act(async () => answer({ recovery_phrase: PHRASE_WORDS.join(" "), new_family_id: "fam_new", purged_counts: {} }));
+    for (const word of PHRASE_WORDS) expect(await screen.findByText(word)).toBeTruthy();
+  });
+
+  // #255
+  it("ignores Escape and an outside click while the move is being sent", async () => {
+    let answer!: (value: Awaited<ReturnType<typeof api.moveOutMember>>) => void;
+    vi.mocked(api.moveOutMember).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await sendMove();
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(await screen.findByText("No login here any more")).toBeTruthy();
-    expect(auth.refreshUser).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(screen.getByRole("heading", { name: /move alex rivera out/i })).toBeTruthy();
+    await act(async () => answer({ recovery_phrase: PHRASE_WORDS.join(" "), new_family_id: "fam_new", purged_counts: {} }));
+    expect(await screen.findByText("quasar")).toBeTruthy();
   });
 
-  // Guard: leaving the page with the result still open must not skip the refresh.
-  it("still refreshes if the page goes away with the result open", async () => {
-    auth.user = { id: "user_alex" };
-    const view = await moveOutOnPersonPage();
-    view.unmount();
-    expect(auth.refreshUser).toHaveBeenCalledTimes(1);
+  it("never shows the phrase to a different login", async () => {
+    let answer!: (value: Awaited<ReturnType<typeof api.moveOutMember>>) => void;
+    vi.mocked(api.moveOutMember).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const setMounted = await sendMove();
+    auth.user = { id: "user_other" };
+    setMounted(false);
+    await act(async () => answer({ recovery_phrase: PHRASE_WORDS.join(" "), new_family_id: "fam_new", purged_counts: {} }));
+    expect(screen.queryByText("quasar")).toBeNull();
+  });
+
+  it("says where to make a phrase when the answer was lost", async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(api.moveOutMember).mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+    const setMounted = await sendMove();
+    setMounted(false); // The page, and its form with it, went away while the move was sent.
+    await act(async () => refuse(new NetworkError()));
+    expect(await screen.findByText(MOVE_OUT_UNCONFIRMED)).toBeTruthy();
   });
 });
 
 describe("MoveOutDialog keep connected", () => {
   // Sending the request proposes a future link — say what it exposes.
-  it("discloses the link scope for an admin, naming their new family", async () => {
-    renderDialog();
-    expect(await screen.findByText(/everyone in their new family/)).toBeTruthy();
-  });
-
-  it("names the family a self mover is leaving", async () => {
-    auth.user = { id: "user_alex" };
+  it("names the family the mover is leaving", async () => {
     renderDialog();
     expect(await screen.findByText(/everyone in Rivera family/)).toBeTruthy();
   });
 
   it("drops the notice when keep-connected is switched off", async () => {
     renderDialog();
-    await screen.findByText(/everyone in their new family/);
+    await screen.findByText(/everyone in Rivera family/);
     fireEvent.click(screen.getByRole("switch", { name: "Send a connection request" }));
-    expect(screen.queryByText(/everyone in their new family/)).toBeNull();
+    expect(screen.queryByText(/everyone in Rivera family/)).toBeNull();
   });
 });
 

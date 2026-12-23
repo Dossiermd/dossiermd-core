@@ -8,6 +8,14 @@ enum ErasureCopy {
     static let deleted = "Deleted"
     static let closed = "Your account is closed. Deletion finishes within minutes."
     static let notReached = "Copies you downloaded, and emails already sent, aren't affected."
+    static let noOwnerLeft = "This family would be left without an owner. Read the warning, then confirm again."
+}
+
+/// Said before the only owner leaves a family where nobody else can become one yet.
+func noOwnerWarning(_ family: String) -> String {
+    "\(family) will have no owner once you leave, because nobody else in it can become one yet. Nobody will be able " +
+        "to delete it or make someone an owner. If you invited someone, ask them to confirm their email address " +
+        "first, then choose them as the new owner here."
 }
 
 let erasurePollSeconds: UInt64 = 3

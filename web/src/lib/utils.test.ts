@@ -176,6 +176,13 @@ describe("listOf", () => {
   });
 });
 
+it("zonedIso picks the first of a repeated time and moves a skipped time on, like the phones", () => {
+  expect(zonedIso("2026-10-25", "01:30", "Europe/London")).toBe("2026-10-25T00:30:00.000Z");
+  expect(zonedIso("2026-11-01", "01:30", "America/New_York")).toBe("2026-11-01T05:30:00.000Z");
+  expect(zonedIso("2026-03-29", "01:30", "Europe/London")).toBe("2026-03-29T01:30:00.000Z");
+  expect(zonedIso("2026-03-08", "02:30", "America/New_York")).toBe("2026-03-08T07:30:00.000Z");
+});
+
 it("zonedIso accepts an explicit zone without changing the account preference", () => {
   setUserTimeZone("Pacific/Auckland");
   expect(zonedIso("2026-10-16", "00:00", "Asia/Kathmandu")).toBe("2026-10-15T18:15:00.000Z");

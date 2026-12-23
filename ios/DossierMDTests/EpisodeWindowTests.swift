@@ -26,6 +26,25 @@ final class EpisodeWindowTests: XCTestCase {
         XCTAssertEqual(try window("2026-09-07", "", nil, "Europe/London").started, "2026-09-07T12:00:00+01:00")
     }
 
+    func testATypedDurationKeepsEveryMinute() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(episodeWindow(date: "2026-06-22", time: "08:00", hours: 8.2, zone: utc)?.ended, "2026-06-22T16:12:00Z")
+    }
+
+    /// TWIN: web episodes.test.ts, Android EpisodeCaptureWorkflowTest.kt.
+    func testADoseChangeIsStampedAtMiddayOrNowWhenMiddayIsStillToCome() throws {
+        let auckland = try XCTUnwrap(TimeZone(identifier: "Pacific/Auckland"))
+        let honolulu = try XCTUnwrap(TimeZone(identifier: "Pacific/Honolulu"))
+        let iso = ISO8601DateFormatter()
+        let later = try XCTUnwrap(iso.date(from: "2026-12-20T00:00:00Z"))
+        XCTAssertEqual(doseChangeStart("2026-12-07", now: later, zone: auckland), "2026-12-07T12:00:00+13:00")
+        XCTAssertEqual(doseChangeStart("2026-12-07", now: later, zone: honolulu), "2026-12-07T12:00:00-10:00")
+        let morning = try XCTUnwrap(iso.date(from: "2026-12-06T20:30:00Z"))
+        XCTAssertEqual(doseChangeStart("2026-12-07", now: morning, zone: auckland), "2026-12-07T09:30:00+13:00")
+        let afternoon = try XCTUnwrap(iso.date(from: "2026-12-07T01:00:00Z"))
+        XCTAssertEqual(doseChangeStart("2026-12-07", now: afternoon, zone: auckland), "2026-12-07T12:00:00+13:00")
+    }
+
     /// TWIN: web episodes.test.ts, Android TwinLogicTest.kt.
     func testAnEveningEpisodeCountsOnTheAccountDayInTheTriggerPatterns() {
         let previous = DateFormatPrefs.timeZone

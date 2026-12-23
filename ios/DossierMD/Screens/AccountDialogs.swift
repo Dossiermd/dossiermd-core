@@ -503,6 +503,7 @@ func closeAccountNeedsPassword(_ error: ApiError) -> Bool {
 private struct CloseMembership: Equatable {
     struct Shared: Equatable {
         let isLastOwner: Bool
+        let leftWithoutOwner: Bool
         let candidates: Set<String>
     }
     let erase: Set<String>
@@ -511,7 +512,8 @@ private struct CloseMembership: Equatable {
 
 private func closeMembership(_ preview: ClosePreviewOut) -> CloseMembership {
     CloseMembership(erase: Set(preview.erase.map(\.family_id)), shared: Dictionary(uniqueKeysWithValues: preview.shared.map {
-        ($0.family_id, CloseMembership.Shared(isLastOwner: $0.is_last_owner, candidates: Set($0.candidates.map(\.user_id))))
+        ($0.family_id, CloseMembership.Shared(isLastOwner: $0.is_last_owner, leftWithoutOwner: $0.left_without_owner,
+                                               candidates: Set($0.candidates.map(\.user_id))))
     }))
 }
 
@@ -537,6 +539,7 @@ struct CloseAccountChoices {
         (preview?.shared ?? []).map { family in
             var choice = choices[family.family_id] ?? SharedFamilyChoice(family_id: family.family_id, stays: "everything", new_owner_user_id: nil)
             if !family.is_last_owner { choice.new_owner_user_id = nil }
+            choice.accept_no_owner = family.left_without_owner
             return choice
         }
     }
@@ -598,6 +601,7 @@ struct CloseAccountChoices {
         } else if e.status == 409 || e.status == 422 {
             selectedMode = nil
             if detail.contains("new_owner_required") { error = "Choose a new owner for each family where you are the last owner." }
+            else if detail.contains("no_owner_left") { error = ErasureCopy.noOwnerLeft }
             else if detail.contains("membership_changed") { error = "Your family memberships changed. Review the updated choices and confirm again." }
             else { error = detail.isEmpty ? "Review your choices and confirm again." : detail }
             return true
@@ -718,6 +722,7 @@ struct CloseAccountDialog: View {
                                     StaysChooser(selected: choice.stays, onSelect: { stays in
                                         var next = choice; next.stays = stays; state.choices[family.family_id] = next
                                     }, enabled: !busy)
+                                    if family.left_without_owner { Text(noOwnerWarning(family.name)) }
                                     if family.is_last_owner {
                                         NewOwnerPicker(candidates: family.candidates, selected: choice.new_owner_user_id, enabled: !busy) { owner in
                                             var next = choice; next.new_owner_user_id = owner; state.choices[family.family_id] = next

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { setUserTimeZone } from "@/lib/utils";
 import type { Member } from "@/lib/types";
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u", is_demo: false, hidden_features: [] } }) }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f" } }) }));
@@ -39,7 +40,23 @@ it("commaAndDotReachTheRealSave / malformedNonblankBlocksTheRealSave", async () 
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "Migraine" } });
     for (const bad of raw === valid[0][0] ? invalid : []) { const field = replace("Duration in hours", bad); submit("Save episode"); expect(field.getAttribute("aria-invalid")).toBe("true"); expect(save).not.toHaveBeenCalled(); }
     replace("Duration in hours", raw); submit("Save episode"); await waitFor(() => expect(save).toHaveBeenCalledOnce());
-    const body = save.mock.calls[0][1]; expect(Date.parse(String(body.ended_at)) - Date.parse(String(body.started_at))).toBeCloseTo(n * 3600000, 0);
+    const body = save.mock.calls[0][1]; expect(Date.parse(String(body.ended_at)) - Date.parse(String(body.started_at))).toBe(Math.round(n * 60) * 60000);
     cleanup(); save.mockClear();
   }
+});
+
+it("opens on the account's time now and saves the typed time in the account zone", async () => {
+  setUserTimeZone("Pacific/Auckland");
+  try {
+    const save = vi.spyOn(api, "createEpisode").mockResolvedValue({} as never);
+    mount(<EpisodesPage />, [[["episodes", "f", "m"], []], [["sleep", "f", "m"], []], [["measurements", "f", "m"], []]]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Log episode" })[0]);
+    // 08:05 UTC on 19 October is 21:05 in Auckland.
+    expect(screen.getByDisplayValue("21:05")).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Migraine" } });
+    fireEvent.change(screen.getByDisplayValue("21:05"), { target: { value: "08:30" } });
+    replace("Duration in hours", "2"); submit("Save episode");
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][1]).toMatchObject({ started_at: "2026-10-18T19:30:00.000Z", ended_at: "2026-10-18T21:30:00.000Z" });
+  } finally { setUserTimeZone(null); }
 });

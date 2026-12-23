@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pearson } from "./analytics";
 import { setUserTimeZone } from "./utils";
 import {
+  doseChangeStart,
   EPISODE_KINDS,
   type EpisodeItem,
   episodeDay,
@@ -9,6 +10,7 @@ import {
   episodeKindLabel,
   episodesPerMonth,
   episodeTriggerCorrelations,
+  episodeWindow,
 } from "./episodes";
 
 // Twin of Android ui/Analytics.kt pearson + ui/EpisodesScreen.kt trigger math —
@@ -54,6 +56,17 @@ describe("episodesPerMonth", () => {
     expect(out).toHaveLength(3);
     expect(out[2]).toEqual({ month: thisMonth, count: 2 });
     expect(out[0].count).toBe(0);
+  });
+
+  it("counts an episode in the month its day is shown in, in the account's zone", () => {
+    vi.useFakeTimers({ now: new Date("2026-09-30T20:30:00Z") });
+    setUserTimeZone("Pacific/Auckland");
+    // 09:00 on 1 October in Auckland, still September in UTC.
+    expect(episodesPerMonth([ep("2026-09-30T20:00:00Z")], 2)).toEqual([
+      { month: "2026-09", count: 0 }, { month: "2026-10", count: 1 },
+    ]);
+    setUserTimeZone(undefined);
+    vi.useRealTimers();
   });
 });
 
@@ -156,5 +169,53 @@ describe("episodeKindLabel", () => {
     expect(episodeKindLabel("covid")).toBe("COVID-19");
     expect(episodeKindLabel("stomach_bug")).toBe("Stomach bug");
     expect(episodeKindLabel("cluster_headache")).toBe("Cluster headache");
+  });
+});
+
+// TWIN: Android EpisodeCaptureWorkflowTest.kt, iOS EpisodeWindowTests.swift, the same instants.
+describe("episodeWindow", () => {
+  afterEach(() => setUserTimeZone(null));
+
+  it("reads the typed time in the account zone and crosses midnight", () => {
+    setUserTimeZone("Europe/Athens");
+    expect(episodeWindow("2026-09-07", "23:30", 3)).toEqual({
+      started: "2026-09-07T20:30:00.000Z", ended: "2026-09-07T23:30:00.000Z",
+    });
+    setUserTimeZone("America/New_York");
+    expect(episodeWindow("2026-09-07", "08:30", 6.2)).toEqual({
+      started: "2026-09-07T12:30:00.000Z", ended: "2026-09-07T18:42:00.000Z",
+    });
+  });
+
+  it("adds a duration as elapsed time, and has no end without one", () => {
+    // 01:30 happens twice that night: the first one is meant, and two hours stay two hours.
+    expect(episodeWindow("2026-10-25", "01:30", 2, "Europe/London")).toEqual({
+      started: "2026-10-25T00:30:00.000Z", ended: "2026-10-25T02:30:00.000Z",
+    });
+    expect(episodeWindow("2026-09-07", "09:15", null, "Europe/London").ended).toBeNull();
+    expect(episodeWindow("2026-09-07", "09:15", 0, "Europe/London").ended).toBeNull();
+  });
+
+  it("keeps every minute of a typed duration", () => {
+    // 8.2 * 60 and 4.1 * 60 fall just below a whole minute in floating point.
+    for (const [hours, minutes] of [[8.2, 492], [4.1, 246]]) {
+      const { started, ended } = episodeWindow("2026-06-22", "08:00", hours, "UTC");
+      expect(Date.parse(ended!) - Date.parse(started)).toBe(minutes * 60_000);
+    }
+  });
+
+  it("stamps a dose change at midday, or now when midday is still to come", () => {
+    setUserTimeZone("Pacific/Auckland");
+    const start = (now: string) => doseChangeStart("2026-12-07", new Date(now));
+    expect(start("2026-12-20T00:00:00Z")).toBe("2026-12-06T23:00:00.000Z");
+    expect(start("2026-12-06T20:30:00Z")).toBe("2026-12-06T20:30:00.000Z");
+    expect(start("2026-12-07T01:00:00Z")).toBe("2026-12-06T23:00:00.000Z");
+    setUserTimeZone("Pacific/Honolulu");
+    expect(start("2026-12-20T00:00:00Z")).toBe("2026-12-07T22:00:00.000Z");
+  });
+
+  it("means noon in the account zone without a clock time", () => {
+    expect(episodeWindow("2026-09-07", "", null, "Pacific/Auckland").started).toBe("2026-09-07T00:00:00.000Z");
+    expect(episodeWindow("2026-09-07", "12:00", null, "Pacific/Honolulu").started).toBe("2026-09-07T22:00:00.000Z");
   });
 });

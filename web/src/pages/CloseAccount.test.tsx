@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "@/providers/AuthProvider";
 import { api, ApiError } from "@/lib/api";
+import { ERASURE_COPY, noOwnerWarning } from "@/lib/erasure";
 import { AccountActions } from "./SettingsPage";
 import { LoginPage } from "./LoginPage";
 import { passwordHashAccount } from "@/test/accountMode";
@@ -53,7 +54,7 @@ beforeEach(() => {
 
 describe("close preview and shared-family choices", () => {
   const shared = {
-    family_id: "f1", name: "Doe family", is_last_owner: false,
+    family_id: "f1", name: "Doe family", is_last_owner: false, left_without_owner: false,
     candidates: [{ user_id: "u2", display_name: "Robin" }],
   };
   it("previews solely-used counts and sends the selected shared-family choice", async () => {
@@ -71,7 +72,7 @@ describe("close preview and shared-family choices", () => {
     await clickMode(user, /Leave shared copies in place/);
     await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", {
       password: "password123", totp_code: undefined,
-      shared_families: [{ family_id: "f1", stays: "nothing" }],
+      shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false }],
     }));
     expect(logout).toHaveBeenCalledTimes(1);
   });
@@ -87,8 +88,34 @@ describe("close preview and shared-family choices", () => {
     await clickMode(user, /Leave shared copies in place/);
     await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", {
       password: "password123", totp_code: undefined,
-      shared_families: [{ family_id: "f1", stays: "placeholder", new_owner_user_id: "u2" }],
+      shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }],
     }));
+  });
+
+  it("warns about each family left without an owner and sends that it was accepted", async () => {
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ ...shared, left_without_owner: true, candidates: [] }, { ...shared, family_id: "f2", name: "Smith family" }] });
+    vi.mocked(api.closeAccount).mockResolvedValue({ closed: true, shared_data: "keep", families_erased: 0, shares_revoked: 0, request_id: "r1" });
+    const user = await openDialog();
+    expect(within(await screen.findByRole("group", { name: "Doe family" })).getByText(noOwnerWarning("Doe family"))).toBeTruthy();
+    expect(screen.queryByText(noOwnerWarning("Smith family"))).toBeNull();
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await clickMode(user, /Leave shared copies in place/);
+    await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", expect.objectContaining({
+      shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: true }, { family_id: "f2", stays: "everything", accept_no_owner: false }],
+    })));
+  });
+
+  it("shows the warning after the server refuses to leave a family without an owner", async () => {
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValueOnce({ erase: [], shared: [shared] })
+      .mockResolvedValue({ erase: [], shared: [{ ...shared, left_without_owner: true, candidates: [] }] });
+    vi.mocked(api.closeAccount).mockRejectedValue(new ApiError(409, "no_owner_left"));
+    const user = await openDialog();
+    await screen.findByText("Doe family");
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await clickMode(user, /Leave shared copies in place/);
+    expect(await screen.findByText(ERASURE_COPY.noOwnerLeft)).toBeTruthy();
+    expect(await screen.findByText(noOwnerWarning("Doe family"))).toBeTruthy();
+    expect(logout).not.toHaveBeenCalled();
   });
 
   it("blocks closing on a failed preview and lets the user retry the read", async () => {
@@ -113,7 +140,7 @@ describe("close preview and shared-family choices", () => {
     await user.click(doe.getByRole("radio", { name: "Everything stays with the family" }));
     expect(screen.getByLabelText("Your password")).toBeTruthy();
     await clickMode(user, /Leave shared copies in place/);
-    await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything" }, { family_id: "f2", stays: "everything" }] }));
+    await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }));
   });
 
   it("keeps a new_owner_required refusal inline instead of suggesting closure happened", async () => {
@@ -151,8 +178,8 @@ describe("close preview and shared-family choices", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.closeAccount).mock.calls).toEqual([
-      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything" }] }],
-      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything" }] }],
+      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
+      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
     ]);
   });
 
@@ -180,7 +207,7 @@ describe("close preview and shared-family choices", () => {
     await user.click(within(screen.getByRole("group", { name: "Doe family" })).getByRole("radio", { name: "Only my name stays" }));
     await user.click(screen.getByRole("button", { name: "Confirm and close account" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.closeAccount).mock.calls[1]).toEqual(["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "placeholder", new_owner_user_id: "u2" }, { family_id: "f3", stays: "everything" }] }]);
+    expect(vi.mocked(api.closeAccount).mock.calls[1]).toEqual(["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f3", stays: "everything", accept_no_owner: false }] }]);
   });
 
   it.each(["last owner", "added family", "removed family", "solely-used family", "owner candidates"])("leaves ambiguous mode when only %s changes in the refreshed preview", async (change) => {
@@ -245,8 +272,8 @@ describe("close preview and shared-family choices", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.closeAccount).mock.calls).toEqual([
-      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything" }] }],
-      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything" }] }],
+      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
+      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
     ]);
   });
 });

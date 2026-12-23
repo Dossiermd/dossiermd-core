@@ -26,7 +26,14 @@ object ErasureCopy {
     const val DELETED = "Deleted"
     const val CLOSED = "Your account is closed. Deletion finishes within minutes."
     const val NOT_REACHED = "Copies you downloaded, and emails already sent, aren't affected."
+    const val NO_OWNER_LEFT = "This family would be left without an owner. Read the warning, then confirm again."
 }
+
+/** Said before the only owner leaves a family where nobody else can become one yet. */
+fun noOwnerWarning(family: String): String =
+    "$family will have no owner once you leave, because nobody else in it can become one yet. Nobody will be able " +
+        "to delete it or make someone an owner. If you invited someone, ask them to confirm their email address " +
+        "first, then choose them as the new owner here."
 
 const val ERASURE_POLL_MS = 3000L
 

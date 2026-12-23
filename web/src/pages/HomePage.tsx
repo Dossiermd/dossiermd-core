@@ -11,6 +11,7 @@ import { useLaunchGettingStarted, useOnboardingState } from "@/components/Gettin
 import { ComingUpCard } from "@/components/home/ComingUpCard";
 import { HomeCard } from "@/components/home/HomeCard";
 import { MfaPromptCard } from "@/components/home/MfaPromptCard";
+import { RecoveryPhrasePromptCard } from "@/components/home/RecoveryPhrasePromptCard";
 import { GettingStartedPanel } from "@/components/home/GettingStartedPanel";
 import { NowLine, type LaneStatus } from "@/components/home/NowLine";
 import { TodayDoses } from "@/components/home/TodayDoses";
@@ -244,6 +245,7 @@ function HomeContent() {
 
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+      <RecoveryPhrasePromptCard />
       <MfaPromptCard />
       {/* The dark band. `dark` scopes the app's own dark theme tokens to this subtree, so every
           colour inside is a real theme colour rather than a one-off. */}

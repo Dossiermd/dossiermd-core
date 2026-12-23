@@ -149,17 +149,11 @@ fun YearReviewScreen(
         val yearEpisodes = episodesFact.orThrow()
             .filter { it.started_at.take(10) >= since }
         val topEpisode = yearEpisodes.groupingBy { it.kind }.eachCount().maxByOrNull { it.value }
-        // Monthly buckets over the last 12 DEVICE-LOCAL months (TWIN: web episodesPerMonth).
-        val nowMonth = java.time.YearMonth.now()
-        fun localMonth(iso: String): String =
-            java.time.Instant.ofEpochMilli(measuredMillis(iso))
-                .atZone(java.time.ZoneId.systemDefault())
-                .toLocalDate()
-                .toString()
-                .take(7)
+        // Monthly buckets over the last 12 months of the account's calendar (TWIN: web episodesPerMonth).
+        val nowMonth = java.time.YearMonth.from(todayDate())
         val monthly = (11 downTo 0).map { back ->
             val key = nowMonth.minusMonths(back.toLong()).toString() // YYYY-MM
-            yearEpisodes.count { localMonth(it.started_at) == key }
+            yearEpisodes.count { episodeDay(it).startsWith(key) }
         }
         val firstHalf = monthly.take(6).sum()
         val secondHalf = monthly.drop(6).sum()

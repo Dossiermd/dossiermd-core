@@ -18,6 +18,7 @@ def shared_choice_http_error(error: SharedChoiceError) -> HTTPException:
             "That person needs to verify their email address before they can become an owner.",
         ),
         "owner_only": (status.HTTP_403_FORBIDDEN, "only an owner can grant ownership"),
+        "no_owner_left": (status.HTTP_409_CONFLICT, "no_owner_left"),
         "erasure_pending": (status.HTTP_409_CONFLICT, "erasure_pending"),
     }[error.code]
     return HTTPException(code, detail)
