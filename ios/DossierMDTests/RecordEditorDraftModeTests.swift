@@ -145,8 +145,8 @@ final class RecordEditorDraftModeTests: XCTestCase {
                       "the add dialog offers Keep private in draft mode")
         XCTAssertTrue(try opens(edit, "if !draftMode {", before: #"ToggleRow(label: "Keep private""#),
                       "the edit dialog offers Keep private in draft mode")
-        XCTAssertTrue(add.contains("exclude_from_processing: !draftMode && keepPrivate,"),
-                      "a draft's body must never be private")
+        XCTAssertTrue(add.contains("exclude_from_processing: draftMode ? false : (keepPrivate || privacyTouched ? keepPrivate : nil),"),
+                      "a draft's body must never be private, and an \"off\" nobody chose is left to the server")
         XCTAssertTrue(add.contains("if onDraft != nil { _privacyReady = State(initialValue: true) }"),
                       "draft mode must not wait on the family's default")
         XCTAssertTrue(add.contains("guard !draftMode else { return }"), "draft mode must not read the family's default")

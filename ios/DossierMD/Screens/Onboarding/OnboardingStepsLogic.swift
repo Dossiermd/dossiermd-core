@@ -18,19 +18,17 @@ func pickedCatalogueItem(_ items: [SupplementCatalogItemOut], typed: String) -> 
 /// The body of the quick-add of ONE real medication for the signed-in person: the same fields as
 /// `AddSupplementDialog`'s `SupplementCreate`, with everything the quick-add does not ask for at the
 /// dialog's default. A name that is exactly a listed medication is saved as that entry (dose, form,
-/// class, code); any other name is saved as typed. `keepPrivate` nil (the session's usage had not
-/// loaded) FAILS CLOSED to private: the server's own default is NOT private and this step has no
-/// "Keep private" toggle, so an unknown default must never publish a medication. Twin: Android
-/// `FollowUpScope.defaultPrivate` (true until the setting is known).
+/// class, code); any other name is saved as typed.
 func medicationCreateBody(
     memberId: String, typed: String, picked: SupplementCatalogItemOut?, presetKey: String,
-    tz: String, startedOn: String, keepPrivate: Bool?
+    tz: String, startedOn: String
 ) -> SupplementCreate {
     let schedule = normalizeForSave(applyPreset(defaultSchedule(tz), presetKey), tz)
     // The server takes a positive amount with a unit, or neither: a listed dose without both is left out.
     let unit = picked?.default_unit?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let dose = picked?.default_dose.flatMap { $0 > 0 && !unit.isEmpty ? $0 : nil }
     let unii = picked?.unii.flatMap { $0.isEmpty ? nil : $0 }
+    // The step has no "Keep private" and sends none: the server applies the family's setting.
     return SupplementCreate(
         member_id: memberId,
         kind: "medication",
@@ -43,7 +41,6 @@ func medicationCreateBody(
         unii_display: unii == nil ? nil : picked?.name,
         frequency: derivedFrequency(schedule),
         started_on: startedOn,
-        exclude_from_processing: keepPrivate ?? true,
         schedule: schedule
     )
 }
@@ -101,21 +98,20 @@ func labQuickValid(typed: String, value: Double?) -> Bool {
 }
 
 /// The quick-add of ONE lab result as a one-result panel (panel type "custom", the given day); the
-/// full report is added later from Labs. The server resolves the stored flag itself. `keepPrivate`
-/// nil fails closed to private, as for a medication.
+/// full report is added later from Labs. The server resolves the stored flag itself.
 func labQuickBody(
     memberId: String, typed: String, entry: AnalyteCatalogEntry?, value: Double, unit: String,
-    collectedOn: String, keepPrivate: Bool?
+    collectedOn: String
 ) -> LabPanelCreate {
     let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
     let range = labQuickRange(entry, unit: unit)
+    // The step has no "Keep private" and sends none: the server applies the family's setting.
     return LabPanelCreate(
         member_id: memberId,
         panel_type: "custom",
         panel_name: entry?.label ?? typed.trimmingCharacters(in: .whitespacesAndNewlines),
         collected_on: collectedOn,
         fasting: false,
-        exclude_from_processing: keepPrivate ?? true,
         results: [LabResultIn(
             analyte: entry?.key ?? slugAnalyte(typed),
             value: value,

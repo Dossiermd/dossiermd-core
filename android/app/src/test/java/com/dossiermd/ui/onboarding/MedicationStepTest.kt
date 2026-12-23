@@ -29,7 +29,7 @@ class MedicationStepTest {
     }
 
     @Test fun anUnlistedNameIsSavedAsTyped() {
-        val body = medicationBody("self-1", "  Metformin ", "twice", null, "2026-11-04", "Europe/Zurich", false)
+        val body = medicationBody("self-1", "  Metformin ", "twice", null, "2026-11-04", "Europe/Zurich")
         assertEquals("self-1", body.member_id)
         assertEquals("medication", body.kind)
         assertEquals("Metformin", body.name)
@@ -38,7 +38,7 @@ class MedicationStepTest {
         assertNull(body.unii_code); assertNull(body.unii_display)
         assertEquals("2026-11-04", body.started_on)
         assertFalse(body.is_course)
-        assertFalse(body.exclude_from_processing!!)
+        assertNull("the server applies the family's setting", body.exclude_from_processing)
         assertEquals(
             DoseScheduleDto(pattern = "daily", slots = listOf(DoseSlotDto("08:00"), DoseSlotDto("20:00")),
                 remind = false, tz = "Europe/Zurich"),
@@ -48,7 +48,7 @@ class MedicationStepTest {
 
     @Test fun aListedNameCarriesItsDoseFormClassAndCode() {
         val body = medicationBody("self-1", "metformin", "once", pickedMedication("metformin", listOf(metformin)),
-            "2026-11-04", "UTC", false)
+            "2026-11-04", "UTC")
         assertEquals(500.0, body.dose!!, 0.0)
         assertEquals("mg", body.dose_unit)
         assertEquals("tablet", body.form)
@@ -57,13 +57,9 @@ class MedicationStepTest {
         assertEquals("Metformin", body.unii_display)
     }
 
-    @Test fun aSpaceThatDefaultsToPrivateKeepsTheMedicationPrivate() {
-        assertTrue(medicationBody("s", "Ramipril", "once", null, "2026-11-04", "UTC", true).exclude_from_processing!!)
-    }
-
     @Test fun everyPresetBuildsAValidScheduleInTheCallersZone() {
         com.dossiermd.ui.SCHEDULE_PRESETS.forEach { p ->
-            val schedule = medicationBody("s", "X", p.key, null, "2026-11-04", "UTC", false).schedule!!
+            val schedule = medicationBody("s", "X", p.key, null, "2026-11-04", "UTC").schedule!!
             assertEquals(p.slots, schedule.slots)
             assertEquals("UTC", schedule.tz)
         }

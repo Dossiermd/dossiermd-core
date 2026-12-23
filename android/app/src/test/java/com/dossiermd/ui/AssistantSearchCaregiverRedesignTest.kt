@@ -42,9 +42,9 @@ class AssistantSearchCaregiverRedesignTest {
         api = FakeApi()
         api.on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true},{"id":"mem-2","display_name":"Robert Ellison"}]""")
         api.on("families/$FAMILY_ID/assistant/threads", "[]")
-        api.on("families/$FAMILY_ID/caregiver/overview", """{"generated_on":"2026-08-30","members":[
-          {"member_id":"mem-2","member_name":"Robert Ellison","overdue_reminders":2,"upcoming_events":3,"abnormal_labs_recent":4,"critical_labs_recent":1,"supplements_tracked":5,"supplements_behind":2,"supplement_adherence":0.65},
-          {"member_id":"mem-1","member_name":"Maya Ellison","is_self":true,"overdue_reminders":0,"upcoming_events":1,"abnormal_labs_recent":0,"critical_labs_recent":0,"supplements_tracked":3,"supplements_behind":0,"supplement_adherence":0.92},
+        api.on("families/$FAMILY_ID/caregiver/overview", """{"generated_on":"2026-08-30","adherence_window_days":14,"members":[
+          {"member_id":"mem-2","member_name":"Robert Ellison","overdue_reminders":2,"upcoming_events":3,"abnormal_labs_recent":4,"critical_labs_recent":1,"labs_recent":9,"supplements_tracked":5,"supplements_assessed":4,"supplements_unassessed":1,"supplements_behind":2,"supplement_adherence":0.65,"supplement_adherence_window_days":28,"last_lab_on":"2026-08-14","last_appointment_on":"2026-07-02"},
+          {"member_id":"mem-1","member_name":"Maya Ellison","is_self":true,"overdue_reminders":0,"upcoming_events":1,"abnormal_labs_recent":0,"critical_labs_recent":0,"supplements_tracked":3,"supplements_assessed":3,"supplements_unassessed":0,"supplements_behind":0,"supplement_adherence":0.92},
           {"member_id":"mem-3","member_name":"Theo Ellison","supplements_tracked":0,"supplements_behind":0}
         ]}""")
     }
@@ -218,7 +218,7 @@ class AssistantSearchCaregiverRedesignTest {
         caregiver("screen-caregiver-redesign")
         compose.shows("4 (1 crit)")
         compose.shows("65%")
-        compose.shows("2/5 behind")
+        compose.shows("2 of 5 items behind; 1 not yet assessed")
         compose.onNodeWithText("Robert Ellison", substring = false).performClick()
         assertEquals("mem-2", opened)
     }

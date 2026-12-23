@@ -115,6 +115,14 @@ function supplement(over: Partial<Supplement>): Supplement {
 }
 
 describe("comingUp — today, this week, later", () => {
+  it("keeps today's repeating treatment when last week's was never resolved", () => {
+    const weekly = event({
+      id: "infusion", event_type: "treatment", scheduled_for: plus(-7), recurrence_interval: 1, recurrence_unit: "week",
+    });
+    const g = comingUp({ events: [weekly], supplements: [], today: TODAY });
+    expect(g.today.map((i) => [i.id, i.date, i.kind])).toEqual([["event:infusion", TODAY, "event"]]);
+  });
+
   it("groups appointments by how soon they are, soonest first", () => {
     const g = comingUp({
       events: [

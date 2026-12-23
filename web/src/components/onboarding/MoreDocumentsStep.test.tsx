@@ -8,7 +8,7 @@ import type { Member } from "@/lib/types";
 import { StarterRecapContext } from "./contexts";
 import { MoreDocumentsStep } from "./MoreDocumentsStep";
 
-const api = vi.hoisted(() => ({ uploadDocument: vi.fn(), listImportRuns: vi.fn() }));
+const api = vi.hoisted(() => ({ uploadDocument: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()), api,
@@ -24,15 +24,15 @@ const recap: RecapItem[] = [];
 beforeEach(() => {
   recap.length = 0;
   api.uploadDocument.mockReset().mockResolvedValue([{ id: "doc-1" }]);
-  api.listImportRuns.mockReset().mockResolvedValue({
-    runs: [], limits: { max_import_rows: 10000, max_parse_rows: 20000, max_upload_mb: 1 },
-  });
   vi.mocked(toast.error).mockClear();
 });
 afterEach(cleanup);
 
 function renderStep(onDone = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+  qc.setQueryData(["usage", "f1"], {
+    upload_limits: { file_bytes: 1024 * 1024, total_bytes: 1024 * 1024, files: 200 },
+  });
   render(
     <QueryClientProvider client={qc}>
       <StarterRecapContext.Provider value={(item) => recap.push(item)}>
@@ -83,8 +83,6 @@ describe("MoreDocumentsStep", () => {
 
   it("refuses a file over the upload cap before sending it", async () => {
     renderStep();
-    await waitFor(() => expect(api.listImportRuns).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 10));
     choose("mri.pdf", 2 * 1024 * 1024);
     upload();
     await waitFor(() => expect(toast.error).toHaveBeenCalled());

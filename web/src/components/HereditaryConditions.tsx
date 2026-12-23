@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { IconTile, type Tone } from "@/components/ui/section";
+import { alsoRecordedAsLabel } from "@/lib/familyHistory";
 import { onsetAgeLabel } from "@/lib/recordOnset";
 import { recordDateGroup, recordDateLabel } from "@/lib/records";
 import { degreeLabel, formatDate } from "@/lib/utils";
@@ -33,6 +34,8 @@ export interface HereditaryItem {
   onsetAgePrecision?: string | null;
   /** Provenance, e.g. "Recorded here" or "Shared by the Smiths". */
   source?: string | null;
+  /** Other titles the same condition was recorded under for this person, merged into this row. */
+  alsoRecordedAs?: string[];
   /** A profile to open, when we have one. */
   href?: string | null;
 }
@@ -73,6 +76,7 @@ function RowBody({ it, trailing }: { it: HereditaryItem; trailing: React.ReactNo
       ? recordDateLabel({ date_precision: "year", occurred_year: group.year, occurred_on_approximate: it.dateApproximate })
       : null;
   const Icon = iconForCondition(it.title);
+  const alsoRecordedAs = alsoRecordedAsLabel(it.alsoRecordedAs);
   return (
     <div className="flex items-start gap-3 rounded-md border bg-card p-3">
       <IconTile tone={toneForDegree(it.degree)} size={36}>
@@ -88,6 +92,7 @@ function RowBody({ it, trailing }: { it: HereditaryItem; trailing: React.ReactNo
             onsetAgeLabel({ onset_age_years: it.onsetAgeYears, onset_age_precision: it.onsetAgePrecision }),
           ].filter(Boolean).join(" · ")}
         </p>
+        {alsoRecordedAs && <p className="mt-0.5 text-xs text-muted-foreground">{alsoRecordedAs}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {it.degree != null && (
@@ -120,7 +125,7 @@ function ExpandableRow({ it }: { it: HereditaryItem }) {
             Inheritance: <Badge variant="outline">{pattern}</Badge>
           </p>
         )}
-        {it.body && <p className="text-sm">{it.body}</p>}
+        {it.body && <p className="whitespace-pre-line text-sm">{it.body}</p>}
       </Collapsible.Content>
     </Collapsible.Root>
   );

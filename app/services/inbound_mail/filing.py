@@ -70,6 +70,7 @@ from app.services.insurance import (
 )
 from app.services.malware import get_email_in_scanner
 from app.services.members import get_member
+from app.services.private_egress import creation_private
 from app.services.processing_names import processing_name
 from app.services.quota import ensure_storage, get_family
 from app.services.schedule import (  # _encrypt_into: the one event-encryption helper, reused
@@ -421,7 +422,9 @@ async def file_item(
     if unknown_props:
         raise HTTPException(422, f"unknown appointment: {unknown_props[0]}")
     wanted = [(proposals[a.proposal_id], a) for a in req.appointments if a.action != "skip"]
-    private = req.private or msg.is_private
+    private = msg.is_private or await creation_private(
+        session, family_id=family_id, explicit=req.private
+    )
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
     if private and req.has_records():
@@ -507,6 +510,8 @@ async def file_item(
         or (key.id, key.key_version) != generation
     ):
         raise HTTPException(409, "This email changed — try again")
+    if not private and await creation_private(session, family_id=family_id, explicit=req.private):
+        raise HTTPException(409, "Your family's privacy setting changed — try again")
     refreshed_member = await get_member(session, family_id, req.member_id, allow_missing=True)
     if refreshed_member is None:
         raise HTTPException(409, "family member not found")

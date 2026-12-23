@@ -34,6 +34,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     reviewed_template,
 )
 from tests.test_breakglass import _add_co_member, _connect, _register, _setup
+from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
@@ -41,7 +42,7 @@ pytestmark = pytest.mark.usefixtures("enforced_mode")
 REISSUE_REFUSED = "This report is unavailable."
 
 
-class _Bus:
+class _Bus(CountsInWindow):
     """Fake redis: records every realtime publish (and, via the fixture, every commit)."""
 
     def __init__(self):

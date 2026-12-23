@@ -64,17 +64,25 @@ async function encoderDtype(): Promise<"fp16" | "fp32"> {
   }
 }
 
-type Request = {
-  id: number;
-  pcm: Float32Array;
-  modelUrl: string;
-  modelId: string;
-};
+/** `load` fetches the model and is answered with `ready`; only then does the page send a clip, so
+ *  the audio never waits in here behind a download. */
+type Request =
+  | { type: "load"; modelUrl: string; modelId: string }
+  | { type: "clip"; id: number; pcm: Float32Array };
 
 let asr: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
+/** The load's last word, repeated to a page that joins it part-way. */
+let lastProgress: Record<string, unknown> | null = null;
 
-function load(modelUrl: string, modelId: string, id: number) {
-  if (asr) return asr;
+function load(modelUrl: string, modelId: string) {
+  if (asr) {
+    if (lastProgress) self.postMessage(lastProgress);
+    return asr;
+  }
+  // Files whose bytes are still on the wire, and those that have reported a part of a known size.
+  const open = new Set<string>();
+  const sized = new Set<string>();
+  let pct: number | undefined;
   asr = (async () => {
     const modelBase = sameOriginUrl(modelUrl).href;
     const wasmUrl = sameOriginUrl(ortWasmUrl).href;
@@ -94,15 +102,26 @@ function load(modelUrl: string, modelId: string, id: number) {
     return pipeline("automatic-speech-recognition", modelId, {
       dtype: { encoder_model: encoder, decoder_model_merged: "q4" },
       device: "webgpu",
-      progress_callback: (p: { status?: string; progress?: number }) => {
-        const received = p.status === "progress" && (p.progress ?? 0) >= 100;
-        self.postMessage({
-          id,
+      progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
+        if (p.status === "progress_total") {
+          // Every file together, so the figure doesn't start again with each one.
+          pct = Math.min(100, Math.round(p.progress ?? 0));
+          return; // the file's own event follows
+        }
+        const file = p.file ?? "";
+        if (p.status === "progress") {
+          if ((p.progress ?? 0) < 100) sized.add(file);
+          // Without a length every chunk reads as 100 %, so only "done" ends such a file.
+          else if (sized.has(file)) open.delete(file);
+        } else if (p.status === "done") open.delete(file);
+        else if (p.status !== "ready") open.add(file);
+        lastProgress = {
           type: "progress",
-          status: p.status === "progress" ? "downloading" : "loading",
-          pct: typeof p.progress === "number" ? Math.round(p.progress) : undefined,
-          fetching: !received && p.status !== "done" && p.status !== "ready",
-        });
+          status: pct === undefined || (pct === 100 && open.size === 0) ? "loading" : "downloading",
+          pct,
+          fetching: open.size > 0,
+        };
+        self.postMessage(lastProgress);
       },
     }) as Promise<AutomaticSpeechRecognitionPipeline>;
   })();
@@ -110,9 +129,23 @@ function load(modelUrl: string, modelId: string, id: number) {
 }
 
 self.addEventListener("message", async (event: MessageEvent<Request>) => {
-  const { id, pcm, modelUrl, modelId } = event.data;
+  const request = event.data;
+  if (request.type === "load") {
+    try {
+      await load(request.modelUrl, request.modelId);
+      self.postMessage({ type: "ready" });
+    } catch {
+      // Reset so a transient failure (e.g. a dropped download) can be retried on the next clip
+      // rather than poisoning the worker for the rest of the session.
+      asr = null;
+      lastProgress = null;
+      self.postMessage({ type: "load-error", error: "on-device speech unavailable" });
+    }
+    return;
+  }
+  const { id, pcm } = request;
   try {
-    const transcriber = await load(modelUrl, modelId, id);
+    const transcriber = await asr!;
     self.postMessage({ id, type: "progress", status: "transcribing" });
     // chunk_length_s handles clips longer than Whisper's 30 s receptive field; quick-log
     // utterances are far shorter, but a rambling one must not be silently truncated.
@@ -122,9 +155,9 @@ self.addEventListener("message", async (event: MessageEvent<Request>) => {
       : ((out as { text?: string }).text ?? "");
     self.postMessage({ id, type: "done", text });
   } catch {
-    // Reset so a transient failure (e.g. a dropped download) can be retried on the next clip
-    // rather than poisoning the worker for the rest of the session.
+    // As above: the next clip starts from a fresh model.
     asr = null;
+    lastProgress = null;
     self.postMessage({ id, type: "error", error: "on-device speech unavailable" });
   }
 });

@@ -11,6 +11,9 @@ import XCTest
 final class RefreshAccessTests: XCTestCase {
     private var tokens: TokenStore!
     private var repo: DossierMDRepository!
+    /// These tests judge an answer, not the wait. The first request in a test process has taken
+    /// over 8 s on a busy simulator, and the default 4 s would end it as offline.
+    private let answerDeadline = OfflinePolicy.readDeadline
 
     override func setUp() {
         RepoStubURLProtocol.reset()
@@ -37,14 +40,14 @@ final class RefreshAccessTests: XCTestCase {
             else { try tokens.save(pair) }
             tokens.beforeCredentialRead = { throw CredentialStorageError() }
             XCTAssertEqual(tokens.credentialState(), .unavailable)
-            let unavailable = await repo.refreshAccess()
+            let unavailable = await repo.refreshAccess(deadline: answerDeadline)
             XCTAssertEqual(unavailable, .offline)
             tokens.beforeCredentialRead = {}
             RepoStubURLProtocol.respond { _ in
                 .init(status: 200, contentType: "application/json",
                       body: #"{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"bearer"}"#)
             }
-            let outcome = await repo.refreshAccess()
+            let outcome = await repo.refreshAccess(deadline: answerDeadline)
             XCTAssertEqual(outcome, .ok)
             XCTAssertTrue(tokens.accessToken() == "fresh-access")
             XCTAssertFalse(tokens.isCurrentRejection())
@@ -54,7 +57,7 @@ final class RefreshAccessTests: XCTestCase {
     func testAnHtml403OnTheRefreshIsOfflineNotRejected() async {
         RepoStubURLProtocol.respond { _ in .init(status: 403, contentType: "text/html", body: "<html>Access denied</html>") }
 
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
 
         XCTAssertEqual(outcome, .offline, "an appliance's 403 would have signed the user out and wiped the queue")
         XCTAssertEqual(tokens.refreshToken(), "refresh")
@@ -63,7 +66,7 @@ final class RefreshAccessTests: XCTestCase {
     func testAnHtml401FromAProxyAuthGateIsOffline() async {
         RepoStubURLProtocol.respond { _ in .init(status: 401, contentType: "text/html; charset=utf-8", body: "<html>Sign in</html>") }
 
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
 
         XCTAssertEqual(outcome, .offline)
     }
@@ -74,7 +77,7 @@ final class RefreshAccessTests: XCTestCase {
             .init(status: 401, contentType: "application/json", body: #"{"detail":"invalid refresh token"}"#)
         }
 
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
 
         XCTAssertEqual(outcome, .rejected)
     }
@@ -90,7 +93,7 @@ final class RefreshAccessTests: XCTestCase {
                   body: #"{"detail":{"code":"refresh_expired","message":"Please sign in again."}}"#)
         }
 
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
 
         XCTAssertEqual(outcome, .expired)
     }
@@ -103,7 +106,7 @@ final class RefreshAccessTests: XCTestCase {
                   body: #"{"detail":{"code":"revoked","message":"Please sign in again."}}"#)
         }
 
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
 
         XCTAssertEqual(outcome, .rejected)
     }
@@ -113,7 +116,7 @@ final class RefreshAccessTests: XCTestCase {
         tokens.beginCredentialChange(owner)
         RepoStubURLProtocol.respond { _ in .init(status: 401, contentType: "application/json",
             body: #"{"detail":{"code":"revoked","message":"sign in again"}}"#) }
-        let outcome = await repo.refreshAccess()
+        let outcome = await repo.refreshAccess(deadline: answerDeadline)
         XCTAssertEqual(outcome, .offline)
         XCTAssertEqual(tokens.refreshToken(), "refresh")
         let published = try await tokens.publishCredentialPair(before: owner,
@@ -171,7 +174,7 @@ final class RefreshAccessTests: XCTestCase {
         // Neither entry point may depend on the main session's connections or lifetime.
         main.invalidateAndCancel()
         if repositoryLed {
-            let restored = await repository.refreshAccess()
+            let restored = await repository.refreshAccess(deadline: answerDeadline)
             XCTAssertEqual(restored, .ok)
         } else {
             let refreshed = try await api.refreshOwned(XCTUnwrap(tokens.refreshOwner()))
@@ -209,11 +212,11 @@ final class RefreshAccessTests: XCTestCase {
             tokens.beginCredentialChange(published)
             tokens.endCredentialChange(published, published: false)
         } else {
-            let handoff = await repository.refreshAccess()
+            let handoff = await repository.refreshAccess(deadline: answerDeadline)
             XCTAssertEqual(handoff, .ok)
             XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 1)
         }
-        let refreshed = await repository.refreshAccess()
+        let refreshed = await repository.refreshAccess(deadline: answerDeadline)
         XCTAssertEqual(refreshed, .ok)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 2)
         XCTAssertEqual(tokens.accessToken(), "fresh-2-access")
@@ -242,15 +245,15 @@ final class RefreshAccessTests: XCTestCase {
         let first = try await api.refreshOwned(XCTUnwrap(tokens.refreshOwner()))
         XCTAssertEqual(first, .refreshed("fresh-1-access"))
         // Restore arrives after publication, rather than while the POST is still running.
-        let restored = await repository.refreshAccess()
+        let restored = await repository.refreshAccess(deadline: answerDeadline)
         XCTAssertEqual(restored, .ok)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 1)
         _ = try await api.me()
-        let restoredAgain = await repository.refreshAccess()
+        let restoredAgain = await repository.refreshAccess(deadline: answerDeadline)
         XCTAssertEqual(restoredAgain, .ok)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 2)
         try! tokens.save(TokenPair(access_token: "fresh-2-access", refresh_token: "fresh-2-refresh", token_type: "bearer"))
-        let newLogin = await repository.refreshAccess()
+        let newLogin = await repository.refreshAccess(deadline: answerDeadline)
         XCTAssertEqual(newLogin, .ok)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 3)
     }
