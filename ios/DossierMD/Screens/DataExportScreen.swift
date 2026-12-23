@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -288,7 +287,7 @@ private struct DataPortabilityCard: View {
         MutedText(DataPortabilityCopy.offline)
         // Built from viewer/unlock/; it holds no personal data.
         if let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") {
-            ShareLink(item: page) {
+            ShareButton(item: page) {
                 Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -498,7 +497,7 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentFileShareSheet(url:out,over:root,tokens:tokens)}
+            try LocalPHI.withGeneration(generation){presentFileShareSheet(url:out,over:root)}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
@@ -522,16 +521,17 @@ func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
     return root
 }
 
-/// The system share sheet for one of the app's own files, or for a secret text. It is opened through
-/// UIKit, so the lock screen would appear underneath it: it closes when its session locks or ends.
+/// The system share sheet, for everything the app shares. The lock screen would appear underneath it,
+/// so each one is tracked (`OpenShareSheets`) and closes when the session locks or ends. SwiftUI's
+/// `ShareLink` can't be closed, so the app never uses it.
 class FileShareSheet: UIActivityViewController {
     /// The sheet on its way up: iOS sets `presentedViewController` for it only some time after
     /// `present`. A sheet that never comes up is let go by `dropIfRefused` or with its last reference.
     fileprivate(set) static weak var opening: FileShareSheet?
-    fileprivate var boundary: AnyCancellable?
+    /// A file made only for this sheet, deleted with it.
     fileprivate var file: URL?
-    /// The secret text on this sheet, if any (`SensitiveShareSheet`).
-    var secret: String?
+    /// The text on this sheet, if any (`OpenShareSheets.close(holding:)`).
+    var text: String?
     private var appeared = false
     private var ended = false
 
@@ -539,6 +539,7 @@ class FileShareSheet: UIActivityViewController {
     /// its way, so this asks again until the sheet is gone.
     func end() {
         ended = true
+        if let file { try? FileManager.default.removeItem(at: file) }
         presentingViewController?.dismiss(animated: false)
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -572,19 +573,12 @@ class FileShareSheet: UIActivityViewController {
 /// Present the system share sheet for a file (the Intent.createChooser substitution). The file is
 /// deleted when the sheet closes, never opens, or its session locks or ends.
 @MainActor
-func presentFileShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
+func presentFileShareSheet(url: URL, over root: UIViewController) {
     let controller = FileShareSheet(activityItems: [url], applicationActivities: nil)
     controller.file = url
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)
     }
-    controller.boundary = NotificationCenter.default
-        .publisher(for: TokenStore.sessionBoundaryChanged, object: tokens)
-        .receive(on: DispatchQueue.main)
-        .sink { [weak controller] _ in
-            try? FileManager.default.removeItem(at: url)
-            controller?.end()
-        }
     FileShareSheet.opening = controller
     present(shareSheet: controller, over: root)
     Task { [weak controller] in
@@ -593,21 +587,21 @@ func presentFileShareSheet(url: URL, over root: UIViewController, tokens: TokenS
     }
 }
 
-/// Present the system share sheet for text over whatever is open now. The caller closes it when its text goes.
+/// Present the system share sheet for text, or for a file its page keeps, over whatever is open now.
 @MainActor
-func presentShareSheet(_ items: [Any], over scene: UIWindowScene?,
-                       excluding: [UIActivity.ActivityType]) -> FileShareSheet? {
-    guard var top = scene?.keyWindow?.rootViewController else { return nil }
+func presentShareSheet(_ item: Any, over scene: UIWindowScene?, excluding: [UIActivity.ActivityType] = []) {
+    guard var top = scene?.keyWindow?.rootViewController else { return }
     while let presented = top.presentedViewController { top = presented }
-    let controller = FileShareSheet(activityItems: items, applicationActivities: nil)
+    let controller = FileShareSheet(activityItems: [item], applicationActivities: nil)
+    controller.text = item as? String
     controller.excludedActivityTypes = excluding
     present(shareSheet: controller, over: top)
-    return controller
 }
 
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-private func present(shareSheet controller: UIActivityViewController, over presenter: UIViewController) {
+private func present(shareSheet controller: FileShareSheet, over presenter: UIViewController) {
+    OpenShareSheets.track(controller)
     if let popover = controller.popoverPresentationController {
         popover.sourceView = presenter.view
         popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
