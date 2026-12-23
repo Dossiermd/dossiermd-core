@@ -727,7 +727,8 @@ enum CreateRetryFixtures {
         reads["/families/family-1/lab-catalog"] = #"{"analytes":[],"panels":[]}"#
         // The record editors' condition picker reads the curated set when it opens.
         reads["/families/family-1/condition-catalog"] = #"{"concepts":[]}"#
-        // Family history reads itself again after a save, which can land in the next case.
+        // Family history and notifications read themselves again after a save, which can land in the next case.
+        reads["/families/family-1/notifications"] = "[]"
         reads["/families/family-1/family-history"] = #"{"entries":[]}"#
         reads["/families/family-1/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
         reads["/families/family-1/members/m/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
