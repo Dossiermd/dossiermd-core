@@ -316,16 +316,17 @@ it("protects a live workout that only has its clock, and resumes it", () => {
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
-it("a live workout with nothing logged leaves another workout's draft alone", () => {
+it("does not start a live workout while an unfinished one is waiting to be resumed", () => {
+  const info = vi.spyOn(toast, "info");
   workout(true);
   const crashed = loadWorkoutDraft();
   expect(crashed?.exercises).toHaveLength(2);
   cleanup();
-  editor({ live: true, initialActivity: "yoga", onOpenChange: vi.fn() });
-  expect(loadWorkoutDraft()).toEqual(crashed);
-  expect(screen.getByText(/^An earlier unfinished workout is still saved/)).toBeTruthy();
-  fireEvent.click(button("Cancel"));
-  fireEvent.click(button("Discard workout"));
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
+    trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
   expect(loadWorkoutDraft()).toEqual(crashed);
 });
 
@@ -357,13 +358,15 @@ it("the start button goes back to a minimized workout instead of starting over",
 
 it("a minimized workout stays with the person and day it was started for", async () => {
   const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  const info = vi.spyOn(toast, "info");
   const trigger = <button type="button">Start workout</button>;
   // The page's person and day pickers, which stay in reach of a minimized workout.
   function Page() {
     const [[person, day], move] = useState(["m", "2026-10-01"]);
     return <>
       <button type="button" onClick={() => move(["other", "2026-09-30"])}>Move</button>
-      <AddWorkoutDialog familyId="f" memberId={person} loggedOn={day} live initialActivity="yoga" trigger={trigger} />
+      <AddWorkoutDialog familyId="f" memberId={person} loggedOn={day} live initialActivity="yoga"
+        weekMinutes={200} weekMinutesTarget={150} trigger={trigger} />
     </>;
   }
   mount(<Page />);
@@ -372,10 +375,14 @@ it("a minimized workout stays with the person and day it was started for", async
   fireEvent.click(button("Minimize workout"));
   vi.setSystemTime(Date.now() + 40 * 60_000);
   fireEvent.click(button("Move"));
-  fireEvent.click(button("Start workout"));
+  fireEvent.click(button("Start workout")); // the other person's page does not open this workout
+  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Reopen workout in progress/ }));
   expect(loadWorkoutDraft()).toMatchObject({ memberId: "m", loggedOn: "2026-10-01", startedAtMs: started.startedAtMs });
   await waitFor(() => expect(button("Finish workout").disabled).toBe(false), { timeout: 2000 });
   fireEvent.click(button("Finish workout"));
+  expect(screen.queryByText(/200/)).toBeNull(); // the week's minutes on the page are someone else's
   fireEvent.click(button("Done"));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   expect(save.mock.calls[0][1]).toMatchObject({ member_id: "m", performed_on: "2026-10-01" });

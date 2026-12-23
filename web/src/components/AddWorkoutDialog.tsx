@@ -173,7 +173,7 @@ export function AddWorkoutDialog({
   draft,
   open: openProp,
   onOpenChange: onOpenChangeProp,
-  weekMinutes,
+  weekMinutes: pageWeekMinutes,
   weekMinutesTarget,
   trigger,
   onSaved,
@@ -214,6 +214,8 @@ export function AddWorkoutDialog({
   const pageOwner = { familyId: pageFamilyId, memberId: pageMemberId, loggedOn: pageLoggedOn };
   const [startedFor, setStartedFor] = useState(pageOwner);
   const { familyId, memberId, loggedOn } = liveMode && open ? startedFor : pageOwner;
+  const samePage = familyId === pageFamilyId && memberId === pageMemberId && loggedOn === pageLoggedOn;
+  const weekMinutes = samePage ? pageWeekMinutes : undefined;
   const priorSessions = memberId === pageMemberId ? pagePriorSessions : undefined;
 
   function closeDialog() {
@@ -394,21 +396,17 @@ export function AddWorkoutDialog({
     setFavs(getFavExercises());
   }
 
-  // Whether this dialog wrote (or resumed) the persisted draft. Until it has, the stored draft is
-  // another session's, and must not be cleared or lost to one that was only just started.
+  // Whether this dialog wrote (or resumed) the persisted draft; it must not clear another's.
   const ownsDraftRef = useRef(!!draft);
   // Outside the strength view a live session's clock alone can be saved, so it is work to protect.
   // Once drafted it stays protected even when emptied, until it is saved or discarded.
   const dirty =
     exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
-  // A clock alone never replaces an earlier unfinished workout, which stays for the resume banner.
-  const keepsEarlier =
-    open && liveMode && !ownsDraftRef.current && exercises.length === 0 && loadWorkoutDraft() !== null;
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
   useEffect(() => {
-    if (!open || !liveMode || !dirty || keepsEarlier) return;
+    if (!open || !liveMode || !dirty) return;
     ownsDraftRef.current = true;
     saveWorkoutDraft({
       familyId,
@@ -424,16 +422,18 @@ export function AddWorkoutDialog({
       routineId: fromRoutine?.id ?? draft?.routineId ?? null,
       savedAt: Date.now(),
     });
-  }, [open, liveMode, dirty, keepsEarlier, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
+  }, [open, liveMode, dirty, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
 
   function handleOpenChange(o: boolean) {
     if (o) {
-      // The page's start button stays in reach of a minimized workout: it goes back to it.
-      if (open) {
+      // The start button stays in reach of a minimized workout: it goes back to it.
+      if (open && samePage) {
         setMinimized(false);
         return;
       }
-      if (liveMode && liveWorkoutRunning()) {
+      // One at a time, or the new one would take the unfinished one's draft. A draft in another
+      // family is not offered on this page, so it does not hold this one up.
+      if (liveMode && (open || liveWorkoutRunning() || loadWorkoutDraft()?.familyId === pageFamilyId)) {
         toast.info("Finish or discard the workout in progress first.");
         return;
       }
@@ -1269,11 +1269,6 @@ export function AddWorkoutDialog({
                     </>
                   )}
                 </div>
-                {keepsEarlier && dirty && (
-                  <p className="mt-2 text-right text-sm text-muted-foreground">
-                    An earlier unfinished workout is still saved, so this one is lost if you leave the page before finishing it.
-                  </p>
-                )}
                 {saveRequirement && (
                   <p id={requirementId} className="mt-2 text-right text-sm text-muted-foreground">{saveRequirement}</p>
                 )}
