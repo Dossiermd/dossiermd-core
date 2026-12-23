@@ -4223,5 +4223,11 @@
     "endpoint": "app.api.admin.admin_assign_family_owner",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "GET /admin/observability/email-in": {
+    "edges": [],
+    "endpoint": "app.api.observability.email_in",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   }
 }

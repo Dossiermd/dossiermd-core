@@ -23397,6 +23397,224 @@
             "order": 0,
             "parent": {
               "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.require_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 4,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.services.cost_admission.admit_operator_privileged",
+          "app.services.inbound_mail.health.inbound_health"
+        ],
+        "endpoint": "app.api.observability.email_in",
+        "key": {
+          "method": "GET",
+          "path": "/admin/observability/email-in"
+        },
+        "methods": [
+          "GET"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 534,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [],
+              "callable": "app.deps.require_admin",
+              "kind": "dependency",
+              "phase": "handler",
+              "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+            }
+          ],
+          "reason": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing.",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "GET",
+          "path": "/admin/observability/email-in"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.privileged.user"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.require_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
               "callable": "app.api.observability.growth_"
             }
           },
@@ -164375,6 +164593,7 @@
           "app.config.get_settings",
           "app.services.feature_flags.feature_may_be_enabled",
           "app.services.inbound_mail.gate.postmark_configured",
+          "app.services.inbound_mail.health.note_drops",
           "app.services.inbound_mail.receive.receive_message",
           "app.services.ratelimit.client_identity",
           "app.services.secops.collector.emit"
