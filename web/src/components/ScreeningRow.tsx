@@ -5,7 +5,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, ShieldCheck } from "lucide-react";
 import { useId, useEffect, useState } from "react";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { toast } from "sonner";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
@@ -140,10 +140,7 @@ export function ScheduleScreeningDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-      confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); onClose(); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => onClose()} />
     </>
   );
 }

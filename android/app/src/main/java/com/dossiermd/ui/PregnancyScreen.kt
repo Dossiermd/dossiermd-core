@@ -919,9 +919,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
     val started = if (startTime.isBlank() || (startDate == start.toLocalDate().toString() && startTime == start.toLocalTime().toString().take(5))) original.started_at else episodeWindow(startDate, startTime, null).first
     val ended = if (endTime.isBlank() || (endDate == end.toLocalDate().toString() && endTime == end.toLocalTime().toString().take(5))) original.ended_at else episodeWindow(endDate, endTime, null).first
     val valid = timesPresent && measuredMillis(ended ?: started) >= measuredMillis(started) && (original.kind != "kick_session" || (count.toIntOrNull() ?: 0) > 0)
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FormDialog(onDismissRequest = close, title = { Text("Review session") },
         confirmButton = { Button(enabled = !locked && valid, onClick = {
             if (!valid || locked) return@Button

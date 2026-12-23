@@ -1178,10 +1178,7 @@ struct IntimacyDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: close)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: close)
         .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
         .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
         .onChange(of: captures.writes.map(\.idempotencyKey)) { _, _ in
