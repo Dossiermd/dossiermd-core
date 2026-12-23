@@ -338,9 +338,9 @@ async def remove_passkey(
     receipt: str | None,
     passkey_id: UUID,
     now: datetime,
-) -> None:
+) -> str:
     """Remove a phone or one of several passkeys, confirmed with a passkey that stays, and end
-    every session."""
+    every session. Returns the kind that was removed."""
     core._require_clean(session)
     async with _transaction(session):
         actor = await admin_factors.consume_operator_step_up_locked(
@@ -357,6 +357,7 @@ async def remove_passkey(
         existing = await list_passkeys(session, actor.id)
         if not admin_factors.may_remove(existing, passkey_id):
             raise admin_factors.step_up_required()
+        kind = next(row.kind for row in existing if row.id == passkey_id)
         await revoke_operator_sessions_locked(
             session, admin=actor, now=now, reason="passkey_removed", bump_version=True
         )
@@ -369,3 +370,4 @@ async def remove_passkey(
         await _record_change(
             session, actor, notice="passkey_removed", reason="own_passkey_remove", now=now
         )
+    return kind

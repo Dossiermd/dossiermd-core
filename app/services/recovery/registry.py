@@ -629,7 +629,7 @@ TABLE_POLICIES: dict[str, Policy] = {
     "admin_webauthn_credentials": _P(
         "preserve",
         frozenset({"credential_id", "password_fingerprint", "password_proved_at"}),
-        "operator passkey or phone public verifier; a phone's last password proof",
+        "operator passkey public verifier; invalidate-operator-auth has already deleted the phones",
     ),
     "inbound_addresses": _P(
         "preserve",

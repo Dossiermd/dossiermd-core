@@ -56,9 +56,10 @@ The operator app signs in with a key of its own, and every session stays as shor
   only operator session issuer, starts a normal session. The app keeps that session in memory only.
 - **The password comes back every 30 days**, and after every password change. It is checked only
   after the phone's signature, so nobody without the phone can guess it here.
-- **Risky actions need the password too.** The phone's key alone confirms changes such as a feature
-  flag or a containment action. Managing operators, erasing a patient, changing or pruning the audit
-  log and every purpose not on the short list also need the password. A phone can never add or remove
+- **Risky actions need the password too.** The phone's key alone confirms only a security
+  response, such as blocking a network, and the operator's own password change, which asks for the
+  current password itself. Every other confirmation also needs the password, feature flags and the
+  AI provider included. A phone can never add or remove
   a passkey or a phone.
 - **A phone is not a passkey.** It can't sign in to the web console and never counts as the passkey
   that remains. Removing a phone in the console ends every session of that operator.
@@ -75,6 +76,8 @@ The operator app signs in with a key of its own, and every session stays as shor
   the short list of actions until the phone is removed, but can't do the rest without the password.
 - Adding a fingerprint to the phone makes the key unusable, and the phone has to be paired again.
 - The key belongs to one console address. Moving the console to a new address means pairing again.
+- Restoring the whole database unpairs every phone, because the dump can hold a lost phone that was
+  removed after it was taken.
 - Opening the app writes an audit entry each time, but a security notice and an email only when the
   password was asked for.
 

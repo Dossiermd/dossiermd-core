@@ -128,10 +128,11 @@ only after a fingerprint, once each time, and each use starts a normal short ses
 [ADR-0084](/adr/0084-operator-app-phone-keys)). The app also asks for the password:
 
 - when 30 days have passed since it was last given, or the password has changed;
-- to manage operators, reset an operator's passkey, erase a patient, or change or prune the audit
-  log.
+- to confirm a step-up action, such as changing a feature flag, managing operators or erasing a
+  patient.
 
-The phone's key alone confirms the other step-up actions, such as changing a feature flag. A phone
+The phone's key alone confirms only a security response, such as blocking a network, so that you can
+act fast. Changing your own password asks for the current one as always. A phone
 can't add or remove a passkey or a phone, and it can't sign in to the web console.
 
 The server can't check that the key is in secure hardware or that a fingerprint was read. It trusts

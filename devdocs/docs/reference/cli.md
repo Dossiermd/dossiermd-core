@@ -465,7 +465,7 @@ The audited offline factor reset, for an active operator: it deletes the operato
 python -m app.cli invalidate-operator-auth --after-db-restore
 ```
 
-After a whole-database restore only: revokes the restored operator sessions, step-up receipts, challenges and enrollment codes. Passkeys and paired phones are kept. The flag is required. Run it before `reapply-erasures`. Idempotent; prints the number of operators affected on standard error.
+After a whole-database restore only: revokes the restored operator sessions, step-up receipts, challenges and enrollment codes, and unpairs every phone, because the dump can hold a phone that was removed since. Passkeys are kept. The flag is required. Run it before `reapply-erasures`. Idempotent; prints the number of operators affected on standard error.
 
 ### `grant-admin`
 

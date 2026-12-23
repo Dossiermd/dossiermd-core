@@ -10,15 +10,18 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
+import app.db as appdb
 from app.models.admin_security import (
     AdminEnrollmentCapability,
     AdminSessionAssurance,
+    AdminStepUpReceipt,
     AdminWebauthnChallenge,
     AdminWebauthnCredential,
 )
 from app.models.admin_user import AdminRole
+from app.models.auth_session import AuthSession
 from app.services import admin_factors, admin_phones
 from tests.operator_cases import (
     HOSTED,
@@ -61,8 +64,6 @@ def _console():
 
 
 async def _execute(statement) -> None:
-    import app.db as appdb
-
     async with appdb.SessionLocal() as session:
         await session.execute(statement)
         await session.commit()
@@ -398,13 +399,13 @@ async def test_what_a_phone_may_confirm(client):
     async with ConsoleBrowser(client, ORIGIN) as browser:
         session = (await _unlock(browser, key)).json()["access_token"]
         for purpose, target in (
-            ("destructive", uuid.uuid4()),
             ("security_response", "instance"),
             ("own_password", admin_id),
         ):
             done, asked = await _step_up(browser, session, key, purpose, target)
             assert (done.status_code, asked) == (200, False), (purpose, done.text)
         for purpose, target in (
+            ("destructive", "instance"),
             ("operator_manage", "instance"),
             ("operator_factor_reset", uuid.uuid4()),
             ("retention_change", "instance"),
@@ -500,7 +501,7 @@ async def test_phone_password_budget_denies_before_the_kdf(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_removing_a_phone_ends_its_sessions_and_its_sign_in(client):
+async def test_removing_a_phone_ends_its_sessions_and_its_sign_in(client, mail):  # noqa: F811
     admin_id, token = await _signed_in(client, ROOT)
     key, phone = await _pair(client, token, admin_id)
     async with ConsoleBrowser(client, ORIGIN) as browser:
@@ -509,6 +510,7 @@ async def test_removing_a_phone_ends_its_sessions_and_its_sign_in(client):
     headers = await step_up_headers(client, token, "own_passkey_remove", phone["id"])
     gone = await client.delete(f"/admin/auth/passkeys/{phone['id']}", headers=headers)
     assert gone.status_code == 204, gone.text
+    assert mail[-1] == (ROOT, "A paired phone was removed from your DossierMD operator account")
     assert (await client.get("/admin/auth/me", headers=_auth(session))).status_code == 401
     async with ConsoleBrowser(client, ORIGIN) as browser:
         assert (await _challenge(browser, key)).status_code == 400
@@ -522,3 +524,24 @@ async def test_a_phone_is_not_the_passkey_that_is_left(client):
     [passkey, _] = await _passkeys(client, token)
     with pytest.raises(AssertionError, match="operator_step_up_required"):
         await step_up_headers(client, token, "own_passkey_remove", passkey["id"])
+
+
+@pytest.mark.asyncio
+async def test_a_database_restore_unpairs_every_phone(client):
+    """A dump can bring back a lost phone that was removed since, even with no live session."""
+    from app.services.admin_sessions import invalidate_restored_operator_auth_locked
+
+    admin_id, token = await _signed_in(client, ROOT)
+    key, _ = await _pair(client, token, admin_id)
+    await _execute(update(AuthSession).values(revoked_at=datetime.now(UTC)))
+    for spent in (AdminStepUpReceipt, AdminWebauthnChallenge, AdminEnrollmentCapability):
+        await _execute(delete(spent))
+    async with appdb.SessionLocal() as session:
+        assert await invalidate_restored_operator_auth_locked(session, now=datetime.now(UTC)) == 1
+    async with appdb.SessionLocal() as session:
+        kinds = (await session.scalars(select(AdminWebauthnCredential.kind))).all()
+        assert kinds == ["passkey"]
+    async with appdb.SessionLocal() as session:
+        assert await invalidate_restored_operator_auth_locked(session, now=datetime.now(UTC)) == 0
+    async with ConsoleBrowser(client, ORIGIN) as browser:
+        assert (await _unlock(browser, key)).status_code == 400

@@ -207,6 +207,10 @@ async def _holds_transient_authority(session: AsyncSession, admin_id: UUID) -> b
             AdminEnrollmentCapability.consumed_at.is_(None),
             AdminEnrollmentCapability.revoked_at.is_(None),
         ),
+        select(AdminWebauthnCredential.id).where(
+            AdminWebauthnCredential.admin_user_id == admin_id,
+            AdminWebauthnCredential.kind == "phone",
+        ),
     )
     for check in checks:
         if await session.scalar(check.limit(1)) is not None:
@@ -216,7 +220,9 @@ async def _holds_transient_authority(session: AsyncSession, admin_id: UUID) -> b
 
 async def invalidate_restored_operator_auth_locked(session: AsyncSession, *, now: datetime) -> int:
     """After a whole-database restore: revoke every still-live operator
-    chain, receipt, challenge and enrollment capability. Operators in UUID keyset batches
+    chain, receipt, challenge and enrollment capability, and unpair every phone (a restored row
+    may be a lost phone that was removed since, and a phone signs in without the password).
+    Operators in UUID keyset batches
     of 100, each under its own lock; one commit and one fixed audit row per batch. Enrolled
     public credentials and the bootstrap marker are kept. Idempotent: a rerun finds
     nothing live and returns 0. Never called from per-family restore or API startup."""
@@ -243,6 +249,12 @@ async def invalidate_restored_operator_auth_locked(session: AsyncSession, *, now
                 continue
             await revoke_operator_sessions_locked(
                 session, admin=admin, now=now, reason="restore_invalidated", bump_version=False
+            )
+            await session.execute(
+                delete(AdminWebauthnCredential).where(
+                    AdminWebauthnCredential.admin_user_id == admin_id,
+                    AdminWebauthnCredential.kind == "phone",
+                )
             )
             invalidated += 1
         if invalidated:

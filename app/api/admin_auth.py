@@ -842,7 +842,7 @@ async def admin_passkey_remove(
     admin_id, email, session_id = current.admin.id, current.admin.email, current.session_id
     await admit_operator_step_up(redis, admin_id)
     await session.rollback()
-    await admin_account.remove_passkey(
+    kind = await admin_account.remove_passkey(
         session,
         admin_id=admin_id,
         session_id=session_id,
@@ -850,11 +850,12 @@ async def admin_passkey_remove(
         passkey_id=passkey_id,
         now=_now(),
     )
+    what = "paired phone" if kind == "phone" else "passkey"
     _spawn_security_email(
         request,
         email,
-        subject="A passkey was removed from your DossierMD operator account",
-        event="A passkey was just removed from your DossierMD operator account. "
+        subject=f"A {what} was removed from your DossierMD operator account",
+        event=f"A {what} was just removed from your DossierMD operator account. "
         "Every session was signed out.",
         user_id=admin_id,
     )

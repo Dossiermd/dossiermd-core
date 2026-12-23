@@ -1111,8 +1111,9 @@ STEP_UP_MIN_ROLE.update(
 )
 # A phone session may have been opened without a password. Its key alone confirms these; it can't
 # confirm the second set at all (they add or remove ways in); anything else, an extension's
-# purposes included, takes the operator's password too.
-PHONE_KEY_PURPOSES = frozenset({"destructive", "security_response", "own_password"})
+# purposes included, takes the operator's password too. ``destructive`` is not here: it also covers
+# where the assistant sends health data and who owns a family.
+PHONE_KEY_PURPOSES = frozenset({"security_response", "own_password"})
 PHONE_REFUSED_PURPOSES = frozenset({"own_passkey_add", "own_passkey_remove", "own_phone_add"})
 STEP_UP_HEADER = "X-Operator-Step-Up"
 _RECEIPT_PREFIX = b"dossiermd/operator-step-up/v1\0"
