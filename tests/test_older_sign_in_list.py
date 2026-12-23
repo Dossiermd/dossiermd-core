@@ -9,7 +9,7 @@ from tests.conftest import OLDER_SIGN_IN
 
 TESTS = Path(__file__).parent
 # Lower this when tests leave the list. Never raise it.
-MOST_ENTRIES = 1370
+MOST_ENTRIES = 1367
 
 
 def test_the_list_only_shrinks():
