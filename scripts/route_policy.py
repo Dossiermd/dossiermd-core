@@ -136,8 +136,6 @@ class OperationPolicy:
     overlap_reasons: tuple[tuple[OperationKey, str], ...] = ()
     payload_bounds: tuple[PayloadBound, ...] = ()
     session_adapter: SessionAdapterPolicy | None = None
-    # A retired capability format whose handler only returns the fixed 410.
-    terminal_refusal: EnforcementRef | None = None
 
 
 @dataclass(frozen=True)
@@ -574,75 +572,6 @@ def enforcement_matches(
         return False
 
 
-TERMINAL_REFUSAL = "app.api.legacy_capabilities.legacy_link_retired"
-
-
-def _terminal_body(fn: Callable[..., Any]) -> bool:
-    """The handler, after an optional docstring, is exactly ``return legacy_link_retired()``
-    with no arguments, and that name resolves to the one constant refusal."""
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    except (OSError, TypeError, SyntaxError):
-        return False
-    node = tree.body[0] if tree.body else None
-    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return False
-    body = list(node.body)
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        body = body[1:]
-    if len(body) != 1 or not isinstance(body[0], ast.Return):
-        return False
-    call = body[0].value
-    if (
-        not isinstance(call, ast.Call)
-        or not isinstance(call.func, ast.Name)
-        or call.args
-        or call.keywords
-    ):
-        return False
-    target = getattr(fn, "__globals__", {}).get(call.func.id)
-    return target is not None and callable_marker(target).callable == TERMINAL_REFUSAL
-
-
-def terminal_refusal_holds(policy: OperationPolicy, observed: RouteObservation) -> bool:
-    """A retired operation grants nothing: no dependency, authority, capability, feature,
-    limiter or source cost, and its handler is the literal constant refusal."""
-    ref = policy.terminal_refusal
-    if ref is None:
-        return False
-    try:
-        endpoint = resolve_callable(observed.endpoint)
-    except (ImportError, AttributeError, ValueError):
-        return False
-    return (
-        ref.callable == TERMINAL_REFUSAL
-        and ref.kind == "service-call"
-        and ref.phase == "handler"
-        and ref.arguments == ()
-        and ref.call_chain == (observed.endpoint, TERMINAL_REFUSAL)
-        and _regression_exists(ref.regression_node)
-        and policy.realm == "anonymous"
-        and not policy.authentication
-        and not policy.authority.enforcement
-        and policy.capability is None
-        and policy.family_source == "none"
-        and not policy.feature_actions
-        and not policy.limiter_ids
-        and not policy.payload_bounds
-        and policy.legacy_cost_debt is None
-        and policy.session_adapter is None
-        and not observed.dependencies
-        and not observed.cost_evidence
-        and not observed.credential_response
-        and _terminal_body(endpoint)
-    )
-
-
 def _positive(value: int | float | None) -> bool:
     return (
         isinstance(value, (int, float))
@@ -933,8 +862,6 @@ def validate_policies(
             if missing:
                 required_absences.add(field)
         reasons = {field for field, reason in policy.absence_reasons if reason.strip()}
-        if policy.terminal_refusal is not None and not terminal_refusal_holds(policy, observation):
-            fail("invalid_terminal_refusal", key, "Retirement needs the literal constant refusal")
         if required_absences - reasons or (
             not policy.authority.enforcement and not policy.authority.reason.strip()
         ):
@@ -1140,10 +1067,7 @@ def validate_policies(
                     "Enabled debt or missing measured pre-work denial",
                 )
         expensive = bool(set(policy.cost) - {"cheap"})
-        # A proven terminal refusal performs none of its sealed historical work any more; the
-        # sealed cost label stays (never downgraded) and the refusal discharges it.
-        retired = terminal_refusal_holds(policy, observation)
-        if expensive and missing_controls and not valid_debt and not retired:
+        if expensive and missing_controls and not valid_debt:
             fail("expensive_without_budget", key, "Expensive work has no enforced resource budget")
             if policy.realm in ("anonymous", "capability", "signed-webhook"):
                 fail(

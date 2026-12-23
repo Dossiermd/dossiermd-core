@@ -310,7 +310,6 @@ async def enable_address(
 
 async def _retire(session: AsyncSession, row: InboundAddress) -> None:
     row.enabled = False
-    row.disabled_at = datetime.datetime.now(datetime.UTC)
     await session.flush()  # before minting: one enabled row per login (partial unique index)
 
 

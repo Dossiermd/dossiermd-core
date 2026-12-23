@@ -109,7 +109,7 @@ _POLICY_FIELDS = {
     "import_runs": (
         "family_id=families.id member_id=family_members.id format filename status rows created "
         "duplicates skipped truncated rejected_count source_id?=health_data_sources.id "
-        "!requested_by?=users.id expires_at completed_at? staged_ciphertext? errors_ciphertext? id "
+        "!requested_by?=users.id expires_at completed_at? staged_ciphertext? id "
         "created_at updated_at"
     ),
     "measurements": (
@@ -354,6 +354,11 @@ sync_window_start sync_window_end last_extracted_at provider_coverage next_attem
 consecutive_failures sync_error_code
 """.split()
 )
+# Columns an older backup carries that nothing keeps any more.
+_LEGACY_DISCARD_FIELDS = {
+    "integrations": _LEGACY_INTEGRATION_FIELDS,
+    "import_runs": frozenset({"errors_ciphertext"}),
+}
 
 
 def _policy(table: str, specification: str) -> RestoreTablePolicy:
@@ -378,7 +383,7 @@ def _policy(table: str, specification: str) -> RestoreTablePolicy:
         frozenset(blobs),
         frozenset(nullable),
         MappingProxyType(foreign_keys),
-        _LEGACY_INTEGRATION_FIELDS if table == "integrations" else frozenset(),
+        _LEGACY_DISCARD_FIELDS.get(table, frozenset()),
     )
 
 
@@ -713,8 +718,8 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
                         raise BackupValidationError()
                     if len(_binary(value)) > 1 << 20:
                         raise BackupValidationError()
-                for field in policy.legacy_discard_fields:
-                    raw.pop(field, None)
+            for field in policy.legacy_discard_fields:
+                raw.pop(field, None)
             if name in ("measurements", "measurement_chunks") and "original_unit" in raw:
                 from app.models.measurement import MetricType
                 from app.services.measurement_units import measurement_original_unit

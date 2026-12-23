@@ -46,7 +46,7 @@ RUN uv pip install --python /opt/venv --no-deps --no-build-isolation .
 # library they link except glibc's into a private /opt/pg16/lib: only the pg_dump child gets
 # LD_LIBRARY_PATH, so nothing else in the image loads them. (The PGDG apt repo was the
 # alternative; it drops a pinned patch version from its index at the next release.)
-FROM pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f AS pg16-client
+FROM postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa AS pg16-client
 # The Debian copyright file of every package those files come from goes to /opt/pg16/copyright,
 # so the image carries their licences (PostgreSQL, and LGPL/GPL libraries such as GnuTLS).
 RUN mkdir -p /opt/pg16/bin /opt/pg16/lib /opt/pg16/copyright \

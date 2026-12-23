@@ -1142,6 +1142,45 @@ def test_deferred_document_overrides_belong_to_v2_only(field):
         normalize_backup(manifest, member_names=frozenset())
 
 
+def test_an_import_from_an_older_backup_loses_only_its_stored_messages():
+    from app.backup.validation import (
+        BackupValidationError,
+        normalize_backup,
+        restore_descriptor,
+    )
+    from restore_runner.graph import check_graph
+
+    manifest = minimal_manifest()
+    run = {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "family_id": manifest["family"]["id"],
+        "member_id": manifest["tables"]["family_members"][0]["id"],
+        "format": "csv",
+        "filename": "readings.csv",
+        "status": "completed",
+        "rows": 1,
+        "created": 1,
+        "duplicates": 0,
+        "skipped": 0,
+        "truncated": 0,
+        "rejected_count": 0,
+        "expires_at": "2026-12-01T00:00:00+00:00",
+        "staged_ciphertext": "",
+        "errors_ciphertext": "AAAA",
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+    manifest["tables"]["import_runs"] = [run]
+    check_graph(manifest, set(), restore_descriptor())
+    admitted = normalize_backup(manifest, member_names=frozenset())
+    (row,) = next(t.rows for t in admitted.tables if t.model.__tablename__ == "import_runs")
+    assert "errors_ciphertext" not in row and row["filename"] == "readings.csv"
+
+    run["warnings_ciphertext"] = "AAAA"
+    with pytest.raises(BackupValidationError, match="^invalid_backup$"):
+        normalize_backup(manifest, member_names=frozenset())
+
+
 def test_restore_descriptor_limits_provenance_discard_to_measurement_spellings():
     from app.backup.validation import restore_descriptor
     from restore_runner.graph import _value

@@ -20,7 +20,6 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import JSONResponse
 
 from app.api import auth as auth_api
 from app.api.auth import (
@@ -32,11 +31,6 @@ from app.api.auth import (
     reauth_passkey,
     recheck_owner_session,
     recheck_reauth,
-)
-from app.api.legacy_capabilities import (
-    RETIRED_RESPONSES,
-    legacy_link_retired,
-    reject_legacy_body_authority,
 )
 from app.audit.log import AuditDetails, record_audit
 from app.config import get_settings
@@ -963,25 +957,6 @@ async def list_invitations(
     return [_invitation_out(inv) for inv in rows.scalars()]
 
 
-@router.get(
-    "/invitations/lookup",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/invitations/lookup/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def lookup_invitation() -> JSONResponse:
-    """The retired query-token preview; use POST /capabilities/invite/preview."""
-    return legacy_link_retired()
-
-
 async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> InvitationLookup:
     """The safe accept-page preview, shared by the token lookup and an opened handle."""
     if inv is None or inv.status != InvitationStatus.pending:
@@ -1765,8 +1740,7 @@ INVITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description="If the invitation is available, inbox proof has been requested",
-    responses={**INVITE_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=INVITE_RESPONSES,
 )
 async def start_accept_invitation(
     req: InvitationAcceptStartRequest,
@@ -1781,7 +1755,7 @@ async def start_accept_invitation(
         await admit_request(
             redis, request, "email_verify", email=current.user.email, current=current
         )
-    # An opened offer handle with an empty body (the raw body token is retired).
+    # An opened offer handle with an empty body.
     offer = await invitation_offer_input(redis, handle=x_capability_handle)
     try:
         if offer is None:
@@ -1822,26 +1796,6 @@ async def start_accept_invitation(
         family_id=family_id,
     )
     return InvitationProofSentOut(challenge_id=issued.challenge.id)
-
-
-@router.post(
-    "/invitations/accept",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.post(
-    "/invitations/accept/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def accept_invitation() -> JSONResponse:
-    """The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-    never read."""
-    return legacy_link_retired()
 
 
 async def accept_invitation_action(

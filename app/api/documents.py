@@ -2109,19 +2109,6 @@ def _linked_to(record: MedicalRecord) -> Any:
     )
 
 
-@router.get("/records/{record_id}/documents", response_model=list[DocumentOut])
-async def documents_for_record(
-    family_id: uuid.UUID,
-    record_id: uuid.UUID,
-    current: CurrentUser = Depends(require_family_access),
-    session: AsyncSession = Depends(get_session),
-) -> list[DocumentOut]:
-    """Directly linked documents only (the original array shape);
-    ``/document-links`` adds whole collections."""
-    record = await get_record_resource(session, family_id, record_id)
-    return await _record_documents(session, record)
-
-
 async def _record_documents(session: AsyncSession, record: MedicalRecord) -> list[DocumentOut]:
     # The link, the record and the document must share the family AND the person, so a
     # legacy or corrupt link row can never surface another person's file.
