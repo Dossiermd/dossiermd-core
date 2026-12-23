@@ -38,7 +38,7 @@ fun OperatorApp(model: OperatorModel, prompt: FingerprintPrompt) {
     when (val state = model.state) {
         OperatorState.NotPaired -> PairScreen(model, prompt)
         is OperatorState.Locked -> LockScreen(state, model, prompt)
-        is OperatorState.Open -> ConsoleScreen(state, model)
+        is OperatorState.Open -> ConsoleScreen(state, model, prompt)
     }
 }
 
@@ -68,6 +68,7 @@ private fun LockScreen(state: OperatorState.Locked, model: OperatorModel, prompt
     FrontPage("Console locked") {
         Text(consoleHost(state.paired.origin), style = MaterialTheme.typography.titleMedium)
         MutedText(state.paired.email)
+        state.note?.let { Text(it) }
         if (state.passwordNeeded) {
             MutedText("Enter your password too. You're asked for it every 30 days and after it changes.")
             DossierTextField(

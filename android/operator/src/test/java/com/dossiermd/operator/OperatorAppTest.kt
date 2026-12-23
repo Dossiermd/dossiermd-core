@@ -64,6 +64,7 @@ class OperatorAppTest {
         compose.onNodeWithText("2.0 KB").performScrollTo().assertIsDisplayed()
         awaitText("A phone was paired with your account")
         // An open dialog goes with the page.
+        compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Unpair this phone").performScrollTo().performClick()
         awaitText("Unpair this phone?")
         compose.onNodeWithText("Cancel").performClick()

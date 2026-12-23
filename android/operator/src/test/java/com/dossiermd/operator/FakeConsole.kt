@@ -6,6 +6,7 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -26,6 +27,16 @@ class FakeConsole : Dispatcher() {
     /** A proxy in front of the console answers a renewal with its own page. */
     @Volatile var refreshPage = false
     @Volatile var loseNext: String? = null
+    @Volatile var role = "super_admin"
+    /** The pages' answers, by method and path. */
+    val answers = ConcurrentHashMap<String, String>()
+    /** What was sent, by path. */
+    val sent = ConcurrentHashMap<String, JsonObject>()
+    /** What the last confirmation was for. */
+    @Volatile var confirmed: JsonObject? = null
+    @Volatile var stepUpPassword = false
+    @Volatile private var receipt: String? = null
+    @Volatile private var receipts = 0
     @Volatile private var epoch = 0L
     @Volatile private var generation = 0
 
@@ -47,19 +58,22 @@ class FakeConsole : Dispatcher() {
         if (request.method == "GET") {
             if (request.getHeader("Authorization") != "Bearer access-$generation") return refused(401, "token_invalid")
             return when (path) {
-                "admin/auth/me" -> json("""{"id":"1","email":"ops@example.com","display_name":"Ops","role":"super_admin"}""")
+                "admin/auth/me" -> json("""{"id":"1","email":"ops@example.com","display_name":"Ops","role":"$role"}""")
                 "admin/auth/security-notices" -> json("""[{"id":"n","kind":"phone_added","created_at":"2026-12-23T10:00:00Z"}]""")
                 "admin/stats" -> json(
                     """{"users":9,"active_users":7,"members":1,"records":1,"documents":1,"storage_bytes":2048,
                     "measurements":1,"lab_panels":1,"events":1,"connections":1,"shares":1,"audit_events":1,"superusers":0}""",
                 )
-                else -> MockResponse().setResponseCode(404)
+                else -> answers["GET $path"]?.let(::json) ?: MockResponse().setResponseCode(404)
             }
         }
+        body?.let { sent[path] = it }
+        if (request.getHeader("X-Session-Transport") == null) return change(request, path)
         rule(path, "origin") { request.getHeader("Origin") == origin }
         rule(path, "csrf") { request.getHeader("X-DossierMD-CSRF") == "1" }
         rule(path, "transport") { request.getHeader("X-Session-Transport") == "browser" }
-        rule(path, "no bearer") { request.getHeader("Authorization") == null }
+        val signedIn = path.startsWith("admin/auth/step-up/")
+        rule(path, "bearer") { request.getHeader("Authorization") == "Bearer access-$generation".takeIf { signedIn } }
         val reading = path == "admin/auth/browser-context" && body!!["action"].asString == "read"
         if (!reading) {
             rule(path, "epoch") { request.getHeader("X-Auth-Context-Epoch") == epoch.toString() }
@@ -80,6 +94,12 @@ class FakeConsole : Dispatcher() {
                     refused(400, "current_password_invalid", "The password is not right.")
                 else -> session()
             }
+            "admin/auth/step-up/options" -> { confirmed = body; challenge(stepUpPassword) }
+            "admin/auth/step-up/complete" -> when {
+                stepUpPassword && body!!["password"]?.asString != PASSWORD ->
+                    refused(400, "current_password_invalid", "The password is not right.")
+                else -> json("""{"receipt":"${"receipt-${++receipts}".also { receipt = it }}"}""")
+            }
             "admin/auth/refresh" -> {
                 rule(path, "refresh cookie") { "refresh=r" in request.getHeader("Cookie").orEmpty() }
                 if (refreshPage) MockResponse().setBody("<html>Sign in</html>")
@@ -91,6 +111,15 @@ class FakeConsole : Dispatcher() {
             }
             else -> MockResponse().setResponseCode(404)
         }
+    }
+
+    /** A privileged change: signed in, with the one receipt made for it. */
+    private fun change(request: RecordedRequest, path: String): MockResponse {
+        if (request.getHeader("Authorization") != "Bearer access-$generation") return refused(401, "token_invalid")
+        rule(path, "receipt") { receipt != null && request.getHeader("X-Operator-Step-Up") == receipt }
+        receipt = null
+        val answer = answers["${request.method} $path"] ?: return MockResponse().setResponseCode(404)
+        return if (answer.isEmpty()) MockResponse().setResponseCode(204) else json(answer)
     }
 
     private fun rule(path: String, name: String, holds: () -> Boolean) {
