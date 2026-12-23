@@ -13,14 +13,20 @@ import uuid
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.main import app
 from app.mcp.shape import FENCE_END, FENCE_START
 from app.models.mcp_connector import McpGrant
+from app.models.record import MedicalRecord
+from app.security.envelope import FamilyCipher
+from app.security.principal import Principal
+from app.services import records as records_service
 from app.services.mcp_connector import tokens
+from app.services.records import read_records_for_egress
 from tests.hub_helpers import add_reading, add_supplement, auth, ctx, enable_flag
+from tests.test_api_v1 import _mint
 from tests.test_cost_admission import ScriptClient
 from tests.test_mcp_tokens import McpStore
 
@@ -466,6 +472,133 @@ async def test_search_never_matches_private_rows(client, store, connector_on):
     assert short["isError"] is True
 
 
+@pytest.mark.security_foundation
+async def test_api_v1_and_mcp_records_share_one_private_filter(
+    client, store, connector_on, monkeypatch
+):
+    """The public API and the connector read through one function, so one filter hides a private
+    record from both."""
+    from app.api.v1 import records as v1_records
+    from app.mcp_patient import reads as reads_module
+
+    token, fid, me, raw = await _setup(client, "mcp-reads-shared@example.com")
+    await _record(client, token, fid, me, "Asthma")
+    await _record(client, token, fid, me, "Confidential condition", private=True)
+    pat = await _mint(client, token, ["records:read"])
+    reasons: list[str] = []
+    real = read_records_for_egress
+
+    async def recorded(*args, **kwargs):
+        reasons.append(kwargs["reason"])
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(v1_records, "read_records_for_egress", recorded)
+    monkeypatch.setattr(reads_module, "read_records_for_egress", recorded)
+
+    listed = await client.get("/api/v1/records", headers=auth(pat))
+    assert listed.status_code == 200, listed.text
+    assert [r["title"] for r in listed.json()] == ["Asthma"]
+    found = await data(client, raw, "get_records", member_id=str(me))
+    assert [r["title"] for r in found["records"]] == [_fenced("Asthma")]
+    assert reasons == ["api: list records", "mcp: list records"]
+
+
+@pytest.mark.security_foundation
+async def test_record_made_private_while_the_read_waits_is_not_sent(client, monkeypatch):
+    """The family lock comes before the query, so a change that held it is seen."""
+    token, fid, me = await ctx(client, "mcp-reads-flip@example.com")
+    await _record(client, token, fid, me, "Asthma")
+    flipped = uuid.UUID(await _record(client, token, fid, me, "Now confidential"))
+    real = records_service.acquire_family_crypto_read_lock
+
+    async def after_the_change(session, family_id):
+        await real(session, family_id)
+        await session.execute(
+            update(MedicalRecord)
+            .where(MedicalRecord.id == flipped)
+            .values(exclude_from_processing=True)
+            .execution_options(synchronize_session=False)
+        )
+
+    monkeypatch.setattr(records_service, "acquire_family_crypto_read_lock", after_the_change)
+    async with db.SessionLocal() as session:
+        # Loaded as it was before the change: the read must not answer from this copy.
+        assert await session.get(MedicalRecord, flipped) is not None
+        titles, more = await read_records_for_egress(
+            session,
+            fid,
+            Principal.worker("test"),
+            reason="test",
+            decode=records_service.decrypt_title,
+            limit=1,
+        )
+    assert (titles, more) == (["Asthma"], False)
+
+
+def _count_decrypts(monkeypatch) -> list[str]:
+    """The AAD context of every field a family cipher opens from here on."""
+    opened: list[str] = []
+    real = FamilyCipher.decrypt
+
+    def counted(self, blob, *, context=b"", expected=False):
+        opened.append(context.decode())
+        return real(self, blob, context=context, expected=expected)
+
+    monkeypatch.setattr(FamilyCipher, "decrypt", counted)
+    return opened
+
+
+async def test_mcp_search_opens_only_record_titles(client, store, connector_on, monkeypatch):
+    """A search opens each title once and nothing else of a record; fetch opens the one asked for."""
+    token, fid, me, raw = await _setup(client, "mcp-search-titles@example.com")
+    ids = []
+    for title in ("Zebra allergy", "Asthma", "Eczema"):
+        reply = await client.post(
+            f"/families/{fid}/records",
+            json={
+                "member_id": str(me),
+                "record_type": "condition",
+                "title": title,
+                "body": "Seen in clinic",
+                "details": {"severity": "mild"},
+            },
+            headers=auth(token),
+        )
+        assert reply.status_code == 201, reply.text
+        ids.append(reply.json()["id"])
+    await _record(client, token, fid, me, "Zebra syndrome", private=True)
+
+    opened = _count_decrypts(monkeypatch)
+    found = await data(client, raw, "search", query="zebra")
+    assert [r["id"] for r in found["results"]] == [f"record:{ids[0]}"]
+    fields = [c for c in opened if c.startswith("record:")]
+    assert len(fields) == 3 and all("title_ciphertext" in c for c in fields), opened
+
+    opened.clear()
+    fetched = await data(client, raw, "fetch", id=f"record:{ids[0]}")
+    assert "Seen in clinic" in str(fetched["data"])
+    assert len([c for c in opened if "title_ciphertext" in c]) == 1, opened
+
+
+async def test_mcp_search_result_fetches_only_its_own_row(client, store, connector_on, monkeypatch):
+    token, fid, me, raw = await _setup(client, "mcp-search-fetch-one@example.com")
+    med = await add_supplement(client, token, fid, me, "Zebra pill")
+    await add_supplement(client, token, fid, me, "Other pill")
+    hidden_med = await add_supplement(client, token, fid, me, "Hidden pill", private=True)
+    doc = await _document(client, token, fid, me, "zebra.txt")
+    hidden_doc = await _document(client, token, fid, me, "hidden.txt", private=True)
+
+    opened = _count_decrypts(monkeypatch)
+    assert (await data(client, raw, "fetch", id=f"med:{med}"))["title"] == _fenced("Zebra pill")
+    assert len([c for c in opened if "supplement" in c]) == 1, opened
+    assert (await data(client, raw, "fetch", id=f"doc:{doc}"))["title"] == _fenced("zebra.txt")
+    for ident in (f"med:{hidden_med}", f"doc:{hidden_doc}"):
+        assert await data(client, raw, "fetch", id=ident) == {
+            "present": False,
+            "reason": "not_found",
+        }, ident
+
+
 # --- Policy, IDOR and fencing ---------------------------------------------------------------
 
 
@@ -893,13 +1026,13 @@ async def test_search_budget_denies_before_work(client, store, connector_on, mon
     token, fid, me, raw = await _setup(client, "mcp-reads-searchbudget@example.com")
     await _record(client, token, fid, me, "Asthma")
     reads: list[str] = []
-    real = search_module.read_records
+    real = search_module.read_records_for_egress
 
-    async def counted(ctx, **kwargs):
+    async def counted(*args, **kwargs):
         reads.append("records")
-        return await real(ctx, **kwargs)
+        return await real(*args, **kwargs)
 
-    monkeypatch.setattr(search_module, "read_records", counted)
+    monkeypatch.setattr(search_module, "read_records_for_egress", counted)
     for store_, code, retry in (
         (_RefuseSearch(0), "rate_limited", 60),
         (_RefuseSearch(ConnectionError()), "security_store_unavailable", 5),

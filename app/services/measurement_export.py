@@ -33,9 +33,9 @@ from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services.measurement import (
-    _chunks_available,
     _custom_metric_tokens,
     _dedup_key,
+    chunks_available,
     decrypt_measurement,
     explode_chunk,
     measurement_computation,
@@ -125,7 +125,7 @@ async def build_measurements_csv(
             session, family_id, principal, reason="measurements CSV export", for_write=False
         ) as cipher:
             await _write_rows(session, cipher, writer, _row_filters, custom_metric)
-            if await _chunks_available(session):
+            if await chunks_available(session):
                 await _write_chunks(
                     session,
                     cipher,

@@ -94,7 +94,7 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.UTC)
 
 
-async def _get_supplement(
+async def get_supplement(
     session: AsyncSession, family_id: uuid.UUID, supp_id: uuid.UUID
 ) -> Supplement:
     supp = await session.scalar(
@@ -204,7 +204,7 @@ async def add_supplement(
         session, request, current.user_id, form_endpoint("supplement", family_id)
     )
     if isinstance(reservation, Replayed):
-        supp = await _get_supplement(session, family_id, reservation.resource_id)
+        supp = await get_supplement(session, family_id, reservation.resource_id)
         await get_member(session, family_id, supp.member_id)
         out = await _find_out(
             session, family_id, supp.id, current.principal, now=at, account_tz=current.user.timezone
@@ -284,7 +284,7 @@ async def edit_supplement(
     principal, account_tz, at = current.principal, current.user.timezone, _now()
     if not await user_can_write(session, current.user_id, family_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "write access required")
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     await get_member(session, family_id, supp.member_id)
     fields = req.model_dump(exclude_unset=True)
     # The edit's on-hand number is a COUNT: re-sent after a dose, it would cancel that dose. A
@@ -370,7 +370,7 @@ async def delete_supplement(
     # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
     await require_keys_to_replace(session, family_id)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     from app.services.supplement import delete_supplement as delete_source_supplement
 
     tracks_supply = supp.tracks_supply
@@ -408,7 +408,7 @@ async def list_supply_stock(
     """The item's stock history, newest first, at most 100 entries. ``removable`` is exactly what
     DELETE accepts. Kept after tracking stops."""
     await admit_supply_stock(redis, family_id)
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     async with open_family_cipher(
         session, family_id, current.principal, reason="read supply history", for_write=False
     ) as cipher:
@@ -454,7 +454,7 @@ async def record_supply_stock(
     principal, account_tz, at = current.principal, current.user.timezone, _now()
     if not await user_can_write(session, current.user_id, family_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "write access required")
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     await get_member(session, family_id, supp.member_id)
     # Two taps on Refilled, or a retry after a lost response, record ONE entry: the replay
     # answers with the item as it stands. The receipt names the item, so a key reused on
@@ -518,7 +518,7 @@ async def delete_supply_stock(
     at = _now()
     if not await user_can_write(session, current.user_id, family_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "write access required")
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     await get_member(session, family_id, supp.member_id)
     # Opens the family's write boundary itself, and only to remove the latest count.
     await delete_stock_event(session, supp=supp, event_id=event_id, principal=current.principal)
@@ -570,7 +570,7 @@ async def log_supplement(
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]
-    supp = await _get_supplement(session, family_id, supplement_id)
+    supp = await get_supplement(session, family_id, supplement_id)
     # No `taken_on`: a one-tap log, an offline replay or a widget drain.
     taken_on = req.taken_on or intake_day(
         supp, req.taken_at, now=_now(), account_tz=current.user.timezone

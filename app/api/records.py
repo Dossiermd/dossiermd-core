@@ -45,9 +45,7 @@ from app.services import search_index
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
-from app.services.records import decrypt_concept as _decrypt_concept
-from app.services.records import decrypt_details as _decrypt_details
-from app.services.records import record_out as _to_out
+from app.services.records import decrypted_record_out
 from app.tasks import TaskDispatcher, commit_and_run_followups, take_refreshed_share_families
 
 router = APIRouter(prefix="/families/{family_id}", tags=["records"])
@@ -95,18 +93,7 @@ async def _read_record(
     async with open_family_cipher(
         session, family_id, principal, reason="read record", for_write=False
     ) as cipher:
-        title = cipher.decrypt_str(
-            record.title_ciphertext, context=record.aad_context("title_ciphertext")
-        )
-        body = (
-            cipher.decrypt_str(
-                record.body_ciphertext, context=record.aad_context("body_ciphertext")
-            )
-            if record.body_ciphertext
-            else None
-        )
-        code, code_display = _decrypt_concept(cipher, record)
-        details = _decrypt_details(cipher, record)
+        out = decrypted_record_out(cipher, record)
 
     await record_audit(
         session,
@@ -116,14 +103,7 @@ async def _read_record(
         family_id=family_id,
         resource=str(record.id),
     )
-    return _to_out(
-        record,
-        title=title,
-        body=body,
-        code=code,
-        code_display=code_display,
-        details=details,
-    )
+    return out
 
 
 @router.post(
@@ -296,32 +276,11 @@ async def list_records(
                 decoded: list[RecordOut] = []
                 for r in records:
                     try:
-                        title = cipher.decrypt_str(
-                            r.title_ciphertext, context=r.aad_context("title_ciphertext")
-                        )
-                        body = (
-                            cipher.decrypt_str(
-                                r.body_ciphertext, context=r.aad_context("body_ciphertext")
-                            )
-                            if r.body_ciphertext
-                            else None
-                        )
-                        code, code_display = _decrypt_concept(cipher, r)
-                        details = _decrypt_details(cipher, r)
+                        decoded.append(decrypted_record_out(cipher, r))
                     except PrivateSlotUnavailableError:
                         if cipher._dk_private is None:
                             continue
                         raise
-                    decoded.append(
-                        _to_out(
-                            r,
-                            title=title,
-                            body=body,
-                            code=code,
-                            code_display=code_display,
-                            details=details,
-                        )
-                    )
                 return decoded
 
             out = await asyncio.to_thread(_decrypt_all)

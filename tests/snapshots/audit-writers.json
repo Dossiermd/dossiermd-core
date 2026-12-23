@@ -1471,7 +1471,7 @@
   },
   {
     "path": "app/api/schedule.py",
-    "function": "_list_calendar_events",
+    "function": "read_calendar_events",
     "action": "AuditAction.event_read",
     "arguments": {
       "reason": "f\"listed {len(out)} events\""
@@ -1778,16 +1778,6 @@
     },
     "argument_class": "dynamic",
     "classification": "F"
-  },
-  {
-    "path": "app/api/v1/records.py",
-    "function": "list_records",
-    "action": "AuditAction.record_read",
-    "arguments": {
-      "reason": "f\"api: listed {len(out)} records\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
   },
   {
     "path": "app/api/voice.py",
@@ -3857,16 +3847,6 @@
     "classification": "F"
   },
   {
-    "path": "app/mcp_patient/reads.py",
-    "function": "read_records",
-    "action": "AuditAction.record_read",
-    "arguments": {
-      "reason": "f\"api: listed {len(decoded)} records\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
     "path": "app/mcp_patient/server.py",
     "function": "audit_call",
     "action": "AuditAction.mcp_tool",
@@ -3908,5 +3888,15 @@
     },
     "argument_class": "dynamic",
     "classification": "F"
+  },
+  {
+    "path": "app/services/records.py",
+    "function": "read_records_for_egress",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "reason": "f\"{reason} ({len(out)})\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
   }
 ]

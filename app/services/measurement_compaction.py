@@ -60,10 +60,10 @@ from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
 from app.services.measurement import (
     MeasurementDataUnreadable,
-    _chunks_available,
     _measurement_chunk_sample,
     _rollup_day,
     _utc_us,
+    chunks_available,
     decode_chunk,
     write_measurement_value,
 )
@@ -419,7 +419,7 @@ async def compact_family(
     settings = get_settings()
     now = now or datetime.datetime.now(tz=datetime.UTC)
     watermark, settle = _cutoffs(now)
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return stats
     groups = await _candidate_groups(
         session, family_id, watermark, settle, settings.measurement_compact_max_groups

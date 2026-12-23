@@ -43,9 +43,9 @@ from app.services.measurement import (
     MeasurementValue,
     RowReading,
     _chunk_stmt,
-    _chunks_available,
     _dedup_key,
     _utc_us,
+    chunks_available,
     decrypt_measurement,
     explode_chunk,
     measurement_computation,
@@ -125,7 +125,7 @@ async def _count(
     count = (await session.execute(select(func.count()).select_from(rows))).scalar_one()
     if count > RAW_READING_CAP:
         raise MeasurementReadTooLarge()
-    if await _chunks_available(session):
+    if await chunks_available(session):
         count += int(
             (
                 await session.execute(
@@ -237,7 +237,7 @@ async def _chunks_for(
     budget: int,
 ) -> list[MeasurementChunk]:
     """The packed days that can hold a reading ``_part_of`` keeps, picked by their times alone."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return []
     packed = (
         await session.execute(
