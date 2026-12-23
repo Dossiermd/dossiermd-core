@@ -3,12 +3,11 @@ name: iOS tests
 # The iOS unit tests (DossierMDTests) on an installed iPhone simulator, with code coverage, called by
 # ci.yml as the `ios-tests` lane. The app build itself is ios.yml, which `CI passed` requires.
 #
-# NOT REQUIRED YET: `CI passed` does not need this lane while the failures listed in
-# ios/known-test-failures.txt are fixed. The run still fails on any failing test; its summary
-# (scripts/ios_test_report.py) names failures that are not on the list apart from the known ones,
-# asks for a listed test that passes to be taken off, and names any test that never ran. When the
-# list is empty, add the lane to `CI passed` (tests/test_workflow_scope_checks.py ADVISORY_LANES)
-# and delete the list.
+# NOT REQUIRED YET: `CI passed` does not need this lane until three full runs in a row show no random
+# failure (#1326); then add it there (tests/test_workflow_scope_checks.py ADVISORY_LANES). The run
+# fails on any failing test; its summary (scripts/ios_test_report.py) names failures that are not in
+# ios/known-test-failures.txt apart from the known ones, asks for a listed test that passes to be
+# taken off, and names any test that never ran.
 #
 # The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
 #

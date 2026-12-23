@@ -20,6 +20,7 @@ import { clear as clearPendingUploads } from "@/lib/pendingUploads";
 import { sanitizeRequestId } from "@/lib/readFailure";
 import { dropCapability, type CapabilityHandle } from "@/bootstrap/capability";
 import { clinicalTextError } from "@/lib/clinicalText";
+import type { OwnerProof } from "@/lib/ownerAdmission";
 import {
   OPAQUE_SESSION_KEY,
   SERVER_KEYS_UNVERIFIED_MESSAGE,
@@ -1296,6 +1297,15 @@ async function historyRead<T>(path: string, query: URLSearchParams, page: Histor
   return { items, nextCursor };
 }
 
+export interface AuditFilters {
+  view?: "all" | "recent_changes";
+  action?: string;
+  actor?: "people" | "system";
+  q?: string;
+  start?: string;
+  end?: string;
+}
+
 /** A catalogue typeahead read: the rows plus `X-Catalogue-Scope` — `suggestions` (a query under
  *  three characters searched only this family's own and the curated items) or `full`. */
 async function catalogueRead<T>(path: string, signal?: AbortSignal): Promise<CatalogueAnswer<T>> {
@@ -1729,12 +1739,14 @@ export const api = {
     email: string;
     password: string;
     secretKey?: string | null;
+    /** A mailed code's grant: admits this one attempt past the account's wait. */
+    proof?: OwnerProof;
   }) => {
     // Before the sign-in sends anything: an unauthenticated server gets no login round and,
     // later, no sealed grant.
     await verifyServerKeys();
     const { state, ke1B64 } = await startOpaqueLoginClient(params);
-    const startOut = await api.opaqueLoginStart({ email: params.email, ke1: ke1B64 });
+    const startOut = await api.opaqueLoginStart({ email: params.email, ke1: ke1B64, ...params.proof });
     let ke3B64: string;
     let muk: Uint8Array;
     try {
@@ -2044,30 +2056,15 @@ export const api = {
   search: (familyId: string, q: string, includeOwnPrivateRegimen = false, signal?: AbortSignal) =>
     request<SearchResults>(`/families/${seg(familyId)}/search?q=${encodeURIComponent(q)}&include_own_private_regimen=${includeOwnPrivateRegimen}`, { signal }),
 
-  auditLog: (
-    familyId: string,
-    params?: {
-      view?: "all" | "recent_changes";
-      limit?: number;
-      offset?: number;
-      action?: string;
-      actor?: "people" | "system";
-      q?: string;
-      start?: string;
-      end?: string;
-    },
-  ) => {
+  auditLog: (familyId: string, filters: AuditFilters = {}, page?: HistoryPageRequest) => {
     const q = new URLSearchParams();
-    if (params?.view) q.set("view", params.view);
-    if (params?.limit) q.set("limit", String(params.limit));
-    if (params?.offset) q.set("offset", String(params.offset));
-    if (params?.action) q.set("action", params.action);
-    if (params?.actor) q.set("actor", params.actor);
-    if (params?.q) q.set("q", params.q);
-    if (params?.start) q.set("start", params.start);
-    if (params?.end) q.set("end", params.end);
-    const qs = q.toString();
-    return request<AuditEntry[]>(`/families/${seg(familyId)}/audit${qs ? `?${qs}` : ""}`);
+    if (filters.view) q.set("view", filters.view);
+    if (filters.action) q.set("action", filters.action);
+    if (filters.actor) q.set("actor", filters.actor);
+    if (filters.q) q.set("q", filters.q);
+    if (filters.start) q.set("start", filters.start);
+    if (filters.end) q.set("end", filters.end);
+    return historyRead<AuditEntry>(`/families/${seg(familyId)}/audit`, q, page);
   },
   // Searches the curated common concepts (always returned) plus the bulk-imported
   // full ICD-10/SNOMED set under the unit's preferred taxonomy — but only when `q`

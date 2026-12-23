@@ -45,7 +45,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   vi.clearAllMocks();
   refreshUser.mockResolvedValue(undefined);
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.leaveFamily).mockResolvedValue({ request_id: "r1" });
   vi.mocked(api.getErasureRequest).mockResolvedValue({
     id: "r1", scope: "person", status: "accepted", accepted_at: "2026-10-04T12:00:00Z", completed_at: null,
@@ -114,7 +114,7 @@ describe("LeaveFamilyDialog", () => {
   });
 
   it("requires a successor only for the last owner and sends every leave choice", async () => {
-    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
     const user = await openDialog(true);
     await user.click(screen.getByRole("radio", { name: labels[3] }));
     await user.click(screen.getByRole("switch", { name: "Take a copy into a new personal family" }));

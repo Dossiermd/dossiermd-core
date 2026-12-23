@@ -1,4 +1,6 @@
 package com.dossiermd.ui
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.MediaType.Companion.toMediaType
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -6,6 +8,7 @@ import androidx.compose.ui.semantics.*
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.StepUpOut
+import com.dossiermd.data.StepUpPasskeys
 import com.dossiermd.data.StepUpRequest
 import com.dossiermd.data.ExportJobOut
 import com.dossiermd.data.TwoFAStatus
@@ -144,6 +147,7 @@ class RecentAuthDialogTest {
         compose.onNodeWithText("Download").performClick();awaitProofReady();fillProof()
         compose.runOnIdle{state.retry.recordRetry("passkey",AuthRetry(120,System.currentTimeMillis()/1_000.0+120,false))}
         compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Use a passkey").assertIsNotEnabled()}.isSuccess}
+        awaitText("Enter sign-in code")
         compose.onNodeWithText("Enter sign-in code").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
         // The manual clock must compose the newly opened code step before its field can be scrolled.
         awaitText("Sign-in code")
@@ -154,6 +158,31 @@ class RecentAuthDialogTest {
         assertFalse(state.retry.canRetry("passkey"))
         assertFalse(api.requests.any{it=="POST auth/step-up" || it=="POST auth/step-up/passkey/begin"})
         compose.onNodeWithContentDescription("Cancel").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
+    }
+    /** The status said no passkey, but one was added elsewhere: the button stays once it is asked for. */
+    @Test fun aPasskeyAskedForLaterStaysOffered(){
+        api.on("auth/2fa/status","""{"enabled":false,"has_passkey":false}""")
+            .onMethod("auth/step-up","POST","""{"detail":{"code":"passkey_required","message":"x"}}""",400)
+            .on("auth/step-up/passkey/begin","""{"handle":"h","options":{"challenge":"c"}}""")
+        val repo=api.repository()
+        compose.renderScreen {
+            val scope=rememberCoroutineScope()
+            val state=rememberSharingAuth(repo,FAMILY_ID,StepUpPasskeys{null})
+            androidx.compose.material3.Button(onClick={scope.launch{runCatching{state.runSharing{
+                throw retrofit2.HttpException(retrofit2.Response.error<Any>(428,"""{"detail":{"code":"recent_auth_required","purpose":"sharing"}}""".toResponseBody("application/json".toMediaType())))
+            }}}}){androidx.compose.material3.Text("Share")}
+        }
+        compose.onNodeWithText("Share").performClick()
+        awaitText(RECENT_AUTH_TITLE);awaitPasswordFocus()
+        compose.onNodeWithContentDescription("Use a passkey").assertDoesNotExist()
+        compose.onNodeWithText("Enter sign-in code").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Current password").performTextInput("secret")
+        compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Confirm").assertIsEnabled()}.isSuccess}
+        compose.onNodeWithContentDescription("Confirm").performClick()
+        awaitText(PASSKEY_REQUIRED)
+        compose.onNodeWithContentDescription("Use a passkey").performClick()
+        awaitText(RECENT_AUTH_CANCELLED)
+        compose.onNodeWithContentDescription("Use a passkey").assertExists()
     }
     @Test fun two_hundred_percent_actions_are_reachable(){
         open(true)

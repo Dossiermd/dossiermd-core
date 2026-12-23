@@ -370,7 +370,7 @@
       "DecimalField.body": [". decimalPad", ". decimalPad"]
     },
     "web/src/components/DecimalInput.tsx": {
-      "content": ["inputMode = \"decimal\""]
+      "input": ["inputMode = \"decimal\""]
     }
   },
   "E08: Canonical strict decimal grammar conversion or exponent-free numeric edit expansion.": {
@@ -1240,6 +1240,10 @@
       "hypnogramClock.comps": ["Double ( millis )"],
       "hypnogramLaneTotals.m": ["Double ( totals [ l ] ?? 0 )"],
       "hypnogramLaneTotals.totalMin": ["Double ( totals . values . reduce ( 0 , + ) )"]
+    },
+    "ios/DossierMD/UI/ImagePreview.swift": {
+      "boundedPreviewImage.longestSide": ["Double ( max ( width , height ) )"],
+      "boundedPreviewImage.shrink": ["Double ( PREVIEW_DETAIL_PIXELS )", "Double ( pixels )"]
     },
     "ios/DossierMD/UI/MeasurementChart.swift": {
       "MeasurementChart.chartCanvas.t0": ["Double ( f0 )", "Double ( win . span )"],

@@ -201,7 +201,7 @@ both called from `ci.yml`, on macOS runners.
     hang. A test that is named twice needs a look at whether the app itself hangs: the `samples`
     folder in the run's artifact shows what its main thread was doing, about once a minute.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
-    **CI passed** when the known-failures list is empty.
+    **CI passed** once three full runs in a row show no random failure.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
     disposable account.
 - **Run locally:** on a Mac, the `xcodebuild test` command in

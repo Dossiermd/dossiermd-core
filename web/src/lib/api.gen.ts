@@ -1963,6 +1963,8 @@ export interface paths {
         /**
          * Opaque Login Start
          * @description OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``.
+         *     A mailed code's grant admits one attempt past the account's wait, charged like any other;
+         *     the ceremony carries that admission to ``/opaque/login/finish``.
          */
         post: operations["opaque_login_start_auth_opaque_login_start_post"];
         delete?: never;
@@ -20493,10 +20495,14 @@ export interface components {
         };
         /** OpaqueLoginStartIn */
         OpaqueLoginStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Email */
             email: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueLoginStartOut */
         OpaqueLoginStartOut: {
@@ -27441,6 +27447,8 @@ export interface components {
         TwoFAStatus: {
             /** Enabled */
             enabled: boolean;
+            /** Has Passkey */
+            has_passkey: boolean;
             /** Recovery Acknowledged */
             recovery_acknowledged: boolean;
             /** Recovery Codes Remaining */
@@ -39918,7 +39926,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
                 /** @description Filter to a single AuditAction value. */
                 action?: string | null;
                 /** @description Filter by actor: 'people' (co-members) or 'system'. */
@@ -39941,7 +39949,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bounded audit evidence for the authorized family. */
+            /** @description One page of the authorized family's activity, newest first. X-Next-Cursor is present only when there is an older page; send it back as cursor= with the same filters. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39968,13 +39976,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuditErrorOut"];
                 };
             };
-            /** @description Invalid audit query parameters. */
+            /** @description Invalid audit query parameters, or a cursor that is malformed or belongs to another list (invalid_history_cursor). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuditValidationErrorOut"];
+                    "application/json": components["schemas"]["AuditValidationErrorOut"] | components["schemas"]["HistoryReadErrorOut"];
                 };
             };
         };

@@ -856,8 +856,14 @@ async def apply_validated_backup(
     blobs: Mapping[str, BinaryIO],
     recovery: recovery.PreparedRecoveryUnwrap | None,
     principal: Principal,
+    *,
+    member_seats: int | None = None,
+    storage_mb: int | None = None,
 ) -> uuid.UUID:
-    """Apply one admitted graph atomically; the caller owns the root transaction."""
+    """Apply one admitted graph atomically; the caller owns the root transaction.
+
+    ``member_seats`` and ``storage_mb`` are the operator's limits for the restored family;
+    None takes the installation's default."""
     if set(blobs) != set(backup.document_paths.values()):
         raise BackupValidationError()
     if backup.tno_key_metadata is None and (
@@ -902,23 +908,23 @@ async def apply_validated_backup(
     # begin_nested flushes unrelated pending caller work before its savepoint;
     # a failed restore never rolls that work back or commits it.
     async with session.begin_nested():
-        # The restored family gets the installation's TRUSTED default limits (a
+        # The restored family gets the operator's or the installation's TRUSTED limits (a
         # backup carries none, and none are ever read from it); its restored people and
         # stored bytes are admitted against them before the restore can commit.
         from app.config import get_settings
 
         settings = get_settings()
+        if member_seats is None:
+            member_seats = settings.default_member_seats
+        if storage_mb is None:
+            storage_mb = settings.default_storage_mb
         session.add(
             Family(
                 id=family_id,
                 name=backup.family_name,
-                member_seats=settings.default_member_seats,
+                member_seats=member_seats,
                 user_seats=settings.default_user_seats,
-                storage_quota_bytes=(
-                    settings.default_storage_mb * 1024 * 1024
-                    if settings.default_storage_mb is not None
-                    else None
-                ),
+                storage_quota_bytes=(None if storage_mb is None else storage_mb * 1024 * 1024),
             )
         )
         await session.flush()
@@ -1159,6 +1165,9 @@ async def _restore_validated(
     blobs: Mapping[str, BinaryIO],
     recovery_code: str,
     principal: Principal,
+    *,
+    member_seats: int | None = None,
+    storage_mb: int | None = None,
 ) -> uuid.UUID:
     require_recovery_preparation_phase(session)
     from app.services.erasure.restore import require_recovery_lease
@@ -1182,7 +1191,15 @@ async def _restore_validated(
         )
         try:
             with with_vault_bundle(bundle):
-                return await apply_validated_backup(session, backup, blobs, None, principal)
+                return await apply_validated_backup(
+                    session,
+                    backup,
+                    blobs,
+                    None,
+                    principal,
+                    member_seats=member_seats,
+                    storage_mb=storage_mb,
+                )
         finally:
             bundle.zeroize()
     with await recovery.prepare_recovery_unwrap(
@@ -1192,7 +1209,15 @@ async def _restore_validated(
         backup.recovery_wrapped_dek,
         family_engine=recovery_preparation_engine(session),
     ) as prepared:
-        return await apply_validated_backup(session, backup, blobs, prepared, principal)
+        return await apply_validated_backup(
+            session,
+            backup,
+            blobs,
+            prepared,
+            principal,
+            member_seats=member_seats,
+            storage_mb=storage_mb,
+        )
 
 
 async def restore_backup_archive(

@@ -245,7 +245,7 @@ class AdminSecurityNotice(UUIDPrimaryKey, Base):
         ForeignKey("admin_users.id", ondelete="CASCADE")
     )
     session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("auth_sessions.id", ondelete="SET NULL")
+        ForeignKey("auth_sessions.id", ondelete="SET NULL"), index=True
     )
     event_key: Mapped[str] = mapped_column(String(128), unique=True)
     kind: Mapped[str] = mapped_column(String(32))

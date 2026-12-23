@@ -1009,24 +1009,24 @@ internal fun WaterCard(
                 }
             }
             if (!compactActions) waterActions()
-            if (customOpen) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalField(
-                    enabled = !locked, value = custom, label = waterUnit(imperial),
-                    onChange = { raw, _ -> custom = raw }, modifier = Modifier.weight(1f),
-                    error = nutritionNumberError(custom) ?: if (custom.isNotBlank() && (parseNumber(custom) ?: 0.0) <= 0)
-                        "Enter a positive amount." else null,
-                )
-                OutlinedButton(
-                    onClick = {
-                        val v = parseNumber(custom)
-                        if (v != null && v > 0) {
-                            onLog(waterFromDisplay(v, imperial))
-                        }
-                    },
-                    enabled = !locked && (parseNumber(custom) ?: 0.0) > 0,
-                    modifier = Modifier.semantics { contentDescription = "Add custom water" },
-                ) { Text("Add") }
-            }
+            if (customOpen) DecimalField(
+                enabled = !locked, value = custom, label = waterUnit(imperial),
+                onChange = { raw, _ -> custom = raw },
+                error = nutritionNumberError(custom) ?: if (custom.isNotBlank() && (parseNumber(custom) ?: 0.0) <= 0)
+                    "Enter a positive amount." else null,
+                action = {
+                    OutlinedButton(
+                        onClick = {
+                            val v = parseNumber(custom)
+                            if (v != null && v > 0) {
+                                onLog(waterFromDisplay(v, imperial))
+                            }
+                        },
+                        enabled = !locked && (parseNumber(custom) ?: 0.0) > 0,
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Add custom water" },
+                    ) { Text("Add") }
+                },
+            )
         }
     }
 }

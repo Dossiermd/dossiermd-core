@@ -61,7 +61,7 @@ final class DocumentNameTests: XCTestCase {
             ("Screens/EmailViewer.swift", [".navigationTitle(doc.displayName)"]),
             ("Screens/CdaViewer.swift", [".navigationTitle(doc.displayName)"]),
             ("Screens/RecordExplanation.swift", ["title:doc.displayName"]),
-            ("Screens/DocumentsScreen.swift", [".accessibilityLabel(doc.displayName)", #"PDF preview of \(doc.displayName)"#, #"Downloaded \(d.displayName)"#]),
+            ("Screens/DocumentsScreen.swift", ["DocumentPagesPreview(name: doc.displayName", "DocumentFullScreen(title: doc.displayName", #"Downloaded \(d.displayName)"#]),
             // The saved file takes the file-safety name (safeFileName), never the uploaded one.
             ("UI/DocumentDownload.swift", [#"Downloaded \(doc.displayName)"#, "defaultFilename: pending?.filename"]),
         ]

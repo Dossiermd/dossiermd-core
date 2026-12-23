@@ -251,7 +251,7 @@ each encrypted field is bound to its record's id.
 
 Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
 locked-down container before it derives any key or writes anything; see
-[ADR-0072](/adr/0072-compose-restore-runner). On the three-container quick start, see
+[ADR-0072](/adr/0072-compose-restore-runner). On the quick start, see
 [its operator commands](quick-start-on-a-server.md#operator-commands-backups-and-upgrades) for the
 two commands that differ.
 
@@ -309,7 +309,8 @@ What the command does, and refuses:
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit
-  them.
+  them. To give it limits of its own, add `--member-seats <people>` or `--storage-mb <megabytes>`
+  to the command. They stay with the family.
 - It prints `restored family <id>` only once the erasure replay for that family has finished.
 
 After a restore:

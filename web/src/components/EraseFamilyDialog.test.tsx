@@ -64,7 +64,7 @@ beforeEach(() => {
   setActiveUnitId.mockClear();
   vi.mocked(api.erasePreview).mockReset().mockResolvedValue(preview);
   vi.mocked(api.eraseFamily).mockReset();
-  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.getErasureRequest).mockReset().mockResolvedValue({
     id: "erase-request", scope: "family", status: "accepted",
     accepted_at: "2026-10-04T12:00:00Z", completed_at: null,
@@ -170,7 +170,7 @@ describe("EraseFamilyCard", () => {
   });
 
   it("sends the TOTP code once 2FA is known to be on", async () => {
-    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
     vi.mocked(api.eraseFamily).mockResolvedValue({ erased: true, new_family_id: null, request_id: "erase-request" });
     const user = renderCard();
     await user.click(screen.getByRole("button", { name: /Delete this family…/ }));

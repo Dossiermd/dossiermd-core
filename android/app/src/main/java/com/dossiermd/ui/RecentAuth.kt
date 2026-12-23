@@ -5,7 +5,7 @@ import com.google.gson.JsonParser
 import retrofit2.HttpException
 // Twins: web/src/lib/recentAuth.ts ↔ ios/DossierMD/UI/RecentAuth.swift.
 const val RECENT_AUTH_TITLE = "Confirm it's you"
-const val RECENT_AUTH_DESCRIPTION = "Enter your password or use a passkey to download your data."
+const val RECENT_AUTH_DESCRIPTION = "Before you download your data, we check it's really you."
 const val RECENT_AUTH_FACTOR = "Enter the code from your authenticator app."
 const val RECENT_AUTH_FAILED = "Could not confirm it's you. Try again."
 const val RECENT_AUTH_CANCELLED = "Passkey check was cancelled. Try again, or use your password."
@@ -13,7 +13,7 @@ const val RECENT_AUTH_ACTION_CANCELLED = "Download cancelled."
 const val RECENT_AUTH_UNAVAILABLE = "Update your server before downloading your data."
 const val RECENT_AUTH_REQUIRED = "Confirm it's you before downloading your data."
 const val RECENT_AUTH_PASSKEY_UNAVAILABLE = "Passkeys are unavailable on this device. Use your password."
-const val RECENT_AUTH_SHARING_DESCRIPTION = "Enter your password or use a passkey to share your records."
+const val RECENT_AUTH_SHARING_DESCRIPTION = "Before someone else gets access to your records, we check it's really you."
 const val RECENT_AUTH_SHARING_REQUIRED = "Confirm it's you before sharing your records."
 const val RECENT_AUTH_SHARING_CANCELLED = "Sharing cancelled."
 /** Outer bound of a form write that may stop for the proof prompt: long enough for a person.

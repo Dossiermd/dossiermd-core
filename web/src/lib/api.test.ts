@@ -353,20 +353,20 @@ describe("request(): method, path, headers, body", () => {
   it("requests recent changes with existing audit filters and preserves default-all callers", async () => {
     fetchMock.mockResolvedValue(resp(200, []));
     await api.auditLog("f1", {
-      view: "recent_changes", limit: 6, offset: 6, action: "record_create", actor: "system",
+      view: "recent_changes", action: "record_create", actor: "system",
       q: "Action recorded.", start: "2026-10-16T09:00:00Z", end: "2026-10-16T10:00:00Z",
-    });
+    }, { limit: 6, cursor: "older-1" });
     const [url, init] = lastCall();
     const parsed = fetchUrl(url);
     expect(init.method ?? "GET").toBe("GET");
     expect(parsed.pathname).toBe("/api/families/f1/audit");
     expect(Object.fromEntries(parsed.searchParams)).toEqual({
-      view: "recent_changes", limit: "6", offset: "6", action: "record_create", actor: "system",
+      view: "recent_changes", limit: "6", cursor: "older-1", action: "record_create", actor: "system",
       q: "Action recorded.", start: "2026-10-16T09:00:00Z", end: "2026-10-16T10:00:00Z",
     });
     await api.auditLog("f1");
-    expect(lastCall()[0]).toBe(`${BASE}/families/f1/audit`);
-    await api.auditLog("f1", { view: "all", limit: 500 });
+    expect(lastCall()[0]).toBe(`${BASE}/families/f1/audit?limit=500`);
+    await api.auditLog("f1", { view: "all" });
     expect(fetchUrl(lastCall()[0]).searchParams.get("view")).toBe("all");
   });
 
@@ -2198,6 +2198,23 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
       expect(String(init?.body ?? "")).not.toContain(SECRET_PW);
       expect(JSON.stringify(init?.headers ?? {})).not.toContain(SECRET_PW);
     }
+  });
+
+  it("sends a mailed code's grant with the first step of the sign-in", async () => {
+    const epoch = await signedEpoch();
+    setServerKeyConfirmHandler(() => true);
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+    const proof = { preauth_nonce: "nonce", attempt_grant: "grant" };
+    await expect(api.opaqueLogin({ email: "ada@example.com", password: "pw", proof })).rejects.toMatchObject({ status: 401 });
+    await expect(api.opaqueLogin({ email: "ada@example.com", password: "pw" })).rejects.toMatchObject({ status: 401 });
+    const starts = (fetchMock.mock.calls as [string, RequestInit][])
+      .filter(([url]) => url.endsWith("/auth/opaque/login/start"))
+      .map(([, init]) => JSON.parse(String(init.body)));
+    expect(starts).toEqual([
+      { email: "ada@example.com", ke1: expect.any(String), ...proof },
+      { email: "ada@example.com", ke1: expect.any(String) },
+    ]);
   });
 
   it("refuses a sign-in before it sends anything when the server's keys cannot be verified", async () => {

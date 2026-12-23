@@ -35,7 +35,7 @@ const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboar
 function mount(enabled = false, familyId = "family-1", tokens: Schemas["ApiTokenOut"][] = []) {
   vi.spyOn(api, "listApiTokens").mockResolvedValue(tokens);
   vi.spyOn(api, "apiScopes").mockResolvedValue([]);
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
   const create = vi.spyOn(api, "createApiToken").mockResolvedValue(minted);
   const client = new QueryClient({ defaultOptions: {
     queries: { retry: false, networkMode: "always" }, mutations: { retry: false, networkMode: "always" },
@@ -413,7 +413,7 @@ describe("usage reads", () => {
     fireEvent.focus(window);
     await waitFor(() => expect(r.list).toHaveBeenCalledTimes(2));
     vi.spyOn(api, "apiScopes").mockResolvedValue([]);
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
     const created = { ...minted, id: "key-2", name: "New key" };
     r.create.mockResolvedValue(created);
     r.list.mockResolvedValue([...r.rows, { ...created, token: null }]);
@@ -701,7 +701,7 @@ it("blocks creation until two-factor status has been checked and allows retrying
   expect(screen.getByRole("button", { name: "Create key" })).toHaveProperty("disabled", true);
   await act(async () => { fireEvent.submit(screen.getByLabelText("Name").closest("form")!); });
   expect(create).not.toHaveBeenCalled();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByLabelText(factorLabel)).toBeTruthy();
 });
@@ -783,7 +783,7 @@ describe("API-key creation wire contract", () => {
       if (url.endsWith("/auth/2fa/status")) {
         return statusUnavailable
           ? response(503, { detail: "unavailable" })
-          : response(200, { enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+          : response(200, { enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
       }
       if (url.endsWith("/me/api-tokens/scopes")) return response(200, []);
       if (url.endsWith("/me/api-tokens") && init?.method === "POST") {
@@ -889,7 +889,7 @@ describe("API-key creation wire contract", () => {
 it("does not reveal a late API key after the active family changes", async () => {
   vi.spyOn(api, "listApiTokens").mockResolvedValue([]);
   vi.spyOn(api, "apiScopes").mockResolvedValue([]);
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   let resolve!: (result: Schemas["ApiTokenOut"]) => void;
   const create = vi.spyOn(api, "createApiToken").mockImplementation(() => new Promise((done) => { resolve = done; }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

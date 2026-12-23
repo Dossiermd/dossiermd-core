@@ -19,7 +19,7 @@ beforeEach(() => {
     candidate, { ...candidate, user_id: "issuer" }, { ...candidate, user_id: "viewer", role: "viewer" },
     { ...candidate, user_id: "unchecked", email_status: "unchecked" }, { ...candidate, user_id: "pending", pending_role: "member" },
   ]);
-  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.mocked(api.createClaimGrant).mockReset().mockResolvedValue({ id: "g1", token: "one-use-secret", expires_at: "2026-10-19T00:00:00Z" });
   vi.mocked(api.revokeClaimGrants).mockReset().mockResolvedValue(undefined);
 });
@@ -64,7 +64,7 @@ it.each(["empty", "roster failure", "factor failure", "factor pending"])("cannot
   if (failure === "factor failure") await screen.findByText("Couldn't check two-factor authentication. Try again.");
 });
 it("maps structured refusals and clears entered credentials on refusal", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.createClaimGrant).mockRejectedValue(new ApiError(409, "raw server message", { code: "person_has_login" }));
   render(dialog());
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
@@ -77,7 +77,7 @@ it("maps structured refusals and clears entered credentials on refusal", async (
 });
 
 it("publishes the one-time result under React StrictMode", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   const { StrictMode } = await import("react");
   render(<StrictMode>{dialog()}</StrictMode>);
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
@@ -88,7 +88,7 @@ it("publishes the one-time result under React StrictMode", async () => {
 });
 
 it("rechecks factor enrollment after a known credential refusal", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.mocked(api.createClaimGrant).mockRejectedValue(new ApiError(400, "invalid two-factor code"));
   render(dialog());
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
@@ -114,7 +114,7 @@ it.each([429, 503])("retains entered credentials on admission refusal %s", async
 
 // A passkey-only issuer mints with the passkey as well as the password.
 it("after passkey_required, the next mint runs the passkey ceremony and sends the assertion", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.stepUpPasskeyBegin).mockResolvedValue({ handle: "h-claim", options: {} } as never);
   vi.mocked(api.createClaimGrant).mockRejectedValueOnce(new ApiError(400, "Use your passkey to confirm it's you.", { code: "passkey_required", message: "Use your passkey to confirm it's you." }, true));
   render(dialog());
@@ -134,7 +134,7 @@ it("after passkey_required, the next mint runs the passkey ceremony and sends th
 
 // A ceremony that cannot begin sent nothing, says so definitely and keeps the password.
 it("a passkey ceremony that cannot begin is a definite refusal and sends nothing", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.stepUpPasskeyBegin).mockRejectedValue(new ApiError(503, "busy", undefined, true));
   vi.mocked(api.createClaimGrant).mockRejectedValueOnce(new ApiError(400, "Use your passkey to confirm it's you.", { code: "passkey_required", message: "Use your passkey to confirm it's you." }, true));
   render(dialog());

@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   authUser = null;
   refreshUser.mockResolvedValue(undefined);
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: true, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: true, recovery_codes_remaining: 10, has_passkey: false });
   vi.mocked(api.createUnit).mockResolvedValue({ id: "f2", name: "Mum & Dad", recovery_code: "quasar nimbus falcon" } as never);
 });
 afterEach(cleanup);

@@ -230,11 +230,11 @@ internal fun SupplyFields(
             ) { onChange(withSupplyUnit(value, it)) }
             val perDose: @Composable (Modifier) -> Unit = { m ->
                 DecimalField(value = value.fields.per_dose, label = SUPPLY_COPY.field_per_dose, onChange = { raw, _ -> set("per_dose")(raw) },
-                    enabled = enabled, error = errors["per_dose"], showHint = false, modifier = m)
+                    enabled = enabled, error = errors["per_dose"], modifier = m)
             }
             val packSize: @Composable (Modifier) -> Unit = { m ->
                 DecimalField(value = value.fields.pack_size, label = SUPPLY_COPY.field_pack_size, onChange = { raw, _ -> set("pack_size")(raw) },
-                    enabled = enabled, error = errors["pack_size"], showHint = false, modifier = m)
+                    enabled = enabled, error = errors["pack_size"], modifier = m)
             }
             // Side by side as on web, stacked once large text would squeeze both labels.
             if (LocalDensity.current.fontScale > 1.3f) {
@@ -246,7 +246,7 @@ internal fun SupplyFields(
                 val dose = parseNumber(value.fields.per_dose)
                 DecimalField(
                     value = value.fields.warn_left, label = SUPPLY_COPY.field_warn_left, onChange = { raw, _ -> set("warn_left")(raw) },
-                    enabled = enabled, error = errors["warn_left"], showHint = false, modifier = Modifier.fillMaxWidth(),
+                    enabled = enabled, error = errors["warn_left"], modifier = Modifier.fillMaxWidth(),
                     // The server's default: five doses' worth.
                     placeholder = dose?.takeIf { it > 0 }?.let { formatQuantity(WARN_LEFT_DOSES * it) },
                 )

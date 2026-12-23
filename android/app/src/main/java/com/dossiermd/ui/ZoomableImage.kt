@@ -49,7 +49,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The one zoomable surface: scans ([DicomViewer]) and full-screen document pages and photos. */
+/** The one zoomable surface: scans ([DicomViewer]) and full-screen document pages and photos.
+ *  Twin: iOS `UI/ZoomableImage.swift`. */
 internal const val ZOOM_GESTURE_HINT = "Pinch to zoom · drag to pan · double-tap to fit width · at 1×, swipe down to close"
 internal const val ZOOM_MAX_SCALE = 6f
 private const val ZOOM_BUTTON_STEP = 1.5f

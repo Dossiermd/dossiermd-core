@@ -2397,16 +2397,16 @@ class ApiService: @unchecked Sendable {
     func auditLog(
         _ familyId: String,
         limit: Int = 100,
-        offset: Int = 0,
+        cursor: String? = nil,
         action: String? = nil,
         actor: String? = nil, // "people" | "system"
         q query: String? = nil, // substring on action/resource/reason
         start: String? = nil, // ISO datetime, >=
         end: String? = nil, // ISO datetime, <=
         view: String? = nil // "all" | "recent_changes"; omitted = all
-    ) async throws -> [AuditEntryOut] {
-        try await request("GET", "families/\(p(familyId))/audit", query: [
-            ("limit", q(limit)), ("offset", q(offset)), ("action", action), ("actor", actor),
+    ) async throws -> HistoryPage<AuditEntryOut> {
+        try await requestPage("families/\(p(familyId))/audit", query: [
+            ("limit", q(limit)), ("cursor", cursor), ("action", action), ("actor", actor),
             ("q", query), ("start", start), ("end", end), ("view", view),
         ])
     }

@@ -48,7 +48,7 @@ async function clickMode(user: ReturnType<typeof userEvent.setup>, name: RegExp)
 beforeEach(() => {
   logout.mockClear();
   vi.mocked(api.closeAccount).mockReset();
-  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockReset().mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.mocked(api.getCloseAccountPreview).mockReset().mockResolvedValue({ erase: [], shared: [] });
 });
 
@@ -157,7 +157,7 @@ describe("close preview and shared-family choices", () => {
   it("retries the exact submitted payload when a refreshed preview reorders the same memberships", async () => {
     const other = { ...shared, family_id: "f2", name: "Smith family" };
     vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ ...shared, is_last_owner: true }, other] });
-    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+    vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
     vi.mocked(api.closeAccount).mockRejectedValueOnce(new Error("Request timed out"))
       .mockResolvedValueOnce({ closed: true, shared_data: "revoke", families_erased: 0, shares_revoked: 0, request_id: "r1" });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -376,7 +376,7 @@ it("asks for credentials before shared-only everything-stays closure", async () 
 it.each(["pending", "failed", "enabled"])("blocks closure while factor status is %s or missing its code", async (state) => {
   if (state === "pending") vi.mocked(api.twofaStatus).mockImplementation(() => new Promise(() => {}));
   if (state === "failed") vi.mocked(api.twofaStatus).mockRejectedValue(new Error("offline"));
-  if (state === "enabled") vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  if (state === "enabled") vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   const user = await openDialog();
   await user.type(await screen.findByLabelText("Your password"), "password123");
   expect((screen.getByRole("button", { name: /Leave shared copies in place/ }) as HTMLButtonElement).disabled).toBe(true);
@@ -385,7 +385,7 @@ it.each(["pending", "failed", "enabled"])("blocks closure while factor status is
 });
 
 it("refreshes factor status when enrollment changes after opening closure", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValueOnce({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   vi.mocked(api.closeAccount).mockRejectedValue(new ApiError(400, "invalid two-factor code"));
   const user = await openDialog();
   await user.type(await screen.findByLabelText("Your password"), "secret");
@@ -412,7 +412,7 @@ it("ignores a late accepted closure after switching the signed-in account", asyn
 });
 
 it("allows an unused recovery code and sends the trimmed factor", async () => {
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   const user = await openDialog();
   const factor = await screen.findByLabelText("Authentication code");
   expect(factor.getAttribute("inputmode")).not.toBe("numeric");

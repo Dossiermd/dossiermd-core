@@ -593,7 +593,7 @@ async def test_restore_cli_explains_recovery_without_changing_json(
     backup = tmp_path / "backup.zip"
     backup.write_bytes(b"fixture")
 
-    async def restored(*args):
+    async def restored(*args, **limits):
         return family_id
 
     async def replayed(**kwargs):

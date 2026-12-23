@@ -866,7 +866,7 @@ async def test_the_proof_never_waits_under_a_family_lock(world, sharing_proof):
 
 async def test_the_fixture_copy_matches_the_server():
     assert FIXTURE["RECENT_AUTH_SHARING_DESCRIPTION"] == (
-        "Enter your password or use a passkey to share your records."
+        "Before someone else gets access to your records, we check it's really you."
     )
     assert FIXTURE["RECENT_AUTH_SHARING_CANCELLED"] == "Sharing cancelled."
     assert recent_auth.recent_auth_required("sharing").detail == REQUIRED["detail"]

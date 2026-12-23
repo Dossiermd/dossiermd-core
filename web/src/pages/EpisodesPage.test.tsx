@@ -45,6 +45,12 @@ it("commaAndDotReachTheRealSave / malformedNonblankBlocksTheRealSave", async () 
   }
 });
 
+it("names the ongoing or resolved choice for a screen reader", () => {
+  mount(<EpisodesPage />, [[["episodes", "f", "m"], []], [["sleep", "f", "m"], []], [["measurements", "f", "m"], []]]);
+  fireEvent.click(screen.getAllByRole("button", { name: "Log episode" })[0]);
+  expect(screen.getByRole("tablist", { name: "Status" })).toBeTruthy();
+});
+
 it("opens on the account's time now and saves the typed time in the account zone", async () => {
   setUserTimeZone("Pacific/Auckland");
   try {

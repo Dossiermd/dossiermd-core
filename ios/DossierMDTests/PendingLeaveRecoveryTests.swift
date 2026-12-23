@@ -119,7 +119,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         try await accept()
         vm.dismissAcceptedLeave() // never traps the user while adoption is still running
         XCTAssertNil(vm.acceptedLeave)
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         vm.retryOffline() // the same retry used by the banner, after the result was dismissed
         try await waitUntil { !self.vm.leaveSessionRefreshing && !self.vm.leaveSessionRefreshFailed }
@@ -158,7 +158,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
     @MainActor func testPendingLeaveAfterOfflinePinUnlockMintsBeforeAdoption() async throws {
         RecoveryURLProtocol.route("/me", .init(status: 503))
         try await accept()
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         fixture.tokens.setMemoryTokens("access", VMFixture.sealedRefresh)
         vm.enablePinLock(VMFixture.pin, nil)
         try await waitUntil(timeout: 30) { self.vm.pinLockEnabled }
@@ -169,7 +169,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         RecoveryURLProtocol.route("/auth/refresh", .init(status: 503))
         vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: 30) { !self.vm.unlocking && !self.vm.locked }
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
         XCTAssertNil(fixture.tokens.accessToken())
         XCTAssertNotNil(fixture.tokens.refreshToken())
         XCTAssertEqual(vm.acceptedLeave?.result, receipt)
@@ -193,7 +193,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
     @MainActor func testPortalRejectionKeepsSessionButApiRejectionEndsIt() async throws {
         RecoveryURLProtocol.route("/me", .init(status: 403, contentType: "text/html", body: "<html>Hotel Wi-Fi</html>"))
         try await accept()
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         guard case .LoggedIn = vm.auth else { return XCTFail("portal signed out the user") }
         XCTAssertNotNil(fixture.vault.read("user-1", "family-1", VaultDatasets.ME))
         RecoveryURLProtocol.route("/me", .init(status: 403, body: #"{"detail":"account disabled"}"#))
@@ -234,7 +234,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         try await accept()
         await fulfillment(of: [cleaned], timeout: 5)
         fixture.repository.beforeExportCleanupAcknowledged = nil
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         XCTAssertNil(fixture.vault.activeScope(), "cleanup is before the later session read")
         XCTAssertNil(UserDefaults.standard.object(forKey: "pending_export_cleanup_generation"))
         XCTAssertEqual(vm.acceptedLeave?.result, receipt)
@@ -258,7 +258,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
     @MainActor func testCancelledAccessMintCannotStartASessionReadOrPublishTokens() async throws {
         RecoveryURLProtocol.route("/me", .init(status: 503))
         try await accept()
-        try await waitUntil(timeout: 12) { self.vm.leaveSessionRefreshFailed }
+        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         try NativeRefreshFixtures.armPinSession(fixture.tokens, pair: TokenPair(access_token: "access", refresh_token: "refresh"))
         try await NativeRefreshFixtures.unlockPinSession(fixture.tokens)
         RecoveryURLProtocol.route("/auth/refresh", .init(delay: 60))

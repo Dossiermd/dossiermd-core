@@ -13,12 +13,14 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     UniqueConstraint,
     column,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
@@ -96,7 +98,7 @@ class AuthSession(UUIDPrimaryKey, Base):
     deployment_epoch: Mapped[uuid.UUID] = mapped_column()
     transport: Mapped[str] = mapped_column(String)
     browser_context_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("browser_auth_contexts.id", ondelete="CASCADE")
+        ForeignKey("browser_auth_contexts.id", ondelete="CASCADE"), index=True
     )
     browser_epoch: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -157,7 +159,7 @@ class RefreshCredential(UUIDPrimaryKey, Base):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     request_id_hash: Mapped[str | None] = mapped_column(String(64))
     successor_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("refresh_credentials.id", ondelete="SET NULL")
+        ForeignKey("refresh_credentials.id", ondelete="SET NULL"), index=True
     )
     grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retry_envelope: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -172,6 +174,12 @@ class RefreshCredential(UUIDPrimaryKey, Base):
             name="ck_refresh_credential_accepted_limit",
         ),
         UniqueConstraint("session_id", "generation", name="uq_refresh_credential_generation"),
+        # The few rows that still hold a retry secret, for ``sessions.prune``.
+        Index(
+            "ix_refresh_credentials_retry_envelope",
+            "session_id",
+            postgresql_where=text("retry_envelope IS NOT NULL"),
+        ),
     )
 
 

@@ -280,9 +280,21 @@ OwnerSecret = Annotated[
 ]
 
 
-class OwnerProofRequest(BaseModel):
+class OwnerAdmissionRequest(BaseModel):
+    """The grant a mailed sign-in code was exchanged for, with the nonce that asked for it. It
+    replaces the account's wait, never the password or the second factor. Both or neither."""
+
     preauth_nonce: OwnerSecret | None = Field(default=None, repr=False)
     attempt_grant: OwnerSecret | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def paired_owner_admission(self):
+        if (self.preauth_nonce is None) != (self.attempt_grant is None):
+            raise ValueError("Supply both owner proof fields")
+        return self
+
+
+class OwnerProofRequest(OwnerAdmissionRequest):
     # Zero-knowledge accounts prove the current password without sending it: the ceremony
     # from ``POST /auth/opaque/reauth/start`` and its KE3, in place of the password field
     # (send that field empty or omit it). Both fields or neither.
@@ -293,8 +305,6 @@ class OwnerProofRequest(BaseModel):
 
     @model_validator(mode="after")
     def paired_owner_proof(self):
-        if (self.preauth_nonce is None) != (self.attempt_grant is None):
-            raise ValueError("Supply both owner proof fields")
         if (self.opaque_ceremony_id is None) != (self.opaque_ke3 is None):
             raise ValueError("Supply both OPAQUE proof fields")
         return self
@@ -465,6 +475,8 @@ class TwoFAStatus(BaseModel):
     enabled: bool
     recovery_acknowledged: bool
     recovery_codes_remaining: int
+    # The confirm prompt offers a passkey only to an account that has one.
+    has_passkey: bool
 
 
 class DeviceOut(BaseModel):

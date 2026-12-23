@@ -755,7 +755,8 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
               <DividedList>
                 {rows.map((r, i) => (
                   <div key={i} className={cn("py-3.5", !r.include && "opacity-60")}>
-                    <div className="flex items-start gap-3">
+                    {/* On a phone the decision goes on its own line: beside it the reading had about 100 px. */}
+                    <div className="flex flex-wrap items-start gap-3">
                       <IconTile tone="teal" size={38}>
                         <Sparkles className="size-[18px]" />
                       </IconTile>
@@ -800,8 +801,8 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
                           {r.saved && <Badge variant="success">Saved</Badge>}
                         </div>
                       </div>
-                      {!r.saved && <WriteGate block>
-                        <div className="flex shrink-0 items-center gap-1">
+                      {!r.saved && <WriteGate block className="w-full sm:w-auto">
+                        <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto">
                           {/* An explicit two-way choice, not a label-shows-state toggle (a
                               button reading "Approved" looked like "click to approve" but
                               actually un-approved). The highlighted side is the decision;
@@ -851,7 +852,7 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
                         </div>
                       </WriteGate>}
                     </div>
-                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-end gap-2 sm:pl-[50px]">
+                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-start gap-2 sm:pl-[50px]">
                       <Field label="Measurement" htmlFor={`m-${i}`}>
                         <Select
                           id={`m-${i}`}

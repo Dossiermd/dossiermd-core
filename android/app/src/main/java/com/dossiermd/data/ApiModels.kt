@@ -336,6 +336,7 @@ data class TwoFAStatus(
     val enabled: Boolean = false,
     val recovery_acknowledged: Boolean? = null,
     val recovery_codes_remaining: Int? = null,
+    val has_passkey: Boolean? = null,
 )
 
 /** Short-lived, stream-only credential for opening the SSE stream (POST /events/ticket) —
@@ -6451,9 +6452,13 @@ data class OpaqueRegisterFinishIn(
     override fun toString() = "OpaqueRegisterFinishIn([redacted])"
 }
 
+/** [attempt_grant] + [preauth_nonce]: a mailed code's admission for this one attempt. It replaces
+ *  the account's wait, never the password or the second factor. */
 data class OpaqueLoginStartIn(
     val email: String,
     val ke1: String,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
 )
 
 data class OpaqueLoginStartOut(

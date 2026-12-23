@@ -67,6 +67,7 @@ async def seed_account_security(client, token):
         "enabled": True,
         "recovery_acknowledged": True,
         "recovery_codes_remaining": 1,
+        "has_passkey": False,
     }
     return (
         user_id,

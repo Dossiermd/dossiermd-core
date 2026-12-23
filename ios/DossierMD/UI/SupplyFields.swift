@@ -245,16 +245,16 @@ struct SupplyFields: View {
                         : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                     layout {
                         DecimalField(SUPPLY_COPY.field_per_dose, text: text("per_dose"), enabled: enabled,
-                                     error: errors["per_dose"], showHint: false) { _, _ in }
+                                     error: errors["per_dose"]) { _, _ in }
                         DecimalField(SUPPLY_COPY.field_pack_size, text: text("pack_size"), enabled: enabled,
-                                     error: errors["pack_size"], showHint: false) { _, _ in }
+                                     error: errors["pack_size"]) { _, _ in }
                     }
                     if asNeeded {
                         // The server's default: five doses' worth.
                         let dose = parseNumber(value.fields.per_dose)
                         DecimalField(SUPPLY_COPY.field_warn_left, text: text("warn_left"),
                                      placeholder: dose.flatMap { $0 > 0 ? formatQuantity(WARN_LEFT_DOSES * $0) : nil } ?? "",
-                                     enabled: enabled, error: errors["warn_left"], showHint: false) { _, _ in }
+                                     enabled: enabled, error: errors["warn_left"]) { _, _ in }
                     } else {
                         let problem = errors["warn_days"]
                         VStack(alignment: .leading, spacing: 4) {

@@ -126,7 +126,7 @@ describe("the reset hold banner", () => {
 // An account with a passkey and no authenticator app proves passkey changes with the passkey.
 describe("a passkey-only account", () => {
   it("removes a passkey with the password and a fresh reauth assertion", async () => {
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: false });
     vi.spyOn(api, "listPasskeys").mockResolvedValue([{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z", last_used_at: null }]);
     const begin = vi.spyOn(api, "stepUpPasskeyBegin").mockResolvedValue({ handle: "h9", options: {} } as never);
     vi.mocked(startAuthentication).mockResolvedValue({ id: "cred" } as never);
@@ -142,7 +142,7 @@ describe("a passkey-only account", () => {
   });
 
   it("learns passkey_required from an older /me and asks for the passkey on the next try", async () => {
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: false });
     vi.spyOn(api, "listPasskeys").mockResolvedValue([{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z", last_used_at: null }]);
     vi.spyOn(api, "deletePasskey").mockRejectedValue(new ApiError(400, "Use your passkey to confirm it's you.", { code: "passkey_required", message: "Use your passkey to confirm it's you." }, true));
     mount(<PasskeysCard />);
@@ -238,7 +238,7 @@ describe("a security_hold refusal", () => {
 
   it.each(["twofaSetup", "twofaDisable", "twofaEnable"] as const)("%s", async (method) => {
     await establishSession({ access_token: "access", token_type: "bearer" });
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: method !== "twofaSetup", recovery_acknowledged: true, recovery_codes_remaining: 10 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: method !== "twofaSetup", recovery_acknowledged: true, recovery_codes_remaining: 10, has_passkey: false });
     vi.spyOn(api, method).mockRejectedValue(hold());
     mount(<TwoFactorCard />);
     if (method === "twofaSetup") {
@@ -255,7 +255,7 @@ describe("a security_hold refusal", () => {
 
   it("passkey add", async () => {
     await establishSession({ access_token: "access", token_type: "bearer" });
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: false });
     vi.spyOn(api, "listPasskeys").mockResolvedValue([]);
     vi.spyOn(api, "passkeyRegisterBegin").mockRejectedValue(hold());
     mount(<PasskeysCard />);
@@ -268,7 +268,7 @@ describe("a security_hold refusal", () => {
 
   it("passkey delete shows it inside the dialog", async () => {
     await establishSession({ access_token: "access", token_type: "bearer" });
-    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0 });
+    vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: true, recovery_codes_remaining: 0, has_passkey: false });
     vi.spyOn(api, "listPasskeys").mockResolvedValue([{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z", last_used_at: null }]);
     vi.spyOn(api, "deletePasskey").mockRejectedValue(hold());
     mount(<PasskeysCard />);

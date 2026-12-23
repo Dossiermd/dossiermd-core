@@ -95,6 +95,27 @@ describe("DecimalInput field behavior", () => {
   });
 });
 
+it("draws the format hint only under an entry that can't be read, and always describes the field with it", () => {
+  const { rerender } = render(<DecimalInput id="amount" label="Amount" value="" onChange={vi.fn()} />);
+  const input = screen.getByRole("textbox", { description: DECIMAL_HINT });
+  for (const [value, drawn] of [["", false], ["6,", false], ["1,200.5", true], ["1200.5", false]] as const) {
+    rerender(<DecimalInput id="amount" label="Amount" value={value} onChange={vi.fn()} />);
+    expect(screen.getByText(DECIMAL_HINT).hidden).toBe(!drawn);
+  }
+  // A form's own message says what is wrong; the hint still says how to write the number.
+  rerender(<DecimalInput id="amount" label="Amount" value="1,200.5" error="Enter a number." onChange={vi.fn()} />);
+  expect(screen.getByRole("textbox", { description: `Enter a number. ${DECIMAL_HINT}` })).toBe(input);
+  expect(screen.getByText(DECIMAL_HINT).hidden).toBe(false);
+});
+
+it("keeps its buttons on the field's own line, apart from the message", () => {
+  render(<DecimalInput label="Amount" value="x" error="Enter a number." onChange={vi.fn()} action={<button type="button">Add</button>} />);
+  const line = screen.getByRole("textbox").parentElement!;
+  expect(line.contains(screen.getByRole("button", { name: "Add" }))).toBe(true);
+  expect(line.contains(screen.getByRole("alert"))).toBe(false);
+  expect(line.contains(screen.getByText(DECIMAL_HINT))).toBe(false);
+});
+
 it("associates the visible hint and error with the editable field", () => {
   const { rerender } = render(<DecimalInput id="decimal" label="Amount" value="6,2" onChange={vi.fn()} />);
   const input = screen.getByRole("textbox", { name: "Amount" });

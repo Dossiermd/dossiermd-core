@@ -194,10 +194,11 @@ or address.
 | 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
 | 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
-| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) (the parser runner always runs since [ADR-0085](/adr/0085-quick-start-runs-the-parser)) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
 | 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
+| 0085 | [The quick start always runs the parser runner](/adr/0085-quick-start-runs-the-parser) | 2026-12-23 |
 
 ### All records in number order
 
@@ -273,7 +274,7 @@ or address.
 | 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
 | 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
-| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) (the parser runner always runs since [ADR-0085](/adr/0085-quick-start-runs-the-parser)) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
@@ -287,3 +288,4 @@ or address.
 | 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
 | 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
 | 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
+| 0085 | [The quick start always runs the parser runner](/adr/0085-quick-start-runs-the-parser) | 2026-12-23 |

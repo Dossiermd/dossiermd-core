@@ -518,16 +518,18 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
 
         email, password = body["email"], body["password"]
         state = proof_start(password, email)
+        # A mailed code's grant goes with the first step, the one the account's wait holds back.
+        grant = {k: body[k] for k in ("preauth_nonce", "attempt_grant") if k in body}
         started = await self._call(
             request,
             "POST",
             "/auth/opaque/login/start",
-            {"email": email, "ke1": b64u_encode(state.ke1)},
+            {"email": email, "ke1": b64u_encode(state.ke1), **grant},
         )
         if started.status_code != 200:
             return started
         ke3 = proof_finish(state, started.json()["ke2"])
-        rest = {k: v for k, v in body.items() if k not in ("email", "password")}
+        rest = {k: v for k, v in body.items() if k not in ("email", "password", *grant)}
         finished = await self._call(
             request,
             "POST",
