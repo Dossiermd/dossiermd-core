@@ -33,7 +33,7 @@ def test_tracker_writer_and_fields_share_retained_memory(file, writer, memory):
 )
 def test_tracker_inputs_lock_without_disabling_the_scroll_surface(file, dialog):
     source = (ANDROID / file).read_text().split(f"fun {dialog}(", 1)[1]
-    assert "memory?.state(" in source
+    assert "rememberField(memory, " in source
     assert "createWrite?.editsLocked" in source
     assert "createWrite?.takeIf { it.canRetry }" in source
 

@@ -110,6 +110,8 @@ _WALKER_SKIP = {
     ("post", "/families/{family_id}/members/{member_id}/hub-data"),
     # Self-service departure is allowed for every role; covered below.
     ("post", "/families/{family_id}/leave"),
+    # Behind a flag that is off; tests/test_family_key_change.py asks with it on.
+    ("post", "/families/{family_id}/key-change"),
     # Read-only POST by design: decrypt-and-preview, creates nothing (viewer-reachable).
     ("post", "/families/{family_id}/documents/{document_id}/extract"),
     ("post", "/families/{family_id}/documents/{document_id}/lab-extract"),

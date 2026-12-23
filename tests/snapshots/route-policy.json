@@ -1475,6 +1475,7 @@
         "app.api.opaque_auth._factor_enrolled",
         "app.api.opaque_auth._strict_needs_opaque_proof",
         "app.api.opaque_auth.check_credential_proof",
+        "app.api.opaque_auth.require_valid_escrow",
         "app.api.opaque_auth.start_credential_proof",
         "app.audit.log.record_audit",
         "app.deps.recheck_current_session",
@@ -1495,7 +1496,6 @@
         "app.services.recent_auth.recheck_receipt_binding",
         "app.services.recent_auth.require_recent_auth",
         "app.services.recovery_hsm_client.cancel_user_holds_or_503",
-        "app.services.recovery_hsm_client.get_recovery_hsm_client",
         "app.services.sessions.SessionRefusal",
         "app.services.sessions.refuse_abandoned_change",
         "app.services.sessions.revoke_user_sessions_locked"
@@ -3260,6 +3260,78 @@
       "endpoint": "app.api.family_erase.erase",
       "middleware": 0,
       "operation": "POST /families/{family_id}/erase"
+    },
+    {
+      "dependencies": [
+        "app.api.family_key_change.get_family_key_change > app.deps.require_flag.<locals>._dep(key='family_key_change')",
+        "app.deps.require_flag.<locals>._dep(key='family_key_change') > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.deps.require_flag.<locals>._dep(key='family_key_change') > app.db.get_session",
+        "app.api.family_key_change.get_family_key_change > app.api.family_erase.require_family_owner",
+        "app.api.family_erase.require_family_owner > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.api.family_erase.require_family_owner > app.db.get_session",
+        "app.api.family_key_change.get_family_key_change > app.db.get_session",
+        "app.api.family_key_change.get_family_key_change > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.auth.admit_authenticated",
+        "app.api.family_key_change._status",
+        "app.services.ratelimit.auth_finish"
+      ],
+      "endpoint": "app.api.family_key_change.get_family_key_change",
+      "middleware": 0,
+      "operation": "GET /families/{family_id}/key-change"
+    },
+    {
+      "cost_evidence": [
+        "decrypt: app.api.family_key_change.request_family_key_change > app.services.key_change.start_key_change > app.services.key_change.run_key_change > app.services.key_change._change > app.security.rotation.rotate_tno_family_keys > app.security.boundary.open_family_cipher",
+        "kdf: app.api.family_key_change.request_family_key_change > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
+      ],
+      "dependencies": [
+        "app.api.family_key_change.request_family_key_change > app.deps.require_flag.<locals>._dep(key='family_key_change')",
+        "app.deps.require_flag.<locals>._dep(key='family_key_change') > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.deps.require_flag.<locals>._dep(key='family_key_change') > app.db.get_session",
+        "app.api.family_key_change.request_family_key_change > app.api.family_erase.require_family_owner",
+        "app.api.family_erase.require_family_owner > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.api.family_erase.require_family_owner > app.db.get_session",
+        "app.api.family_key_change.request_family_key_change > app.db.get_session",
+        "app.api.family_key_change.request_family_key_change > app.deps.get_dispatcher",
+        "app.api.family_key_change.request_family_key_change > app.deps.get_redis",
+        "app.api.family_key_change.request_family_key_change > app.deps.get_redis_degraded",
+        "app.deps.get_redis_degraded > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.auth.prepare_reauth",
+        "app.api.auth.reauth_passkey",
+        "app.api.auth.recheck_owner_session",
+        "app.api.auth.recheck_reauth",
+        "app.api.family_erase.require_family_owner",
+        "app.api.family_key_change._decode",
+        "app.api.family_key_change._refusal",
+        "app.api.family_key_change._require_replacement",
+        "app.api.family_key_change._status",
+        "app.api.opaque_auth._decode_b64_exact",
+        "app.api.opaque_auth.require_valid_escrow",
+        "app.models.family_key_change.FamilyKeyChange",
+        "app.security.grant_context.open_new_keys_grant",
+        "app.security.grant_context.resolve_vault_bundle_for_family",
+        "app.security.locks.acquire_family_crypto_lock",
+        "app.security.rotation.check_tno_key_change",
+        "app.security.worker_ticket.ensure_sealing_key",
+        "app.security.worker_ticket.seal_vault_ticket",
+        "app.services.api_key.lock_credential_user",
+        "app.services.auth_links.auth_credential_epoch",
+        "app.services.auth_links.invalidate_changed_auth_links",
+        "app.services.device_hold.require_settled_device",
+        "app.services.key_change.pack_payload",
+        "app.services.key_change.start_key_change"
+      ],
+      "endpoint": "app.api.family_key_change.request_family_key_change",
+      "middleware": 0,
+      "operation": "POST /families/{family_id}/key-change"
     },
     {
       "dependencies": [

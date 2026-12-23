@@ -197,12 +197,7 @@ struct EventDetailDialog: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(busy || write?.snapshot != nil)
-        .confirmationDialog("Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: onDismiss)
-        } message: {
-            Text("This entry hasn't been confirmed. Check your saved history before starting a new entry.")
-        }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
     }
 }
 

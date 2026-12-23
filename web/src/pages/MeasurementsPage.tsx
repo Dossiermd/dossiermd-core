@@ -1,6 +1,6 @@
 import { suggestionBandText } from "@/lib/ranges";
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
@@ -1125,10 +1125,7 @@ function ChartNotes({
         </fieldset>
       )}
       <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
       {annotations.length > 8 && (
         <Input
           placeholder="Search notes…"
