@@ -19,10 +19,9 @@ final class FileSavePathsTests: XCTestCase {
         let bytes = Data("<svg onload=\"alert('FS_EXEC')\"></svg>".utf8)
         for filename in ["result.svg", "result.html"] {
             let doc = DocumentOut(id: id, member_id: "", filename: filename, content_type: "image/png", document_type: "other")
-            let url = try writeDocumentToCache(doc: doc, bytes: bytes)
-            defer { try? FileManager.default.removeItem(at: url) }
-            XCTAssertEqual(url.lastPathComponent, "\(id).bin")
-            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            let file = try writeDocumentToCache(doc: doc, bytes: bytes)
+            XCTAssertEqual(file.url.lastPathComponent, "\(id).bin")
+            XCTAssertEqual(try Data(contentsOf: file.url), bytes)
         }
     }
     func testGeneratedFormatsUseFixedProducerSuffix() throws {
@@ -181,13 +180,12 @@ final class FileSavePathsTests: XCTestCase {
         for filename in ["result.svg", "result.html"] {
             let part = InboxPartOut(part_id: "1", filename: filename, content_type: "text/html", kind: "attachment")
             let download = ApiService.InboxPartDownload(bytes: bytes, contentType: "application/octet-stream")
-            guard case .share(let url) = prepareInboxPartPreview(part, itemId: "fixture", download: download) else {
+            guard case .share(let file) = prepareInboxPartPreview(part, itemId: "fixture", download: download) else {
                 return XCTFail("Unsafe originals need an explicit share fallback")
             }
-            defer { try? FileManager.default.removeItem(at: url) }
-            XCTAssertNotNil(UUID(uuidString: url.deletingPathExtension().lastPathComponent))
-            XCTAssertEqual(url.pathExtension, "bin")
-            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            XCTAssertNotNil(UUID(uuidString: file.url.deletingPathExtension().lastPathComponent))
+            XCTAssertEqual(file.url.pathExtension, "bin")
+            XCTAssertEqual(try Data(contentsOf: file.url), bytes)
         }
     }
 

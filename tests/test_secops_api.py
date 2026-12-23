@@ -176,7 +176,6 @@ def _block(session) -> SecopsBlock:
         id=uuid4(),
         level="coarse",
         network_hash=secrets.token_bytes(32),
-        created_via="console",
         created_at=datetime.now(UTC),
         expires_at=datetime.now(UTC) + timedelta(hours=1),
         key_id=pseudonym.key_id(),

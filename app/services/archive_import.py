@@ -22,7 +22,6 @@ that this exact archive hasn't already been imported (:func:`check_duplicate_imp
 from __future__ import annotations
 
 import asyncio
-import datetime
 import hashlib
 import json
 import uuid
@@ -202,10 +201,8 @@ async def record_archive_import(
     everything ``import_portable_archive`` just wrote for it — safe (no duplicate data
     lands), but not "one extra copy"; the loser has to retry.
     """
-    now = datetime.datetime.now(tz=datetime.UTC)
     existing = await _find_import(session, family_id, fingerprint)
     if existing is not None:
-        existing.last_imported_at = now
         return
     session.add(
         ArchiveImportRecord(
@@ -213,6 +210,5 @@ async def record_archive_import(
             fingerprint=fingerprint,
             filename=filename[:255] if filename else None,
             requested_by=requested_by,
-            last_imported_at=now,
         )
     )

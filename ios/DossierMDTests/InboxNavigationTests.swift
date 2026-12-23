@@ -409,14 +409,14 @@ final class InboxFilingScreenTests: XCTestCase {
     func testInboxPreviewCarriesTheGenerationCapturedBeforeDownload() throws {
         var part = try detail().parts[0]
         part.filename = "fixture.bin"
-        let generation = LocalPHI.generation
+        let generation = LocalPHI.documentsGeneration
         let download = ApiService.InboxPartDownload(bytes: Data("fixture".utf8), contentType: "application/octet-stream")
         LocalPHI.clearAll()
         var observed: UInt64?
         _ = prepareInboxPartPreview(part, itemId: "item-1", download: download, generation: generation,
                                     cache: { _, _, passed in observed = passed; throw CancellationError() })
         XCTAssertEqual(observed, generation)
-        XCTAssertNotEqual(observed, LocalPHI.generation)
+        XCTAssertNotEqual(observed, LocalPHI.documentsGeneration)
     }
 
     func testUnsupportedPartCacheWriteFailureOffersThePreviewErrorAndCanRetry() throws {
@@ -434,14 +434,14 @@ final class InboxFilingScreenTests: XCTestCase {
             XCTAssertEqual(message, "Couldn't load a preview — retry or open the file below.")
         }
         // Retry exercises the same preparation path with a successful cache write.
-        let expected = URL(fileURLWithPath: "/fixture/inbox-item-1-1_fixture.txt")
+        let expected = try DecryptedFile(name: "fixture.txt", bytes: Data(), generation: LocalPHI.documentsGeneration)
         let retried = prepareInboxPartPreview(part, itemId: "item-1", download: download, cache: { doc, bytes, _ in
             XCTAssertEqual(doc.filename, "fixture.txt")
             XCTAssertEqual(bytes, Data("fixture bytes".utf8))
             return expected
         })
-        guard case .share(let url) = retried else { return XCTFail("A successful retry must restore download/share") }
-        XCTAssertEqual(url, expected)
+        guard case .share(let file) = retried else { return XCTFail("A successful retry must restore download/share") }
+        XCTAssertTrue(file === expected)
     }
 
     // A shared original is named by an opaque UUID and the classifier's suffix, never by
@@ -452,11 +452,27 @@ final class InboxFilingScreenTests: XCTestCase {
         part.content_type = "text/html"
         let download = ApiService.InboxPartDownload(bytes: Data("fixture bytes".utf8), contentType: "application/octet-stream")
         let prepared = prepareInboxPartPreview(part, itemId: "item-1", download: download)
-        guard case .share(let url) = prepared else { return XCTFail("A downgraded part must use the download/share fallback") }
-        defer { try? FileManager.default.removeItem(at: url) }
-        XCTAssertEqual(url.pathExtension, "bin")
-        XCTAssertNotNil(UUID(uuidString: url.deletingPathExtension().lastPathComponent))
-        XCTAssertEqual(try Data(contentsOf: url), Data("fixture bytes".utf8))
+        guard case .share(let file) = prepared else { return XCTFail("A downgraded part must use the download/share fallback") }
+        XCTAssertEqual(file.url.pathExtension, "bin")
+        XCTAssertNotNil(UUID(uuidString: file.url.deletingPathExtension().lastPathComponent))
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("fixture bytes".utf8))
+    }
+
+    /// Closing the preview, leaving the page and "Retry preview" all put `previewLoad` back to loading.
+    func testTheOriginalGoesWhenItsInboxPreviewCloses() throws {
+        var part = try detail().parts[0]
+        part.filename = "fixture.bin"
+        let download = ApiService.InboxPartDownload(bytes: Data("fixture".utf8), contentType: "application/octet-stream")
+        var state = InboxItemState()
+        state.previewLoad = prepareInboxPartPreview(part, itemId: "item-1", download: download)
+        func original() -> URL? {
+            guard case .share(let file) = state.previewLoad else { return nil }
+            return file.url
+        }
+        let url = try XCTUnwrap(original())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        state.previewLoad = .loading
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testCanonicalDicomFallbackCachesUnderTheOpaqueSafeName() throws {
@@ -473,11 +489,10 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertEqual(doc.filename, "fixture scan.dcm")
         XCTAssertTrue(doc.isDicom())
         // DocumentPreviewCard's allowDicom=false branch calls this same cache writer with doc.
-        let url = try writeDocumentToCache(doc: doc, bytes: bytes)
-        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try writeDocumentToCache(doc: doc, bytes: bytes)
         // These bytes are not a DICOM signature, so the cache copy is an opaque `.bin`.
-        XCTAssertEqual(url.lastPathComponent, "\(doc.id).bin")
-        XCTAssertEqual(try Data(contentsOf: url), Data("fixture bytes".utf8))
+        XCTAssertEqual(file.url.lastPathComponent, "\(doc.id).bin")
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("fixture bytes".utf8))
     }
 
     func testMismatchedFilenameDownloadsWithoutChangingTheValidatedRendererType() throws {
@@ -485,14 +500,14 @@ final class InboxFilingScreenTests: XCTestCase {
         let download = ApiService.InboxPartDownload(bytes: Data("fixture bytes".utf8), contentType: "application/pdf")
         for filename in ["fixture.dcm", "fixture.dicom", "fixture.cdax", "fixture.eml", "fixture.txt"] {
             part.filename = filename
-            let expected = URL(fileURLWithPath: "/fixture/" + filename)
+            let expected = try DecryptedFile(name: filename, bytes: Data(), generation: LocalPHI.documentsGeneration)
             let prepared = prepareInboxPartPreview(part, itemId: "item-1", download: download, cache: { doc, _, _ in
                 XCTAssertEqual(doc.filename, filename)
                 XCTAssertEqual(doc.content_type, "application/pdf")
                 return expected
             })
-            guard case .share(let url) = prepared else { return XCTFail("A filename must never redirect PDF bytes into another parser") }
-            XCTAssertEqual(url, expected)
+            guard case .share(let file) = prepared else { return XCTFail("A filename must never redirect PDF bytes into another parser") }
+            XCTAssertTrue(file === expected)
         }
     }
 

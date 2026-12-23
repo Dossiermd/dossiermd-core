@@ -187,7 +187,6 @@ async def test_block_create_through_the_route(pg_client):
     async with db.SessionLocal() as session:
         row = await session.scalar(select(SecopsBlock))
         assert (row.network_hash.hex(), row.created_by_admin_id) == (NETWORK_KEY, admin_id)
-        assert row.created_via == "console"
 
     stepped = await with_step_up(pg_client, headers, PURPOSE, target)
     repeated = await pg_client.post(f"{BASE}/blocks", json=body, headers=stepped)
@@ -376,7 +375,7 @@ async def test_settle_writes_each_severity_and_leaves_a_rise_pending(pg_client, 
     assert result.alerts == 3
     for alert_id in (steady.id, also_steady.id):
         row = await _read_alert(alert_id)
-        assert (row.notify_state, row.notified_severity) == ("sent", "critical")
+        assert row.notify_state == "sent"
         assert row.notified_at is not None
     raised = await _read_alert(rising.id)
     assert (raised.notify_state, raised.notified_at) == ("pending", None)

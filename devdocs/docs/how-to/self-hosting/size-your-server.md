@@ -19,7 +19,7 @@ networks](../../reference/services-and-ports.md) describes each one.
 
 | Container | Always on | What drives its memory and CPU |
 | --- | --- | --- |
-| `db` (PostgreSQL 16 with pgvector) | Yes | The size of your data and the number of open connections |
+| `db` (PostgreSQL 16) | Yes | The size of your data and the number of open connections |
 | `redis` | Yes | The background queue and rate-limit counters. Small. |
 | `kms` | Yes | One process that holds the master key and takes part in every sign-in. Small. |
 | `api` | Yes | Two uvicorn processes by default (`DM_API_WORKERS`). Decrypting long series for charts and building exports. |

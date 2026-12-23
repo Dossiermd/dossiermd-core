@@ -272,12 +272,12 @@ export const containers = [
     name: "PostgreSQL",
     compose: "db",
     shape: "store",
-    tech: "PostgreSQL with pgvector",
+    tech: "PostgreSQL",
     summary:
       "Every record. Medical content is stored as ciphertext; operational metadata is stored in plain text so the server can list, sort and schedule.",
     code: ["migrations/", "app/models/"],
     docs: "/explanation/architecture/data-storage",
-    evidence: ["docker-compose.yml::pgvector/pgvector"],
+    evidence: ["docker-compose.yml::postgres:16"],
   },
   {
     id: "redis",

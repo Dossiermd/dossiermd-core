@@ -21,6 +21,7 @@ from tests.capability_client import (
 )
 from tests.policy_assertions import no_policy_effects, row_of
 from tests.private_egress_helpers import prepare_egress_case
+from tests.record_share_helpers import incoming_shares, read_share
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 
 # Report mints bind the validated session (enforce mode).
@@ -160,15 +161,11 @@ async def test_allowed_mint_and_read_control(client, operation):
     assert created.status_code == 201, created.text
     data = created.json()
     if operation == "connected_mint":
-        path = f"/families/{case.recipient_id}/shares/incoming/{data['id']}"
-        headers = {"Authorization": f"Bearer {case.recipient_token}"}
+        response = await read_share(case.recipient_id, data["id"])
     else:
         purpose = "report" if operation == "report_mint" else "document"
         read = report_content if purpose == "report" else document_content
         response = await read(client, data["token"], password=data["password"])
-        assert response.status_code == 200, response.text
-        return
-    response = await client.get(path, headers=headers)
     assert response.status_code == 200, response.text
 
 
@@ -208,17 +205,15 @@ async def test_existing_capability_rechecks_private_source(client, monkeypatch, 
             )
         await session.commit()
     if operation == "connected_mint":
-        path = (
-            f"/families/{case.recipient_id}/family-history"
-            if surface == "meta"
-            else f"/families/{case.recipient_id}/shares/incoming/{data['id']}"
-        )
+        path = f"/families/{case.recipient_id}/family-history"
         headers = {"Authorization": f"Bearer {case.recipient_token}"}
     else:
         path = f"/capabilities/{purpose}/" + ("meta" if surface == "meta" else "content")
         headers = opened
     with no_policy_effects(monkeypatch) as effects:
-        if operation == "connected_mint":
+        if operation == "connected_mint" and surface == "read":
+            response = await read_share(case.recipient_id, data["id"])
+        elif operation == "connected_mint":
             response = await client.get(path, headers=headers)
         else:
             response = await client.post(path, json={}, headers=headers)
@@ -252,20 +247,14 @@ async def test_connected_transition_permanently_retires_wrap(client, monkeypatch
         assert shared.cek_wrapped_recipient is None
         assert shared.status == "revoked"
     with no_policy_effects(monkeypatch) as effects:
-        denied = await client.get(
-            f"/families/{case.recipient_id}/shares/incoming/{created.json()['id']}",
-            headers={"Authorization": f"Bearer {case.recipient_token}"},
-        )
-        incoming = await client.get(
-            f"/families/{case.recipient_id}/shares/incoming",
-            headers={"Authorization": f"Bearer {case.recipient_token}"},
-        )
+        denied = await read_share(case.recipient_id, created.json()["id"])
+        incoming = await incoming_shares(case.recipient_id)
         history = await client.get(
             f"/families/{case.recipient_id}/family-history",
             headers={"Authorization": f"Bearer {case.recipient_token}"},
         )
     assert denied.status_code == 404
-    assert incoming.status_code == 200 and incoming.json() == []
+    assert incoming == []
     assert history.status_code == 200 and history.json()["entries"] == []
     effects.assert_zero()
     fresh = await case.invoke()
