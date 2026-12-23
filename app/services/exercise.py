@@ -205,8 +205,6 @@ async def _apply_route(
             store=store,
             ref=new_ref(ws.family_id),
             data=ciphertext,
-            family_id=ws.family_id,
-            column=WorkoutSession.route_storage_ref,
         )
         ws.route_storage_ref = ref
         ws.route_storage_backend = store.backend

@@ -1503,7 +1503,7 @@ async def _fold_vault_batches_with_cipher(
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
-    from app.services.inbound_mail.storage import load_raw_ciphertext, replace_raw
+    from app.services.inbound_mail.storage import load_raw_ciphertext, put_raw
     from app.services.measurement import (
         decrypt_measurement,
         mark_rollups_stale,
@@ -1711,7 +1711,7 @@ async def _fold_vault_batches_with_cipher(
         try:
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
-            await replace_raw(session, msg, cipher.encrypt(plain, context=ctx, private=priv))
+            await put_raw(session, msg, cipher.encrypt(plain, context=ctx, private=priv))
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold
             still_referenced_batch_ids.add(bid)

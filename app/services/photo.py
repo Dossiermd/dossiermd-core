@@ -81,8 +81,6 @@ async def set_member_photo(
             store=store,
             ref=new_ref(member.family_id),
             data=ciphertext,
-            family_id=member.family_id,
-            column=FamilyMember.photo_storage_ref,
         )
         member.photo_storage_ref = ref
         member.photo_storage_backend = store.backend

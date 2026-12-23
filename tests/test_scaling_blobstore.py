@@ -115,6 +115,16 @@ async def test_fsblobstore_put_get_delete(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_deleting_a_file_removes_what_a_killed_write_left(tmp_path):
+    store = FsBlobStore(str(tmp_path))
+    ref = new_ref(uuid.uuid4())
+    await store.put(ref, b"sealed")
+    (tmp_path / f"{ref}.tmp").write_bytes(b"sea")
+    await store.delete(ref)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+
+
+@pytest.mark.asyncio
 async def test_fsblobstore_rejects_path_traversal(tmp_path):
     store = FsBlobStore(str(tmp_path))
     for bad in ("../escape.bin", "a/../../etc/passwd", "/abs/path.bin", "..\\win.bin"):
