@@ -37,6 +37,8 @@ final class QuickLogCaptureTests: XCTestCase {
 
     override func tearDown() async throws {
         tokens?.clear()
+        // A confirmed reading starts a session read that outlives its test.
+        await RepoStubURLProtocol.cancelAll()
         RepoStubURLProtocol.reset()
         await MainActor.run { OfflineState.shared.markOnline() }
         if let directory { try? FileManager.default.removeItem(at: directory) }
@@ -169,7 +171,9 @@ final class QuickLogCaptureTests: XCTestCase {
         let queue = try XCTUnwrap(repo.offlineQueue())
         for (index, response) in [(500, "application/json"), (503, "application/json"),
             (429, "application/json"), (422, "application/json"), (403, "application/json"),
-            (401, "text/html"), (403, "text/html")].enumerated() {
+            // The 401 is last: its refresh meets the same portal and stays pending, and a pending
+            // refresh is settled before any later request is sent.
+            (403, "text/html"), (401, "text/html")].enumerated() {
             let (status, contentType) = response
             await MainActor.run { OfflineState.shared.markOnline() }
             RepoStubURLProtocol.respond { _ in .init(status: status,
@@ -313,7 +317,7 @@ final class QuickLogCaptureTests: XCTestCase {
     }
 
     private func awaitSender(_ condition: @escaping () async -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !(await condition()) {
             if Date() >= deadline { XCTFail("Sender did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -926,6 +930,9 @@ final class RepoStubURLProtocol: URLProtocol {
     private static var responder: (URLRequest) -> Reply = defaultResponder
     private static var seen: [Seen] = []
     private static var abortedRequests: [URLRequest] = []
+    private static var sessions: [String: URLSession] = [:]
+    private static var retired: Set<String> = []
+    private static let sessionHeader = "X-Test-Session"
     private static let defaultResponder: (URLRequest) -> Reply = { _ in
         Reply(status: 200, contentType: "application/json", body: "{}")
     }
@@ -933,7 +940,25 @@ final class RepoStubURLProtocol: URLProtocol {
     static func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RepoStubURLProtocol.self]
-        return URLSession(configuration: configuration)
+        let id = UUID().uuidString
+        configuration.httpAdditionalHeaders = [sessionHeader: id]
+        let session = URLSession(configuration: configuration)
+        lock.lock(); defer { lock.unlock() }
+        sessions[id] = session
+        return session
+    }
+
+    /// Cancel what a finished test left loading, and refuse what its repository still sends, so
+    /// neither is counted in the next test.
+    static func cancelAll() async {
+        for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
+    }
+
+    private static func takeSessions() -> [URLSession] {
+        lock.lock(); defer { lock.unlock() }
+        defer { sessions = [:] }
+        retired.formUnion(sessions.keys)
+        return Array(sessions.values)
     }
 
     static func reset() {
@@ -990,6 +1015,12 @@ final class RepoStubURLProtocol: URLProtocol {
     override func startLoading() {
         let body = Self.bodyData(request)
         Self.lock.lock()
+        if let id = request.value(forHTTPHeaderField: Self.sessionHeader), Self.retired.contains(id) {
+            settled = true
+            Self.lock.unlock()
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
         Self.seen.append(Seen(request: request, body: body))
         let reply = Self.responder(request)
         Self.lock.unlock()

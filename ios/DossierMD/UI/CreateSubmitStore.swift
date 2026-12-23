@@ -41,9 +41,7 @@ import SwiftUI
     init(observeSessionBoundary: Bool = true) {
         guard observeSessionBoundary else { return }
         // Every TokenStore posts this at a session boundary (sign-out, lock, refused refresh).
-        boundary = NotificationCenter.default.addObserver(forName: TokenStore.sessionBoundaryChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clearAll() }
-        }
+        boundary = TokenStore.onSessionBoundary { [weak self] in self?.clearAll() }
     }
 
     deinit { if let boundary { NotificationCenter.default.removeObserver(boundary) } }
