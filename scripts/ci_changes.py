@@ -60,7 +60,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"android/",
         r"scripts/",
         r"(web|viewer|shared)/src/",
-        r"admin/src/components/SecurityNotices\.tsx$",
+        r"admin/src/(components/SecurityNotices\.tsx|lib/secopsLabels\.ts|pages/(security/\w+|AuditPage|AccountPage)\.tsx)$",
         r"shared/dossiermd-unlock\.html$",
         _IOS_APP,
         r"tests/(fixtures/|test_patient_formatting_gate\.py$)",
