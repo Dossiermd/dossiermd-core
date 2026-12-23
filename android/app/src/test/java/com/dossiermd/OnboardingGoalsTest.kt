@@ -42,6 +42,8 @@ class OnboardingGoalsTest {
         soloMembers = o["soloMembers"].asBoolean,
         soloUsers = o["soloUsers"].asBoolean,
         emailInEnabled = o["emailInEnabled"].asBoolean,
+        medicationsEnabled = o["medicationsEnabled"].asBoolean,
+        labsEnabled = o["labsEnabled"].asBoolean,
     )
 
     private fun rows(key: String) = fixture[key].asJsonArray.map { it.asJsonObject }

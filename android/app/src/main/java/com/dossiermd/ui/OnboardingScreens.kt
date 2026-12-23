@@ -122,11 +122,16 @@ internal fun GettingStartedCard(
     // A retained save can be confirmed after the wizard was left and reopened: it must move the
     // wizard on screen, not the one it was sent from.
     var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
-    val goalCtx = GoalContext(
+    // Fixed once the goal question is left: a page switched off later must not take away a step the
+    // person is typing in, or one that holds an unconfirmed save. TWIN: iOS `stepCtx`.
+    var stepCtx by remember(fid) { mutableStateOf<GoalContext?>(null) }
+    val goalCtx = stepCtx ?: GoalContext(
         canManage = session.canManage,
         soloMembers = soloMembers(session.usage),
         soloUsers = soloUsers(session.usage),
         emailInEnabled = session.flag("email_in"),
+        medicationsEnabled = session.flag("medications"),
+        labsEnabled = session.flag("labs"),
     )
     // Replay setup pre-ticks the stored goals.
     var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
@@ -241,6 +246,7 @@ internal fun GettingStartedCard(
     LaunchedEffect(forceOpen) {
         if (forceOpen) {
             recapItems.clear()
+            if (followUpWrites.values.none { it.snapshot != null }) stepCtx = null
             goals = gateSelection(session.me.goals.orEmpty(), goalCtx)
             goalsError = null
             step = replayStartStep(steps.map { it.key }, heldStep)
@@ -260,6 +266,7 @@ internal fun GettingStartedCard(
     }
     // After a step's inline save (or an explicit skip), move on — or finish the whole flow.
     fun advance() {
+        if (steps[step.coerceAtMost(steps.lastIndex)].key == GOAL_GATE_KEY) stepCtx = goalCtx
         if (step < steps.lastIndex) step++ else close("done")
     }
     // A lambda, not `::advance`: two references to a local function compare equal, so the state would not change.

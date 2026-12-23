@@ -58,6 +58,8 @@ describe("episodesPerMonth", () => {
 });
 
 describe("episodeTriggerCorrelations", () => {
+  afterEach(() => setUserTimeZone(undefined));
+
   it("finds a prior-day factor that predicts next-day episodes, and gates small samples", () => {
     // 12 observed days; short sleep (5h) on the eve of each of the 4 episode days,
     // long sleep (8h) otherwise → strong NEGATIVE association with next-day episode.
@@ -81,6 +83,18 @@ describe("episodeTriggerCorrelations", () => {
     // Fewer than 3 episode days in the window → gated out entirely.
     const few = episodeTriggerCorrelations(episodes.slice(0, 2), [{ label: "Sleep", byDay }]);
     expect(few).toHaveLength(0);
+  });
+
+  it("counts an evening episode on the day the person had it, not the UTC day", () => {
+    setUserTimeZone("America/New_York");
+    // 21:00 in New York on 4, 7, 10 and 13 June, each the evening after a short night.
+    const episodes = ["05", "08", "11", "14"].map((d) => ep(`2026-06-${d}T01:00:00Z`));
+    const byDay = new Map<string, number>();
+    for (let d = 1; d <= 12; d++) byDay.set(`2026-06-${String(d).padStart(2, "0")}`, d % 3 === 0 ? 5 : 8);
+    const out = episodeTriggerCorrelations(episodes, [{ label: "Sleep", byDay }]);
+    expect(out).toHaveLength(1);
+    expect(out[0].r).toBeCloseTo(-1);
+    expect(out[0].episodeDays).toBe(4);
   });
 });
 
