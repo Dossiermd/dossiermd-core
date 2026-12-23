@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
@@ -42,6 +43,22 @@ class DecimalFieldTest {
         compose.runOnIdle { error.value = DECIMAL_HINT }
         input.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, DECIMAL_HINT))
         input.assert(SemanticsMatcher("No duplicate hint state") { !it.config.contains(SemanticsProperties.StateDescription) })
+    }
+
+    @Test fun hintIsDrawnOnlyUnderAnEntryThatCannotBeRead() {
+        val text = mutableStateOf("")
+        compose.renderScreen {
+            DecimalField(text.value, "Amount", { _, _ -> }, modifier = Modifier.testTag("field"))
+        }
+        fun height(raw: String): Float {
+            compose.runOnIdle { text.value = raw }
+            compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, DECIMAL_HINT))
+            return compose.onNodeWithTag("field").getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
+        }
+        val calm = height("")
+        assertEquals(calm, height("6,"), 0.5f)
+        org.junit.Assert.assertTrue(height("1,200.5") > calm + 10f)
+        assertEquals(calm, height("1200.5"), 0.5f)
     }
 
     @Test fun forwardsTheKeyboardNextActionWithoutRewritingText() {
