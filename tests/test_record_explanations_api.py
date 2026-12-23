@@ -50,6 +50,8 @@ async def test_explicit_basic_saved_reused_read_and_deleted_without_sidecar(clie
     ]
     deleted = await client.delete(f"{url}/{out['id']}", headers=headers)
     assert deleted.status_code == 204
+    # A repeat, as after a first delete whose answer was lost, is already done.
+    assert (await client.delete(f"{url}/{out['id']}", headers=headers)).status_code == 204
     missing = await client.get(f"{url}/{out['id']}", headers=headers)
     assert missing.status_code == 404 and "no-store" in missing.headers["cache-control"]
 
@@ -549,6 +551,45 @@ async def test_viewer_reads_after_requester_removed_but_cannot_create_or_delete(
         await client.post(url, headers=headers, json={"source": ref.model_dump(mode="json")})
     ).status_code == 403
     assert (await client.delete(f"{url}/{out['id']}", headers=headers)).status_code == 403
+
+
+async def test_a_refused_delete_is_never_answered_as_done(client):
+    from sqlalchemy import update
+
+    from app.models.feature_flag import FeatureFlag
+
+    ctx, _uid, ref = await _setup(client)
+    url, headers = endpoint(ctx), _auth(ctx[0])
+    payload = {"source": ref.model_dump(mode="json"), "mode": "basic"}
+    out = (await client.post(url, headers=headers, json=payload)).json()
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(FeatureFlag)
+            .where(FeatureFlag.key == "record_explanations")
+            .values(default_enabled=False)
+        )
+        await session.commit()
+    refused = await client.delete(f"{url}/{out['id']}", headers=headers)
+    assert refused.status_code == 404
+    async with db.SessionLocal() as session:
+        assert await session.get(RecordExplanation, UUID(out["id"])) is not None
+
+
+async def test_saved_questions_of_a_person_being_erased_are_refused_as_the_feature_refuses(client):
+    """Phones drop saved copies only on this feature's own ``source_not_found``."""
+    import datetime
+
+    from app.models.family import FamilyMember
+
+    ctx, _uid, _ref = await _setup(client)
+    async with db.SessionLocal() as session:
+        member = await session.get(FamilyMember, UUID(ctx[2]))
+        member.erasure_requested_at = datetime.datetime.now(datetime.UTC)
+        await session.commit()
+    page = await client.get(
+        f"{endpoint(ctx)}/saved-questions", headers=_auth(ctx[0]), params={"member_id": ctx[2]}
+    )
+    assert (page.status_code, page.json()["detail"]) == (404, "source_not_found")
 
 
 async def test_missing_flag_fails_closed_and_capability_hides_identity(client, model_transport):

@@ -107,6 +107,15 @@ final class SharePasswordsTests: XCTestCase {
             XCTAssertFalse(source.contains(".textSelection(.enabled)"), file)
             XCTAssertTrue(source.contains(copy), file)
         }
+        // Assistant tokens and the commands that hold them; the server address stays selectable.
+        let assistants = try String(contentsOf: screens.appendingPathComponent("AiAssistantsScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(assistants.contains("if sensitive { text } else { text.textSelection(.enabled) }"))
+        XCTAssertEqual(assistants.components(separatedBy: ".textSelection(.enabled)").count, 2)
+        XCTAssertTrue(assistants.contains("if let token { Button(\"Share\") { token.shareSheet = shareSensitiveText(value) }"))
+        XCTAssertFalse(assistants.contains("ShareLink("))
+        let sharing = try String(
+            contentsOf: screens.deletingLastPathComponent().appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
+        XCTAssertTrue(sharing.contains("excluding: [.copyToPasteboard]"))
     }
 
 #if canImport(UIKit)
