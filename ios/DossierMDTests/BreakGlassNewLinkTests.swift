@@ -120,7 +120,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
             try await host.waitFor { self.says("the one-time link was already issued.", host) }
             XCTAssertEqual(count("Open report", host), 1, "only Sam's link is held")
             try await host.activate(BREAK_GLASS_NEW_LINK)
-            try await host.waitFor { host.fields.count == 1 }
+            try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Current password" } }
             try await host.paste("current password", into: host.field("Current password"))
             try await host.activate("Confirm")
             try await host.waitFor { self.count("Open report", host) == 2 }
