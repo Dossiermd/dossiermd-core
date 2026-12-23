@@ -54,6 +54,10 @@ data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, v
  *  dose minutes after either isn't in the feed at its own time, so each is looked for once more. */
 private const val SECOND_LOOK_MS = 6 * 60 * 1000L
 
+/** How long after its time a dose is still reminded once its day has ended: an alarm can run up to an
+ *  hour late. TWIN: server `DOSE_LATE_GRACE` (app/services/schedule.py). */
+private const val DOSE_LATE_MS = 2 * 60 * 60 * 1000L
+
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
  *  dose day whose target is not met yet. The times are the item's live reminders, not its schedule's
@@ -201,11 +205,14 @@ internal suspend fun runDoseAlarm(
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
         // The server answered: this login is no longer in the family.
         val refused = OfflinePolicy.isApiRejection((feed as? FeedRun.Failed)?.cause, setOf(403))
-        // Unreachable: say only that something is due, unless its day is over (the phone was off; the
-        // server never reminds for a past day) or the doses are logged here already. A queue that
-        // can't be opened proves nothing, so the notice still goes out.
+        // Unreachable: say only that something is due, unless its day is over and the dose is hours
+        // late (the phone was off; the server no longer reminds for it either) or the doses are logged
+        // here already. A queue that can't be opened proves nothing, so the notice still goes out.
         val queued = runCatching { repo.offlineQueue()?.snapshot() }.getOrNull().orEmpty()
-        val missed = due.filter { it.day >= todayIn(it.tz, clock.instant()) && !coveredByQueue(it, queued) }
+        val missed = due.filter {
+            (it.day >= todayIn(it.tz, clock.instant()) || clock.millis() - it.atMs < DOSE_LATE_MS) &&
+                !coveredByQueue(it, queued)
+        }
         val disclosure = currentDisclosure(tokens)
         publication.commit(owned) {
             if (missed.isNotEmpty() && !refused &&
