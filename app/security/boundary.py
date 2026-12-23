@@ -1283,6 +1283,14 @@ async def _may_fold_on_read(
     return role is not None and role is not Role.viewer
 
 
+async def may_write_on_read(
+    session: AsyncSession, family_id: uuid.UUID, principal: Principal
+) -> bool:
+    """Whether a read may also store what it derives under the family's keys: the request itself
+    carries the keys, and its login may write to the family (see ``_may_fold_on_read``)."""
+    return is_grant_header_request() and await _may_fold_on_read(session, family_id, principal)
+
+
 async def _keyed_read_should_fold(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
 ) -> bool:
@@ -1292,9 +1300,7 @@ async def _keyed_read_should_fold(
     needs (the same condition a keyed write folds under), a batch it could fold is pending, and
     taking the exclusive lock now upgrades nothing and keeps the sorted lock order.
     """
-    if not is_grant_header_request():
-        return False
-    if not await _may_fold_on_read(session, family_id, principal):
+    if not await may_write_on_read(session, family_id, principal):
         return False
     held = session.info.get(_HELD, {})
     if family_id not in held and (
@@ -1756,7 +1762,7 @@ async def _fold_vault_batches_with_cipher(
             _note_fold_failure("InboundMessage.raw_storage_ref", msg.id, family_id, (bid,), exc)
 
     if affected_keys:
-        await mark_rollups_stale(session, family_id)
+        await mark_rollups_stale(session, family_id, since=min(day for *_, day in affected_keys))
 
     for b in batches:
         if b.id in still_referenced_batch_ids:

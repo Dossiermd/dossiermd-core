@@ -518,7 +518,11 @@ async def parse_voice_intent(
     vocab = [] if invalid_input else await _supplement_vocab(session, family_id, member.id, current)
     sources = tuple(SourceRef("supplements", item.id, member.id) for item in vocab)
     await _require_voice_sources(session, family_id, sources)
-    customs = [] if invalid_input else await custom_metric_names(session, family_id, member.id)
+    customs = (
+        []
+        if invalid_input
+        else await custom_metric_names(session, family_id, member.id, current.principal)
+    )
     await session.commit()
     if invalid_input:
         transcript, actions = "", [_unavailable("Voice entry isn't available for this input.")]

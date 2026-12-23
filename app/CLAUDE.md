@@ -1573,7 +1573,11 @@ inject their already-open cipher — one unwrap preserved); on an exact-timestam
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
 are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
 read is never summed without it: the write goes ahead, the day's buckets are dropped and the
-family's cache is marked stale, while the rebuild still stops there). Exploded readings carry
+family's cache is marked stale, while the rebuild still stops there). On a `tno_v3` family the
+worker holds no key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
+`GET /measurements/daily`: a bounded slice per read, only for a login that may write, committed
+window by window before the request takes a lock. A write whose first day is known passes `since`
+to `mark_rollups_stale`, so the days before it stay trusted. Exploded readings carry
 **synthetic resolvable ids** (chunk-id prefix + sample index): `PATCH`/`DELETE
 /measurements/{id}` fall back to chunk rewrite (delete = new chunk without the sample; edit =
 extract to an ordinary row), so per-reading affordances and GDPR erasure keep working with
@@ -2417,7 +2421,10 @@ leaves out and counts malformed, future-dated and out-of-range points.
 not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
 and the day can be read again. A sync leaves the row: a correction has to compare the old value and
 carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
-unreadable one is never matched and the upload is stored beside it. A file import leaves out, and
+unreadable one is never matched and the upload is stored beside it. Its `custom_metric` index keeps
+the exact spelling (`_index_input` in `app/security/tno_metadata.py`), so two series that differ
+only in case stay apart. A typed name takes the stored spelling before it is indexed, which needs
+the keys: `custom_metric_names` opens one reading per index. A file import leaves out, and
 reports, every file reading that unreadable stored data may already hold (`UnreadableStored`).
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`

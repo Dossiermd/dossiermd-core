@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import bisect
+import contextlib
 import datetime
 import json
 import logging
 import math
+import time
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable
@@ -48,7 +50,7 @@ from app.models.measurement import (
     ObservationSource,
 )
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
@@ -78,6 +80,8 @@ BucketKey = tuple[uuid.UUID, MetricType, str | None, datetime.date, str, int]
 # before it can be served as complete. (A rule change that only affects families WITH
 # compacted chunks is handled by a migration marking exactly those families stale —
 # see 0149 — rather than a fleet-wide bump that would rebuild every family's cache.)
+# A stale cache whose days up to `built_through` are still right holds the NEGATED version, so a
+# bump distrusts those days too.
 ROLLUP_PAYLOAD_VERSION = 4
 
 
@@ -279,17 +283,19 @@ async def canonical_custom_metric(
     family_id: uuid.UUID,
     member_id: uuid.UUID,
     name: str,
+    principal: Principal,
 ) -> str:
     """Reuse the spelling already on file for this member's ``other`` series matching
     ``name`` after trim + whitespace-collapse + case-fold, so "Ketones"/"ketones"/
-    "  KETONES " land in one series instead of three. Tier-0 — reads only the plaintext
-    ``custom_metric`` column (rows and packed chunks), never decrypts a value. Falls back
-    to the trimmed input when nothing matches (the first-ever reading under this name).
+    "  KETONES " land in one series instead of three. Falls back to the trimmed input when
+    nothing matches (the first-ever reading under this name), and on a family whose names are
+    sealed when this request can't read them (a keyless write).
 
     When several stored spellings match (series that forked before this existed), a name
     that IS one of them keeps it; any other variant gets the lowest one, so the choice
     never depends on the order the database returned the rows in."""
-    return stored_spelling(await custom_metric_names(session, family_id, member_id), name)
+    names = await custom_metric_names(session, family_id, member_id, principal)
+    return stored_spelling(names, name)
 
 
 def stored_spelling(names: Iterable[str], name: str) -> str:
@@ -303,10 +309,15 @@ def stored_spelling(names: Iterable[str], name: str) -> str:
 
 
 async def custom_metric_names(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, principal: Principal
 ) -> list[str]:
     """Every stored spelling of this member's own (``other``) series names — rows and packed
-    chunks. Tier-0: the plaintext ``custom_metric`` column only, never a decrypted value."""
+    chunks. Tier-0: the plaintext ``custom_metric`` column only, never a decrypted value. On a
+    ``tno_v3`` family the names are sealed: see ``_sealed_custom_metric_names``."""
+    from app.security.tno_metadata import is_tno_v3_family
+
+    if await is_tno_v3_family(session, family_id):
+        return await _sealed_custom_metric_names(session, family_id, member_id, principal)
     stmt = (
         select(Measurement.custom_metric)
         .where(
@@ -328,11 +339,98 @@ async def custom_metric_names(
             )
             .distinct()
         )
-    from app.security.tno_metadata import is_blinded
-
     return sorted(
         {n for (n,) in (await session.execute(stmt)).all() if n is not None and not is_blinded(n)}
     )
+
+
+# A name sealed in a reading that can't be decrypted is looked for in the series' next ones.
+_NAME_TRIES = 3
+
+
+async def _sealed_custom_metric_names(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, principal: Principal
+) -> list[str]:
+    """``custom_metric_names`` for a ``tno_v3`` family: a stored index stands for one spelling, so
+    one reading of each names the whole series. Empty without the family's keys.
+
+    A reminder's name counts too. The bell compares a reminder's index with the readings' without
+    any key, so the first reading of a series must take the spelling its reminder already has."""
+    from app.models.schedule import CalendarEvent
+    from app.security.tno_metadata import open_tno_grant_cipher
+    from app.services.connector_ingest import UNNAMED_SERIES
+    from app.services.schedule import decrypt_event
+
+    if await lacks_keys_to_replace(session, family_id):
+        return []
+
+    def _newest_of_each(model: Any, at: Any) -> Select[Any]:
+        rank = (
+            func.row_number()
+            .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
+            .label("rank")
+        )
+        ranked = (
+            select(model.id, rank)
+            .where(
+                model.family_id == family_id,
+                model.member_id == member_id,
+                model.metric_type == MetricType.other,
+                model.custom_metric.is_not(None),
+                model.custom_metric != UNNAMED_SERIES,
+            )
+            .subquery()
+        )
+        return select(model).where(
+            model.id.in_(select(ranked.c.id).where(ranked.c.rank <= _NAME_TRIES))
+        )
+
+    # Opened first: with the family's lock held this names the pending keyless readings.
+    cipher = await open_tno_grant_cipher(session, family_id, principal)
+    try:
+        rows = list(await session.scalars(_newest_of_each(Measurement, Measurement.measured_at)))
+        chunks: list[MeasurementChunk] = []
+        if await chunks_available(session):
+            chunks = list(
+                await session.scalars(
+                    _newest_of_each(MeasurementChunk, MeasurementChunk.start_at).options(
+                        undefer(MeasurementChunk.payload_ciphertext)
+                    )
+                )
+            )
+        events = list(
+            await session.scalars(_newest_of_each(CalendarEvent, CalendarEvent.scheduled_for))
+        )
+
+        def _read() -> set[str]:
+            named: dict[str | None, str] = {}
+            for m in rows:
+                token = m.custom_metric
+                if token not in named:
+                    with contextlib.suppress(MeasurementDataUnreadable):
+                        decrypt_measurement(cipher, m)
+                    if not is_blinded(name := stored_custom_name(m)):
+                        named[token] = name
+            for chunk in chunks:
+                if chunk.custom_metric not in named:
+                    for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
+                        if sample.custom_metric:
+                            named[chunk.custom_metric] = sample.custom_metric
+                            break
+            for event in events:
+                token = event.custom_metric
+                if token not in named:
+                    with contextlib.suppress(
+                        InvalidTag, PrivateSlotUnavailableError, ValueError, KeyError
+                    ):
+                        decrypt_event(cipher, event)
+                    if event.custom_metric and not is_blinded(event.custom_metric):
+                        named[token] = event.custom_metric
+            return set(named.values())
+
+        return sorted(await asyncio.to_thread(_read))
+    finally:
+        cipher.close()
 
 
 async def create_measurement(
@@ -364,7 +462,11 @@ async def create_measurement(
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     if custom_metric and not name_resolved and _folds_custom_name(metric_type, source, origin_id):
         custom_metric = await canonical_custom_metric(
-            session, family_id=family_id, member_id=member_id, name=custom_metric
+            session,
+            family_id=family_id,
+            member_id=member_id,
+            name=custom_metric,
+            principal=principal,
         )
     measurement = Measurement(
         id=uuid.uuid4(),
@@ -418,7 +520,7 @@ async def create_measurement(
                 from sqlalchemy.orm.attributes import set_committed_value
 
                 set_committed_value(measurement, "custom_metric", raw_cm)
-        await mark_rollups_stale(session, family_id)
+        await mark_rollups_stale(session, family_id, since=_rollup_day(measured_at))
     else:
         async with family_cipher_scope(
             session, family_id, principal, reason="record measurement", cipher=cipher
@@ -659,7 +761,11 @@ async def create_measurements_bulk(
             cached = custom_metric_cache.get(cache_key)
             if cached is None:
                 cached = await canonical_custom_metric(
-                    session, family_id=family_id, member_id=d.member_id, name=custom_metric
+                    session,
+                    family_id=family_id,
+                    member_id=d.member_id,
+                    name=custom_metric,
+                    principal=principal,
                 )
                 custom_metric_cache[cache_key] = cached
             custom_metric = cached
@@ -723,7 +829,9 @@ async def create_measurements_bulk(
                 raw_cm = getattr(m, "_raw_custom_metric", None)
                 if raw_cm:
                     set_committed_value(m, "custom_metric", raw_cm)
-        await mark_rollups_stale(session, family_id)
+        await mark_rollups_stale(
+            session, family_id, since=min(_rollup_day(m.measured_at) for m in rows)
+        )
     else:
         boundary = family_cipher_scope(session, family_id, principal, reason=reason, cipher=cipher)
         async with boundary as active:
@@ -1212,13 +1320,11 @@ async def find_overwrite_measurements(
     ``typed_name`` is a typed name (``_folds_custom_name``) as sent, when ``custom_metric`` is the
     spelling it resolved to. A reading under the exact name sent wins. Otherwise another spelling
     matches too, but only a reading that was itself typed: folding a name must never delete a
-    device's reading. A name that kept its own spelling matches only itself. So does every name
-    on a ``tno_v3`` family: writes there cannot read the stored names to fold onto, so each
-    spelling is a series of its own. The rows returned all carry ONE spelling
-    (``stored_custom_name``).
+    device's reading. A name that kept its own spelling matches only itself. The rows returned
+    all carry ONE spelling (``stored_custom_name``).
 
-    There the exact name is only in the ciphertext, so a row whose name can't be read may be
-    another series: it is not returned, and the upload is stored beside it. Every other match
+    On a ``tno_v3`` family the name is only in the ciphertext, so a row whose name can't be read
+    may be another series: it is not returned, and the upload is stored beside it. Every other match
     is known from plain columns and is replaced whether or not its value can be read."""
     from app.security.tno_metadata import (
         is_blinded,
@@ -1256,17 +1362,19 @@ async def find_overwrite_measurements(
                 return list(await session.scalars(stmt))
             rows = list(await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))))
             return _one_spelling(rows, sent, eff_cm)
-        tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
-        candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
-        matched: list[Measurement] = []
+        if sent == eff_cm:
+            tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
+            stmt = stmt.where(Measurement.custom_metric.in_(tokens))
+        else:
+            stmt = stmt.where(Measurement.custom_metric.is_not(None))
+        candidates = list(await session.scalars(stmt))
         for cand in candidates:
-            try:
+            # The name may have been read before the rest failed.
+            with contextlib.suppress(MeasurementDataUnreadable):
                 decrypt_measurement(tc, cand)
-            except MeasurementDataUnreadable:
-                pass  # the name may have been read before the rest failed
-            if stored_custom_name(cand) == eff_cm:
-                matched.append(cand)
-        return matched
+        if sent == eff_cm:
+            return [m for m in candidates if stored_custom_name(m) == eff_cm]
+        return _one_spelling(candidates, sent, eff_cm)
     finally:
         if tc is not None:
             tc.close()
@@ -2717,7 +2825,7 @@ async def _refresh_rollups(
         for bk, row in existing.items():
             if bk[:4] in keys:
                 await session.delete(row)
-        await mark_rollups_stale(session, family_id)
+        await mark_rollups_stale(session, family_id, since=min(days))
         return
     for k, row in new_rows.items():
         if k not in empty:
@@ -2782,8 +2890,9 @@ async def refresh_mirror_rollups(
     for family_id in sorted(keys):
         if not keys[family_id]:
             continue
+        since = min(day for *_, day in keys[family_id])
         if await lacks_keys_to_replace(session, family_id):
-            await mark_rollups_stale(session, family_id)
+            await mark_rollups_stale(session, family_id, since=since)
             continue
         if not await _rollups_available(session):
             continue
@@ -2806,7 +2915,7 @@ async def refresh_mirror_rollups(
             logging.getLogger(__name__).warning(
                 "mirror_rollups_not_refreshed marked stale error=%s", type(exc).__name__
             )
-            await mark_rollups_stale(session, family_id)
+            await mark_rollups_stale(session, family_id, since=since)
 
 
 async def affected_rollup_keys(
@@ -3249,6 +3358,165 @@ async def backfill_rollups(
             raise
 
 
+# One window of a request's rebuild holds about this many readings, and no window starts after
+# this many seconds: a chart that opens a long unbuilt history builds part of it each time.
+_SEALED_WINDOW_READINGS = 2000
+_SEALED_REBUILD_SECONDS = 1.0
+
+
+def _aware(at: datetime.datetime) -> datetime.datetime:
+    return at if at.tzinfo is not None else at.replace(tzinfo=datetime.UTC)
+
+
+async def _sealed_window_end(
+    session: AsyncSession, family_id: uuid.UUID, cursor: datetime.date, last: datetime.date
+) -> datetime.date:
+    """The day after the last one of a window from ``cursor`` that holds about
+    ``_SEALED_WINDOW_READINGS`` readings, and at least one whole day."""
+    ends = [last]
+    nth = await session.scalar(
+        select(Measurement.measured_at)
+        .where(
+            Measurement.family_id == family_id,
+            Measurement.measured_at
+            >= datetime.datetime.combine(cursor, datetime.time.min, tzinfo=datetime.UTC),
+        )
+        .order_by(Measurement.measured_at)
+        .offset(_SEALED_WINDOW_READINGS)
+        .limit(1)
+    )
+    if nth is not None:
+        ends.append(_rollup_day(nth))
+    if await chunks_available(session):
+        packed = 0
+        for day, count in await session.execute(
+            select(MeasurementChunk.day, func.sum(MeasurementChunk.count))
+            .where(MeasurementChunk.family_id == family_id, MeasurementChunk.day >= cursor)
+            .group_by(MeasurementChunk.day)
+            .order_by(MeasurementChunk.day)
+            .limit(_SEALED_WINDOW_READINGS)
+        ):
+            packed += count
+            if packed >= _SEALED_WINDOW_READINGS:
+                ends.append(day)
+                break
+    return min(ends) + datetime.timedelta(days=1)
+
+
+async def _rebuild_sealed_window(
+    session: AsyncSession, family_id: uuid.UUID, principal: Principal
+) -> bool:
+    """One window of ``rebuild_sealed_rollups``. Whether there is another one to build."""
+    from app.models.clinical_data_repair import ClinicalDataRepairState
+    from app.models.family import Family
+    from app.services.connector_ingest import UNNAMED_SERIES
+
+    # Never waits: another request that rebuilds or writes now holds this lock.
+    if not await acquire_family_crypto_lock(session, family_id, blocking=False):
+        return False
+    if not await session.scalar(
+        select(Family.id).where(Family.id == family_id, *_rollup_eligible())
+    ):
+        return False
+    paused = await session.scalar(
+        select(ClinicalDataRepairState)
+        .where(
+            ClinicalDataRepairState.family_id == family_id,
+            ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if paused is not None:
+        if _aware(paused.updated_at) > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE:
+            return False
+        await session.delete(paused)
+    # Opening the keys also names the pending keyless readings, so the state is read after it.
+    async with open_family_cipher(
+        session, family_id, principal, reason="rebuild measurement rollups"
+    ) as cipher:
+        state = await _locked_rollup_state(session, family_id)
+        if state.version == ROLLUP_PAYLOAD_VERSION:
+            return False
+        first, last = await _rollup_span(session, family_id)
+        cursor = first
+        if state.version == -ROLLUP_PAYLOAD_VERSION and state.built_through is not None:
+            cursor = state.built_through + datetime.timedelta(days=1)
+        if cursor is None or last is None or cursor > last:
+            state.version = ROLLUP_PAYLOAD_VERSION
+            state.built_at = datetime.datetime.now(tz=datetime.UTC)
+            return False
+        end = await _sealed_window_end(session, family_id, cursor, last)
+        lo, hi = (
+            datetime.datetime.combine(day, datetime.time.min, tzinfo=datetime.UTC)
+            for day in (cursor, end)
+        )
+        if await session.scalar(
+            select(Measurement.id)
+            .where(
+                Measurement.family_id == family_id,
+                Measurement.custom_metric == UNNAMED_SERIES,
+                Measurement.measured_at >= lo,
+                Measurement.measured_at < hi,
+            )
+            .limit(1)
+        ):
+            return False  # a reading that is still in no named series would be missing
+        try:
+            await _refresh_rollups(
+                session,
+                family_id=family_id,
+                cipher=cipher,
+                keys=await _day_keys_in_window(session, family_id, lo, hi),
+                principal=principal,
+                strict=True,
+            )
+        except MeasurementDataUnreadable:
+            # Raised before any bucket changes.
+            session.add(
+                ClinicalDataRepairState(
+                    family_id=family_id, repair_key=ROLLUP_REPAIR_KEY, phase="paused"
+                )
+            )
+            return False
+        state.version = -ROLLUP_PAYLOAD_VERSION
+        state.built_through = end - datetime.timedelta(days=1)
+        return True
+
+
+async def rebuild_sealed_rollups(
+    session: AsyncSession, family_id: uuid.UUID, principal: Principal
+) -> None:
+    """Rebuild a ``tno_v3`` family's stale rollup cache with the keys of this request.
+
+    The worker holds no key for such a family (``families_needing_rollups`` leaves it out), so a
+    chart read rebuilds it, for about ``_SEALED_REBUILD_SECONDS``, from the first day that may be
+    wrong. What is left goes on with the next read. Only for a login that may write to the family,
+    under the same rule as folding on a read. The read goes on whatever happens here.
+
+    Ends the caller's transaction: call it before the request takes any lock or opens a cipher."""
+    from app.security.boundary import may_write_on_read
+    from app.security.tno_metadata import is_tno_v3_family
+
+    if not await is_tno_v3_family(session, family_id):
+        return
+    if not await may_write_on_read(session, family_id, principal):
+        return
+    if not await _rollups_available(session) or not await _rollup_state_available(session):
+        return
+    deadline = time.monotonic() + _SEALED_REBUILD_SECONDS
+    try:
+        await session.commit()
+        more = True
+        while more and time.monotonic() < deadline:
+            more = await _rebuild_sealed_window(session, family_id, principal)
+            await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        logging.getLogger(__name__).warning(
+            "sealed_rollups_not_rebuilt family=%s error=%s", family_id, type(exc).__name__
+        )
+
+
 async def list_daily_rollups(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -3446,7 +3714,9 @@ async def _rollup_rebuild_active(session: AsyncSession, family_id: uuid.UUID) ->
     return None if active is None else bool(active)
 
 
-async def mark_rollups_stale(session: AsyncSession, family_id: uuid.UUID) -> None:
+async def mark_rollups_stale(
+    session: AsyncSession, family_id: uuid.UUID, *, since: datetime.date | None = None
+) -> None:
     """Declare a family's rollup cache untrustworthy until a backfill rebuilds it.
 
     Call this from every path that writes measurements WITHOUT going through
@@ -3457,12 +3727,27 @@ async def mark_rollups_stale(session: AsyncSession, family_id: uuid.UUID) -> Non
     the client would render a confidently empty chart over data that exists. Marking
     stale makes ``coverage.complete`` false, which routes the clients back to raw rows
     until the rebuild lands. Idempotent; a no-op before the table exists.
+
+    ``since``: the first UTC day the write touched, when it is known. The days before it stay
+    trusted (``built_through`` under the negated version), so ``rebuild_sealed_rollups`` resumes
+    there. The caller's rows commit in the same transaction as this row lock, so a rebuild sees
+    either both or neither.
     """
     if not await _rollup_state_available(session):
         return
     state = await _locked_rollup_state(session, family_id)
-    state.version = 0
-    state.built_through = state.built_at = None
+    before = since - datetime.timedelta(days=1) if since is not None else None
+    if before is not None and state.version == ROLLUP_PAYLOAD_VERSION:
+        state.version, state.built_through = -ROLLUP_PAYLOAD_VERSION, before
+    elif (
+        before is not None
+        and state.version == -ROLLUP_PAYLOAD_VERSION
+        and state.built_through is not None
+    ):
+        state.built_through = min(state.built_through, before)
+    else:
+        state.version, state.built_through = 0, None
+    state.built_at = None
     state.rebuilding = False
 
 
@@ -3538,7 +3823,7 @@ async def rollup_coverage(session: AsyncSession, family_id: uuid.UUID) -> dict:
             and not await _family_has_measurements(session, family_id),
         }
     return {
-        "version": state.version,
+        "version": max(state.version, 0),
         "built_through": state.built_through,
         "built_at": state.built_at,
         "rebuilding": bool(rebuilding),

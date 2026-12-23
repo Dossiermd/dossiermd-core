@@ -51,19 +51,29 @@ def is_blinded(value: str | None) -> bool:
     return bool(value and value.startswith(BLIND_PREFIX))
 
 
+def _index_input(domain: str, value: str) -> str:
+    """What the blind index is computed over. The index folds case, which is right for a code but
+    not for a custom series name: "Ketones" and "ketones" can be two series (a device's name is
+    kept as sent), and one token would mix them in charts, packed days and ranges. The hex form
+    keeps the exact spelling through the folding."""
+    if domain == "custom_metric":
+        return value.strip().encode().hex()
+    return value.strip().lower()
+
+
 def blind_if_strict(cipher: FamilyCipher, domain: str, value: str) -> str:
     """Return a 35-char keyed HMAC blind index on ``tno_v3`` vaults, or ``value`` in compat."""
     if is_blinded(value):
         return value
     if not cipher.strict_versioned:
         return value
-    norm = value.strip().lower()
+    norm = _index_input(domain, value)
     return f"{BLIND_PREFIX}{cipher.blind_index(domain, norm)[:32]}"
 
 
 def candidate_index_tokens(cipher: FamilyCipher, domain: str, value: str) -> list[str]:
     """Return both raw and blinded lookup tokens so queries match across v3 and compat rows."""
-    norm = value.strip().lower()
+    norm = _index_input(domain, value)
     blinded = f"{BLIND_PREFIX}{cipher.blind_index(domain, norm)[:32]}"
     out = [blinded]
     if value not in out:

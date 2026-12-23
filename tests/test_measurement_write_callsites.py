@@ -197,6 +197,7 @@ REFERENCES = {
     "app.services.measurement:_decrypt_entered",
     "app.services.measurement:_refresh_rollups",
     "app.services.measurement:_refresh_rollups._work",
+    "app.services.measurement:_sealed_custom_metric_names",
     "app.services.measurement:create_dose",
     "app.services.measurement:create_measurement",
     "app.services.measurement:create_measurements_bulk",

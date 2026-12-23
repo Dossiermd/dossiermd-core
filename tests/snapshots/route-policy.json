@@ -4714,6 +4714,7 @@
         "app.services.schedule.canonical_event_content",
         "app.services.schedule.decrypt_event",
         "app.services.schedule.lock_event",
+        "app.services.schedule.reminder_series_name",
         "app.services.schedule.update_reminder_timing",
         "app.services.treatment.find_reminder",
         "app.services.treatment.next_unresolved_infusion"
@@ -4920,7 +4921,6 @@
         "app.schemas.measurement_reference.measurement_refusal_from_errors",
         "app.security.grant_context.accept_background_write",
         "app.security.locks.acquire_family_crypto_lock",
-        "app.security.tno_metadata.is_tno_v3_family",
         "app.services.device_precedence.cloud_coverage",
         "app.services.device_precedence.cloud_covered",
         "app.services.device_precedence.measurement_kind",
@@ -5100,7 +5100,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.list_daily_rollups > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.list_daily_rollups > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.rebuild_sealed_rollups > app.services.measurement._rebuild_sealed_window > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.get_measurements_daily > app.deps.require_family_access",
@@ -5117,6 +5118,7 @@
         "app.config.get_settings",
         "app.services.measurement._rollup_payload_usable",
         "app.services.measurement.list_daily_rollups",
+        "app.services.measurement.rebuild_sealed_rollups",
         "app.services.measurement.rollup_coverage",
         "app.services.measurement.rollup_stats",
         "app.services.members.get_member"

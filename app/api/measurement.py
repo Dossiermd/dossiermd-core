@@ -131,7 +131,6 @@ from app.security.tno_metadata import (
     custom_metric_lookup_values,
     hydrate_custom_metric_with_cipher,
     hydrate_custom_metrics,
-    is_tno_v3_family,
     seal_custom_metric,
     show_custom_metric,
 )
@@ -187,6 +186,7 @@ from app.services.measurement import (
     measurement_writer_source,
     mirror_rollup_keys,
     overwrite_chunk_readings,
+    rebuild_sealed_rollups,
     recompute_rollups,
     refresh_mirror_rollups,
     require_keys_to_replace,
@@ -556,7 +556,9 @@ async def log_measurement(
     typed_name: str | None = None
     if custom_metric and _folds_custom_name(req.metric_type, req.source, None):
         typed_name = custom_metric
-        custom_metric = await canonical_custom_metric(session, family_id, req.member_id, typed_name)
+        custom_metric = await canonical_custom_metric(
+            session, family_id, req.member_id, typed_name, current.principal
+        )
     draft = MeasurementDraft(
         member_id=req.member_id,
         metric_type=req.metric_type,
@@ -744,7 +746,6 @@ async def batch_log_measurements(
     spellings: dict[uuid.UUID, set[str]] = {}
     sent_names: dict[int, str] = {}
     sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
-    sealed_names = await is_tno_v3_family(session, family_id)
     skipped = 0
     skipped_cloud = 0
     coverage_by_member: dict[uuid.UUID, dict[str, CloudCoverage]] = {}
@@ -798,17 +799,16 @@ async def batch_log_measurements(
                 skipped_cloud += 1
                 continue
         # A typed series name takes its stored spelling (or the first one in this batch) before
-        # it is matched against other readings. A device's name is matched exactly as sent, and so
-        # is any name where the stored ones are sealed.
+        # it is matched against other readings. A device's name is matched exactly as sent.
         custom_metric = item.custom_metric
         typed = bool(custom_metric) and _folds_custom_name(item.metric_type, effective_source, None)
         if custom_metric and typed:
             at = (item.member_id, _custom_key(custom_metric), _utc_us(measured_at))
             sent_spellings.setdefault(at, set()).add(custom_metric.strip())
-        if custom_metric and typed and not sealed_names:
+        if custom_metric and typed:
             if item.member_id not in spellings:
                 spellings[item.member_id] = set(
-                    await custom_metric_names(session, family_id, item.member_id)
+                    await custom_metric_names(session, family_id, item.member_id, current.principal)
                 )
             custom_metric = stored_spelling(spellings[item.member_id], custom_metric)
             spellings[item.member_id].add(custom_metric)
@@ -939,7 +939,7 @@ async def batch_log_measurements(
             write_mode="ingest",
             principal=current.principal,
             cipher=cipher,
-            names_resolved=not sealed_names,
+            names_resolved=True,
         )
     for i, m in zip(new, rows, strict=True):
         answers[i] = _out(m, drafts[i].reading)
@@ -1626,6 +1626,9 @@ async def get_measurements_daily(
         )
     cap = min(limit or settings.rollup_max_rows, settings.rollup_max_rows)
     coverage_before = await rollup_coverage(session, family_id)
+    if not coverage_before["complete"]:
+        await rebuild_sealed_rollups(session, family_id, current.principal)
+        coverage_before = await rollup_coverage(session, family_id)
     rows = await list_daily_rollups(
         session,
         family_id,

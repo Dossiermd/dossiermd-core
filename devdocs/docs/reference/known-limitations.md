@@ -681,7 +681,11 @@ item says what does not work or is simplified and, where there is one, the worka
   the family's prepared chart totals switched off. After you delete it, the server switches them
   on again within about a week, or at once when an operator runs
   `python -m app.cli backfill-rollups --family <id>`. For a zero-standing-key family the server
-  can't do that: its long charts keep showing single readings over a shorter period.
+  holds no key, so its totals are rebuilt while someone who may edit the family looks at a chart.
+  A long history takes several visits, and its long charts show single readings over a shorter
+  period until then.
+- In a zero-standing-key family, a custom series name typed while the app has no keys keeps its own
+  spelling. "ketones" then stays a separate series from "Ketones".
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
