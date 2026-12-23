@@ -415,9 +415,9 @@ async def test_sealed_postcommit_parser_admission(
     bounds). The parse intent is staged for a document of a server-custody family, after the
     prepare's final locks, inside its own transaction."""
     from app.models.document import Document, ParseStatus
-    from app.route_policy import OperationKey
     from app.services import outward
     from app.tasks import InlineDispatcher
+    from scripts.route_policy import OperationKey
     from tests.test_documents import _ctx, _upload_bytes
 
     token, family, member = await _ctx(client, f"sealed-followup-{action}@example.com")

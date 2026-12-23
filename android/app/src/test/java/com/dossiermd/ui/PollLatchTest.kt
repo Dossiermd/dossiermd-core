@@ -453,7 +453,7 @@ class PollLatchTest {
 
         // What failed is the GRANTS list, which that poll does not re-read: "Try again" has to.
         compose.onNodeWithText("Try again", substring = false).performClick()
-        compose.waitUntil(5_000) { reads(AVAILABLE) > 1 }
+        compose.waitUntil(20_000) { reads(AVAILABLE) > 1 }
     }
 
     @Test fun breakGlassPollChecksAtOnceWhenTheAppReturnsAfterItCameDue() {

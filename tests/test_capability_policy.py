@@ -1,7 +1,7 @@
 """Route-policy evidence for the /capabilities adapters (per-adapter checks).
 
 ``test_real_redis_capability_route_enforcement`` is the one strict regression every new
-limiter binding names (``app.services.ratelimit.CAPABILITY_NODE``); it needs a disposable
+limiter binding names (``scripts.limiter_policy.CAPABILITY_NODE``); it needs a disposable
 migrated PostgreSQL and a disposable Redis and runs in the strict security lane.
 """
 
@@ -109,7 +109,7 @@ def test_every_capability_operation_is_registered_and_reviewed():
 
 def test_new_limiters_are_closed_and_bound_to_exact_paths():
     from app.config import Settings
-    from app.services.ratelimit import CAPABILITY_NODE, limiter_registry
+    from scripts.limiter_policy import CAPABILITY_NODE, limiter_registry
 
     registry = limiter_registry(Settings())
     assert registry["auth.capability_open.network"].ceiling == 30

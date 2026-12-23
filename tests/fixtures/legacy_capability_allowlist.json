@@ -245,20 +245,6 @@
     "reason": "Internal proof-core wrapper; every route caller passes proof_token=None. Kept for the service-level proof-binding tests."
   },
   {
-    "path": "app/services/ratelimit.py",
-    "rule": "retired_api",
-    "digest": "16bbdf4b7ceaa039dbd44eae0f0586f884bcdc8f9ee30a33416cd8b6d25a1195",
-    "count": 1,
-    "reason": "Comments recording that the retired routes bind no limiter."
-  },
-  {
-    "path": "app/services/ratelimit.py",
-    "rule": "retired_api",
-    "digest": "739a4c9b6d5ffd95578c327f38548a2f2f13eb41590c62fb7833dc3e459e6e7a",
-    "count": 1,
-    "reason": "Comments recording that the retired routes bind no limiter."
-  },
-  {
     "path": "app/services/secops/detectors/platform.py",
     "rule": "path_token",
     "digest": "289ae0dff9fcc31e520c94ff18f4d7a6c942f862b268bd2a0c308fe071a58a25",
