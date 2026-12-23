@@ -225,7 +225,10 @@ final class MainViewModel: ObservableObject {
     /// True while the app is locked behind the biometric gate (cold start with the lock
     /// armed, or after the idle timeout). When true, AppRoot shows the lock screen.
     @Published private(set) var locked = false {
-        didSet { reconcileRecovery() }
+        didSet {
+            if locked { LocalPHI.clearDocuments() }
+            reconcileRecovery()
+        }
     }
     @Published private(set) var biometricEnabled = false
     var appLockEnabled: Bool { repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled() }
@@ -456,6 +459,8 @@ final class MainViewModel: ObservableObject {
             OpenShareSheets.closeAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
+            // The password this login was asked for.
+            VaultUnlockPrompt.shared.clear()
             self?.stopRecovery()
             self?.healthSyncTask?.cancel()
             self?.cgmSyncTask?.cancel()
@@ -519,6 +524,8 @@ final class MainViewModel: ObservableObject {
         highContrast = repo.tokens.highContrast()
         bgWifiOnly = repo.tokens.bgWifiOnly()
         bgJobHealth = repo.tokens.bgJobHealthEnabled()
+        // An app that iOS stopped with an original open left its file behind.
+        LocalPHI.clearDocuments()
         restoreTask = Task { await restore() }
     }
 
@@ -1727,6 +1734,10 @@ final class MainViewModel: ObservableObject {
                 clearLeaveRecovery()
                 sessionEnding = true
                 stopRecovery()
+                // As at a sign-out, or they would run on under whoever signs in next. A real unlock
+                // schedules them again.
+                Reminders.cancelHealthSync()
+                Reminders.cancelCgmSync()
                 // Empty state: show the logged-out app. The real refresh stays sealed on
                 // disk, so the real PIN still recovers the account (relaunch → PIN screen).
                 // Nothing signals a decoy — indistinguishable by design.
@@ -2113,10 +2124,7 @@ final class MainViewModel: ObservableObject {
     /// about the keys is logged or shown.
     private func vaultUnlockFailed(_ failure: DossierMDRepository.VaultUnlockError) {
         guard !Task.isCancelled else { return }
-        switch repo.tokens.credentialState() {
-        case .present, .refreshOnly: repo.abandonSignIn()
-        default: break
-        }
+        if let login = failure.login { repo.abandonSignIn(login) }
         VaultCustody.clearPendingTwofaMuk()
         twofaChallenge = nil
         passkeyChallenge = nil
@@ -2131,6 +2139,21 @@ final class MainViewModel: ObservableObject {
         if loggingIn { return }
         loginError = nil
         signupOpen = true
+    }
+
+    /// A sign-up's second half saves a session, so it and a sign-in round run one at a time.
+    /// TWIN: Android ui/MainViewModel.kt `finishSignup`.
+    private var signupFinishing = false
+
+    func finishSignup(_ step: DossierMDRepository.PendingSignup, emailCode: String?) async throws -> DossierMDRepository.OpaqueRegisterOutcome {
+        if signupFinishing || loggingIn { throw CancellationError() }
+        signupFinishing = true
+        defer { signupFinishing = false }
+        // As in ``startSignIn(_:)``: neither an abandoned round's clear nor a cold start may still be
+        // deciding what the device holds.
+        await signInCleanup?.value
+        await restoreTask?.value
+        return try await repo.finishSignup(step, emailCode: emailCode)
     }
 
     /// The same server-key check sign-in runs, before a sign-up sends anything. On a first-use
@@ -2236,6 +2259,8 @@ final class MainViewModel: ObservableObject {
     /// (``signInSaved(_:)``) rather than trusting whatever the token store happens to hold.
     /// Twin: Android `startSignIn`.
     private func startSignIn(_ round: @escaping @MainActor (_ heldBefore: String?) async -> Void) {
+        // Its answer saves a session too: one at a time.
+        if signupFinishing { return }
         clearLeaveRecovery()
         loggingIn = true
         loginError = nil
@@ -2924,12 +2949,11 @@ final class MainViewModel: ObservableObject {
         Task {
             guard await repo.health.hasAllPermissions() else { return }
             // Another sync, or a sign-out, may have come first while the permission was read.
-            if syncing || repo.tokens.loginGeneration() != login { return }
-            repo.tokens.setHealthGranted(true)
+            if syncing || (try? repo.tokens.withLogin(login) { repo.tokens.setHealthGranted(true) }) == nil { return }
             syncing = true
             healthSyncTask = Task {
                 defer { syncing = false }
-                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r), !Task.isCancelled {
+                if let r = try? await repo.syncHealth(session, login: login), healthSyncHasFigure(r), !Task.isCancelled {
                     syncMessage = "Synced \(healthSyncFigure(r))."
                 }
             }

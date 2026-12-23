@@ -32,6 +32,7 @@ object VaultDatasets {
     const val PREGNANCY_LOGS = "pregnancy_logs"
     const val DAILY_CHECKINS = "daily_checkins"
     const val STAND_TESTS = "stand_tests"
+    const val FOOD_ENTRIES = "food_entries"
     const val CONDITION_PACK_CATALOG = "condition_pack_catalog"
     const val RECORD_EXPLANATIONS = "record_explanations"
 
@@ -53,6 +54,14 @@ object VaultDatasets {
 /** DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
  *  Still "unreachable" to [OfflinePolicy.isTransportFailure]. TWIN: iOS `SavedCopyUnreadableError`. */
 class SavedCopyUnreadableException : java.io.IOException("The copy saved on this device can't be opened")
+
+/** What [OfflineVault.open] found. TWIN: iOS `SavedFile`. */
+sealed interface SavedFile {
+    data object Absent : SavedFile
+    data class Opened(val json: String) : SavedFile
+    /** [damaged]: no later read can succeed, so the person may be offered to discard it. */
+    data class CannotOpen(val damaged: Boolean) : SavedFile
+}
 
 /** Ids are server-issued UUIDs, but never trust them as path segments — anything outside
  *  the safe set is replaced so a hostile value can't traverse out of the vault dir. */
@@ -217,6 +226,11 @@ class OfflineVault(
 
     /** Seal + store one dataset's JSON and stamp its `synced_at` in the manifest. */
     fun write(userId: String, familyId: String, dataset: String, json: String) {
+        if (dataset != VaultDatasets.FOOD_ENTRIES) return store(userId, familyId, dataset, json)
+        synchronized(this) { foodToStore(userId, familyId, json)?.let { store(userId, familyId, dataset, it) } }
+    }
+
+    private fun store(userId: String, familyId: String, dataset: String, json: String, syncedAt: Long = System.currentTimeMillis()) {
         val blob = VaultCodec.seal(
             dataKey.get(),
             json.toByteArray(Charsets.UTF_8),
@@ -231,9 +245,33 @@ class OfflineVault(
             val manifestFile = File(dir, MANIFEST)
             val manifest = runCatching { JSONObject(manifestFile.readText()) }
                 .getOrDefault(JSONObject())
-            manifest.put(dataset, System.currentTimeMillis())
+            manifest.put(dataset, syncedAt)
             atomicWrite(manifestFile, manifest.toString().toByteArray(Charsets.UTF_8))
         }
+    }
+
+    /** What a food answer becomes beside the stored copy. A sweep and a top-up can be on the wire
+     *  together and the older answer can land last: null, the later copy stays. An answer sent before
+     *  an edit was confirmed takes the edit. A stored time ahead of the clock (the clock was moved
+     *  back) proves nothing. TWIN: iOS OfflineVault.foodToStore. */
+    private fun foodToStore(userId: String, familyId: String, json: String): String? {
+        val mine = foodSnapshot(json) ?: return json
+        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot) ?: return json
+        val now = System.currentTimeMillis()
+        if (stored.fetched_at > mine.fetched_at && stored.fetched_at <= now) return null
+        val since = stored.edits.orEmpty().filter { it.at > mine.fetched_at && it.at <= now }
+        return if (since.isEmpty()) json else com.google.gson.Gson().toJson(since.fold(mine) { copy, edit -> copy.with(edit) })
+    }
+
+    /** Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+     *  next refresh never lands. TWIN: iOS OfflineVault.editFood. */
+    @Synchronized
+    internal fun editFood(userId: String, familyId: String, edit: FoodEdit) {
+        if (activeScope() != (userId to familyId)) return
+        val (json, syncedAt) = read(userId, familyId, VaultDatasets.FOOD_ENTRIES) ?: return
+        val edited = foodSnapshot(json)?.with(edit) ?: return
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, com.google.gson.Gson().toJson(edited), syncedAt)
     }
 
     /**
@@ -251,6 +289,33 @@ class OfflineVault(
             .map { it to manifest.optLong(it, 0L) }
             .sortedWith(compareBy<Pair<String, Long>>({ it.second }, { it.first }))
             .toList()
+    }
+
+    /** The dataset files on disk whose name starts with [prefix]. Read from the directory, not the
+     *  manifest: a file whose stamp was lost is still there. TWIN: iOS `datasetFiles(withPrefix:)`. */
+    fun datasetFiles(userId: String, familyId: String, prefix: String): List<String> =
+        familyDir(userId, familyId).list().orEmpty()
+            .filter { it.startsWith(prefix) && it.endsWith(".bin") }.map { it.removeSuffix(".bin") }
+
+    /** What opening one dataset found, for data that exists only on this device: a file that cannot
+     *  be opened is never "nothing there" ([read] says null for both). Damaged only when no later
+     *  read can succeed: it fails its check under the right key, or its key is gone. A `vault.key` that
+     *  never opens is not this file's damage: the shell's notice discards the key first
+     *  ([QueueDamage]), and until then nothing new could be kept in its place. Never cached. TWIN: iOS `OfflineVault.open`. */
+    fun open(userId: String, familyId: String, dataset: String): SavedFile {
+        val file = File(familyDir(userId, familyId), "$dataset.bin")
+        val blob = try { file.readBytes() } catch (_: Exception) {
+            return if (file.exists()) SavedFile.CannotOpen(damaged = false) else SavedFile.Absent
+        }
+        val plain = try {
+            VaultCodec.open(blob, VaultCodec.aad(userId, familyId, dataset), key) { dataKey.get(mintIfAbsent = false) }
+        } catch (_: VaultKeyAbsentException) {
+            return SavedFile.CannotOpen(damaged = true)
+        } catch (_: Exception) {
+            return SavedFile.CannotOpen(damaged = false)
+        }
+        return if (plain != null) SavedFile.Opened(plain.toString(Charsets.UTF_8))
+        else SavedFile.CannotOpen(damaged = !VaultCodec.isNewer(blob, VaultCodec.VERSION))
     }
 
     // One counter per (user, family), bumped whenever that family's saved summaries are

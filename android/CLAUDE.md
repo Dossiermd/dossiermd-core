@@ -92,6 +92,10 @@ dark and high contrast, at both adaptive widths and at a 2.0× font scale. Golde
 `app/src/test/snapshots` and CI gates them with an unqualified `verifyRoborazziDebug`; re-record
 with `./gradlew :app:recordRoborazziDebug` and **read the diff** — a golden that changed without a
 change to the screen is the suite telling you something.
+A capture may differ from its golden by 0.01% of its pixels, less than one changed word: the one
+`SCREENSHOT_CHANGE_THRESHOLD` in `testShared/`, for `:app` and `:wear`. Don't raise it for a capture
+that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
+seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
 
 ## UI conventions
 
@@ -539,6 +543,21 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   - **`bumpGeneration()` is THE place held secrets die**: every generation change (save, clear,
     `rejectRefresh`, enable/disable biometric or PIN, `setMemoryTokens`, `clearMemory` on idle lock
     and duress) drops the held PIN and zeroes K. Never `sessionGeneration++` directly.
+- **The lock covers the screens, it does not remove them** (`ui/HiddenShell.kt`; `AppRootContent`
+  keeps one `LockableShell` call site). Hidden screens keep their state and nothing else: not placed,
+  no semantics, no focus, lifecycle at CREATED. Duress, "Use password instead" and every sign-out
+  drop the shell first (`MainViewModel.keepsShellBehindLock`). Pinned by `AppLockKeepsPlaceTest`.
+  - A dialog, sheet or menu is a window above the lock screen: use the same-named wrappers in
+    `ui/design/AppWindows.kt`, never the androidx originals (`check_kotlin_sources.py` refuses them).
+  - Typed text, drafts and retry keys are keyed on `tokens.formEpoch`, which an app lock does not
+    move. A typed password or code uses `rememberUntilLock`, and sign-in codes and step-up receipts are
+    keyed on `sessionGeneration(repo)`: neither waits behind the lock. A result that is shown once
+    (a recovery phrase, an API key, an invite link) does wait, because it may be the only copy.
+    A warm unlock re-reads the mounted screens (`OfflineState.refreshAfterUnlock`).
+  - A request from behind the lock fails with `AppLockedException`: not an outage, no vault answer.
+    `boundedRead` waits for the unlock. A toast uses `showUnlessLocked()`, and an effect that uses up
+    a pending route skips while `LocalAppLocked` is true. A picker result that sends something goes
+    through `afterUnlock`; work that opens another app calls `HiddenShell.awaitShown()` first.
 - **Session end: only `refresh_expired` keeps data.** `RefreshRefusal` (`data/SessionEnd.kt`) reads
   the server's refusal code; `keepsOfflineData` is true for `EXPIRED` alone. Then
   the elected worker reserves that owner and vault scope, invokes `OfflineVault.hold()`
@@ -709,8 +728,10 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   `GET auth/vault-keys`, then `VaultCustody.refreshFamilyBundle` → `unlockFromVaultKeys(onlyFamilyId)`,
   the unlock path itself. It stores a bundle only at a strictly NEWER key epoch and never another
   family's. This app keeps no user private key after unlock and has no demo session
-  (`VaultCustody.acceptDemoBundles` stays false), so a real family's new wrap waits for the next
-  sign-in. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
+  (`VaultCustody.acceptDemoBundles` stays false), so for a real family the interceptor raises
+  `VaultUnlockPrompt`: a dialog once per change, then a banner. The password opens the new copy
+  through `DossierMDRepository.unlockVaultInPlace`, which never ends the session (a sign-out would
+  delete unsent entries) and seals the new keys behind the app lock too. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay
@@ -738,6 +759,14 @@ Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
   or `KEY` for a dead `vault.key`); null is a Keystore that did not answer or a newer build's file, and
   offers nothing. `OfflineQueue.discardUnreadable` deletes exactly the damage the confirmation named,
   checked again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Dead key, nothing waiting.** With no `queue.bin`, `open()` checks the key and answers `KeyDamaged`
+  (damage `KEY_ONLY`) for a `vault.key` that never opens: reads stay empty, but every new entry fails with
+  `VAULT_KEY_DAMAGED_MESSAGE` until the person discards the key. A silent Keystore or a newer key is `Empty`.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: iOS, same names.
 - **Saved copies.** A snapshot that is there and cannot be opened throws
   `SavedCopyUnreadableException` (`ReadFailureKind.SAVED_COPY`), never "nothing saved".
 - **Surfaces:** `UnreadableQueueNotice` under the shell's banner (also while online) shows

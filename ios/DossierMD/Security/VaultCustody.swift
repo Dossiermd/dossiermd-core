@@ -572,6 +572,17 @@ enum VaultCustody {
         } else {
             persistCurrentHardwareWrap()
         }
+        for b in incoming { VaultUnlockPrompt.shared.held(b.familyId, epoch: b.keyEpoch) }
+    }
+
+    /// The keys this phone made for a key change that is now done (`FamilyKeyChange`), so it does
+    /// not have to ask for the password again. TWIN: Android `adoptChangedFamilyKeys`.
+    static func adoptChangedFamilyKeys(
+        userId: String, bundle: TnoCrypto.VaultKeyBundle, appLockEnabled: Bool, baseURL: URL = Network.baseURL
+    ) throws {
+        if let held = heldKeyEpoch(bundle.familyId), held >= bundle.keyEpoch { return }
+        try storeBundles([bundle], epoch: lock.withLock { currentEpoch }, appLockEnabled: appLockEnabled, baseURL: baseURL)
+        raiseKeyEpochFloors(userId, [bundle])
     }
 
     static func hasBundle(_ familyId: String) -> Bool {
@@ -617,7 +628,8 @@ enum VaultCustody {
     /// The user's private keys are not kept after sign-in (only family bundles are), so this can
     /// take only a bundle the server sends unwrapped (`demo_bundles`), and only in a demo session
     /// (``acceptDemoBundles``): a member's wrap needs the unlock key, which only a sign-in has.
-    /// Otherwise it answers false and the caller fails with `VAULT_KEYS_CHANGED`.
+    /// Otherwise it answers false, the caller fails with `VAULT_KEYS_CHANGED` and the app asks for
+    /// the password (`VaultUnlockPrompt`).
     /// TWIN: Android security/VaultCustody.kt, same name.
     static func refreshFamilyBundle(
         _ vaultKeys: VaultKeysOut, familyId: String, appLockEnabled: Bool = false, baseURL: URL = Network.baseURL
@@ -822,18 +834,7 @@ enum VaultCustody {
         includeBlindSeeds: Bool = false
     ) -> String? {
         let fid = familyIdFromPath(rawPath)
-        guard !bearerToken.isEmpty, let fid else { return nil }
-        guard let pin = activePin(for: baseURL) else { return nil }
-        let canon = canonicalApiPath(rawPath)
-        lock.lock()
-        let bundle = bundles[fid]
-        let epoch = currentEpoch
-        let skew = clockSkewSec
-        lock.unlock()
-        guard let bundle, let epoch else { return nil }
-        // The epoch's signer must be one of this server's pinned issuers (primary or a backup).
-        guard let epochIssuer = try? TnoCrypto.b64uDecode(epoch.issuerPublicKeyB64u),
-              let pinned = acceptedIssuer(pin, matching: epochIssuer) else { return nil }
+        guard let fid, let bundle = lock.withLock({ bundles[fid] }) else { return nil }
         if includePrivate, bundle.dkPrivate == nil { return nil }
         if includeBlindSeeds, bundle.privVaultSeed == nil { return nil }
         let scopedBundle = TnoCrypto.VaultKeyBundle(
@@ -844,13 +845,28 @@ enum VaultCustody {
             privVaultSeed: includeBlindSeeds ? bundle.privVaultSeed : nil,
             privVaultPrivateSeed: (includePrivate && includeBlindSeeds) ? bundle.privVaultPrivateSeed : nil
         )
+        return sealForServer(scopedBundle, rawPath: rawPath, method: method, bearerToken: bearerToken, baseURL: baseURL)
+    }
+
+    /// `bundle` sealed to this server's verified epoch key for exactly this one request.
+    /// TWIN: Android `sealForServer`.
+    static func sealForServer(
+        _ bundle: TnoCrypto.VaultKeyBundle, rawPath: String, method: String, bearerToken: String,
+        baseURL: URL = Network.baseURL
+    ) -> String? {
+        guard !bearerToken.isEmpty, let pin = activePin(for: baseURL) else { return nil }
+        let (held, skew) = lock.withLock { (currentEpoch, clockSkewSec) }
+        guard let epoch = held else { return nil }
+        // The epoch's signer must be one of this server's pinned issuers (primary or a backup).
+        guard let epochIssuer = try? TnoCrypto.b64uDecode(epoch.issuerPublicKeyB64u),
+              let pinned = acceptedIssuer(pin, matching: epochIssuer) else { return nil }
         let nowSec = max(0, Int64(Date().timeIntervalSince1970) + skew)
         return try? TnoCrypto.sealVaultGrant(
             epoch: epoch,
-            bundle: scopedBundle,
+            bundle: bundle,
             bearerToken: bearerToken,
             method: method,
-            path: canon,
+            path: canonicalApiPath(rawPath),
             timestamp: UInt64(nowSec),
             pinnedIssuerPublicKey: pinned
         )
@@ -889,21 +905,27 @@ enum VaultCustody {
 
     /// Wipes session vault material on logout. Server-key pins (`serverPinsAccount` /
     /// `pinnedIssuerAccount`) deliberately survive logout.
-    static func clearAll() {
+    /// A new sign-in sets `newSignIn`. It keeps the server's epoch and clock offset, just checked:
+    /// storing the new keys needs the offset on a phone with a wrong clock. It keeps the
+    /// password-never-sent mark too: every sign-in sets it, and if this one's credential can't be
+    /// written, the account still on the phone needs it.
+    static func clearAll(newSignIn: Bool = false) {
         lock.lock()
         bundles.removeAll()
         journalKeys.removeAll()
         pendingTwofaMuk = nil
         pendingTwofaChallenge = nil
         pendingTwofaExpiresAt = 0
-        currentEpoch = nil
-        clockSkewSec = 0
+        if !newSignIn {
+            currentEpoch = nil
+            clockSkewSec = 0
+        }
         lock.unlock()
         ioLock.lock()
         _ = SecItemDelete(hwKeyQuery() as CFDictionary)
         KeychainStore.remove(hwBlobAccount)
         UserDefaults.standard.removeObject(forKey: hwBlobAccount)
-        UserDefaults.standard.removeObject(forKey: zeroKnowledgeSessionKey)
+        if !newSignIn { UserDefaults.standard.removeObject(forKey: zeroKnowledgeSessionKey) }
         ioLock.unlock()
     }
 

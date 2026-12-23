@@ -110,6 +110,8 @@ class NutritionRedesignTest {
         // The goal read is a separate request from the food entries above — wait for its own
         // failure text rather than assuming it has already landed.
         compose.awaitText("Couldn't load targets")
+        // A read that lands after the scroll can push the row off screen again.
+        compose.settleFakeApi()
         // It opens nothing either: an editor seeded from an unread goal would save over it.
         compose.onNodeWithText("Couldn't load targets")
             .performScrollTo().assertIsDisplayed().assertHasNoClickAction()

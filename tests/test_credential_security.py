@@ -29,12 +29,14 @@ from app.security.principal import Principal
 from app.security.tokens import create_token, decode_token
 from app.security.totp import hash_recovery_code
 from app.services import api_key, passkeys, ratelimit
+from app.services.email import drain_spawned_emails
 from tests.test_api_keys import _add_co_member
 from tests.test_auth_step_up import MemoryRedis, _factor
 from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_main_resilience import _until
 from tests.test_main_resilience import boot as boot
 from tests.test_twofa import _code
+from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.asyncio
 
@@ -333,7 +335,7 @@ async def test_invalid_twofa_challenge_is_audited(client):
 
 
 async def test_general_rate_limit_keeps_fail_open_behavior():
-    class UnavailableRedis:
+    class UnavailableRedis(CountsInWindow):
         async def incr(self, *args):
             raise ConnectionError("unavailable")
 
@@ -341,7 +343,7 @@ async def test_general_rate_limit_keeps_fail_open_behavior():
     await ratelimit.rate_limit(None, "ordinary", limit=1, window_seconds=300)
 
 
-class _CountingRedis:
+class _CountingRedis(CountsInWindow):
     """INCR works; EXPIRE behaves per ``expire_mode``: "fail" raises, "no_nx" rejects the
     NX option the way a pre-7.0 server does, "ok" records the TTL."""
 
@@ -950,7 +952,7 @@ async def test_patient_and_operator_signin_mail_uses_the_whole_identity_line(
             subject="Sign-in",
             event="Someone signed in.",
         )
-        await asyncio.gather(*admin_auth._BG_EMAIL_TASKS)
+        await drain_spawned_emails(timeout=5)
 
     for module, send in ((auth_api, patient), (admin_auth, operator)):
         mailer = AsyncMock()
@@ -973,6 +975,6 @@ async def test_spawned_alert_captures_the_memoized_observation_before_request_en
         SimpleNamespace(email="owner@example.com", id="owner"), request, None, "rescue-token"
     )
     request.scope["client"] = ("198.51.100.99", 1234)
-    await asyncio.gather(*auth_api._BG_EMAIL_TASKS)
+    await drain_spawned_emails(timeout=5)
     assert ratelimit.client_identity(request) is identity
     assert send.call_args.kwargs["ip_line"] == "IP 203.0.113.7"

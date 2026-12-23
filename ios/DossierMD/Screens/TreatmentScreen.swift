@@ -283,6 +283,7 @@ struct TreatmentScreen: View {
                 CycleDialog(
                     repo: repo, writeOwner: formWriteOwner(repo, fid, memberId, "treatment-cycles"),
                     isPresented: $addOpen, existing: nil,
+                    defaultPrivate: session.usage?.default_private,
                     onDismiss: { addOpen = false },
                     onSave: { snapshot in
                         _ = try await repo.api.createTreatmentCycle(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
@@ -498,17 +499,29 @@ private struct CycleDialog: View {
     @State private var cyclesPlanned: String
     @State private var status: String
     @State private var notes: String
-    @State private var keepPrivate: Bool
+    // Nil until the person chooses: a new treatment then follows the family's "Private by default",
+    // shown on while that is not known. An "off" nobody chose is left out of the save, so an
+    // out-of-date answer can't make it shared. TWIN: web CycleDialog / Android CycleDialog.
+    @State private var chosenPrivacy: Bool?
+    private let defaultPrivate: Bool?
+    /// While a save has no confirmed answer the form shows what that save sent.
+    private var keepPrivate: Bool {
+        if submit.editsLocked, let sent = try? submit.snapshot?.decoded(TreatmentCycleCreate.self) {
+            return sent.exclude_from_processing ?? false
+        }
+        return chosenPrivacy ?? defaultPrivate ?? true
+    }
 
     init(
         repo: DossierMDRepository, writeOwner: WriteOwner, isPresented: Binding<Bool>? = nil,
-        existing: TreatmentCycleOut?,
+        existing: TreatmentCycleOut?, defaultPrivate: Bool? = nil,
         onDismiss: @escaping () -> Void,
         onSave: @escaping @MainActor (WriteSnapshot) async throws -> Void,
         onSaved: @escaping () -> Void
     ) {
         self.repo = repo; self.writeOwner = writeOwner; self.isPresented = isPresented; self.onSaved = onSaved
         self.existing = existing
+        self.defaultPrivate = defaultPrivate
         self.onDismiss = onDismiss
         self.onSave = onSave
         _regimen = State(initialValue: existing?.regimen ?? "")
@@ -517,7 +530,7 @@ private struct CycleDialog: View {
         _cyclesPlanned = State(initialValue: existing?.cycles_planned.map(String.init) ?? "")
         _status = State(initialValue: existing?.status ?? "active")
         _notes = State(initialValue: existing?.notes ?? "")
-        _keepPrivate = State(initialValue: existing?.exclude_from_processing ?? false)
+        _chosenPrivacy = State(initialValue: existing?.exclude_from_processing)
     }
 
     private var valid: Bool {
@@ -540,7 +553,7 @@ private struct CycleDialog: View {
             cycles_planned: Int(cyclesPlanned.trimmed).map { min(max($0, 1), 99) },
             status: status,
             notes: optNotes(),
-            exclude_from_processing: keepPrivate
+            exclude_from_processing: chosenPrivacy ?? (keepPrivate ? true : nil)
         )
         prepare(cycle)
     }
@@ -568,7 +581,7 @@ private struct CycleDialog: View {
                     cyclesPlanned = existing?.cycles_planned.map(String.init) ?? ""
                     status = existing?.status ?? "active"
                     notes = existing?.notes ?? ""
-                    keepPrivate = existing?.exclude_from_processing ?? false
+                    chosenPrivacy = existing?.exclude_from_processing
                 }
                 onSaved()
             }
@@ -583,7 +596,7 @@ private struct CycleDialog: View {
         guard let sent = try? snapshot.decoded(TreatmentCycleCreate.self) else { return false }
         regimen = sent.regimen; startedOn = sent.started_on; cycleLength = String(sent.cycle_length_days)
         cyclesPlanned = sent.cycles_planned.map(String.init) ?? ""; status = sent.status
-        notes = sent.notes ?? ""; keepPrivate = sent.exclude_from_processing ?? false
+        notes = sent.notes ?? ""; chosenPrivacy = sent.exclude_from_processing
         return true
     }
     private var recovery: some View {
@@ -614,7 +627,7 @@ private struct CycleDialog: View {
                             selected: status
                         ) { status = $0 }
                         Field("Notes (optional)", text: $notes)
-                        Toggle(isOn: $keepPrivate) {
+                        Toggle(isOn: Binding(get: { keepPrivate }, set: { chosenPrivacy = $0 })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Keep private").font(.subheadline)
                                 MutedText(
@@ -645,20 +658,17 @@ private struct CycleDialog: View {
         }
 
         .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in
             if let restored, reseed(from: restored) { return }
-            regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; keepPrivate = false
+            regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; chosenPrivacy = nil
         }, onAppearRestored: { _ = reseed(from: $0) })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; keepPrivate = false; isPresented?.wrappedValue = false
+            regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; chosenPrivacy = nil; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])
     }

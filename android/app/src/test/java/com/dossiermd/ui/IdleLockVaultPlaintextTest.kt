@@ -123,6 +123,26 @@ class IdleLockVaultPlaintextTest {
         assertPlaintextForgotten()
     }
 
+    /** An original opened in another app used to stay decrypted in the cache until sign-out. */
+    @Test fun aStartAndALockDeleteOldOpenedFiles() {
+        val docs = LocalPhi.cacheDir(androidx.test.core.app.ApplicationProvider.getApplicationContext(), "docs")
+        fun opened(name: String, ageMs: Long) = java.io.File(docs, name).apply {
+            writeText("original")
+            assertTrue(setLastModified(System.currentTimeMillis() - ageMs))
+        }
+        val beforeStart = opened("before-start.bin", 2 * LocalPhi.OPENED_FILE_MS)
+        val model = unlockedPastTheIdleTimeout()
+        waitFor(5_000) { !beforeStart.exists() }
+
+        val old = opened("old.bin", 2 * LocalPhi.OPENED_FILE_MS)
+        val recent = opened("recent.bin", 0)
+        model.onAppForegrounded()
+        assertTrue(model.locked)
+        waitFor(5_000) { !old.exists() }
+        assertTrue("another app may still be reading a file shared just now", recent.exists())
+        recent.delete()
+    }
+
     /**
      * T156: a read queued on the vault monitor behind the lock's forget ran AFTER it and cached its
      * plaintext again, so the locked phone carried a decrypted dataset until the next forget.

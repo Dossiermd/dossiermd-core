@@ -1022,8 +1022,8 @@ struct AddLabPanelDialog: View {
     @State private var collectedOn: String
     @State private var fasting: Bool
     @State private var keepPrivate: Bool
-    // A new panel's "Keep private" shows the unit's "Private by default"; until the person flips
-    // it, the create leaves the flag out and the server applies that same setting.
+    // A new panel's "Keep private" shows the unit's "Private by default"; a shown "on" is
+    // sent, and an "off" nobody chose is left out so the server applies that same setting.
     // TWIN: web AddLabPanelDialog / Android AddLabPanelDialog (`privacyTouched`).
     @State private var privacyTouched = false
     @State private var defaultPrivate: Bool?
@@ -1267,7 +1267,7 @@ struct AddLabPanelDialog: View {
                 document_id: seed?.documentId,
                 lab_name: blankToNil(labName),
                 notes: blankToNil(notes),
-                exclude_from_processing: privacyTouched ? keepPrivate : nil,
+                exclude_from_processing: keepPrivate || privacyTouched ? keepPrivate : nil,
                 results: results
             )
             do { dispatch(try formWriteSnapshot(create, owner: writeOwner, submit: submit)) }
@@ -1424,10 +1424,7 @@ struct AddLabPanelDialog: View {
         }
 
         .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt, if

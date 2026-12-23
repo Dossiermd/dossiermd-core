@@ -497,10 +497,11 @@ class FunctionalHandleStore(HandleStore):
 
     async def eval(self, script, numkeys, *keys_and_args):  # type: ignore[no-untyped-def]
         from app.services.cost_admission import _ANONYMOUS_ADMIT
+        from app.services.ratelimit import _COUNT_IN_WINDOW
 
         if self.deny:
-            return 0
-        if script == _ANONYMOUS_ADMIT:
+            return 10**9 if script == _COUNT_IN_WINDOW else 0
+        if script in (_ANONYMOUS_ADMIT, _COUNT_IN_WINDOW):
             return await super().eval(script, numkeys, *keys_and_args)
         return 1
 

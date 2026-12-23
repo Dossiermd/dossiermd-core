@@ -17,8 +17,9 @@ login security (devices) & offline vault").
 passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
 block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
 names any failure that is not on that list, so check it for your change. When you fix a listed test,
-delete its line in the same change: a listed test that passes fails the lane. The UI tests are
-compiled, not run.
+delete its line in the same change: a listed test that passes fails the lane. So does a test that
+never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
+and names any that still have no result. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -327,6 +328,11 @@ Twin: Android `data/offline/OfflineQueue.kt` / `VaultKey.kt` (same names).
   a phone still locked, a Keychain that did not answer or a newer build's file, and offers nothing.
   `OfflineQueue.discardUnreadable(_:)` deletes exactly the damage the confirmation named, checked
   again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: Android, same names.
 - **Saved copies.** A snapshot that is there and cannot be opened throws `SavedCopyUnreadableError`
   (`ReadFailureKind.savedCopy`), never "nothing saved".
 - **Wipes** go through `OfflineVault.wipe` / `wipeAll`, which delete the file whatever its state.

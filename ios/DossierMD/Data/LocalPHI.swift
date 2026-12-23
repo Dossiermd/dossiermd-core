@@ -13,6 +13,12 @@ enum LocalPHI {
         lock.lock(); defer { lock.unlock() }
         return revision
     }
+    private static var documentsRevision: UInt64 = 0
+    /// Like `generation`, for `documents` only: it moves at an app lock too.
+    static var documentsGeneration: UInt64 {
+        lock.lock(); defer { lock.unlock() }
+        return documentsRevision
+    }
 
     static var documents: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -30,6 +36,7 @@ enum LocalPHI {
     static func clearAll() {
         lock.lock(); defer { lock.unlock() }
         revision &+= 1
+        documentsRevision &+= 1
         HubLauncherShortcuts.clear()
         WorkoutDraftStore.clear()
         SharingReceipts.shared.clear()
@@ -40,13 +47,7 @@ enum LocalPHI {
         URLCache.shared.removeAllCachedResponses()
         HTTPCookieStorage.shared.removeCookies(since: .distantPast)
         // A failure in one directory must never prevent the others being swept.
-        for folder in folders {
-            do {
-                for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-                    try? FileManager.default.removeItem(at: file)
-                }
-            } catch { continue }
-        }
+        folders.forEach(sweep)
         // Older builds wrote report PDFs and picked photos loose in tmp; retire those copies too.
         if let files = try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory,
                                                                    includingPropertiesForKeys: nil) {
@@ -56,15 +57,36 @@ enum LocalPHI {
         }
     }
 
+    /// The app locked: the pages showing opened originals are gone, so their files go as well. A
+    /// download that finishes later can't write one again. The session and its other content stay.
+    static func clearDocuments() {
+        lock.lock(); defer { lock.unlock() }
+        documentsRevision &+= 1
+        sweep(documents)
+    }
+
+    private static func sweep(_ folder: URL) {
+        let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for file in files ?? [] { try? FileManager.default.removeItem(at: file) }
+    }
+
     /// Decrypted files are unreadable while the phone is locked.
     static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
 
     /// A fetch/photo pick started before teardown must not recreate plaintext after the sweep.
     static func write(_ bytes: Data, to file: URL, generation expected: UInt64) throws {
-        try withGeneration(expected) {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes.write(to: file, options: writeOptions)
-        }
+        try withGeneration(expected) { try write(bytes, to: file) }
+    }
+
+    fileprivate static func writeDocument(_ bytes: Data, to file: URL, generation expected: UInt64) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard expected == documentsRevision else { throw CancellationError() }
+        try write(bytes, to: file)
+    }
+
+    private static func write(_ bytes: Data, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: file, options: writeOptions)
     }
 
     /// The draft and ordinary file writers share the teardown lock, in the same lock order.
@@ -73,4 +95,19 @@ enum LocalPHI {
         guard expected == revision else { throw CancellationError() }
         try write()
     }
+}
+
+/// A decrypted original in `LocalPHI.documents`, deleted when nothing holds it any more: its preview
+/// closed, its page went, or it arrived too late to be shown. Each has its own folder, so letting one
+/// go never deletes a newer copy of the same document.
+final class DecryptedFile: Sendable {
+    let url: URL
+
+    init(name: String, bytes: Data, generation: UInt64) throws {
+        url = LocalPHI.documents.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(name)
+        try LocalPHI.writeDocument(bytes, to: url, generation: generation)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 }

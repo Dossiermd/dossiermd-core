@@ -9,10 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFactSection
@@ -927,13 +929,13 @@ internal fun TakeAssessmentDialog(
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
 ) {
-    var key by remember(memory) { memory?.state("key") { defaultKey } ?: mutableStateOf(defaultKey) }
+    var key by rememberField(memory, "key") { defaultKey }
     var attemptDef by remember(memory) { memory?.state<QuestionnaireDefOut?>("attemptDef") { null } ?: mutableStateOf(null) }
-    val answers by remember(memory) { memory?.state("answers") { mutableStateMapOf<String, Int>() } ?: mutableStateOf(mutableStateMapOf<String, Int>()) }
-    val rawCounts by remember(memory) { memory?.state("rawCounts") { mutableStateMapOf<String, String>() } ?: mutableStateOf(mutableStateMapOf<String, String>()) }
-    var takenOn by remember(memory) { memory?.state("takenOn") { todayDate.toString() } ?: mutableStateOf(todayDate.toString()) }
-    var notes by remember(memory) { memory?.state("notes") { "" } ?: mutableStateOf("") }
-    var wasVisible by remember(memory) { memory?.state("wasVisible") { false } ?: mutableStateOf(false) }
+    val answers by rememberField(memory, "answers") { mutableStateMapOf<String, Int>() }
+    val rawCounts by rememberField(memory, "rawCounts") { mutableStateMapOf<String, String>() }
+    var takenOn by rememberField(memory, "takenOn") { todayDate.toString() }
+    var notes by rememberField(memory, "notes") { "" }
+    var wasVisible by rememberField(memory, "wasVisible") { false }
     // TWIN: iOS TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.
     // A different launcher selection must not replace an unresolved instrument or its answers.
     LaunchedEffect(visible, memory) {
@@ -958,14 +960,7 @@ internal fun TakeAssessmentDialog(
     val fired = firedFlags(def, answers)
 
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -1052,8 +1047,8 @@ internal fun TakeAssessmentDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        return@forEachIndexed
                     }
+                    // A count question has no options.
                     q.options.forEach { o ->
                         val selected = answers[q.id] == o.value
                         Row(
@@ -1086,25 +1081,29 @@ internal fun TakeAssessmentDialog(
                     // including before the remaining questions have been answered.
                     val itemFlags = fired.filter { it.question_id == q.id }
                     if (itemFlags.isNotEmpty()) {
+                        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            AssessmentFlagCallout(
+                                flagLabels = itemFlags.map { it.label to it.advice },
+                                anyCrisis = itemFlags.any { it.crisis },
+                                bandSeverity = null,
+                                crisis = crisis,
+                            )
+                        }
+                    }
+                }
+
+                // A severe total still brings up where to get help, unless a crisis answer
+                // already shows it above.
+                if (fired.none { it.crisis } && needsCrisisResources(false, band?.severity)) {
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         AssessmentFlagCallout(
-                            flagLabels = itemFlags.map { it.label to it.advice },
-                            anyCrisis = itemFlags.any { it.crisis },
-                            bandSeverity = null,
+                            flagLabels = emptyList(),
+                            anyCrisis = false,
+                            bandSeverity = band?.severity,
                             crisis = crisis,
                         )
                     }
                 }
-
-                // Item-level risk + where to get help. Rendered as soon as a flagged item is
-                // endorsed — not gated on completing the form, and not gated on the total.
-                // Band-triggered resources still apply independently of item flags.
-                // Avoid repeating the same crisis resources already beside an item.
-                if (fired.none { it.crisis }) AssessmentFlagCallout(
-                    flagLabels = emptyList(),
-                    anyCrisis = false,
-                    bandSeverity = band?.severity,
-                    crisis = crisis,
-                )
                 if (complete) band?.advice?.let { MutedText(it) }
 
                 DateField("Date", takenOn, enabled = !locked) { takenOn = it }
@@ -1133,7 +1132,7 @@ fun AssessmentsPersonSection(
     fid: String,
     memberId: String,
     editable: Boolean,
-) = androidx.compose.runtime.key(repo, fid, memberId, repo.tokens.refreshOwner()?.generation) {
+) = androidx.compose.runtime.key(repo, fid, memberId, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     var showTake by remember { mutableStateOf(false) }

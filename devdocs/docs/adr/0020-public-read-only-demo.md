@@ -88,7 +88,7 @@ We offer a **public, read-only demo**, off by default (`DM_DEMO_ENABLED=false`).
 
 - [`app/deps.py`](gh:app/deps.py#L183-L197): the `is_demo` write refusal in
   `get_current_user`
-- [`app/api/auth.py`](gh:app/api/auth.py#L2635-L2677): `POST /auth/demo-session`, which asks the extension for the demo login
+- [`app/api/auth.py`](gh:app/api/auth.py#L2629-L2671): `POST /auth/demo-session`, which asks the extension for the demo login
 - The hosted extension: the seeder, generator and tick, and the `demo_enabled` setting
 - [`migrations/versions/0001_core_baseline.py`](gh:migrations/versions/0001_core_baseline.py):
   the `is_demo` column (the migration that added it is squashed into the core baseline)

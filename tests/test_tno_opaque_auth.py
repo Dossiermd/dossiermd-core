@@ -717,7 +717,6 @@ async def _tno_admission_flow(
     from app.deps import get_redis
     from app.main import app
     from tests.conftest import _INVITATION_PATHS
-    from tests.key_change_helpers import turn_on_key_changes
 
     # The PostgreSQL database is additive: every account this flow makes is new to it.
     tag = uuid.uuid4().hex[:8]
@@ -759,7 +758,6 @@ async def _tno_admission_flow(
         )
         assert wrap.status_code == 200, wrap.text
 
-        await turn_on_key_changes()
         change = await client.get(
             f"/families/{fid}/key-change", headers={"Authorization": f"Bearer {access}"}
         )

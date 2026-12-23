@@ -306,11 +306,11 @@ final class OnboardingWriteSitesTests: XCTestCase {
         }
     }
 
-    /// Medication and lab keep the space's private default; the relatives step carries the person and
+    /// Medication and lab leave the private default to the server; the relatives step carries the person and
     /// the link in ONE request; the person limit becomes its plain sentence.
     func testTheStepsKeepTheirDocumentedBodiesAndTheLimitSentence() throws {
-        XCTAssertTrue(try Self.step("MedicationStep").contains("keepPrivate: scope.session.usage?.default_private"), "medication ignores the private default")
-        XCTAssertTrue(try Self.step("LabStep").contains("keepPrivate: scope.session.usage?.default_private"), "lab ignores the private default")
+        XCTAssertFalse(try Self.step("MedicationStep").contains("default_private"), "the server applies the private default, never a session's older copy")
+        XCTAssertFalse(try Self.step("LabStep").contains("default_private"), "the server applies the private default, never a session's older copy")
         let relatives = try Self.step("RelativesStep")
         XCTAssertFalse(relatives.contains("createRelationship("), "the relative's link must ride the person's request")
         XCTAssertTrue(relatives.contains("peopleLimitRefusal(error, billing: billing)"), "the person limit is no longer mapped to its sentence")
@@ -328,7 +328,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(form.contains("medicationsOn || $0.0 != \"medication\""), "Medication is offered while the feature is off")
         XCTAssertTrue(form.contains("draft.submit.clear(); medicationWrite.submit.clear(); draft.selection.clear()"),
                       "a refused attempt or a picked term outlives its type")
-        XCTAssertTrue(source.contains("let recordDone = !records.isEmpty || !medications.isEmpty"), "a medication no longer completes the record step")
+        XCTAssertTrue(source.contains("let recordDone = !records.isEmpty || !(medications ?? []).isEmpty"), "a medication no longer completes the record step")
         XCTAssertTrue(source.contains("recordDraft.submit.snapshot != nil || recordMedicationWrite.submit.snapshot != nil { return \"record\" }"),
                       "an unconfirmed medication no longer reopens on its own step")
         let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
@@ -343,5 +343,18 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains("medicationsEnabled: session.flag(\"medications\")"), "the medication step ignores its flag")
         XCTAssertTrue(source.contains("labsEnabled: session.flag(\"labs\")"), "the lab step ignores its flag")
         XCTAssertTrue(source.contains("if currentKey == GOAL_GATE_KEY { stepCtx = goalCtx }"), "a page switched off later takes its step away")
+    }
+
+    /// Documents switched off leaves out its steps, and the wizard doesn't wait for a read that never
+    /// runs. TWIN: web GettingStartedWizard.test.tsx / Android OnboardingShellTest.
+    func testTheDocumentStepsFollowTheDocumentsFlag() throws {
+        let source = try Self.source()
+        XCTAssertTrue(source.contains("var documentsOn: Bool { documentsPage ?? session.flag(\"documents\") }"), "the document step ignores its flag")
+        XCTAssertTrue(source.contains("if documentsOn {\n            baseSteps.append("), "the document step is always offered")
+        XCTAssertTrue(source.contains("documentsEnabled: documentsOn"), "the goal steps ignore the documents flag")
+        XCTAssertTrue(source.contains("if step > 0 && documentsPage == nil && session.flagResolution == .resolved { documentsPage = documentsOn }"), "Documents switched off later takes the step away")
+        XCTAssertTrue(source.contains("if !begun && (documents == nil || medications == nil) { return nil }"), "a page switched on mid-setup closes the wizard")
+        let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
+        XCTAssertTrue(host.contains("documents: session.flag(\"documents\") || session.flagResolution != .resolved ? documents.value : []"), "the wizard waits for a read that is switched off")
     }
 }

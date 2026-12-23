@@ -186,7 +186,7 @@ fun SupplementsScreen(
     preselectItemId: String? = null,
 ) {
     val repository = vm.repo
-    val sessionBoundary by repository.tokens.sessionBoundary.collectAsState()
+    val formEpoch by repository.tokens.formEpoch.collectAsState()
     val familyId = session.activeFamilyId
     val editable = canEdit(session)
     val isMedication = kind == "medication"
@@ -221,7 +221,7 @@ fun SupplementsScreen(
         kind,
         preselectMemberId,
         preselectItemId,
-        sessionBoundary,
+        formEpoch,
         ambientOwner,
         day,
     ) {
@@ -864,7 +864,7 @@ private fun RegimenContent(
                         androidx.compose.material3.IconButton(onClick = { actionsOpen = true }) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary(kind).actions)
                         }
-                        androidx.compose.material3.DropdownMenu(
+                        com.dossiermd.ui.design.DropdownMenu(
                             expanded = actionsOpen,
                             onDismissRequest = { actionsOpen = false },
                         ) {
@@ -1612,7 +1612,7 @@ private fun RegimenActionsMenu(
                 Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary("medication").actions)
             }
         }
-        androidx.compose.material3.DropdownMenu(
+        com.dossiermd.ui.design.DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
         ) {
@@ -1678,9 +1678,7 @@ private fun LogEarlierDialog(
     var time by remember { mutableStateOf(nowClock()) }
     // Every control locks while the dose is in flight or unresolved; leaving then asks first.
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -2867,7 +2865,8 @@ internal fun AddSupplementDialog(
             is_course = isCourse,
             started_on = startedOn,
             ended_on = if (isCourse) courseEnd(startedOn, courseDays) else null,
-            exclude_from_processing = !draftMode && keepPrivate,
+            // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+            exclude_from_processing = if (draftMode) false else keepPrivate.takeIf { it || privacyTouched },
             schedule = toSave,
             supply = if (draftMode) null else (supplyBody(supply, supplyForm, asNeeded) as? SupplyBody.Track)?.supply,
         )
@@ -4138,9 +4137,7 @@ internal fun DoseChangeDialog(
     var date by remember { mutableStateOf(currentDay) }
     val busy = createWrite?.busy == true
     val locked = createWrite?.editsLocked == true
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
 
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,

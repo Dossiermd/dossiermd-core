@@ -42,10 +42,15 @@ struct CarbsPanel: View {
     let fid: String
     let memberId: String
 
-    @State private var entries: LoadState<[FoodEntryOut]> = .loading
+    @State private var entries: LoadState<FoodHistoryRead> = .loading
+    @StateObject private var captures = PendingCaptures()
+    @State private var refresh = 0
 
     var body: some View {
-        let list = entries.value ?? []
+        let list = entries.value?.rows ?? []
+        let end = LocalDate.now()
+        let start = end.minusDays(13)
+        let waiting = foodWaiting(captures.current(repo).writes, fid, memberId, start.description...end.description, entries.value)
         let points: [MeasurementOut] = {
             if list.isEmpty { return [] }
             var order: [String] = []
@@ -72,20 +77,23 @@ struct CarbsPanel: View {
             } else if entries.error != nil {
                 MutedText(tileStatusMessage("unavailable", nil, nil) ?? "")
             } else if points.isEmpty {
-                MutedText("Nothing logged in this window yet.")
+                MutedText(waiting ? FOOD_WAITING : "Nothing logged in this window yet.")
             } else {
                 SectionCard("Carbohydrates") {
                     MutedText("Daily carbs (g) · last 14 days")
+                    if waiting { MutedText(FOOD_WAITING) }
                     MeasurementChart(points: points, refLow: nil, refHigh: nil, yLabel: "Carbs (g)")
                 }
             }
         }
-        .loadTask(id: "\(memberId)-\(hubsRefresh.data)-hub-carbs", into: $entries) {
+        .observeCaptures(repo, captures, "\(fid)|\(memberId)")
+        .onFoodConfirmed(captures) { refresh += 1 }
+        .loadTask(id: "\(memberId)-\(hubsRefresh.data)-\(refresh)-hub-carbs", into: $entries) {
             let end = LocalDate.now()
             let start = end.minusDays(13)
-            return try await repo.api.foodEntryHistory(
+            return try await repo.foodHistory(
                 fid, memberId: memberId, start: start.description, end: end.description
-            ).completeOrThrow()
+            ).requireFrom(start.description)
         }
     }
 }
@@ -352,10 +360,7 @@ private struct StandTestDialog: View {
                 retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
@@ -796,10 +801,7 @@ private struct CheckinDialog: View {
                 retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
@@ -871,7 +873,7 @@ struct HubGlucosePanel: View {
         let requestEnd: String? = ctx.resolvedWindow.map { measurementExclusiveEnd($0.end) } ?? window.end
         Group {
         if offlineState.offline {
-            MutedText("Individual glucose analytics need a connection.")
+            MutedText(GLUCOSE_NEEDS_CONNECTION)
         } else {
         ListState(
             state: points,

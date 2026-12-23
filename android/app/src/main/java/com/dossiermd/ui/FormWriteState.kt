@@ -138,6 +138,11 @@ internal class FormWriteState(
     private var keyedDeadlineMs: Long? = null
     private var keyedSuccess: ((QuickLogOutcome) -> Unit)? = null
     val editsLocked get() = snapshot != null && (busy || uncertain || !correctable)
+    /** What the held attempt sent as "Keep private", while the fields are locked to it: a left-out
+     *  value was shown off. Null once the fields are the person's again. */
+    val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {
+        com.google.gson.JsonParser.parseString(it.bodyJson).asJsonObject["exclude_from_processing"]?.asBoolean == true
+    }
     val canRetry get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
     fun saveAttempt(): String? = snapshot?.takeIf { it.upload == null }?.let {
         com.google.gson.Gson().toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,
@@ -256,7 +261,7 @@ internal class FormWriteState(
         deadlineMs: Long?,
     ) {
         val prior = snapshot
-        val owner = WriteOwner(repo.tokens.refreshOwner()?.generation,
+        val owner = WriteOwner(repo.tokens.formEpoch.value,
             repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint)
         val attempt = WriteSnapshot(owner, com.google.gson.Gson().toJson(body),
             prior?.key ?: newCreateKey(), prior?.capturedAtEpochMs ?: retryClock.wallMs())
@@ -316,7 +321,8 @@ internal class FormWriteState(
                 ensureActive()
                 if (!current()) return@launch
             } catch (failure: Exception) {
-                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                // Rethrows when this send was cancelled. A cancellation raised below it (the capture's
+                // owner check) is an unknown outcome like any other lost answer.
                 ensureActive()
                 if (!current()) return@launch
                 lastFailure = failure
@@ -352,7 +358,7 @@ internal class FormWriteState(
                 error = when {
                     phase == WritePhase.PARKED -> if (savedRegimenEntry(failure) != null) REGIMEN_INTENT_CHANGED else KEYED_WRITE_SPENT
                     uncertain -> KEYED_WRITE_UNKNOWN
-                    local -> "Could not save on this device. Your details are still here."
+                    local -> failure.message
                     refused || partial -> failure.message ?: "Couldn't save. Your details are still here."
                     else -> failureMessage(failure, "Couldn't save. Your details are still here.")
                 }
@@ -419,7 +425,7 @@ internal fun rememberFormWrite(
 /** Keep every create attempt in the launcher's composition and retire callbacks at owner loss.
  *  One attempt per [scopeKey]: a switch of person (or row) inside the same session and family
  *  parks the shown key's attempt — hidden, never erased — and returning restores it with its key.
- *  Leaving the launcher, a new session generation or another family
+ *  Leaving the launcher, another login or another family
  *  retires every attempt it held. TWIN: iOS EpisodesScreen addSubmits / web useFormWrite parking. */
 @Composable
 internal fun rememberCreateFormWrite(
@@ -430,13 +436,13 @@ internal fun rememberCreateFormWrite(
     memory: CreateFormMemory? = null,
 ): FormWriteState {
     if (memory != null) return memory.write(scopeKey.toString(), failureMessage)
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = formEpoch(repo)
     val scope = rememberCoroutineScope()
     val currentFamily by rememberUpdatedState(familyId)
     val held = remember(repo, familyId, generation) { mutableMapOf<Any, FormWriteState>() }
     val write = held.getOrPut(scopeKey) {
         FormWriteState(scope, failureMessage = failureMessage, isCurrent = { owner ->
-            owner.familyId == currentFamily && repo.tokens.refreshOwner()?.generation == owner.epoch &&
+            owner.familyId == currentFamily && repo.tokens.formEpoch.value == owner.epoch &&
                 (repo.offlineScope()?.let { it.first == owner.userId && it.second == owner.familyId } ?: true)
         })
     }
@@ -457,7 +463,7 @@ internal fun FormWriteState.snapshotFor(
     familyId: String, subjectId: String, endpoint: String, body: Any,
 ): WriteSnapshot {
     val prior = snapshot
-    return WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
+    return WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
         repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint),
         com.google.gson.Gson().toJson(body), prior?.key ?: newCreateKey(),
         prior?.capturedAtEpochMs ?: RetryClock.SYSTEM.wallMs())

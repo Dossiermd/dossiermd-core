@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -31,9 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -2107,24 +2107,24 @@ internal fun SleepEntryDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var nightOf by remember(memory, existing) { memory?.state("nightOf") { existing?.night_of ?: today() } ?: mutableStateOf(existing?.night_of ?: today()) }
-    var bedtime by remember(memory, existing) { memory?.state("bedtime") { clockOf(existing?.sleep_start) ?: "23:00" } ?: mutableStateOf(clockOf(existing?.sleep_start) ?: "23:00") }
-    var wakeTime by remember(memory, existing) { memory?.state("wakeTime") { clockOf(existing?.sleep_end) ?: "07:00" } ?: mutableStateOf(clockOf(existing?.sleep_end) ?: "07:00") }
+    var nightOf by rememberField(memory, "nightOf", existing) { existing?.night_of ?: today() }
+    var bedtime by rememberField(memory, "bedtime", existing) { clockOf(existing?.sleep_start) ?: "23:00" }
+    var wakeTime by rememberField(memory, "wakeTime", existing) { clockOf(existing?.sleep_end) ?: "07:00" }
     // "I slept about seven hours." The API has always taken a bare duration_min, and no client
     // could send one — so an untimed night meant inventing clock times nobody remembers, which
     // then corrupted the schedule and consistency stats. A night already stored without a
     // bedtime opens in duration mode. Twin: web `AddSleepDialog`'s Mode.
     var changed by remember(existing?.id) { mutableStateOf(emptySet<String>()) }
     var modeChanged by remember(existing?.id) { mutableStateOf(false) }
-    var mode by remember(memory, existing) { memory?.state("mode") { if (existing != null && existing.sleep_start == null) "duration" else "times" } ?: mutableStateOf(if (existing != null && existing.sleep_start == null) "duration" else "times") }
+    var mode by rememberField(memory, "mode", existing) { if (existing != null && existing.sleep_start == null) "duration" else "times" }
     val roundedDuration = existing?.duration_min?.let { Math.round(it).toDouble() }
-    var durHours by remember(memory, existing) { memory?.state("durHours") { roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7" } ?: mutableStateOf(roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7") }
-    var durMins by remember(memory, existing) { memory?.state("durMins") { roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30" } ?: mutableStateOf(roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30") }
-    var quality by remember(memory, existing) { memory?.state("quality") { existing?.quality } ?: mutableStateOf(existing?.quality) }
-    var latency by remember(memory, existing) { memory?.state("latency") { existing?.latency_min?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf(existing?.latency_min?.let { formatDecimalInput(it) } ?: "") }
-    var awakenings by remember(memory, existing) { memory?.state("awakenings") { existing?.awakenings?.toString() ?: "0" } ?: mutableStateOf(existing?.awakenings?.toString() ?: "0") }
-    var nocturia by remember(memory, existing) { memory?.state("nocturia") { existing?.nocturia?.toString() ?: "0" } ?: mutableStateOf(existing?.nocturia?.toString() ?: "0") }
-    var journal by remember(memory, existing) { memory?.state("journal") { existing?.journal ?: "" } ?: mutableStateOf(existing?.journal ?: "") }
+    var durHours by rememberField(memory, "durHours", existing) { roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7" }
+    var durMins by rememberField(memory, "durMins", existing) { roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30" }
+    var quality by rememberField(memory, "quality", existing) { existing?.quality }
+    var latency by rememberField(memory, "latency", existing) { existing?.latency_min?.let { formatDecimalInput(it) } ?: "" }
+    var awakenings by rememberField(memory, "awakenings", existing) { existing?.awakenings?.toString() ?: "0" }
+    var nocturia by rememberField(memory, "nocturia", existing) { existing?.nocturia?.toString() ?: "0" }
+    var journal by rememberField(memory, "journal", existing) { existing?.journal ?: "" }
 
     // TWIN: web AddSleepDialog.tsx / iOS SleepScreen.swift AddSleepDialog.
     // Bound each component before summing: a negative minute must not subtract from valid hours.
@@ -2158,14 +2158,7 @@ internal fun SleepEntryDialog(
     val validNumbers = latencyProblem == null && (mode == "times" || totalMin != null)
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FullPageForm(
         onDismissRequest = close,
         busy = busy,

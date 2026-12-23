@@ -92,9 +92,14 @@ async def _get_or_create_day(
     member_id: uuid.UUID,
     logged_on: datetime.date,
     expected_updated_at: Revision = UNCHECKED,
+    exclude_from_processing: bool | None = None,
 ) -> CycleLog:
     """The day's row, created when absent. Call under the family crypto lock, so the revision
-    check and the write that follows it see the same row."""
+    check and the write that follows it see the same row. Without an explicit
+    ``exclude_from_processing`` a new day follows the family's "Private by default" and a saved
+    one keeps its own privacy."""
+    from app.services.private_egress import creation_private
+
     entry = await _find_day(session, family_id, member_id, logged_on)
     if not isinstance(expected_updated_at, _Unchecked) and not same_revision(
         entry.updated_at if entry else None, expected_updated_at
@@ -105,10 +110,15 @@ async def _get_or_create_day(
             family_id=family_id,
             member_id=member_id,
             logged_on=logged_on,
+            exclude_from_processing=await creation_private(
+                session, family_id=family_id, explicit=exclude_from_processing, member_id=member_id
+            ),
             payload_ciphertext=b"",
         )
         session.add(entry)
         await session.flush()
+    elif exclude_from_processing is not None:
+        entry.exclude_from_processing = exclude_from_processing
     return entry
 
 
@@ -121,7 +131,7 @@ async def log_cycle_day(
     payload: dict,
     principal: Principal,
     expected_updated_at: datetime.datetime | None,
-    exclude_from_processing: bool = False,
+    exclude_from_processing: bool | None = None,
 ) -> CycleLog:
     """Create or REPLACE the whole entry for one person on one day. Any field absent from
     ``payload`` is written as null — use ``merge_cycle_day`` for a partial update.
@@ -131,8 +141,9 @@ async def log_cycle_day(
     ``CycleDayConflictError`` before a write: an old offline capture or a stale tab can no longer
     erase a newer day."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
-    entry.exclude_from_processing = exclude_from_processing
+    entry = await _get_or_create_day(
+        session, family_id, member_id, logged_on, expected_updated_at, exclude_from_processing
+    )
     async with open_family_cipher(session, family_id, principal, reason="record cycle") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
             _serialise(payload),
@@ -178,9 +189,9 @@ async def merge_cycle_day(
     PATCH endpoint both route through it, so there is a single place that can wipe a day.
     ``expected_updated_at``, when given, is checked like ``log_cycle_day``'s."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
-    if exclude_from_processing is not None:
-        entry.exclude_from_processing = exclude_from_processing
+    entry = await _get_or_create_day(
+        session, family_id, member_id, logged_on, expected_updated_at, exclude_from_processing
+    )
     async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
         payload = decrypt_cycle(cipher, entry)
         payload.update(patch)
@@ -230,16 +241,20 @@ async def list_cycle_logs(
     member_id: uuid.UUID | None,
     principal: Principal,
     since: datetime.date | None = None,
+    until: datetime.date | None = None,
     limit: int = DEFAULT_LIST_LIMIT,
 ) -> list[tuple[CycleLog, dict]]:
     """Newest-first, bounded. Every row returned is decrypted server-side, so an unbounded read
     re-decrypts a whole history on every page load; the default window covers any chart range
-    the clients offer and `since` reaches further back explicitly."""
+    the clients offer and `since` reaches further back explicitly. `until` is the last day
+    read: with the same `since`, the one day a client opens from before its list."""
     stmt = select(CycleLog).where(CycleLog.family_id == family_id)
     if member_id is not None:
         stmt = stmt.where(CycleLog.member_id == member_id)
     cutoff = since if since is not None else _today() - datetime.timedelta(days=DEFAULT_WINDOW_DAYS)
     stmt = stmt.where(CycleLog.logged_on >= cutoff)
+    if until is not None:
+        stmt = stmt.where(CycleLog.logged_on <= until)
     stmt = stmt.order_by(CycleLog.logged_on.desc()).limit(limit)
     rows = list((await session.execute(stmt)).scalars())
     if not rows:

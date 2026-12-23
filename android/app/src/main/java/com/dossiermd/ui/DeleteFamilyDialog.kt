@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -20,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.FamilyEraseRequest
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.widget.clearWidgets
@@ -64,8 +64,8 @@ internal fun DeleteFamilyDialog(
     val totpStatus by load(familyId) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = (vm.auth as? AuthState.LoggedIn)?.session?.me,
         twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    var password by remember { mutableStateOf("") }
-    var totpCode by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var totpCode by rememberUntilLock { "" }
 
     val loaded = preview?.getOrNull()
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true

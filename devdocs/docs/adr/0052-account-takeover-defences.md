@@ -51,7 +51,7 @@ We added five defences that work together.
 - Rescue links. The new-device alert, the email-change notice and the reset-hold notice
   each carry a one-use "this wasn't me" link, valid for 72 hours and stored only as a hash.
   Redeeming a new-device or email-change link
-  ([`redeem_rescue_link`](gh:app/services/account_rescue.py#L522)) signs out every session,
+  ([`redeem_rescue_link`](gh:app/services/account_rescue.py#L532)) signs out every session,
   revokes API tokens, replaces the known password with a random one, and removes any passkey,
   authenticator app or recovery-phrase holding set up since the earliest live alert. Factors
   that predate that alert stay. An email-change link also restores the old address, and a
@@ -70,7 +70,7 @@ We added five defences that work together.
 - A new-device hold. For the first 60 minutes after signing in on a new device, that
   session can't change the email address, set up or remove an authenticator app or a passkey,
   reissue a recovery phrase, or mint an API token
-  ([`require_settled_device`](gh:app/services/device_hold.py#L33)). The refusal is a typed `403`
+  ([`require_settled_device`](gh:app/services/device_hold.py#L51)). The refusal is a typed `403`
   that says how long to wait; the session keeps working.
 - Step-up for sharing. Creating anything that sends records outward (for example share links,
   report links and schedules, invitations, connection codes, claim grants, emergency access) needs a

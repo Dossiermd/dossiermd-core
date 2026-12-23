@@ -37,6 +37,7 @@ import {
 import type { Tone } from "@/components/ui/section";
 import { resetHoldNotice, securityNoticeCopy } from "@/lib/authMessages";
 import { holdBanner } from "@/lib/recoveryEscrow";
+import { KEY_CHANGE_NOTICES } from "@/lib/familyKeyChange";
 import { FILE_BLOCKED_NOTIFICATION, FILE_BLOCKED_TITLE } from "@/lib/fileScan";
 import { inboxNotificationTitle } from "@/lib/inbox";
 import { api } from "@/lib/api";
@@ -213,6 +214,19 @@ export function notificationMeta(n: ReminderNotification, held?: HeldNotice): No
         target: "/connections",
         wide: true,
       };
+    case "key_change":
+    case "emergency_key_change": {
+      // Fixed copy. TWIN: lib/familyKeyChange.ts.
+      const copy = KEY_CHANGE_NOTICES[n.kind];
+      return {
+        icon: <ShieldAlert />,
+        tone: "clay",
+        heading: copy.title,
+        subtitle: copy.body,
+        target: n.kind === "key_change" ? "/security" : "/connections",
+        wide: true,
+      };
+    }
     case "support":
       return {
         icon: <LifeBuoy />,

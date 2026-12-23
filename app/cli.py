@@ -8,8 +8,7 @@ hand-rolled SQL or curl:
     python -m app.cli backup   --family <id> [--out backup.zip]
     python -m app.cli restore  --in backup.zip --recovery-code - < phrase.txt
 
-Backups are encrypted (v2 = a streamed .zip; restore also accepts the legacy v1
-JSON); restore requires the recovery code shown at signup.
+Backups are encrypted .zip files; restore requires the recovery code shown at signup.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Callable, Coroutine
-from functools import wraps
+from functools import partial, wraps
 from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
@@ -477,14 +476,43 @@ _REGIONAL_BEFORE_WRITE = frozenset(
 )
 
 
+async def _verify_restored_key(
+    family_id: uuid.UUID,
+    custody_mode: str,
+    key_epoch: int,
+    vaults: list[tuple[int, bytes | None, bytes | None]],
+) -> None:
+    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.envelope import SLOT_STANDARD
+
+    if custody_mode != CUSTODY_TNO_V3:
+        async with SessionLocal() as session:
+            await export_family(session, family_id, _OPERATOR, fmt="json")
+            await session.commit()
+        return
+    for slot, pub_vault, stored_sig in vaults:
+        if pub_vault is not None:
+            await verify_pub_vault_mac(
+                family_id,
+                key_epoch=key_epoch,
+                slot=slot,
+                pub_vault=pub_vault,
+                stored_sig=stored_sig,
+            )
+        elif slot == SLOT_STANDARD:
+            raise PermissionError("missing pub_vault")
+
+
 async def _verify_restored_families() -> tuple[int, int, list[str]]:
     """Every live family's DEK unwraps under the current master key and its readable export
     builds (``export_family`` opens the audited boundary), or on ``tno_v3`` its ``pub_vault``
     authenticity tags verify under the current seal key. Returns (verified, being erased,
-    failures as ``"<family id> (<error class>)"``) — ids and classes only."""
+    failures as ``"<family id> (<error class>)"``) — ids and classes only. A busy key service
+    is waited out, and past the pacer's deadline its families are listed as failed: the restore
+    is already complete and can't simply be run again."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
     from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+    from app.security.kms_preparation import OperatorPacer
 
     async with SessionLocal() as session:
         rows = (
@@ -506,6 +534,7 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
         ).all()
     verified = erasing_count = 0
     failures: list[str] = []
+    pacer = OperatorPacer()
     for (
         family_id,
         erasing,
@@ -524,31 +553,19 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
             failures.append(f"{family_id} (family_key_missing)")
             continue
         try:
-            if custody_mode == CUSTODY_TNO_V3:
-                if pub_vault is None:
-                    raise PermissionError("missing pub_vault")
-                await verify_pub_vault_mac(
+            await pacer.call(
+                partial(
+                    _verify_restored_key,
                     family_id,
-                    key_epoch=int(key_epoch or 1),
-                    slot=SLOT_STANDARD,
-                    pub_vault=pub_vault,
-                    stored_sig=pub_vault_sig,
+                    custody_mode,
+                    int(key_epoch or 1),
+                    [
+                        (SLOT_STANDARD, pub_vault, pub_vault_sig),
+                        (SLOT_PRIVATE, pub_vault_private, pub_vault_private_sig),
+                    ],
                 )
-                if pub_vault_private is not None:
-                    await verify_pub_vault_mac(
-                        family_id,
-                        key_epoch=int(key_epoch or 1),
-                        slot=SLOT_PRIVATE,
-                        pub_vault=pub_vault_private,
-                        stored_sig=pub_vault_private_sig,
-                    )
-            else:
-                async with SessionLocal() as session:
-                    await export_family(session, family_id, _OPERATOR, fmt="json")
-                    await session.commit()
+            )
         except Exception as exc:
-            if type(exc).__name__ == "KMSBusy":
-                raise
             failures.append(f"{family_id} ({type(exc).__name__})")
             continue
         verified += 1
@@ -689,8 +706,6 @@ async def _regional_restore(args: argparse.Namespace) -> None:
         print(_RESTORE_GATE_BUSY, file=sys.stderr)
         raise SystemExit(1) from None
     except Exception as exc:  # noqa: BLE001 — driver text can quote rows or parameters
-        if type(exc).__name__ == "KMSBusy":
-            raise
         print(f"error: {type(exc).__name__}: regional restore failed", file=sys.stderr)
         print(_REGIONAL_DROP_AND_RERUN, file=sys.stderr)
         raise SystemExit(1) from None
@@ -1483,7 +1498,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
-                resume_paused=bool(args.family),
+                resume_paused=True,
             )
             await session.commit()
             complete = (await rollup_coverage(session, fid))["complete"]
@@ -1567,8 +1582,6 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
-    from functools import partial
-
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
     from app.security.rotation import SkippedCredentials, opens_wrap, rewrap_all
     from app.services.oauth_health import kms_credential_aad
@@ -1804,9 +1817,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--family", required=True)
     p_backup.add_argument("--out", help="output .zip path (default: generated name)")
 
-    p_restore = sub.add_parser(
-        "restore", help="restore a backup .zip or legacy .json (needs recovery code)"
-    )
+    p_restore = sub.add_parser("restore", help="restore a backup .zip (needs recovery code)")
     p_restore.add_argument("--in", required=True)
     p_restore.add_argument(
         "--recovery-code",
@@ -1982,7 +1993,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rollups.add_argument(
         "--family",
-        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+        help="limit to one unit, including one paused within the last week "
+        "(default: all needing a rebuild)",
     )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(

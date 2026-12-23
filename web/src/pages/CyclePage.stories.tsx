@@ -42,6 +42,8 @@ type Story = StoryObj<typeof meta>;
 const populated = withApp((qc) => {
   qc.setQueryData(["members", "fam_demo"], demoMembers);
   qc.setQueryData(["cycle", "fam_demo", "mem_self"], demoCycleLogs);
+  qc.setQueryData(["pregnancies", "fam_demo", "mem_self"], completeHistoryOf([]));
+  qc.setQueryData(["cycle-preference", "fam_demo", "mem_self"], {});
   qc.setQueryData(["events", "fam_demo", "mem_self"], []);
 });
 
@@ -76,6 +78,7 @@ export const PregnantNoLogs: Story = {
       qc.setQueryData(["members", "fam_demo"], demoMembers);
       qc.setQueryData(["cycle", "fam_demo", "mem_self"], []);
       qc.setQueryData(["pregnancies", "fam_demo", "mem_self"], completeHistoryOf(demoPregnancies));
+      qc.setQueryData(["cycle-preference", "fam_demo", "mem_self"], {});
       qc.setQueryData(["events", "fam_demo", "mem_self"], []);
     }),
   ],

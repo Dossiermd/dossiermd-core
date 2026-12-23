@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1211-L1601) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1207-L1597) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1179-L1209) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1175-L1205) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 
@@ -370,20 +370,18 @@ A nightly worker job can dump the whole database and copy every stored file into
 | `DM_AUDIT_SINK_S3_ENDPOINT_URL`, `DM_AUDIT_SINK_S3_REGION` | string | empty | Endpoint and region of that bucket. |
 | `DM_AUDIT_SINK_S3_ACCESS_KEY`, `DM_AUDIT_SINK_S3_SECRET_KEY` | string, secret | empty | Its credentials. |
 | `DM_AUDIT_SINK_OBJECT_LOCK_DAYS` | int | `400` | Object Lock retention of each copied entry. |
-| `DM_SECURITY_ALERT_WEBHOOK_URL` | secret | empty | A Slack-compatible webhook for operator security alerts. |
-| `DM_SECURITY_ALERT_EMAIL` | string | empty | One mailbox for operator security alerts. |
-
-Every alert is also written to the audit log.
 
 ## Security operations
 
 The security operations console collects privacy-preserving security signals and runs detection rules. It is off by default; when off, it collects nothing.
 
+Five account-takeover rules over the audit log always run. They use the webhook and the extra recipients below, and write every alert to the audit log.
+
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_SECOPS_ENABLED` | bool | `false` | Turns security operations on. |
 | `DM_SECOPS_FEEDS` | comma-separated | empty | Threat feeds to pull: `feodo`, `drop`, `tor`. `feodo` and `drop` require `tor` beside them, so a Tor exit is never tagged as a threat. Check each feed's licence first. |
-| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. |
+| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. The account-takeover rules mail only these. |
 | `DM_SECOPS_WEBHOOK_URL` | secret | empty | A signed off-host alert webhook. **Startup check:** `https://` with a host and no credentials. |
 | `DM_SECOPS_WEBHOOK_SECRET` | secret | empty | Signs each webhook alert. **Startup check:** at least 32 bytes when the URL is set. |
 | `DM_SECOPS_HEARTBEAT_URL` | secret | empty | A dead-man URL pinged after each detection run. **Startup check:** `https://`. |

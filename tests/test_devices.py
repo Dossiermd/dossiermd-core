@@ -12,7 +12,6 @@ Covers app/services/security_alerts.py + app/api/devices.py + the /auth wiring:
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import uuid
 
@@ -20,12 +19,12 @@ import jwt
 import pytest
 from sqlalchemy import event
 
-import app.api.auth as auth_api
 import app.db as db
 from app.config import get_settings
 from app.models.device import UserDevice
 from app.models.user import User
 from app.security.tokens import create_token, decode_token
+from app.services.email import drain_spawned_emails
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.ratelimit import ClientIdentity
 from app.services.secops.actors import CLI_ACTOR
@@ -62,11 +61,8 @@ def sender(monkeypatch):
 
 
 async def _drain_email_tasks() -> None:
-    """The sign-in alert is fire-and-forget (asyncio.create_task) — let it run."""
-    for _ in range(3):
-        await asyncio.sleep(0)
-    if auth_api._BG_EMAIL_TASKS:
-        await asyncio.gather(*auth_api._BG_EMAIL_TASKS, return_exceptions=True)
+    """The sign-in alert is spawned: wait for it as a shutdown does."""
+    await drain_spawned_emails(timeout=5)
 
 
 async def _register(client, email: str, device: str | None = DEV_A) -> dict:

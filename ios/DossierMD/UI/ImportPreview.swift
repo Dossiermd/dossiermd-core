@@ -107,6 +107,7 @@ private let warningTemplates = [
     "refused {} implausible reading(s)",
     "only the first {} readings were imported",
     "skipped {} reading(s) already imported",
+    "left out {} reading(s) from a time when stored readings can't be read",
 ]
 private let warningPatterns = warningTemplates.map { template in
     try! NSRegularExpression(pattern: template.components(separatedBy: "{}")

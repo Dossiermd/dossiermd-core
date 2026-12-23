@@ -157,8 +157,9 @@ private fun fmt(value: Double, decimals: Int = 1): String {
  * so the card says which window it covers. TWIN: web GlucoseAnalytics / iOS GlucoseAnalyticsCard.
  */
 @Composable
-fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = null, controlledWindow: TimeRangeSel? = null) {
-    if (points.isEmpty()) return
+fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = null, controlledWindow: TimeRangeSel? = null, onWindow: ((TimeRangeSel) -> Unit)? = null) {
+    // [onWindow]: the caller reads each window itself, so the choice stays on screen without readings.
+    if (points.isEmpty() && onWindow == null) return
 
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
 
@@ -170,6 +171,7 @@ fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = nul
 
     SectionCard(title = "Glucose analytics") {
         if (controlledWindow == null) TimeRangeChips(value = range, onChange = { range = it })
+        else if (onWindow != null) TimeRangeChips(value = controlledWindow, onChange = onWindow)
         windowNote?.let { MutedText(it) }
 
         Spacer(Modifier.height(12.dp))

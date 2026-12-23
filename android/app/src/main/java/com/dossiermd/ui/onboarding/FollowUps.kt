@@ -32,8 +32,6 @@ internal class FollowUpScope(
      *  sheet being left and reopened, and the wizard can ask before leaving it. Null for a step
      *  that writes through its own surface. */
     val write: FormWriteState? = null,
-    /** The space's "Keep private" default for a new item; true until the setting is known. */
-    val defaultPrivate: Boolean = true,
     /** Whether this instance really sends email (the invite step's intro). */
     val emailConfigured: Boolean = true,
     /** The roles the signed-in person may grant (Owner only for an owner). */
@@ -64,6 +62,6 @@ internal fun followUpDef(key: String): FollowUpDef = when (key) {
     FollowUpKey.DEVICE -> FollowUpDef(
         "Connect a device", "Bring in readings from a watch, a scale or a health app.") { DeviceStep(it) }
     FollowUpKey.TARGETS -> FollowUpDef(
-        "Set your targets", "Pick daily goals for steps, sleep, calories and weight. All optional.") { TargetsStep(it) }
+        "Set your targets", "Pick a few daily goals. All optional.") { TargetsStep(it) }
     else -> error("Unknown follow-up step: $key")
 }

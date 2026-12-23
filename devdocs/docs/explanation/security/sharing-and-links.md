@@ -49,11 +49,11 @@ cannot read another's rows by guessing identifiers.
 ## Invitations
 
 An owner or admin invites a new login by email ([`app/services/invitations.py`](gh:app/services/invitations.py),
-[`app/api/units.py`](gh:app/api/units.py#L623-L633)).
+[`app/api/units.py`](gh:app/api/units.py#L631-L641)).
 
 - The invitation token is random, returned once to the inviter, and stored only as a hash. The
   mailed link carries it in the URL fragment (`/accept-invite#token=…`), so it never appears in a
-  server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#L459-L462)).
+  server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#L490-L493)).
 - An invitation lasts seven days. Resending issues a new token. The old link stops
   working once the mail server accepts the new email. If that email fails, the old link keeps
   working until its own expiry. At most two links work at once. On a server that sends no email,
@@ -64,7 +64,7 @@ An owner or admin invites a new login by email ([`app/services/invitations.py`](
   the new login's email address is verified. On a server with email verification turned off,
   every address counts as verified. A leaked invitation therefore cannot hand a stranger control
   of the family. An admin who raises an existing login to `admin` also only creates a pending
-  role ([`update_membership`](gh:app/api/units.py#L1001-L1069)).
+  role ([`update_membership`](gh:app/api/units.py#L1173-L1252)).
 - An admin can manage invitations for any role except `owner`; only an owner can invite or revoke
   an owner.
 - Accepting an invitation as a new account needs a separate code or link mailed to the invited

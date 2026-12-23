@@ -89,7 +89,7 @@ The API checks the caller's session, that the caller may write to this family an
 - **Plaintext:** the request body, in the API process's memory, for the length of the request.
 - **Ciphertext:** none yet.
 - **Key:** no family key is open yet.
-- **Code:** [`log_measurement`](gh:app/api/measurement.py#L431-L543), [the public API route](gh:app/api/v1/measurements.py#L202-L242), [`reserve_idempotent`](gh:app/services/idempotency.py#L308)
+- **Code:** [`log_measurement`](gh:app/api/measurement.py#L432-L544), [the public API route](gh:app/api/v1/measurements.py#L202-L242), [`reserve_idempotent`](gh:app/services/idempotency.py#L342)
 
 </Facts>
 
@@ -183,7 +183,7 @@ If someone asks the optional assistant about recent readings, the latest reading
 - **Plaintext:** the Tier 0 columns, readable by anyone with the file.
 - **Ciphertext:** the value and the note, exactly as stored; the DEK, recovery-wrapped.
 - **Key:** at restore, the recovery key, derived from the phrase with Argon2id.
-- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L702), [the measurement tables in `BACKUP_TABLES`](gh:app/backup/archive.py#L207-L213)
+- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L755), [the measurement tables in `BACKUP_TABLES`](gh:app/backup/archive.py#L202-L208)
 
 </Facts>
 
@@ -203,7 +203,7 @@ Two exports decrypt the reading on purpose, because they are the family taking i
 - **Plaintext:** the whole reading, in the file.
 - **Ciphertext:** the whole archive, only if it has a passphrase.
 - **Key:** the family DEK, to decrypt; then the archive's passphrase key, if one was set.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310), [the measurement rows](gh:app/export/portable.py#L1190-L1213), [`build_measurements_csv`](gh:app/services/measurement_export.py#L81), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2507), [the measurement rows](gh:app/export/portable.py#L1189-L1210), [`build_measurements_csv`](gh:app/services/measurement_export.py#L84), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
 
 </Facts>
 

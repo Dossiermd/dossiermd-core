@@ -747,10 +747,7 @@ private struct AssessmentReminderDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(locked)
         .formPresentation(isPresented)
@@ -845,10 +842,7 @@ private struct ScheduleRetakeDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive) { onDismiss(true) }
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving) { onDismiss(true) }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
@@ -1139,10 +1133,7 @@ struct TakeAssessmentDialog: View {
         }
 
         .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // TWIN: Android TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.
@@ -1244,6 +1235,9 @@ struct TakeAssessmentDialog: View {
                                 optionRow(q: q, o: o)
                             }
                         }
+                        // The warning belongs beside the answer that caused it, including before
+                        // the remaining questions are answered (twin of Android and web).
+                        itemCallout(fired.filter { $0.question_id == q.id })
                     }
 
                     HStack {
@@ -1259,14 +1253,16 @@ struct TakeAssessmentDialog: View {
                             )
                         }
                     }
-                    // Item-level risk + where to get help. Rendered as soon as a flagged item
-                    // is endorsed — not gated on completing the form, nor on the total.
-                    AssessmentFlagCallout(
-                        flags: fired.map { ($0.question_id, $0.label, $0.advice) },
-                        anyCrisis: fired.contains { $0.crisis },
-                        bandSeverity: band?.severity,
-                        crisis: crisis
-                    )
+                    // A severe total still brings up where to get help, unless a crisis answer
+                    // already shows it above.
+                    if !fired.contains(where: \.crisis) {
+                        AssessmentFlagCallout(
+                            flags: [],
+                            anyCrisis: false,
+                            bandSeverity: band?.severity,
+                            crisis: crisis
+                        )
+                    }
                     if complete, let advice = band?.advice {
                         MutedText(advice)
                     }
@@ -1280,6 +1276,19 @@ struct TakeAssessmentDialog: View {
                 .padding(16)
             }
         }
+        // The warning appears without moving focus, so VoiceOver has to be told.
+        .onChange(of: riskAnnouncement(fired: fired, bandSeverity: band?.severity)) { _, text in
+            if !text.isEmpty { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    private func itemCallout(_ flags: [QuestionnaireItemFlagOut]) -> AssessmentFlagCallout {
+        AssessmentFlagCallout(
+            flags: flags.map { ($0.question_id, $0.label, $0.advice) },
+            anyCrisis: flags.contains { $0.crisis },
+            bandSeverity: nil,
+            crisis: crisis
+        )
     }
 
     private func countBinding(_ q: QuestionnaireQuestionOut) -> Binding<String> {

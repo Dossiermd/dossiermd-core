@@ -44,6 +44,7 @@ from scripts.route_policy import (
 )
 from tests.edition import HOSTED_REVIEW_DIR, hosted
 from tests.shared_inventory import registered_inventory, registered_openapi
+from tests.window_counter import CountsInWindow
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENTS = []
@@ -2672,7 +2673,7 @@ async def test_bound_counter_refuses_before_handler_work(endpoint, prefix, clien
     user_id = UUID("00000000-0000-0000-0000-000000000001")
     seen = []
 
-    class SaturatedRedis:
+    class SaturatedRedis(CountsInWindow):
         async def incr(self, key):
             seen.append(key)
             return 10**9 if key.startswith(f"rl:{prefix}") else 1

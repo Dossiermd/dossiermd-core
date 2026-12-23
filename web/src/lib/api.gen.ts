@@ -3128,7 +3128,8 @@ export interface paths {
          *
          *     ``mode='preserve'`` keeps the other family's people as managed members in your
          *     own tree before severing (so you don't lose the family history); ``'remove'``
-         *     just disconnects. ``revoke_shares`` (independent of ``mode``) additionally takes back
+         *     just disconnects. ``relationships_not_kept`` counts the family links that could not be
+         *     kept with them. ``revoke_shares`` (independent of ``mode``) additionally takes back
          *     every record YOUR unit shared with the other unit; records they shared with you stay
          *     until their owner revokes them.
          *
@@ -3848,6 +3849,7 @@ export interface paths {
          * Get Cycle
          * @description Newest-first and bounded — every row is decrypted server-side, so the read is windowed
          *     (default two years) rather than reaching back over a whole history on every page load.
+         *     `since` and `until` (both inclusive) set to one day read that day, however old it is.
          */
         get: operations["get_cycle_families__family_id__cycle_logs_get"];
         put?: never;
@@ -11275,6 +11277,10 @@ export interface components {
              * @default 0
              */
             labs_recent: number;
+            /** Last Appointment On */
+            last_appointment_on?: string | null;
+            /** Last Lab On */
+            last_lab_on?: string | null;
             /**
              * Member Id
              * Format: uuid
@@ -12147,6 +12153,39 @@ export interface components {
             other_family_name: string;
             /** Relationship Label */
             relationship_label: string | null;
+            status: components["schemas"]["ConnectionStatus"];
+        };
+        /**
+         * ConnectionRevokeOut
+         * @description A connection just ended, with what keeping the other unit's people could not keep.
+         */
+        ConnectionRevokeOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Direction */
+            direction: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Other Family Id
+             * Format: uuid
+             */
+            other_family_id: string;
+            /** Other Family Name */
+            other_family_name: string;
+            /** Relationship Label */
+            relationship_label: string | null;
+            /**
+             * Relationships Not Kept
+             * @description Family links that keeping the other unit's people had to leave out, between people who are still in the tree: someone in the link stays through another connected unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept.
+             */
+            relationships_not_kept: number;
             status: components["schemas"]["ConnectionStatus"];
         };
         /**
@@ -15240,6 +15279,10 @@ export interface components {
          *     may be predisposed to. Shown on the person's profile.
          */
         HereditaryRiskItem: {
+            /** Code */
+            code?: string | null;
+            /** Code System */
+            code_system?: string | null;
             /** Date Precision */
             date_precision?: ("day" | "year" | "unknown") | null;
             /** Degree */
@@ -16245,11 +16288,8 @@ export interface components {
             new_appointments?: components["schemas"]["InboxFileNewAppointment"][];
             /** Parts */
             parts?: components["schemas"]["InboxFilePart"][];
-            /**
-             * Private
-             * @default false
-             */
-            private: boolean;
+            /** Private */
+            private?: boolean | null;
         };
         /** InboxFileResult */
         InboxFileResult: {
@@ -27544,6 +27584,18 @@ export interface components {
             nutrition_units?: components["schemas"]["NutritionUnits"] | null;
             preferred_taxonomy?: components["schemas"]["TaxonomySystem"] | null;
         };
+        /**
+         * UploadLimitsOut
+         * @description What the server accepts in one document or scan upload.
+         */
+        UploadLimitsOut: {
+            /** File Bytes */
+            file_bytes: number;
+            /** Files */
+            files: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
         /** UpperLimitAssessmentOut */
         UpperLimitAssessmentOut: {
             /** Amount */
@@ -27636,6 +27688,7 @@ export interface components {
             storage_used_bytes: number;
             /** Trial Ends At */
             trial_ends_at?: string | null;
+            upload_limits: components["schemas"]["UploadLimitsOut"];
             /** User Seats */
             user_seats?: number | null;
             /**
@@ -38754,7 +38807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectionOut"];
+                    "application/json": components["schemas"]["ConnectionRevokeOut"];
                 };
             };
             /** @description Family capacity reached or family already exists */
@@ -40883,6 +40936,7 @@ export interface operations {
             query?: {
                 member_id?: string | null;
                 since?: string | null;
+                until?: string | null;
                 limit?: number;
                 intimacy_only?: boolean;
             };
@@ -54862,6 +54916,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made. */
+                "Idempotency-Key"?: string | null;
                 authorization?: string;
             };
             path?: never;

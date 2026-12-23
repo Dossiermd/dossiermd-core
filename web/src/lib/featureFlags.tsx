@@ -157,6 +157,13 @@ export function useOperatorFlag(): (key: string) => boolean { return useFeatureF
 export function useOptionalOperatorFlag(): ((key: string) => boolean) | null {
   return useContext(FlagContext)?.state.operatorFlag ?? null;
 }
+/** The operator switched `key` off, by the last flag map that landed (a failed refresh keeps it).
+ *  With no map yet nothing is "off": the caller's own read then decides. False outside a
+ *  FeatureFlagProvider. */
+export function useOperatorFlagOff(key: string): boolean {
+  const state = useContext(FlagContext)?.state;
+  return state?.raw !== undefined && !state.operatorFlag(key);
+}
 // Existing hub/chooser consumers share the same canonical resolution.
 export function useFeatureFlagResolution() {
   const state = useFeatureFlagState();

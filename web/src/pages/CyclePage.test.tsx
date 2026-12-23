@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, sessionEpoch } from "@/lib/api";
 import { clearUserFormatPreferences, setUserFormatPreferences, setUserTempUnit } from "@/lib/utils";
 import { CyclePage } from "./CyclePage";
-import { completeHistoryOf } from "@/lib/historyPage";
+import { completeHistoryOf, historyPageOf } from "@/lib/historyPage";
 
 const hidden = vi.hoisted(() => ({ keys: ["cycle"] }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", hidden_features: hidden.keys } }) }));
@@ -339,12 +339,20 @@ describe("Keep this day private while the family's default loads", () => {
     expect(await sentPrivacy()).toMatchObject({ notes: "written while loading", exclude_from_processing: true });
   });
 
-  it("follows a family default that is off", async () => {
+  it("follows a family default that is off, and leaves that choice to the server", async () => {
     vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
     openToday(null);
     type("ordinary day");
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     expect(toggle().checked).toBe(false);
+    expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: undefined });
+  });
+
+  it("sends an \"off\" the person chose", async () => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: true } as never);
+    openToday(null);
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    fireEvent.click(toggle());
     expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: false });
   });
 
@@ -361,5 +369,154 @@ describe("Keep this day private while the family's default loads", () => {
     openToday(null, [{ id: "c1", member_id: "m1", logged_on: TODAY, notes: "saved", symptoms: [], exclude_from_processing: false, updated_at: "2026-10-16T08:00:00.000001Z" }]);
     expect([toggle().checked, toggle().disabled, saveButton().disabled]).toEqual([false, false, false]);
     expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: false });
+  });
+});
+
+// No phase and no prediction until the pregnancies AND the contraception setting were read.
+// TWIN: Android CycleScreen's statsBasis tests, iOS FailedReadEmptyStateTests.
+describe("the cycle status waits for what could rule it out", () => {
+  const COPY = /Your pregnancies or cycle settings could not be loaded, so the current phase/;
+  const period = (start: number) => [0, 1, 2].map((i) => ({
+    id: `c${start + i}`, member_id: "m1", logged_on: `2026-06-${String(start + i).padStart(2, "0")}`, flow: "medium", symptoms: [],
+  }));
+  const failed = () => Promise.reject(new Error("network unavailable"));
+  /** Day 12 of the cycle: inside the fertile window unless something rules it out. */
+  const show = (flags: Record<string, boolean> = { cycle: true, pregnancy: true }, updatedAt?: number) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], flags, { updatedAt });
+    render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><CyclePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  };
+  const fertileDays = () => screen.queryAllByRole("button", { name: /fertile/i });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-12T12:00:00Z"));
+    vi.mocked(api.listMembers).mockResolvedValue([{ id: "m1", user_id: "u1", sex: "female", display_name: "Maya" }] as never);
+    vi.mocked(api.listCycle).mockResolvedValue(period(1) as never);
+    vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([] as never));
+    vi.mocked(api.getCyclePreference).mockResolvedValue({} as never);
+    vi.mocked(api.unitUsage).mockResolvedValue({} as never);
+    vi.mocked(api.featureFlags).mockResolvedValue({ cycle: true, pregnancy: true });
+    vi.spyOn(api, "listEvents").mockResolvedValue([]);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("marks the fertile window when nothing rules it out", async () => {
+    show();
+    expect(await screen.findByText("Insights")).toBeTruthy();
+    expect(fertileDays().length).toBeGreaterThan(0);
+  });
+
+  it("draws none when the contraception setting can't be read, and keeps the logged days", async () => {
+    vi.mocked(api.getCyclePreference).mockImplementation(failed);
+    show();
+    expect(await screen.findByText(COPY)).toBeTruthy();
+    expect(screen.getByText(/^Day 12\. Your last logged period started/)).toBeTruthy();
+    expect(fertileDays()).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: /period/i }).length).toBeGreaterThan(0);
+    vi.mocked(api.getCyclePreference).mockResolvedValue({ suppresses_ovulation: true } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(COPY)).toBeNull());
+    expect(fertileDays()).toHaveLength(0);
+  });
+
+  it("counts no cycle day either when the pregnancies can't be read", async () => {
+    vi.mocked(api.listPregnancies).mockImplementation(failed);
+    show();
+    expect(await screen.findByText(COPY)).toBeTruthy();
+    expect(screen.queryByText(/^Day 12/)).toBeNull();
+    expect(fertileDays()).toHaveLength(0);
+  });
+
+  it("doesn't offer the first-run preview while a pregnancy could be hidden", async () => {
+    vi.mocked(api.listCycle).mockResolvedValue([]);
+    vi.mocked(api.listPregnancies).mockImplementation(failed);
+    show();
+    expect(await screen.findByText(COPY)).toBeTruthy();
+    expect(screen.queryByText("Start tracking your cycle")).toBeNull();
+  });
+
+  it("reads no pregnancies when the operator switched them off", async () => {
+    vi.mocked(api.featureFlags).mockResolvedValue({ cycle: true, pregnancy: false });
+    vi.mocked(api.listPregnancies).mockImplementation(failed);
+    show({ cycle: true, pregnancy: false });
+    expect(await screen.findByText("Insights")).toBeTruthy();
+    expect(api.listPregnancies).not.toHaveBeenCalled();
+    expect(screen.queryByText(COPY)).toBeNull();
+  });
+
+  it("keeps pregnancies switched off when a later check of the switches fails", async () => {
+    vi.mocked(api.featureFlags).mockImplementation(failed);
+    vi.mocked(api.listPregnancies).mockImplementation(failed);
+    show({ cycle: true, pregnancy: false }, 1);
+    expect(await screen.findByText(/Couldn't check whether this page is available/)).toBeTruthy();
+    expect(await screen.findByText("Insights")).toBeTruthy();
+    expect(api.listPregnancies).not.toHaveBeenCalled();
+    expect(screen.queryByText(COPY)).toBeNull();
+  });
+});
+
+// #130: the list holds two years and 2,000 rows. An older day is read by itself when it is
+// opened. TWIN: Android CycleOlderDayTest, iOS CycleDayEditorSeedTests.
+describe("a day from before the list", () => {
+  const OLD = "2023-05-04";
+  const old = { id: "c-old", member_id: "m1", logged_on: OLD, flow: "light", notes: "years ago", lh_test: "positive", symptoms: [], exclude_from_processing: true, updated_at: "2023-05-04T08:00:00.000001Z" };
+  const listed = { ...old, id: "c-new", logged_on: "2026-10-10", notes: "recent", exclude_from_processing: false };
+  const notes = () => screen.getByLabelText("Notes") as HTMLTextAreaElement;
+  let save: ReturnType<typeof vi.spyOn>;
+  let read: ReturnType<typeof vi.spyOn>;
+  let client: QueryClient;
+  const open = () => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(["members", "f1"], [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]);
+    for (const [key, value] of [["cycle", [listed]], ["pregnancies", []], ["cycle-preference", {}], ["events", []]] as const) client.setQueryData([key, "f1", "m1"], value);
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(document.getElementById("cy-date")!, { target: { value: OLD } });
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
+    save = vi.spyOn(api, "logCycle");
+    read = vi.spyOn(api, "getCycleDay");
+  });
+  afterEach(() => { save.mockRestore(); read.mockRestore(); vi.useRealTimers(); });
+
+  it("shows its saved fields, saves under its revision and stays private", async () => {
+    const saved = { ...old, notes: "corrected", updated_at: "2026-10-16T12:00:00.000002Z" };
+    read.mockResolvedValue(old as never);
+    save.mockResolvedValue(saved as never);
+    open();
+    await waitFor(() => expect(notes().value).toBe("years ago"));
+    expect(read).toHaveBeenCalledWith("f1", "m1", OLD);
+    // Its fertility values are on screen, not folded away.
+    expect(screen.getByRole("radio", { name: /positive/i })).toBeTruthy();
+    fireEvent.change(notes(), { target: { value: "corrected" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect((save.mock.calls[0] as unknown[])[1]).toMatchObject({
+      logged_on: OLD, flow: "light", notes: "corrected", exclude_from_processing: true, expected_updated_at: old.updated_at,
+    });
+    // The list keeps its own reach; the day's own read holds the new revision.
+    await waitFor(() => expect(client.getQueryData(["cycle", "f1", "m1", "day", OLD])).toEqual(saved));
+    expect(client.getQueryData(["cycle", "f1", "m1"])).toEqual([listed]);
+  });
+
+  it("fills in and saves nothing until a failed read is retried", async () => {
+    read.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(null as never);
+    save.mockResolvedValue({ id: "c1", idempotent_replay: true } as never);
+    open();
+    expect(notes().matches(":disabled")).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load this day, so it can't be saved yet.");
+    expect(screen.getByRole("button", { name: "Save entry" }).matches(":disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Load this day again" }));
+    // No day was saved there: it is a new one, sent as create-only.
+    await waitFor(() => expect(notes().matches(":disabled")).toBe(false));
+    fireEvent.change(notes(), { target: { value: "remembered" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save entry" }).matches(":disabled")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect((save.mock.calls[0] as unknown[])[1]).toMatchObject({ logged_on: OLD, notes: "remembered", expected_updated_at: null });
   });
 });

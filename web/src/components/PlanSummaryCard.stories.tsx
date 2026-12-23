@@ -6,7 +6,7 @@ import { PlanSummaryCard } from "./PlanSummaryCard";
 
 export const planUsageFixture: UnitUsage = {
   members_used: 2, member_seats: 3, users_used: 1, user_seats: null,
-  storage_used_bytes: 1024, storage_quota_bytes: 1000000, preferred_taxonomy: "icd10",
+  storage_used_bytes: 1024, storage_quota_bytes: 1000000, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 }, preferred_taxonomy: "icd10",
   nutrition_units: "metric", default_private: false, hide_past_reminders: true,
   caregiver_digest_enabled: false, digest_email_enabled: false, archive_import_enabled: false,
   billing_enabled: false, plan: "free", plan_status: "none", cancel_at_period_end: false,

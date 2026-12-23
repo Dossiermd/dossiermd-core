@@ -401,7 +401,7 @@ async def test_unavailable_has_no_network_counter(monkeypatch, caplog, mode, pee
     await rl.network_rate_limit(
         redis, _request(headers, peer), "login", limit=20, window_seconds=300
     )
-    redis.incr.assert_not_awaited()
+    redis.eval.assert_not_awaited()
     assert "203.0.113.7" not in caplog.text
 
 
@@ -411,16 +411,16 @@ async def test_network_adapter_preserves_budget_and_opaque_namespace(monkeypatch
     configure(monkeypatch, "direct")
     request = _request([], "203.0.113.7")
     redis = AsyncMock()
-    redis.incr.return_value = 1
+    redis.eval.return_value = 1
     await rl.network_rate_limit(redis, request, "login", limit=20, window_seconds=300)
-    key = redis.incr.call_args.args[0]
+    script, _, key, window = redis.eval.call_args.args
     assert re.fullmatch(r"rl:login:ip:v1:[0-9a-f]{64}:[0-9]+", key)
-    redis.expire.assert_awaited_once_with(key, 300)
-    redis.incr.return_value = 21
+    assert (script, window) == (rl._COUNT_IN_WINDOW, 300)
+    redis.eval.return_value = 21
     with pytest.raises(HTTPException) as caught:
         await rl.network_rate_limit(redis, request, "login", limit=20, window_seconds=300)
     assert caught.value.status_code == 429
-    redis.expire.assert_awaited_with(key, 300, nx=True)
+    assert redis.eval.await_count == 2
     assert "203.0.113.7" not in caplog.text
 
 
@@ -708,7 +708,7 @@ async def test_unavailable_network_retains_existing_account_and_token_controls(
         redis, f"{purpose}:{key_value}", limit=limit, window_seconds=window
     )
     assert adapter.await_count == 1
-    redis.incr.assert_not_awaited()
+    redis.eval.assert_not_awaited()
 
 
 async def test_unverified_network_reset_recipient_suppression_precedes_lookup_and_send(

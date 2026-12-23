@@ -91,7 +91,7 @@ internal fun notificationChannelFor(n: NotificationOut): String = when (n.kind) 
     "security", "security_api_token", "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue",
     "security_reset_hold", "security_export", "share_used", "sharing_policy", "file_blocked", "support",
     "inbox", "inbox_held", "link_request", "link_confirmed", "connection_request", "connection_accepted",
-    "break_glass", "teen_handover", "moved_out" -> CHANNEL_ACCOUNT
+    "break_glass", "teen_handover", "moved_out", "key_change", "emergency_key_change" -> CHANNEL_ACCOUNT
     else -> CHANNEL_REMINDERS
 }
 
@@ -749,7 +749,7 @@ fun notificationDeliveryText(n: NotificationOut, format: FormatContext = DateFor
         "security_api_token" -> com.dossiermd.ui.API_TOKEN_ADDED_NOTICE
         // Account security notices: fixed copy, never a member name on the lock screen.
         "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue", "security_reset_hold",
-        "security_export" ->
+        "security_export", "key_change", "emergency_key_change" ->
             com.dossiermd.ui.securityNoticeCopy(n.kind)!!.second
         "share_used" -> com.dossiermd.ui.SHARE_USED_NOTICE
         "sharing_policy" -> com.dossiermd.ui.SHARING_POLICY_NOTICE
@@ -784,7 +784,7 @@ internal fun reminderDeliveryText(lockArmed: Boolean, kind: String?, title: Stri
     return when (kind) {
         "support", "security", "security_api_token", "file_blocked",
         "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue", "security_reset_hold",
-        "security_export", "share_used", "sharing_policy" -> title to body
+        "security_export", "share_used", "sharing_policy", "key_change", "emergency_key_change" -> title to body
         "family_history", "adherence_drop", "inbox", "inbox_held", "supply_low", "supply_out" -> title to "Open DossierMD to see it."
         else -> "DossierMD" to "1 reminder due"
     }

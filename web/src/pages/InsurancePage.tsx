@@ -1,9 +1,5 @@
-import { LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { historyWindow, type CompleteHistory, type HistoryRead } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
-import { useId } from "react";
-import { useRef } from "react";
-import { useEffect } from "react";
 import type { Schemas } from "@/lib/schema";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -17,9 +13,10 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { AttachedFileLink } from "@/components/insurance/AttachedFileLink";
 import { InsuranceClaimDialog } from "@/components/insurance/InsuranceClaimDialog";
-import { DialogShell, ListsWaitDialog, MemberSelect, num } from "@/components/insurance/InsuranceDialogShell";
+import { ENCRYPTED_NOTE, ListsWaitDialog, MemberSelect } from "@/components/insurance/InsuranceDialogParts";
 import { MedicalExpenseDialog } from "@/components/insurance/MedicalExpenseDialog";
 import { WriteGate } from "@/components/WriteGate";
+import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
@@ -27,7 +24,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, ApiError, sessionEpoch } from "@/lib/api";
+import { api, sessionEpoch } from "@/lib/api";
 import {
   claimStatusLabel,
   claimStatusTone,
@@ -61,9 +58,9 @@ function renewalBadge(policy: Policy) {
   const days = daysUntil(policy.renewal_date);
   const cls =
     days < 0
-      ? "bg-red-500/10 text-red-600 dark:text-red-400"
+      ? "bg-destructive/10 text-destructive"
       : days <= 30
-        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        ? "bg-ochre-tint text-ochre"
         : "bg-muted text-muted-foreground";
   const label =
     days < 0 ? `Lapsed ${formatDate(policy.renewal_date)}` : days === 0 ? "Renews today" : `Renews in ${days} d`;
@@ -71,9 +68,9 @@ function renewalBadge(policy: Policy) {
 }
 
 const TONE: Record<string, string> = {
-  good: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  warn: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  bad: "bg-red-500/10 text-red-600 dark:text-red-400",
+  good: "bg-sage-tint text-sage",
+  warn: "bg-ochre-tint text-ochre",
+  bad: "bg-destructive/10 text-destructive",
   neutral: "bg-muted text-muted-foreground",
 };
 
@@ -386,7 +383,7 @@ function PoliciesTab({
       </DividedList>
       )}
       {more}
-      {editing && <PolicyDialog familyId={familyId} existing={editing} open onClose={() => setEditing(null)} />}
+      {editing && <PolicyDialog familyId={familyId} existing={editing} open onOpenChange={(o) => !o && setEditing(null)} />}
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(o) => !o && setConfirm(null)}
@@ -589,7 +586,7 @@ function ExpensesTab({
                 <p className="text-sm font-semibold text-ink-1">{formatMoney(e.amount, e.currency)}</p>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{expenseCategoryLabel(e.category)}</span>
                 {e.reimbursable && (
-                  <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400">
+                  <span className="rounded-full bg-steel-tint px-2 py-0.5 text-[11px] font-medium text-steel">
                     {e.reimbursed_amount ? "Reimbursed" : "Claimable"}
                   </span>
                 )}
@@ -654,133 +651,87 @@ function ExpensesTab({
 
 // --- Policy dialog -----------------------------------------------------------
 
-function PolicyDialog({ familyId, existing, open: forcedOpen, onClose }: { familyId: string; existing?: Policy; open?: boolean; onClose?: () => void }) {
-  const [open, setOpen] = useState(forcedOpen ?? false);
-  const [insurer, setInsurer] = useState(existing?.insurer ?? "");
-  const [planName, setPlanName] = useState(existing?.plan_name ?? "");
-  const [coverageType, setCoverageType] = useState(existing?.coverage_type ?? "");
-  const [policyNumber, setPolicyNumber] = useState(existing?.policy_number ?? "");
-  const [memberNumber, setMemberNumber] = useState(existing?.member_number ?? "");
-  const [renewalDate, setRenewalDate] = useState(existing?.renewal_date ?? "");
-  const [memberId, setMemberId] = useState(existing?.member_id ?? "");
-  const [premium, setPremium] = useState(existing?.premium != null ? formatDecimalInput(existing.premium) : "");
-  const [deductible, setDeductible] = useState(existing?.deductible != null ? formatDecimalInput(existing.deductible) : "");
-  const [oopMax, setOopMax] = useState(existing?.out_of_pocket_max != null ? formatDecimalInput(existing.out_of_pocket_max) : "");
-  const [currency, setCurrency] = useState(existing?.currency ?? "");
-  const [notes, setNotes] = useState(existing?.coverage_notes ?? "");
-  const qc = useQueryClient();
+function policyFields(p?: Policy) {
+  const amount = (value: number | null | undefined) => (value != null ? formatDecimalInput(value) : "");
+  return {
+    insurer: p?.insurer ?? "",
+    planName: p?.plan_name ?? "",
+    coverageType: p?.coverage_type ?? "",
+    policyNumber: p?.policy_number ?? "",
+    memberNumber: p?.member_number ?? "",
+    renewalDate: p?.renewal_date ?? "",
+    memberId: p?.member_id ?? "",
+    premium: amount(p?.premium),
+    deductible: amount(p?.deductible),
+    oopMax: amount(p?.out_of_pocket_max),
+    currency: p?.currency ?? "",
+    notes: p?.coverage_notes ?? "",
+  };
+}
 
-  const reset = () => {
-    setInsurer("");
-    setPlanName("");
-    setCoverageType("");
-    setPolicyNumber("");
-    setMemberNumber("");
-    setRenewalDate("");
-    setMemberId("");
-    setPremium("");
-    setDeductible("");
-    setOopMax("");
-    setCurrency("");
-    setNotes("");
-  };
-  const close = () => {
-    if (save.isPending || write.busy) return;
-    if (!existing && write.snapshot) { setConfirmLeave(true); return; }
-    setOpen(false);
-    onClose?.();
-    // Create path only — edit instances remount per open and keep their prefill.
-    if (!existing) reset();
-  };
-
-  const { user } = useAuth();
-  const epoch = sessionEpoch();
-  const errorId = useId();
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const buildBody = () => {
-      const clear = (s: string) => s.trim() || (existing ? "" : null);
-      const body = {
-        member_id: memberId || null,
-        renewal_date: renewalDate || null,
-        insurer: insurer.trim(),
-        plan_name: clear(planName),
-        coverage_type: coverageType || (existing ? "" : null),
-        policy_number: clear(policyNumber),
-        member_number: clear(memberNumber),
-        premium: num(premium),
-        deductible: num(deductible),
-        out_of_pocket_max: num(oopMax),
-        currency: clear(currency),
-        coverage_notes: clear(notes),
-      };
-      return body;
-  };
-  const saved = () => {
-      qc.invalidateQueries({ queryKey: ["insurance", familyId] });
-      toast.success(existing ? "Policy updated" : "Policy added");
-      setOpen(false); onClose?.(); if (!existing) reset();
-  };
-  const save = useMutation({
-    mutationFn: () => api.updateInsurancePolicy(familyId, existing!.id, buildBody()),
-    onSuccess: saved,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save this policy. Your details are still here."),
-  });
-  const write = useFormWrite<Parameters<typeof api.createInsurancePolicy>[1], Awaited<ReturnType<typeof api.createInsurancePolicy>>>({
-    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: "", endpoint: "insurance-policies" },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createInsurancePolicy(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    failureMessage: (err) => err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null,
-    onAcknowledged: saved,
+function PolicyDialog({ familyId, existing, open, onOpenChange }: { familyId: string; existing?: Policy; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+  const [f, setF] = useState(() => policyFields(existing));
+  const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
+  const dialog = useRecordDialog<Schemas["InsurancePolicyCreate"], Policy>({
+    familyId,
+    endpoint: "insurance-policies",
+    editing: !!existing,
+    open,
+    onOpenChange,
+    send: async (snapshot) => ({
+      outcome: "confirmed",
+      result: await api.createInsurancePolicy(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
+    }),
+    update: (body) => api.updateInsurancePolicy(familyId, existing!.id, body),
+    reset: () => setF(policyFields()),
+    refresh: [["insurance", familyId]],
+    messages: {
+      added: "Policy added",
+      updated: "Policy updated",
+      updateFailed: "Could not save this policy. Your details are still here.",
+    },
   });
   const submit = () => {
-    if (existing) { save.mutate(); return; }
-    const body = buildBody();
-    if (write.phase === "failed" && !write.editsLocked) write.correct(body);
-    void write.submit(body);
+    const text = (s: string) => s.trim() || (existing ? "" : null);
+    dialog.save({
+      member_id: f.memberId || null,
+      renewal_date: f.renewalDate || null,
+      insurer: f.insurer.trim(),
+      plan_name: text(f.planName),
+      coverage_type: text(f.coverageType),
+      policy_number: text(f.policyNumber),
+      member_number: text(f.memberNumber),
+      premium: parseNumber(f.premium),
+      deductible: parseNumber(f.deductible),
+      out_of_pocket_max: parseNumber(f.oopMax),
+      currency: text(f.currency),
+      coverage_notes: text(f.notes),
+    });
   };
-  const scope = [familyId, user?.id, epoch, ""].join(":");
-  const previousScope = useRef(scope);
-  useEffect(() => {
-    if (previousScope.current === scope) return;
-    previousScope.current = scope; reset(); setConfirmLeave(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-  useEffect(() => {
-    const clear = () => { reset(); setConfirmLeave(false); };
-    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
 
   return (
-    <>
-    <DialogShell
+    <RecordDialog
+      dialog={dialog}
       trigger={
         <Button>
           <ShieldCheck /> Add policy
         </Button>
       }
-      existing={!!existing}
-      open={open}
-      onOpenChange={(o) => (o ? setOpen(true) : close())}
       title={existing ? "Edit policy" : "Add a policy"}
-      onSubmit={submit}
-      valid={insurer.trim() !== "" && [deductible, oopMax, premium].every((raw) => !raw.trim() || num(raw) != null)}
-      pending={save.isPending || write.busy}
-      locked={!existing && write.editsLocked}
-      errorId={errorId}
-      recovery={!existing ? <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} /> : null}
+      description={ENCRYPTED_NOTE}
+      valid={f.insurer.trim() !== "" && [f.deductible, f.oopMax, f.premium].every((raw) => !raw.trim() || parseNumber(raw) != null)}
       submitLabel={existing ? "Save changes" : "Add policy"}
+      onSubmit={submit}
     >
       <Field label="Insurer" htmlFor="ip-insurer">
-        <Input id="ip-insurer" required value={insurer} onChange={(e) => setInsurer(e.target.value)} placeholder="e.g. Aegis Health" />
+        <Input id="ip-insurer" required value={f.insurer} onChange={(e) => set({ insurer: e.target.value })} placeholder="e.g. Aegis Health" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Plan name" htmlFor="ip-plan" hint="Optional.">
-          <Input id="ip-plan" value={planName} onChange={(e) => setPlanName(e.target.value)} />
+          <Input id="ip-plan" value={f.planName} onChange={(e) => set({ planName: e.target.value })} />
         </Field>
         <Field label="Coverage" htmlFor="ip-type">
-          <Select id="ip-type" value={coverageType} onChange={(e) => setCoverageType(e.target.value)}>
+          <Select id="ip-type" value={f.coverageType} onChange={(e) => set({ coverageType: e.target.value })}>
             <option value="">—</option>
             {COVERAGE_TYPES.map((t) => (
               <option key={t} value={t}>
@@ -792,35 +743,30 @@ function PolicyDialog({ familyId, existing, open: forcedOpen, onClose }: { famil
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Policy number" htmlFor="ip-policy" hint="Optional.">
-          <Input id="ip-policy" value={policyNumber} onChange={(e) => setPolicyNumber(e.target.value)} />
+          <Input id="ip-policy" value={f.policyNumber} onChange={(e) => set({ policyNumber: e.target.value })} />
         </Field>
         <Field label="Member number" htmlFor="ip-member-no" hint="Optional.">
-          <Input id="ip-member-no" value={memberNumber} onChange={(e) => setMemberNumber(e.target.value)} />
+          <Input id="ip-member-no" value={f.memberNumber} onChange={(e) => set({ memberNumber: e.target.value })} />
         </Field>
       </div>
       <div className="grid grid-cols-3 gap-3">
-        <DecimalInput label="Deductible" id="ip-ded" value={deductible} onChange={(raw) => setDeductible(raw)} error={deductible.trim() && parseNumber(deductible) == null ? "Enter a number." : undefined} />
-        <DecimalInput label="Out-of-pocket max" id="ip-oop" value={oopMax} onChange={(raw) => setOopMax(raw)} error={oopMax.trim() && parseNumber(oopMax) == null ? "Enter a number." : undefined} />
-        <DecimalInput label="Premium" id="ip-prem" value={premium} onChange={(raw) => setPremium(raw)} error={premium.trim() && parseNumber(premium) == null ? "Enter a number." : undefined} />
+        <DecimalInput label="Deductible" id="ip-ded" value={f.deductible} onChange={(deductible) => set({ deductible })} error={f.deductible.trim() && parseNumber(f.deductible) == null ? "Enter a number." : undefined} />
+        <DecimalInput label="Out-of-pocket max" id="ip-oop" value={f.oopMax} onChange={(oopMax) => set({ oopMax })} error={f.oopMax.trim() && parseNumber(f.oopMax) == null ? "Enter a number." : undefined} />
+        <DecimalInput label="Premium" id="ip-prem" value={f.premium} onChange={(premium) => set({ premium })} error={f.premium.trim() && parseNumber(f.premium) == null ? "Enter a number." : undefined} />
       </div>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Currency" htmlFor="ip-cur" hint="e.g. USD">
-          <Input id="ip-cur" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="USD" />
+          <Input id="ip-cur" value={f.currency} onChange={(e) => set({ currency: e.target.value })} placeholder="USD" />
         </Field>
         <Field label="Renews on" htmlFor="ip-renewal" hint="Optional.">
-          <Input id="ip-renewal" type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} />
+          <Input id="ip-renewal" type="date" value={f.renewalDate} onChange={(e) => set({ renewalDate: e.target.value })} />
         </Field>
-        <MemberSelect familyId={familyId} value={memberId} onChange={setMemberId} />
+        <MemberSelect familyId={familyId} value={f.memberId} onChange={(memberId) => set({ memberId })} />
       </div>
       <Field label="Coverage notes" htmlFor="ip-notes" hint="Optional — exclusions, excess.">
-        <Textarea id="ip-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Textarea id="ip-notes" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
       </Field>
-    </DialogShell>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
-    </>
+    </RecordDialog>
   );
 }
 

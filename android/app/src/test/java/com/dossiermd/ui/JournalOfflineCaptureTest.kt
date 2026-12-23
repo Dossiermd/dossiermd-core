@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -85,7 +87,7 @@ class JournalOfflineCaptureTest {
         api = FakeApi()
         // "mem-1" is the signed-in person's own PRIVATE diary, whose prose is sealed on this device
         // before it is queued or sent; an unlocked session holds the key that does it.
-        com.dossiermd.security.VaultCustody.storeJournalKey(session.me.id, ByteArray(32) { 9 })
+        storeJournalKey()
     }
 
     @After fun teardown() {
@@ -93,8 +95,11 @@ class JournalOfflineCaptureTest {
         com.dossiermd.security.VaultCustody.lockInMemory()
     }
 
+    private lateinit var focus: FocusManager
+
     private fun render(repo: DossierMDRepository) {
         compose.renderScreen {
+            focus = LocalFocusManager.current
             JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today)
         }
     }
@@ -104,6 +109,12 @@ class JournalOfflineCaptureTest {
     }
 
     private fun queue(repo: DossierMDRepository) = runBlocking { repo.offlineQueue()!!.snapshot() }
+
+    private fun storeJournalKey() =
+        com.dossiermd.security.VaultCustody.storeJournalKey(session.me.id, ByteArray(32) { 9 })
+
+    /** A sign-in clears the keys an earlier one stored, so this one's come after it. */
+    private fun signedIn() = api.signedInRepository(vault).also { storeJournalKey() }
 
     @Test fun anOfflineSaveIsCapturedAsAPutAndConfirmedInTheEditor() {
         OfflineState.markOffline(1_788_851_100_000L)
@@ -128,7 +139,8 @@ class JournalOfflineCaptureTest {
 
         // The day is now visible in place, said in words rather than by tint alone.
         compose.onNodeWithText("Queued", substring = false).performScrollTo().assertIsDisplayed()
-        compose.settlePlatformRipples()
+        // Whether the text field keeps its focus ring after the save varies from run to run.
+        compose.runOnIdle { focus.clearFocus() }
         compose.capture("journal-day-queued-offline")
 
         // And it is the day's entry in the history list too, not only in the editor.
@@ -228,7 +240,7 @@ class JournalOfflineCaptureTest {
         api.on("$base/sleep-entries", "[]")
         api.on("$base/records", "[]")
         api.onMethod("$base/journal-entries", "PUT", """{"detail":"too long"}""", 422)
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         render(repo)
         compose.awaitText("How was your day?")
         typeToday("Draft that the server rejects.")

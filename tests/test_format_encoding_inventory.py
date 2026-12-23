@@ -807,7 +807,7 @@ def test_streaming_a_backup_member_around_the_encoder_is_caught():
     path = "app/backup/archive.py"
     mutated = sources[path].replace(
         "await writer.copy_from(path, plan.documents, offset, size, force_zip64=True)",
-        'zipfile.ZipFile(spool, "a").open(path, "w").write(b"")',
+        'import zipfile; zipfile.ZipFile(spool, "a").open(path, "w").write(b"")',
         1,
     )
     assert mutated != sources[path]

@@ -357,6 +357,14 @@ def opaque_dummy_seed() -> bytes:
     ).derive(get_settings().jwt_secret.get_secret_value().encode("utf-8"))
 
 
+def _dummy_user_ref(email: str) -> str:
+    """The key-service reference for an address without an account: shaped like the account id a
+    real one sends, whatever the address's length. It depends on the address alone. With a
+    secret of ours in it, replacing that secret would change these answers and no real ones."""
+    digest = hashlib.sha256(b"dossiermd/dummy-user-ref/v1|" + email.encode())
+    return str(UUID(bytes=digest.digest()[:16]))
+
+
 def _decode_b64_exact(val: str, expected_len: int, field_name: str) -> bytes:
     try:
         raw = b64u_decode(val)
@@ -698,6 +706,13 @@ async def opaque_register_start(
         await admit_request(redis, request, "register", email=email)
     if req.setup_token is not None:  # the database is read only once the request is admitted
         setup_digest = await owner_setup.check(session, req.setup_token)
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    user_id, family_id = uuid4(), uuid4()
+    # Always evaluate: the taken-address branch must cost the same as the new one. Before the
+    # mail is reserved, so a retry after a busy key service still gets its code.
+    eval_out = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded
+    )
     if verify_first:
         async with auth_store_transaction():
             try:
@@ -719,8 +734,6 @@ async def opaque_register_start(
                 "message": refusal,
             },
         )
-    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
-    user_id, family_id = uuid4(), uuid4()
     registration: dict[str, Any] = {
         "user_id": str(user_id),
         "family_id": str(family_id),
@@ -736,10 +749,6 @@ async def opaque_register_start(
         exists = await session.scalar(select(User.id).where(User.email == email))
         if exists is not None or await email_reserved(session, email):
             raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
-    # Always evaluate: the taken-address branch must cost the same as the new one.
-    eval_out = await get_khs_client().evaluate_oprf(
-        user_ref=str(user_id), cred_version=1, blinded_element=blinded
-    )
     pub_rec = await get_recovery_hsm_client().get_pub_recovery()
     if verify_first:
         cid = uuid4().hex
@@ -1094,7 +1103,7 @@ async def opaque_login_start(
             )
         else:
             eval_out = await get_khs_client().evaluate_oprf(
-                user_ref=email,
+                user_ref=_dummy_user_ref(email),
                 cred_version=1,
                 blinded_element=blinded,
                 client_eph_pub=client_eph_pub,
@@ -2448,6 +2457,8 @@ async def opaque_invitation_start(
     if req.kind == "join" and not (display_name or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a name is required")
     user_id = uuid4()
+    # Evaluated before anything is spent, so a retry after a busy key service still gets its code.
+    reply = await _invite_start_reply(blinded, user_id=user_id, challenge_id=uuid4(), dummy=False)
     try:
         # Inside the suppression below: a recipient or per-invitation limit on a VALID
         # invitation answers exactly like an unavailable one (202), never a telling 429.
@@ -2486,9 +2497,7 @@ async def opaque_invitation_start(
         )
         bound = (pending.payload or {}).get("opaque_user_id") if pending is not None else None
         if pending is None or bound is None:
-            return await _invite_start_reply(
-                blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True
-            )
+            return reply
         return await _invite_start_reply(
             blinded, user_id=UUID(bound), challenge_id=pending.id, dummy=False
         )
@@ -2506,9 +2515,7 @@ async def opaque_invitation_start(
         ),
     }
     await session.flush()
-    reply = await _invite_start_reply(
-        blinded, user_id=user_id, challenge_id=issued.challenge.id, dummy=False
-    )
+    reply.challenge_id = issued.challenge.id
     inviter, family_id = invitation.invited_by_user_id, invitation.family_id
     await session.commit()
     ip.spawn_invite_proof_mail(issued, inviter_user_id=cast(UUID, inviter), family_id=family_id)

@@ -158,6 +158,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/record_dates_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/family_history_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/document_review_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/document_extraction_note_v1.json
@@ -167,6 +169,8 @@ targets:
       - path: ../tests/fixtures/account_format_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/onboarding_goals_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/urgent_reading_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/server_address_v1.json
         buildPhase: resources
@@ -199,6 +203,8 @@ targets:
       - path: ../tests/fixtures/dicom_jpeg_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/immunization_schedule_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/family_key_change_v1.json
         buildPhase: resources
     # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are
     # testable without a device. The app target compiles them, so the tests reach them through

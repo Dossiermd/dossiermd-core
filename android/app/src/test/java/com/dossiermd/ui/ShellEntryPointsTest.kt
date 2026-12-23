@@ -227,7 +227,7 @@ class ShellEntryPointsTest {
         render()
         openPeople()
         compose.onNodeWithText("Overview", substring = false).performClick()
-        compose.awaitText("2/4 behind")
+        compose.awaitText("2 of 4 items behind; all assessed")
         compose.onNodeWithText("Caregiver overview", substring = false).assertExists()
         // The household's screens belong to More › Household now that People left the bar.
         tab("More").assertIsSelected()
@@ -247,7 +247,7 @@ class ShellEntryPointsTest {
         compose.onNodeWithText("Overview", substring = false).performClick()
         // Wait on the overview's DATA, not its title: the title is chrome and is on screen
         // before a byte of the aggregation has landed.
-        compose.awaitText("2/4 behind")
+        compose.awaitText("2 of 4 items behind; all assessed")
         // The tile says in full what it opens and for whom; "Overdue / 2 / appointments" is three
         // fragments to a screen reader and names no destination.
         compose.onNodeWithContentDescription(
@@ -296,10 +296,10 @@ class ShellEntryPointsTest {
             {"generated_on":"2026-09-07","members":[
               {"member_id":"mem-2","member_name":"Maya Ellison","overdue_reminders":2,"upcoming_events":3,
                "abnormal_labs_recent":1,"critical_labs_recent":0,"supplements_tracked":4,
-               "supplements_behind":2,"supplement_adherence":0.5},
+               "supplements_assessed":4,"supplements_unassessed":0,"supplements_behind":2,"supplement_adherence":0.5},
               {"member_id":"mem-1","member_name":"Robert Ellison","is_self":true,"overdue_reminders":0,
                "upcoming_events":1,"abnormal_labs_recent":0,"critical_labs_recent":0,
-               "supplements_tracked":2,"supplements_behind":0,"supplement_adherence":0.95}
+               "supplements_tracked":2,"supplements_assessed":2,"supplements_unassessed":0,"supplements_behind":0,"supplement_adherence":0.95}
             ]}
         """.trimIndent()
 

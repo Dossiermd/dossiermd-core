@@ -154,6 +154,7 @@ from app.services.idempotency import (
     reserve,
     reserve_idempotent,
 )
+from app.services.import_issues import unreadable_warning
 from app.services.integration_registry import integration_enabled_for
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import (
@@ -2646,6 +2647,7 @@ async def import_measurements(
     rejected: list[ImportRejection] = []
     normalised: dict[str, str] = {}
     duplicates = 0
+    in_doubt = 0
     truncated = 0  # recognised NEW readings the MAX_IMPORT_ROWS cap dropped
     rows: list[Measurement] = []
     if samples:
@@ -2661,7 +2663,7 @@ async def import_measurements(
             async with open_family_cipher(
                 session, family_id, current.principal, reason="import measurements"
             ) as cipher:
-                existing = await existing_reading_keys(
+                existing, unreadable = await existing_reading_keys(
                     session,
                     family_id=family_id,
                     member_id=member_id,
@@ -2671,8 +2673,11 @@ async def import_measurements(
                 )
                 # MAX_IMPORT_ROWS is read here, at call time, so the tests that monkeypatch
                 # `app.api.measurement.MAX_IMPORT_ROWS` still drive the cap.
-                plan = plan_import(samples, existing=existing, max_rows=MAX_IMPORT_ROWS)
+                plan = plan_import(
+                    samples, existing=existing, max_rows=MAX_IMPORT_ROWS, unreadable=unreadable
+                )
                 duplicates = plan.duplicates
+                in_doubt = plan.unreadable
                 truncated = plan.truncated
                 rejected = plan.rejected
                 normalised = plan.normalised_units
@@ -2705,6 +2710,8 @@ async def import_measurements(
         summary.append(f"only the first {MAX_IMPORT_ROWS} readings were imported")
     if duplicates:
         summary.append(f"skipped {duplicates} reading(s) already imported")
+    if in_doubt:
+        summary.append(unreadable_warning(in_doubt))
     if rejected:
         summary.append(f"refused {len(rejected)} implausible reading(s)")
     created = len(rows)

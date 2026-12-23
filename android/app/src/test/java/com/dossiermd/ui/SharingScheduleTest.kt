@@ -129,6 +129,14 @@ class SharingScheduleTest {
         assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?mode=preserve&revoke_shares=false") })
     }
 
+    @Test fun keepingPeopleSaysWhichFamilyLinksWereLost() {
+        openConnection()
+        compose.awaitText("Disconnect from Other family?")
+        api.onMethod("connections/con-1/revoke", "POST", """{"id":"con-1","status":"revoked","relationships_not_kept":2}""")
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.awaitText(linksNotKeptMessage(2)!!)
+    }
+
     @Test fun connectionRemoveForwardsTheSeparateRevokeChoice() {
         openConnection()
         compose.awaitText("Disconnect from Other family?")

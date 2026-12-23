@@ -4755,6 +4755,30 @@
             "title": "Labs Recent",
             "type": "integer"
           },
+          "last_appointment_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Appointment On"
+          },
+          "last_lab_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Lab On"
+          },
           "member_id": {
             "format": "uuid",
             "title": "Member Id",
@@ -7041,6 +7065,65 @@
           "created_at"
         ],
         "title": "ConnectionOut",
+        "type": "object"
+      },
+      "ConnectionRevokeOut": {
+        "description": "A connection just ended, with what keeping the other unit's people could not keep.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "other_family_id": {
+            "format": "uuid",
+            "title": "Other Family Id",
+            "type": "string"
+          },
+          "other_family_name": {
+            "title": "Other Family Name",
+            "type": "string"
+          },
+          "relationship_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Label"
+          },
+          "relationships_not_kept": {
+            "description": "Family links that keeping the other unit's people had to leave out, between people who are still in the tree: someone in the link stays through another connected unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept.",
+            "title": "Relationships Not Kept",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "direction",
+          "other_family_id",
+          "other_family_name",
+          "relationship_label",
+          "created_at",
+          "relationships_not_kept"
+        ],
+        "title": "ConnectionRevokeOut",
         "type": "object"
       },
       "ConnectionStatus": {
@@ -15001,6 +15084,28 @@
       "HereditaryRiskItem": {
         "description": "A hereditary condition present in one of a person's blood relatives \u2014 what they\nmay be predisposed to. Shown on the person's profile.",
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "code_system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code System"
+          },
           "date_precision": {
             "anyOf": [
               {
@@ -18182,9 +18287,15 @@
             "type": "array"
           },
           "private": {
-            "default": false,
-            "title": "Private",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           }
         },
         "required": [
@@ -48866,6 +48977,30 @@
         "title": "UnitUpdate",
         "type": "object"
       },
+      "UploadLimitsOut": {
+        "description": "What the server accepts in one document or scan upload.",
+        "properties": {
+          "file_bytes": {
+            "title": "File Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_bytes",
+          "total_bytes",
+          "files"
+        ],
+        "title": "UploadLimitsOut",
+        "type": "object"
+      },
       "UpperLimitAssessmentOut": {
         "properties": {
           "amount": {
@@ -49096,6 +49231,9 @@
             ],
             "title": "Trial Ends At"
           },
+          "upload_limits": {
+            "$ref": "#/components/schemas/UploadLimitsOut"
+          },
           "user_seats": {
             "anyOf": [
               {
@@ -49118,6 +49256,7 @@
           "member_seats",
           "storage_used_bytes",
           "storage_quota_bytes",
+          "upload_limits",
           "preferred_taxonomy"
         ],
         "title": "UsageOut",
@@ -67576,7 +67715,7 @@
     },
     "/connections/{connection_id}/revoke": {
       "post": {
-        "description": "Either side may revoke a pending or accepted connection.\n\n``mode='preserve'`` keeps the other family's people as managed members in your\nown tree before severing (so you don't lose the family history); ``'remove'``\njust disconnects. ``revoke_shares`` (independent of ``mode``) additionally takes back\nevery record YOUR unit shared with the other unit; records they shared with you stay\nuntil their owner revokes them.\n\nEmergency access always ends: every break-glass grant between the two units is switched\noff, pending requests are cancelled and already-released emergency report links are\nrevoked \u2014 in both directions.",
+        "description": "Either side may revoke a pending or accepted connection.\n\n``mode='preserve'`` keeps the other family's people as managed members in your\nown tree before severing (so you don't lose the family history); ``'remove'``\njust disconnects. ``relationships_not_kept`` counts the family links that could not be\nkept with them. ``revoke_shares`` (independent of ``mode``) additionally takes back\nevery record YOUR unit shared with the other unit; records they shared with you stay\nuntil their owner revokes them.\n\nEmergency access always ends: every break-glass grant between the two units is switched\noff, pending requests are cancelled and already-released emergency report links are\nrevoked \u2014 in both directions.",
         "operationId": "revoke_connection_connections__connection_id__revoke_post",
         "parameters": [
           {
@@ -67652,7 +67791,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectionOut"
+                  "$ref": "#/components/schemas/ConnectionRevokeOut"
                 }
               }
             },
@@ -71306,7 +71445,7 @@
     },
     "/families/{family_id}/cycle-logs": {
       "get": {
-        "description": "Newest-first and bounded \u2014 every row is decrypted server-side, so the read is windowed\n(default two years) rather than reaching back over a whole history on every page load.",
+        "description": "Newest-first and bounded \u2014 every row is decrypted server-side, so the read is windowed\n(default two years) rather than reaching back over a whole history on every page load.\n`since` and `until` (both inclusive) set to one day read that day, however old it is.",
         "operationId": "get_cycle_families__family_id__cycle_logs_get",
         "parameters": [
           {
@@ -71351,6 +71490,23 @@
                 }
               ],
               "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
             }
           },
           {
@@ -97395,6 +97551,24 @@
         "operationId": "create_mcp_token_me_mcp_tokens_post",
         "parameters": [
           {
+            "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional opaque create key. The token is shown once and never stored, so the same key makes a new token and ends the connection the earlier try made.",
+              "title": "Idempotency-Key"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -99648,9 +99822,16 @@
                 "default": "other"
               },
               "exclude_from_processing": {
-                "default": false,
-                "title": "Exclude From Processing",
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Keep private. Omitted: the family's 'Private by default' setting. In a family that holds its own keys an API key can't save a private document: the answer is 409.",
+                "title": "Exclude From Processing"
               },
               "file": {
                 "contentMediaType": "application/octet-stream",

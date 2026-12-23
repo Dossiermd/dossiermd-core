@@ -84,7 +84,7 @@ class GrantCustodyTest {
         )
     }
 
-    private data class OpenedGrant(
+    internal data class OpenedGrant(
         val flags: Int,
         val dkStandard: ByteArray,
         val dkPrivate: ByteArray?,
@@ -92,7 +92,7 @@ class GrantCustodyTest {
         val privVaultPrivateSeed: ByteArray?,
     )
 
-    private fun openVaultGrant(
+    internal fun openVaultGrant(
         headerValue: String,
         epochKp: TnoCrypto.XWingKeyPair,
         bearerToken: String,

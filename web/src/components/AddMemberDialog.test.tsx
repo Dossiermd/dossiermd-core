@@ -232,7 +232,7 @@ describe("AddMemberDialog", () => {
     await within(dialog).findByRole("alert");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Add person/ }));
 
@@ -311,7 +311,7 @@ describe("AddMemberDialog", () => {
       expect(toast.success).not.toHaveBeenCalled();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
       // Reconnecting sends nothing more: no paused POST was left behind to resume unwatched.
@@ -505,7 +505,7 @@ describe("AddMemberDialog create key", () => {
     await submitAndWait(1);
     // Hiding an unconfirmed form retains its original intent.
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: /add person/i }));
@@ -682,5 +682,49 @@ describe("AddMemberDialog relationship choice", () => {
       </QueryClientProvider>,
     );
     expect((screen.getByLabelText("Of") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("opens when the browser blocks site data", () => {
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    try {
+      const { dialog } = openDialog();
+      expect(within(dialog).getByRole("checkbox")).toBeTruthy(); // asks for the acknowledgment again
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it.each([
+    [new ApiError(422, "refused"), /^Pat wasn't added\./],
+    [new NetworkError("lost"), /^We couldn't confirm whether Pat was added\./],
+  ])("says so when a save fails after its page has gone", async (failure, copy) => {
+    let fail = (_: Error) => {};
+    state.createMember.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    const { dialog } = openDialog();
+    fillFather(dialog);
+    fireEvent.click(submit(dialog));
+    await waitFor(() => expect(state.createMember).toHaveBeenCalledTimes(1));
+    cleanup();
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => fail(failure));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(copy);
+  });
+
+  it("never says nothing was added when an earlier try went unanswered", async () => {
+    let fail = (_: Error) => {};
+    state.createMember
+      .mockRejectedValueOnce(new NetworkError("lost"))
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { dialog } = openDialog();
+    fillFather(dialog);
+    fireEvent.click(submit(dialog));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.createMember).toHaveBeenCalledTimes(2));
+    cleanup();
+    await act(async () => fail(new ApiError(429, "slow down", undefined, true)));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/^We couldn't confirm/);
   });
 });

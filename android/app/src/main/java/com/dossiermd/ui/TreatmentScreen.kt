@@ -407,6 +407,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
         CycleDialog(
             existing = null, error = createWrite.error, busy = createWrite.busy,
             createWrite = createWrite, visible = addOpen, memory = createMemory,
+            defaultPrivate = session.usage?.default_private,
             onDismiss = { if (!createWrite.busy) addOpen = false },
             onSave = { body ->
                 createWrite.runKeyed(repo, fid, memberId, "treatment-cycles", body.copy(member_id = memberId),
@@ -617,14 +618,20 @@ private fun CycleDialog(
     createWrite: FormWriteState? = null,
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
+    defaultPrivate: Boolean? = null,
 ) {
-    var regimen by remember(memory) { memory?.state("regimen") { existing?.regimen ?: "" } ?: mutableStateOf(existing?.regimen ?: "") }
-    var startedOn by remember(memory) { memory?.state("startedOn") { existing?.started_on ?: today() } ?: mutableStateOf(existing?.started_on ?: today()) }
-    var cycleLength by remember(memory) { memory?.state("cycleLength") { (existing?.cycle_length_days ?: 21).toString() } ?: mutableStateOf((existing?.cycle_length_days ?: 21).toString()) }
-    var cyclesPlanned by remember(memory) { memory?.state("cyclesPlanned") { existing?.cycles_planned?.toString() ?: "" } ?: mutableStateOf(existing?.cycles_planned?.toString() ?: "") }
-    var status by remember(memory) { memory?.state("status") { existing?.status ?: "active" } ?: mutableStateOf(existing?.status ?: "active") }
-    var notes by remember(memory) { memory?.state("notes") { existing?.notes ?: "" } ?: mutableStateOf(existing?.notes ?: "") }
-    var keepPrivate by remember(memory) { memory?.state("keepPrivate") { existing?.exclude_from_processing ?: false } ?: mutableStateOf(existing?.exclude_from_processing ?: false) }
+    var regimen by rememberField(memory, "regimen") { existing?.regimen ?: "" }
+    var startedOn by rememberField(memory, "startedOn") { existing?.started_on ?: today() }
+    var cycleLength by rememberField(memory, "cycleLength") { (existing?.cycle_length_days ?: 21).toString() }
+    var cyclesPlanned by rememberField(memory, "cyclesPlanned") { existing?.cycles_planned?.toString() ?: "" }
+    var status by rememberField(memory, "status") { existing?.status ?: "active" }
+    var notes by rememberField(memory, "notes") { existing?.notes ?: "" }
+    // Null until the person chooses: a new treatment then follows the family's "Private by default",
+    // shown on while that is not known. An "off" nobody chose is left out of the save, so an
+    // out-of-date answer can't make it shared. TWIN: web CycleDialog / iOS CycleDialog.
+    var chosenPrivacy by rememberField(memory, "keepPrivate") { existing?.exclude_from_processing }
+    // While a save has no confirmed answer the form shows what that save sent.
+    val keepPrivate = createWrite?.sentPrivacy ?: chosenPrivacy ?: defaultPrivate ?: true
     val valid = regimen.trim().isNotBlank() && startedOn.isNotBlank() &&
         (cycleLength.toIntOrNull() ?: 0) >= 1
 
@@ -632,18 +639,7 @@ private fun CycleDialog(
     fun optNotes(): String? = notes.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -659,7 +655,7 @@ private fun CycleDialog(
                             cycles_planned = cyclesPlanned.trim().toIntOrNull()?.coerceIn(1, 99),
                             status = status,
                             notes = optNotes(),
-                            exclude_from_processing = keepPrivate,
+                            exclude_from_processing = chosenPrivacy ?: true.takeIf { keepPrivate },
                         ),
                     )
                 },
@@ -723,7 +719,7 @@ private fun CycleDialog(
                     Switch(
                         enabled = !locked,
                         checked = keepPrivate,
-                        onCheckedChange = { keepPrivate = it },
+                        onCheckedChange = { chosenPrivacy = it },
                         modifier = Modifier.semantics { contentDescription = "Keep private" },
                     )
                 }

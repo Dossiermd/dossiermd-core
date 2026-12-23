@@ -76,8 +76,8 @@ internal suspend fun captureWorkout(
             checkOwner()
             if (queue == null) throw e
             // Known-offline from here, as quickLog does: the next save goes straight to the queue instead
-            // of paying the deadline again. The recovery loop clears it.
-            OfflineState.markOffline(null)
+            // of paying the deadline again. The recovery loop clears it. An app lock is not offline.
+            if (e !is AppLockedException) OfflineState.markOffline(null)
             return QuickLogOutcome.SAVED_OFFLINE
         }
         checkOwner()

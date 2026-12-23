@@ -17,7 +17,7 @@ func applyMainShellRealtimeResource(_ resource: String, notifications: () -> Voi
             inbox: { InboxRefresh.shared.bump() },
             exports: { ExportsRefresh.shared.bump() },
             imports: { ImportsRefresh.shared.bump() },
-            measurements: measurements,
+            measurements: { MeasurementsRefresh.shared.bump(); measurements() },
             recordExplanations: { RecordExplanationsRefresh.shared.bump() },
             sharing: { SharingRefresh.shared.bump() },
             hubs: { HubsRefresh.shared.request($0) })
@@ -301,6 +301,9 @@ struct MainShell: View {
                     UpdateRequiredOfflineBanner()
                 } else {
                     OfflineBanner(onRetry: vm.retryOffline, writes: queuedWrites(writes))
+                }
+                FamilyKeyBanners(repo: vm.repo, session: session, onSecurity: visibleRoute == Dest.Security.route) {
+                    navigate(Dest.Security.route)
                 }
                 // Entries that cannot be opened or read: say so, never "nothing waiting". Not behind
                 // "Update required": the update may be what reads them.

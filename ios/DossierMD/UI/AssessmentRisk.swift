@@ -15,6 +15,13 @@ import SwiftUI
 /// TWIN: web `components/AssessmentRisk.tsx`, Android `ui/AssessmentsScreen.kt`
 /// (`AssessmentFlagCallout`). The trigger rule (`needsCrisisResources`) is shared.
 
+/// What VoiceOver hears when an answer brings up a warning. Empty when none is on screen. A
+/// severe total on its own only shows where to get help, so that is all it says.
+func riskAnnouncement(fired: [QuestionnaireItemFlagOut], bandSeverity: String?) -> String {
+    if !fired.isEmpty { return fired.map { "\($0.label). \($0.advice)" }.joined(separator: " ") }
+    return needsCrisisResources(anyCrisisFlag: false, bandSeverity: bandSeverity) ? "Where to get help" : ""
+}
+
 struct CrisisResources: View {
     let crisis: CrisisResourcesOut?
 

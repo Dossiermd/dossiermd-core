@@ -1370,6 +1370,7 @@
         "app.api.opaque_auth.OpaqueLoginStartOut",
         "app.api.opaque_auth._ceremony_proof_state",
         "app.api.opaque_auth._decode_b64_exact",
+        "app.api.opaque_auth._dummy_user_ref",
         "app.api.opaque_auth._save_ceremony",
         "app.api.opaque_auth.opaque_dummy_seed",
         "app.security.khs_client.get_khs_client",
@@ -2289,6 +2290,7 @@
         "app.api.me_mcp.create_mcp_token > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.me_mcp._aware",
         "app.api.me_mcp._freeze",
         "app.api.me_mcp._grant_rows",
         "app.api.me_mcp._role_read_only",
@@ -2297,7 +2299,11 @@
         "app.schemas.mcp_connector.McpTokenCreatedOut",
         "app.services.cost_admission.admit_mcp_manage",
         "app.services.device_hold.require_settled_device",
+        "app.services.idempotency.form_endpoint",
+        "app.services.idempotency.receipt_for",
+        "app.services.idempotency.reserve",
         "app.services.mcp_connector.tokens.mint_connector",
+        "app.services.mcp_connector.tokens.revoke_grant",
         "app.services.recent_auth.require_sharing_auth"
       ],
       "endpoint": "app.api.me_mcp.create_mcp_token",
@@ -2607,11 +2613,14 @@
         "app.api.units.unit_usage > app.db.get_session"
       ],
       "direct_calls": [
+        "app.config.get_settings",
         "app.extensions.entitlements",
         "app.schemas.NutritionUnits",
         "app.schemas.TaxonomySystem",
+        "app.schemas.UploadLimitsOut",
         "app.schemas.UsageOut",
         "app.services.archive_import.archive_import_enabled_for",
+        "app.services.parser_client.upload_limits",
         "app.services.plan_summary.usage_plan_summary",
         "app.services.quota.get_family",
         "app.services.quota.get_usage"
@@ -3401,6 +3410,7 @@
         "app.audit.log.record_audit",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
+        "app.schemas.ConnectionRevokeOut",
         "app.schemas.quota.quota_responses",
         "app.services.breakglass.sever_emergency_access",
         "app.services.connection_authority.lock_connection_sides",
@@ -5497,6 +5507,7 @@
         "app.schemas.MeasurementImportResult",
         "app.security.boundary.open_family_cipher",
         "app.services.health_import.count_failed_rows",
+        "app.services.import_issues.unreadable_warning",
         "app.services.integration_registry.integration_enabled_for",
         "app.services.measurement.MeasurementDraft",
         "app.services.measurement.MeasurementValue",

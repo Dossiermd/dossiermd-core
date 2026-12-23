@@ -68,7 +68,7 @@ Login secrets are each login's authenticator-app (TOTP) secret and its Email-in 
 
 <DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
 
-Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3206-L3228)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3205-L3227)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
 
 </DataKind>
 
@@ -80,7 +80,7 @@ Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never
 
 <Scenario id="backup" label="Family backup file" group="copies">
 
-A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L704)).
+A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L755)).
 
 <Yield rows="t0" verdict="open">
 
@@ -96,7 +96,7 @@ The backup's Tier 1 and Tier 2 fields and its files are copied exactly as stored
 
 <Yield rows="index secrets conn pw" verdict="none">
 
-A family backup leaves out the search index, login accounts with their secrets and password hashes, and connector credentials, each for a stated reason ([`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)).
+A family backup leaves out the search index, login accounts with their secrets and password hashes, and connector credentials, each for a stated reason ([`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L284)).
 
 </Yield>
 
@@ -104,7 +104,7 @@ A family backup leaves out the search index, login accounts with their secrets a
 
 <Scenario id="archive" label="Portable archive" group="copies">
 
-A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2310)).
+A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2507)).
 
 <Yield rows="t0 t1 t2 files" verdict="open">
 

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -206,6 +206,14 @@ class TokenStore(
     /** Which login this is; compare two reads to learn whether it ended in between. */
     fun loginGeneration(): Int = logins.value
 
+    /** Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+     *  may already be the family's only one. */
+    private fun loginEnded(): Int {
+        val next = logins.updateAndGet { it + 1 }
+        FamilyKeyChange.forget()
+        return next
+    }
+
     private class LoginFence(val login: Int) : AbstractCoroutineContextElement(LoginFence) {
         companion object Key : CoroutineContext.Key<LoginFence>
     }
@@ -215,11 +223,12 @@ class TokenStore(
      * under lasts. When that login ends, [block] is cancelled, any [editPrefs] still under way in
      * it is refused, and the caller gets a [LoginEndedException]: nothing is sent with the next
      * person's token or stored for them. A call inside another one keeps the outer login.
+     * [login] is for work that began earlier, before its first request.
      * TWIN: iOS TokenStore.loginGeneration / withLogin.
      */
-    suspend fun <T> duringLogin(block: suspend () -> T): T {
+    suspend fun <T> duringLogin(login: Int = loginGeneration(), block: suspend () -> T): T {
         if (currentCoroutineContext()[LoginFence] != null) return block()
-        val login = logins.value
+        if (login != logins.value) throw LoginEndedException()
         return coroutineScope {
             // On IO, so that cancelling it under [sessionMutationLock] resumes nothing in place.
             val work = async(Dispatchers.IO + LoginFence(login)) { block() }
@@ -232,6 +241,13 @@ class TokenStore(
         }
     }
 
+    /** One store made only while [login] is current, and never split by a sign-out: for what is kept
+     *  outside [editPrefs]. TWIN: iOS withLogin. */
+    suspend fun <T> whileLogin(login: Int, block: () -> T): T = mutateSession {
+        if (login != logins.value) throw LoginEndedException()
+        block()
+    }
+
     /** THE place a generation change drops held secrets: a PIN or a biometric data key held for a
      *  re-seal belongs to the generation that handed it over. Callers hold [sessionMutationLock]. */
     // TWIN: iOS TokenStore.sessionBoundaryChanged; web LOCAL_PHI_CLEARED_EVENT.
@@ -239,7 +255,18 @@ class TokenStore(
     private val boundaryRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val sessionBoundary: kotlinx.coroutines.flow.StateFlow<Long> = boundaryRevision
 
-    private fun bumpGeneration() {
+    // Moves with every generation except an app lock and its unlock: what a person typed, and a save
+    // still on the wire, belong to the login and wait behind the lock screen. Anything secret or
+    // one-time follows [sessionBoundary] instead.
+    private val formRevision = MutableStateFlow(0L)
+    val formEpoch: kotlinx.coroutines.flow.StateFlow<Long> = formRevision
+
+    /** An app lock covers the login that was open. False for a cold start behind the lock and for
+     *  the signed-out look a duress PIN opens. */
+    @Volatile var lockedInPlace = false
+        private set
+
+    private fun bumpGeneration(sameLogin: Boolean = false) {
         endingReservation?.active = false
         endingReservation = null
         reminderPublication.invalidateIdentity()
@@ -247,6 +274,8 @@ class TokenStore(
         refreshCooldown = null
         refreshedAccessOwner = null
         boundaryRevision.value = sessionGeneration
+        if (!sameLogin) formRevision.value = sessionGeneration
+        lockedInPlace = false
         credentialChangeGeneration = null
         credentialChangeSessionId = null
         deferredRefusal = null
@@ -861,7 +890,7 @@ class TokenStore(
 
     // Caller holds the mutation lock on IO. No memory acknowledgement before this returns.
     private suspend fun writeCredentials(stored: StoredCredentials, durableTransition: () -> Unit = {},
-        clearDeadline: Boolean = false, clearAccountDisplay: Boolean = false, noticesLeft: Boolean = false): String {
+        clearDeadline: Boolean = false, newLogin: Boolean = false, noticesLeft: Boolean = false): String {
         val raw = stored.encode()
         try {
             beforeCredentialWrite()
@@ -869,9 +898,9 @@ class TokenStore(
             // leaves during disk IO. Cancellation before this block still writes nothing.
             withContext(NonCancellable) {
                 editPrefs {
+                    if (newLogin) wipeLoginPrefs(it)
                     it[credentialKey] = raw; removeLegacy(it)
                     if (clearDeadline) { it.remove(lockDueAt); it.remove(widgetLockDeadline) }
-                    if (clearAccountDisplay) { it.remove(accountDisplay); it.remove(accountTimeZone); it.remove(doseSlots) }
                     if (noticesLeft) it[noticesToClear] = "true"
                 }
                 durableTransition()
@@ -1163,22 +1192,44 @@ class TokenStore(
         }
     }
 
-    /** A new sign-in. Refreshes and password changes keep their login: [publishPair]. */
-    suspend fun save(tokens: TokenPair) = mutateSession {
+    /**
+     * A new sign-in. Refreshes and password changes keep their login: [publishPair].
+     *
+     * [login] is the login the round began under, read before its first request: an answer that
+     * lands after another login began or ended is refused with [LoginEndedException]. Whatever an
+     * earlier login left on the phone goes with this write, so nothing carries over; a duress
+     * unlock is the one session end that leaves it there. Returns the login this one is.
+     * TWIN: iOS TokenStore.save.
+     */
+    suspend fun save(tokens: TokenPair, login: Int = loginGeneration()): Int = mutateSession {
+        if (login != logins.value) throw LoginEndedException()
         val next = CredentialRecord.fromPair(tokens, apiBase())
-        logins.update { it + 1 }
-        val raw = writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
-            runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
-            runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
-            reminderPublication.retire()
-            retireDurableIdentity()
-        }, clearAccountDisplay = true,
-            // A finished retirement cleared them already, and no other clean-up would remove the mark.
-            noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
+        val mine = loginEnded()
+        // Before the credential: a stop in between leaves the old login with less, never the new one
+        // with something of the old.
+        wipeLoginFiles(newSignIn = true)
+        var written = false
+        val raw = try {
+            writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
+                written = true
+                runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
+                runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
+                reminderPublication.retire()
+                retireDurableIdentity()
+            }, newLogin = true,
+                // A finished retirement cleared them already, and no other clean-up would remove the mark.
+                noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
+        } catch (error: Exception) {
+            // Written but not confirmed: a sign-in that failed must leave no session behind.
+            // One the clean-up could not remove is not a session this process may use.
+            if (written) runCatching { clearValue() }.onFailure { credentialsUnavailable = true }
+            throw error
+        }
         record = next; installedItem = raw
         credentialsLoaded = true; credentialsUnavailable = false
         biometricMode = false; pinMode = false
         AppLock.deleteKey()
+        mine
     }
 
     suspend fun clear() {
@@ -1189,17 +1240,37 @@ class TokenStore(
         }
     }
 
-    private suspend fun clearValue() {
-        logins.update { it + 1 }
-        runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
-        runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
-        reminderPublication.retire()
+    /** [clear], only while [login] is still the current one. False, and nothing cleared, otherwise. */
+    suspend fun clearLogin(login: Int): Boolean {
+        if (login != logins.value) return false
+        notifySessionEnding()
+        return mutateSession {
+            if (login != logins.value) return@mutateSession false
+            bumpGeneration()
+            clearValue()
+            true
+        }
+    }
+
+    /** One login's data that is not in `mm_session`. Shared by sign-out and [save]. */
+    private suspend fun wipeLoginFiles(newSignIn: Boolean = false) {
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()`. Signing out (or a rejected session) must not leave
         // an in-progress workout, or a recorded GPS track, in plaintext for the next person on a
         // shared phone. It runs FIRST and swallows its own failures, so nothing downstream can
         // skip exactly the half that must not be skipped.
         com.dossiermd.ui.LocalPhi.clearAll(context)
+        // Drop the on-device CGM credential key too (its sealed blob goes in [wipeLoginPrefs]).
+        CgmCrypto.deleteKey()
+        com.dossiermd.security.VaultCustody.clearAll(context, newSignIn)
+    }
+
+    private suspend fun clearValue() {
+        loginEnded()
+        runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
+        runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
+        reminderPublication.retire()
+        wipeLoginFiles()
         record = null; installedItem = null
         credentialsLoaded = true; credentialsUnavailable = false
         heldPin = null
@@ -1207,36 +1278,36 @@ class TokenStore(
         biometricMode = false
         pinMode = false
         AppLock.deleteKey()
-        // Drop the on-device CGM credential key too (its sealed blob is wiped by clear() below).
-        CgmCrypto.deleteKey()
-        com.dossiermd.security.VaultCustody.clearAll(context)
-        editPrefs {
-            // Keep the API-environment choice across logout: it's device config (which server
-            // this install talks to), and the live Retrofit client keeps using it — wiping it
-            // would silently flip a staging tester back to production on the next cold start.
-            val env = it[apiEnvKey]
-            val customUrl = it[apiCustomUrlKey]
-            // Keep the install's device id too — device identity, not session state (see
-            // [deviceIdKey]): wiping it would turn the next sign-in into a spurious
-            // "new sign-in" security alert.
-            val device = it[deviceIdKey]
-            // And keep the Data & background settings: device data policy, not session state —
-            // logging out must not silently re-enable syncing over mobile data (or reset the
-            // background cadence) for whoever signs in next on this phone.
-            val wifiOnly = it[bgWifiOnly]
-            val level = it[bgLevel]
-            val jobHealth = it[bgJobHealth]
-            val legacyDate = it[dateStyle]; val legacyTime = it[timeStyle]
-            it.clear()
-            if (legacyDate != null) it[dateStyle] = legacyDate
-            if (legacyTime != null) it[timeStyle] = legacyTime
-            if (env != null) it[apiEnvKey] = env
-            if (customUrl != null) it[apiCustomUrlKey] = customUrl
-            if (device != null) it[deviceIdKey] = device
-            if (wifiOnly != null) it[bgWifiOnly] = wifiOnly
-            if (level != null) it[bgLevel] = level
-            if (jobHealth != null) it[bgJobHealth] = jobHealth
-        }
+        editPrefs(::wipeLoginPrefs)
+    }
+
+    /** Everything in `mm_session` that belongs to a login, leaving what belongs to the device. */
+    private fun wipeLoginPrefs(it: MutablePreferences) {
+        // Keep the API-environment choice across logout: it's device config (which server
+        // this install talks to), and the live Retrofit client keeps using it — wiping it
+        // would silently flip a staging tester back to production on the next cold start.
+        val env = it[apiEnvKey]
+        val customUrl = it[apiCustomUrlKey]
+        // Keep the install's device id too — device identity, not session state (see
+        // [deviceIdKey]): wiping it would turn the next sign-in into a spurious
+        // "new sign-in" security alert.
+        val device = it[deviceIdKey]
+        // And keep the Data & background settings: device data policy, not session state —
+        // logging out must not silently re-enable syncing over mobile data (or reset the
+        // background cadence) for whoever signs in next on this phone.
+        val wifiOnly = it[bgWifiOnly]
+        val level = it[bgLevel]
+        val jobHealth = it[bgJobHealth]
+        val legacyDate = it[dateStyle]; val legacyTime = it[timeStyle]
+        it.clear()
+        if (legacyDate != null) it[dateStyle] = legacyDate
+        if (legacyTime != null) it[timeStyle] = legacyTime
+        if (env != null) it[apiEnvKey] = env
+        if (customUrl != null) it[apiCustomUrlKey] = customUrl
+        if (device != null) it[deviceIdKey] = device
+        if (wifiOnly != null) it[bgWifiOnly] = wifiOnly
+        if (level != null) it[bgLevel] = level
+        if (jobHealth != null) it[bgJobHealth] = jobHealth
     }
 
     suspend fun accessToken(): String? =
@@ -1493,7 +1564,7 @@ class TokenStore(
         val custodyToRestore = custodyFromPin ?: extractVaultCustody(plaintext)
         mutateSession {
             if (sessionGeneration != snapshot.first || credentialPrefs()[credentialKey] != snapshot.second) storageFailure()
-            bumpGeneration()
+            bumpGeneration(sameLogin = true)
             record = decoded; installedItem = snapshot.second
             pinMode = snapshot.third.mode == "pin"; biometricMode = snapshot.third.mode == "biometric"
             heldPin = pin?.takeIf { pinMode }?.let { HeldPin(sessionGeneration, it) }
@@ -1516,6 +1587,16 @@ class TokenStore(
     }
 
     // Compatibility handover: the production REAL unlock uses unlockCredentials before refresh.
+    /**
+     * Seal the vault keys now in memory into the lock-protected credential, so an app unlock
+     * restores THEM and not the ones it replaced. False when the login moved on; without an app
+     * lock there is nothing to do (the device's own wrap was written with the keys).
+     */
+    internal suspend fun resealVaultCustody(): Boolean {
+        val owner = refreshOwner() ?: return false
+        return editRecord(owner) { it }
+    }
+
     suspend fun resealPinRefresh(pin: String): Boolean {
         val owner = refreshOwner() ?: return false
         val s = mutateSession {
@@ -1558,8 +1639,10 @@ class TokenStore(
         if (sessionEnding) notifySessionEnding()
         synchronized(sessionMutationLock) {
             reminderPublication.retire()
-            bumpGeneration()
-            if (sessionEnding) logins.update { it + 1 }
+            val open = record != null || lockedInPlace
+            bumpGeneration(sameLogin = !sessionEnding)
+            lockedInPlace = open && !sessionEnding
+            if (sessionEnding) loginEnded()
             record = null
             com.dossiermd.security.VaultCustody.lockInMemory()
         }

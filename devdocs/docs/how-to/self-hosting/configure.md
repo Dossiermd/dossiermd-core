@@ -54,13 +54,13 @@ containers whose configuration changed.
 `DM_ENVIRONMENT` is `development` (the default), `staging` or `production`. In `staging` and
 `production`, the API and the worker check the configuration at start-up and refuse to run with
 an insecure default. The check is `validate_for_production` in
-[`app/config.py`](gh:app/config.py#L1211). It lists every problem at once, under
+[`app/config.py`](gh:app/config.py#L1207). It lists every problem at once, under
 `Insecure production configuration:`.
 
 In every environment, development included, they also refuse the published `DM_JWT_SECRET`
 (`dev-only-change-me`), an empty one or one with less than 32 bytes of entropy, and a degenerate master key (fewer than 8 different byte
 values, such as all zeros). The `kms` container refuses the degenerate key too. The check is
-[`validate_startup_secrets`](gh:app/config.py#L1179-L1209).
+[`validate_startup_secrets`](gh:app/config.py#L1175-L1205).
 
 Use `production` for any installation that holds real data. The settings in
 [Install DossierMD on a server](install-on-a-server.md#2-write-the-production-settings) pass the
@@ -158,6 +158,10 @@ as `10.0.0.0/8` are refused. Make the API's port reachable only by the proxy.
 | `DM_SMTP_HOST`, `DM_SMTP_PORT`, `DM_SMTP_USERNAME`, `DM_SMTP_PASSWORD` | Your SMTP account. The default port is 587. |
 | `DM_SMTP_USE_TLS` | Keep `true`. |
 | `DM_EMAIL_VERIFICATION` | `true` (the default) confirms an email address with a six-digit code before the account exists. |
+
+SMTP mail needs Redis as well as your mail account, because Redis holds the sending limits. While
+Redis is down no mail goes out, and signing up, resetting a password and sending or checking an
+email code answer `503`. They work again as soon as Redis is back.
 
 With `DM_EMAIL_VERIFICATION=true`, production requires SMTP. If your server cannot send mail, set
 it to `false` together with `DM_SIGNUP_MODE=invite`: production refuses verification off while
