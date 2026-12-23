@@ -73,8 +73,7 @@ export interface VerdictMetric {
  * a drift.
  *
  * These are used ONLY on non-text graphics (the rail and the dot), which need 3:1 rather than
- * 4.5:1 — the light theme's accent values sit at ~3.1–4.4:1 on the ink surface, and the dark
- * theme's are brighter still. All *text* in the band is near-white on ink (≥5.8:1), so nothing
+ * 4.5:1 — `ink-band` gives them the dark theme's accent values in every theme. All *text* in the band is near-white on ink (≥5.8:1), so nothing
  * legible depends on an accent.
  */
 const TONE_ACCENT: Record<VerdictTone, string> = {
@@ -132,7 +131,7 @@ export function PageVerdict({
         // also means its internal contrast is constant and can't be broken by a theme change; the
         // hairline picks up `.high-contrast *`'s forced border colour, which is what makes the
         // panel edge unmistakable in that mode.
-        "relative rounded-2xl border border-white/10 bg-[hsl(38_22%_11%)] p-6 pl-7 text-[hsl(40_30%_92%)] sm:p-7 sm:pl-8",
+        "ink-band relative rounded-2xl border border-white/10 bg-[hsl(38_22%_11%)] p-6 pl-7 text-[hsl(40_30%_92%)] sm:p-7 sm:pl-8",
         className,
       )}
     >

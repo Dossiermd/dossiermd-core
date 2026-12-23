@@ -87,7 +87,7 @@ export function CaregiverRow({ m, interactive = true }: { m: CaregiverMemberRow;
   return (
     <SectionCard>
       <div className="flex items-center gap-3">
-        <GeneratedAvatar name={m.member_name} className="size-10 shrink-0" />
+        <GeneratedAvatar name={m.member_name} className="size-10 shrink-0" decorative />
         <div className="min-w-0 flex-1">
           {interactive ? (
             <Link
