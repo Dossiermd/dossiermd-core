@@ -236,7 +236,7 @@ class TokenStore(
 
     /** One store made only while [login] is current, and never split by a sign-out: for what is kept
      *  outside [editPrefs]. TWIN: iOS withLogin. */
-    suspend fun <T> whileLogin(login: Int, block: () -> T): T = mutateSession {
+    suspend fun <T> whileLogin(login: Int, block: suspend () -> T): T = mutateSession {
         if (login != logins.value) throw LoginEndedException()
         block()
     }
@@ -805,6 +805,10 @@ class TokenStore(
     private var credentialsLoaded = false
     private var credentialsUnavailable = false
     private var credentialDeviceLocked = false
+    // A session that ended while its stored credential could not be removed. Every read of the store
+    // tries the removal again first ([credentialPrefs]), so it is never opened again; a new sign-in
+    // replaces it. TWIN: iOS `removalPending`.
+    private var removalPending = false
 
     init {
         val left = runBlocking(Dispatchers.IO) { loadFlags(); clearLeftNotices() }
@@ -839,6 +843,7 @@ class TokenStore(
     private suspend fun credentialPrefs(): Preferences {
         try {
             beforeCredentialRead()
+            if (removalPending) removeCredentials()
             return credentialPreferences?.invoke() ?: context.dataStore.data.first()
         } catch (error: Exception) {
             noteCredentialFailure(error)
@@ -1192,6 +1197,7 @@ class TokenStore(
         val raw = try {
             writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
                 written = true
+                removalPending = false
                 runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
                 runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
                 reminderPublication.retire()
@@ -1201,8 +1207,7 @@ class TokenStore(
                 noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
         } catch (error: Exception) {
             // Written but not confirmed: a sign-in that failed must leave no session behind.
-            // One the clean-up could not remove is not a session this process may use.
-            if (written) runCatching { clearValue() }.onFailure { credentialsUnavailable = true }
+            if (written) runCatching { clearValue() }
             throw error
         }
         record = next; installedItem = raw
@@ -1252,13 +1257,24 @@ class TokenStore(
         reminderPublication.retire()
         wipeLoginFiles()
         record = null; installedItem = null
-        credentialsLoaded = true; credentialsUnavailable = false
+        credentialsLoaded = true; credentialsUnavailable = true
+        removalPending = true
         heldPin = null
         dropHeldKey()
         biometricMode = false
         pinMode = false
         AppLock.deleteKey()
+        removeCredentials()
+        credentialsUnavailable = false
+    }
+
+    /** Tests only: a removal that fails. */
+    internal var beforeCredentialRemoval: () -> Unit = {}
+
+    private suspend fun removeCredentials() {
+        beforeCredentialRemoval()
         editPrefs(::wipeLoginPrefs)
+        removalPending = false
     }
 
     /** Everything in `mm_session` that belongs to a login, leaving what belongs to the device. */

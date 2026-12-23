@@ -123,9 +123,7 @@ final class NextLoginTests: XCTestCase {
         do {
             _ = try await repo.passkeyFactorComplete(challenge: "challenge", handle: "handle", credential: [:])
             XCTFail("a failed unlock opened a session")
-        } catch let failure as DossierMDRepository.VaultUnlockError {
-            repo.abandonSignIn(try XCTUnwrap(failure.login))
-        }
+        } catch is DossierMDRepository.VaultUnlockError {}
 
         assertTheNextLoginIsUntouched()
     }
@@ -137,10 +135,9 @@ final class NextLoginTests: XCTestCase {
         do {
             _ = try await repo.passkeyFactorComplete(challenge: "challenge", handle: "handle", credential: [:])
             XCTFail("a failed unlock opened a session")
-        } catch let failure as DossierMDRepository.VaultUnlockError {
+        } catch is DossierMDRepository.VaultUnlockError {
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/auth/vault-keys").count, 1)
             XCTAssertTrue(marked, "a session was saved before its password was marked never to be sent")
-            repo.abandonSignIn(try XCTUnwrap(failure.login))
         }
 
         XCTAssertFalse(tokens.hasSession())
@@ -153,6 +150,49 @@ final class NextLoginTests: XCTestCase {
 
         XCTAssertFalse(failing.hasSession())
         XCTAssertEqual(TokenStore().loadCredentials(), .absent)
+    }
+
+    /// The Keychain item of a sign-in that was given up could not be removed: the session stays closed,
+    /// and the next read of the store finishes the removal instead of opening it.
+    /// TWIN: Android aGivenUpSignInThatCannotBeRemovedNeverOpens.
+    func testAGivenUpSignInThatCannotBeRemovedNeverOpens() throws {
+        for failedSave in [false, true] {
+            nonisolated(unsafe) var stuck = false
+            let store = TokenStore(afterCredentialWrite: {
+                guard failedSave else { return }
+                stuck = true
+                throw CredentialStorageError()
+            }, credentialRemover: { stuck ? false : KeychainStore.removeCredential(account: $0) })
+
+            if failedSave {
+                XCTAssertThrowsError(try store.save(Self.pair("next")))
+            } else {
+                let login = try store.save(Self.pair("next"))
+                stuck = true
+                XCTAssertTrue(store.clearLogin(login))
+            }
+            XCTAssertEqual(store.credentialState(), .unavailable)
+            XCTAssertEqual(store.loadCredentials(), .unavailable)
+            XCTAssertFalse(store.hasSession())
+
+            stuck = false
+            XCTAssertEqual(store.credentialState(), .absent)
+            XCTAssertEqual(TokenStore().loadCredentials(), .absent)
+        }
+    }
+
+    func testANewSignInReplacesOneThatCouldNotBeRemoved() throws {
+        nonisolated(unsafe) var stuck = false
+        let store = TokenStore(credentialRemover: { stuck ? false : KeychainStore.removeCredential(account: $0) })
+        try store.save(Self.pair("first"))
+        stuck = true
+        store.clear()
+        stuck = false
+
+        try store.save(Self.pair("next"))
+
+        guard case .present = store.credentialState() else { return XCTFail("the new session was removed") }
+        XCTAssertEqual(store.accessToken(), "next-access")
     }
 
     func testKeysAreStoredOnlyWhileTheirLoginLasts() throws {

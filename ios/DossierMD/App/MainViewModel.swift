@@ -2112,12 +2112,10 @@ final class MainViewModel: ObservableObject {
     static let vaultUnlockFailedCopy = "Couldn't unlock your encryption keys on this device. Sign in again."
 
     /// The sign-in answered but the vault stayed locked (`DossierMDRepository.VaultUnlockError`).
-    /// The session it saved could open nothing, so it is given up exactly as a cancelled round's is
-    /// (``DossierMDRepository/abandonSignIn()``) and the form says why. Never silent, and nothing
-    /// about the keys is logged or shown.
+    /// The session it saved is given up already (`DossierMDRepository.unlockVault`), and the form says
+    /// why. Never silent, and nothing about the keys is logged or shown.
     private func vaultUnlockFailed(_ failure: DossierMDRepository.VaultUnlockError) {
         guard !Task.isCancelled else { return }
-        if let login = failure.login { repo.abandonSignIn(login) }
         VaultCustody.clearPendingTwofaMuk()
         twofaChallenge = nil
         passkeyChallenge = nil

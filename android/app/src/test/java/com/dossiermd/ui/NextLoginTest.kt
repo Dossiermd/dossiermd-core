@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.ApiService
+import com.dossiermd.data.CredentialLoadState
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.OpaqueRegisterFinishIn
@@ -237,6 +238,39 @@ class NextLoginTest {
 
         assertFalse(failing.hasSession())
         assertFalse(TokenStore(app).hasSession())
+    }
+
+    /** The stored credential of a sign-in that was given up could not be removed: the session stays
+     *  closed, and the next read of the store finishes the removal instead of opening it.
+     *  TWIN: iOS testAGivenUpSignInThatCannotBeRemovedNeverOpens. */
+    @Test fun aGivenUpSignInThatCannotBeRemovedNeverOpens() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        for (failedSave in listOf(false, true)) {
+            val store = TokenStore(app, afterCredentialWrite = { if (failedSave) throw IOException("fixture") })
+            store.beforeCredentialRemoval = { throw IOException("fixture") }
+
+            if (failedSave) assertTrue(runCatching { store.save(TokenPair("next-access", "next-refresh")) }.isFailure)
+            else assertTrue(runCatching { store.clearLogin(store.save(TokenPair("next-access", "next-refresh"))) }.isFailure)
+            assertTrue(store.credentialState() is CredentialLoadState.Unavailable)
+            assertTrue(store.loadCredentials() is CredentialLoadState.Unavailable)
+            assertFalse(store.hasSession())
+
+            store.beforeCredentialRemoval = {}
+            assertTrue(store.credentialState() is CredentialLoadState.Absent)
+            assertTrue(TokenStore(app).loadCredentials() is CredentialLoadState.Absent)
+        }
+    }
+
+    @Test fun aNewSignInReplacesOneThatCouldNotBeRemoved() = runBlocking {
+        tokens.save(TokenPair("first-access", "first-refresh"))
+        tokens.beforeCredentialRemoval = { throw IOException("fixture") }
+        assertTrue(runCatching { tokens.clear() }.isFailure)
+
+        tokens.save(TokenPair("next-access", "next-refresh"))
+        tokens.beforeCredentialRemoval = {}
+
+        assertTrue(tokens.credentialState() is CredentialLoadState.Present)
+        assertEquals("next-access", tokens.accessToken())
     }
 
     /** A phone whose clock is wrong learns the server's time in the check before a sign-in; the save

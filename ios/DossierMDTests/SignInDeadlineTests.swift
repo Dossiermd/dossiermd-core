@@ -494,6 +494,21 @@ final class SignInDeadlineTests: XCTestCase {
         guard case .LoggedOut = vm.auth else { return XCTFail("a locked vault opened the app: \(vm.auth)") }
     }
 
+    /// The sign-in answered, and the read of its keys ran out of time: a session without its keys opens
+    /// only locked records, so it is given up and the form says why, as on Android.
+    @MainActor func testASignInThatTimesOutFetchingItsKeysGivesTheSessionUp() async throws {
+        try await signedOut()
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(delay: 30))
+        vm.deadlines.signIn = 5
+        vm.loginStubbed()
+        try await waitUntil(timeout: 30) { !self.vm.loggingIn }
+
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/vault-keys"), 1, "the round never reached its keys")
+        XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+        XCTAssertFalse(fixture.repository.hasSession())
+        guard case .LoggedOut = vm.auth else { return XCTFail("a session without its keys opened: \(vm.auth)") }
+    }
+
     /// A wrong password is caught on the device (the server's OPAQUE answer does not verify) and
     /// reads as the sign-in refusal, not as a raw error.
     @MainActor func testAWrongPasswordCaughtOnTheDeviceSaysInvalidSignin() async throws {

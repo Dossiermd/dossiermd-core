@@ -48,6 +48,11 @@ object VaultDatasets {
     // on this device, never fetched. TWIN: iOS VaultDatasets.journalDraft ↔ web `draftKey`.
     fun journalDraft(memberId: String, day: String): String = "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day)
 
+    // What the phone still holds unsaved when a session expires ([OfflineVault.unsentWork]); written
+    // by the hold, given back and removed at the same user's next sign-in, never fetched. iOS has no
+    // route recorder and moves its draft file instead (OfflineVault.swift `keepUnsentWork`).
+    const val WORKOUT_DRAFT = "workout_draft"
+    const val PENDING_TRACK = "pending_track"
 }
 
 /** DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
@@ -493,6 +498,18 @@ class OfflineVault(
     // SAME user's next sign-in. Held data sits on disk under its user's directory with no active
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
 
+    /** What this phone holds unsaved outside the vault: dataset to JSON, null when there is none, no
+     *  entry when it could not be read. The sign-out that follows a hold wipes those stores, so they
+     *  are kept here with the unsent queue. Runs under this monitor: it must take no other lock. */
+    @Volatile var unsentWork: (() -> Map<String, String?>)? = null
+
+    private fun keepUnsentWork(userId: String, familyId: String) {
+        runCatching { unsentWork?.invoke() }.getOrNull().orEmpty().forEach { (dataset, json) ->
+            // None now: an older copy must not come back at the next sign-in.
+            runCatching { if (json == null) remove(userId, familyId, dataset) else write(userId, familyId, dataset, json) }
+        }
+    }
+
     /** Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
      *  nothing to hold: an existing hold is kept, and anything else is wiped as before. So is a hold
      *  whose marker cannot be written ([wipeAll]): callers learn which it was from [heldUser].
@@ -503,6 +520,7 @@ class OfflineVault(
             if (heldUser() == null) wipeAll()
             return
         }
+        keepUnsentWork(userId, familyId)
         // A held vault serves nothing. Saved explanations are a server cache, not the entries being
         // held, so they go now rather than at [release].
         retireExplanations()
@@ -566,6 +584,7 @@ class OfflineVault(
             return true
         }
         if (held != null && held != active) return false
+        keepUnsentWork(active.first, active.second)
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
@@ -594,7 +613,8 @@ class OfflineVault(
      *  pointer goes — the window a read could otherwise cache the held user's plaintext in. */
     @Volatile internal var onHoldRecorded: (() -> Unit)? = null
 
-    private fun held(): Pair<String, String>? = runCatching {
+    /** The (user, family) whose data is held, or null when nothing is. */
+    fun held(): Pair<String, String>? = runCatching {
         val json = JSONObject(File(baseDir, HELD).readText())
         json.getString("user") to json.getString("family")
     }.getOrNull()

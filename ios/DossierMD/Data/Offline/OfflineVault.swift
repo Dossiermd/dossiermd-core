@@ -357,6 +357,18 @@ final class OfflineVault: @unchecked Sendable {
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
     // TWIN: android data/offline/OfflineVault.kt `hold`/`heldUser`/`release` — same names, same rules.
 
+    /// Told where to keep what this phone holds unsaved outside the vault. The sign-out that follows a
+    /// hold wipes it, so it is kept here with the unsent queue. Called under [lock]: it must take no
+    /// lock of the repository's or the token store's. TWIN: Android OfflineVault.unsentWork.
+    var keepUnsentWork: ((URL) -> Void)?
+
+    private func unsentWorkFile(_ userId: String, _ familyId: String) -> URL {
+        familyDir(userId, familyId).appendingPathComponent("workout-draft.json")
+    }
+
+    /// Where the held user's unsaved work is kept, or nil when nothing is held.
+    func heldUnsentWork() -> URL? { held().map { unsentWorkFile($0.user, $0.family) } }
+
     /// Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
     /// nothing to hold: an existing hold is kept, and anything else is wiped as before; so is a hold
     /// whose marker cannot be written. The Keychain key ([VaultKey]) is kept, or the held files could
@@ -385,6 +397,7 @@ final class OfflineVault: @unchecked Sendable {
             wipeAll()
             return
         }
+        keepUnsentWork?(unsentWorkFile(scope.user, scope.family))
         try? FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE))
         queuesLock.lock()
         scopeCache = nil
@@ -430,6 +443,8 @@ final class OfflineVault: @unchecked Sendable {
         do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
         catch { throw CredentialStorageError() }
         guard try marker(Self.ACTIVE) == nil else { throw CredentialStorageError() }
+        // Only now: a failure above leaves the session open, with its draft where it was.
+        if let user = active["user"], let family = active["family"] { keepUnsentWork?(unsentWorkFile(user, family)) }
         retireExplanations()
         queuesLock.lock()
         queues.values.forEach { $0.invalidate() }

@@ -87,6 +87,68 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(replays.value, 0, "nothing of user-1 is replayed for user-2")
     }
 
+    private func leaveADraft() throws -> WorkoutDraftData {
+        let draft = WorkoutDraftData(familyId: "family-1", memberId: "member-1", day: "2026-12-20",
+                                     title: "Leg day", ownerUserId: "user-1")
+        try WorkoutDraftStore.save(XCTUnwrap(WorkoutDraftStore.toJson(draft)), generation: LocalPHI.generation)
+        return draft
+    }
+
+    private var keptDraft: URL {
+        fixture.directory.appendingPathComponent("user-1/family-1/workout-draft.json")
+    }
+
+    /// A workout being typed in is an entry the person has not sent either: the sign-in form says
+    /// those are kept. TWIN: Android anExpiredRefreshKeepsTheWorkoutDraftAndTheRouteForTheSameUser.
+    func testAnExpiredRefreshKeepsTheWorkoutDraftForTheSameUser() async throws {
+        let draft = try leaveADraft()
+        try await refreshRefusedAs("refresh_expired")
+        XCTAssertNil(WorkoutDraftStore.load(), "the signed-out phone still held the draft")
+
+        RecoveryURLProtocol.route("/me", .init())
+        _ = try await fixture.repository.loginStubbed()
+
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keptDraft.path))
+    }
+
+    /// The other way a session expires in the app, and a round given up after it took the draft back.
+    func testAnAbandonedSignInHoldsTheDraftAgain() async throws {
+        let draft = try leaveADraft()
+        fixture.repository.endExpiredSession()
+        try fixture.tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .resumed)
+        fixture.repository.abandonSignIn()
+        XCTAssertNil(WorkoutDraftStore.load())
+
+        try fixture.tokens.save(TokenPair(access_token: "access-3", refresh_token: "refresh-3", token_type: "bearer"))
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .resumed)
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+    }
+
+    func testADifferentUserSigningInNeverSeesTheDraft() async throws {
+        _ = try leaveADraft()
+        try await refreshRefusedAs("refresh_expired")
+
+        RecoveryURLProtocol.route("/me", .init(body: RecoveryURLProtocol.me("Maya").replacingOccurrences(of: "user-1", with: "user-2")))
+        _ = try await fixture.repository.loginStubbed()
+
+        XCTAssertNil(WorkoutDraftStore.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keptDraft.path))
+    }
+
+    /// A login that ended while its /me was on the way takes nothing out of the vault.
+    func testALoginThatEndedDoesNotTakeTheDraftBack() async throws {
+        _ = try leaveADraft()
+        try await refreshRefusedAs("refresh_expired")
+        let login = try fixture.tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+        fixture.tokens.clear()
+
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1", login: login), .none)
+        XCTAssertNil(WorkoutDraftStore.load())
+        XCTAssertEqual(fixture.vault.heldUser(), "user-1")
+    }
+
     // MARK: - every other refusal still wipes
 
     func testARevokedRefreshStillWipes() async throws { try await assertRefusalWipes("revoked") }

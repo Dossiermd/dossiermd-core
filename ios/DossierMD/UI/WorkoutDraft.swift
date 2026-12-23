@@ -94,6 +94,25 @@ enum WorkoutDraftStore {
         UserDefaults.standard.removeObject(forKey: key)
     }
 
+    /// A session expired: move the draft into the vault with the unsent queue, replacing an older copy
+    /// even when there is no draft now. A move keeps the file's protection and, unlike a read, works
+    /// while the device is locked. TWIN: Android keeps it as a vault dataset (`VaultDatasets.WORKOUT_DRAFT`).
+    static func keep(at kept: URL) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: kept)
+        try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: file, to: kept)
+    }
+
+    /// The same user signed back in: put the kept draft back.
+    static func restore(from kept: URL) {
+        lock.lock(); defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: kept.path) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.moveItem(at: kept, to: file)
+    }
+
     static func clearCapture(_ submissionKey: String) {
         lock.lock(); defer { lock.unlock() }
         if load()?.submissionKey == submissionKey { clear() }

@@ -252,6 +252,10 @@ const val CHECKPOINT_INTERVAL_MS = 30_000L
 object PendingTrackStore {
     private val AAD = "gps-track:v1".toByteArray()
 
+    fun toJson(t: PendingTrackData): String = gson.toJson(t)
+
+    fun fromJson(json: String): PendingTrackData = gson.fromJson(json, PendingTrackData::class.java)
+
     /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
     @Volatile internal var key: () -> SecretKey = TrackKey::get
 
@@ -293,7 +297,7 @@ object PendingTrackStore {
 
     private suspend fun write(context: Context, t: PendingTrackData, generation: Long, stillWanted: () -> Boolean) {
         withContext(Dispatchers.IO) {
-            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
+            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), toJson(t).toByteArray(), AAD)
             val sealed = Base64.getEncoder().encodeToString(blob)
             context.editWorkoutStore {
                 if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
@@ -308,7 +312,7 @@ object PendingTrackStore {
             val json = checkNotNull(
                 VaultCodec.openStrict(VaultCodec.KEYSTORE_VERSION, key(), Base64.getDecoder().decode(sealed), AAD),
             ) { "the stored track is malformed" }
-            gson.fromJson(String(json), PendingTrackData::class.java)
+            fromJson(String(json))
         }.takeIf { it.points.isNotEmpty() }
     }
 

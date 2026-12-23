@@ -363,6 +363,7 @@ final class DossierMDRepository: @unchecked Sendable {
         vault?.onSummariesRetired = { [weak self] _, familyId in
             Task.detached { _ = self?.retireWidgetPolicyStatus(familyId) }
         }
+        vault?.keepUnsentWork = WorkoutDraftStore.keep(at:)
         (api as? OfflineFallbackApi)?.setHubPublication { [weak self] in
             guard let self else { return nil }
             return self.withSweepState { self.vaultPublication }
@@ -720,11 +721,10 @@ final class DossierMDRepository: @unchecked Sendable {
     /// The vault could not be unlocked after DossierMD accepted the sign-in: the key bundle could
     /// not be fetched, failed verification, or the second factor outlived the key it waited for.
     /// Carries the cause for classification only (reachable or not) — never key material, and
-    /// nothing here is logged. `login` is the one the sign-in saved, to give up; nil when it saved
-    /// none. TWIN: Android DossierMDRepository.kt.
+    /// nothing here is logged. The session it saved is given up already.
+    /// TWIN: Android DossierMDRepository.kt.
     struct VaultUnlockError: Error {
         let underlying: Error?
-        var login: Int?
     }
 
     #if DEBUG
@@ -757,8 +757,11 @@ final class DossierMDRepository: @unchecked Sendable {
                 )
             }
         } catch {
+            // Whatever ended it, a timeout or a cancel included: the session just saved could open
+            // nothing, so it is given up. TWIN: Android `unlockVaultAfterSignIn`.
+            abandonSignIn(login)
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-            throw VaultUnlockError(underlying: error, login: login)
+            throw VaultUnlockError(underlying: error)
         }
         onVaultUnlocked()
         // An email change left a 72-hour recovery copy under the old address: seal it again now
@@ -907,6 +910,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
             onVaultUnlocked()
         }
+        let login = tokens.loginGeneration()
         let flagsRequest = background ? currentFlagRequest() : beginFlagRequest()
         let order = nextReadOrder()
         let preferenceGeneration = tokens.displayGeneration()
@@ -927,7 +931,7 @@ final class DossierMDRepository: @unchecked Sendable {
         try requireCurrent()
         // First, whatever [refreshVault] says: data held for a signed-out user is claimed or wiped
         // before anything arms the scope for this one (`refreshVaultSoon` does). Twin: Android.
-        let held = reconcileHeldVault(me.id)
+        let held = reconcileHeldVault(me.id, login: login)
         // Only the decoded live /me above can revoke a vault, never an unreachable read or
         // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
         // TWIN: android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt `loadSession`.
@@ -1873,12 +1877,17 @@ final class DossierMDRepository: @unchecked Sendable {
     enum HeldVault { case none, resumed, discarded }
 
     /// [userId] just signed in: claim the data held for them, or wipe data held for someone else
-    /// (silently). Twin: Android `reconcileHeldVault`.
-    func reconcileHeldVault(_ userId: String) -> HeldVault {
+    /// (silently). `login` is the one that signed in: nothing is put back once it ended.
+    /// Twin: Android `reconcileHeldVault`.
+    func reconcileHeldVault(_ userId: String, login: Int? = nil) -> HeldVault {
         guard let v = vault, let heldUser = v.heldUser() else { return .none }
         guard heldUser == userId else {
             wipeOfflineVault()
             return .discarded
+        }
+        if let kept = v.heldUnsentWork() {
+            do { try tokens.withLogin(login ?? tokens.loginGeneration()) { WorkoutDraftStore.restore(from: kept) } }
+            catch { return .none }
         }
         guard v.release(userId) else { return .none }
         withSweepState { claimedHold = userId }
