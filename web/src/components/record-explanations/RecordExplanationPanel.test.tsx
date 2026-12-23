@@ -476,6 +476,30 @@ describe("record explanation flow", () => {
     expect(apiMock.create.mock.calls[0][1]).toMatchObject({ mode: "auto", refresh: true });
   });
 
+  // Without `refresh` the server answers with the same failed explanation. Twin: Android
+  // explainingAgainAfterAFailedExplanationAsksForANewOne, iOS testExplainingAgainAfterAFailure….
+  it.each([
+    ["asks for a new explanation after a failed one", { id: "exp-failed", state: "failed", reason: "provider_unavailable", result: null }, true],
+    ["does not call a first explanation a refresh", null, false],
+  ])("%s", async (_name, shown, refresh) => {
+    enableGeneration();
+    apiMock.source.mockResolvedValue({
+      source,
+      reason: null,
+      latest_result_id: shown ? shown.id : null,
+      latest_historical_result_id: null,
+    });
+    if (shown) apiMock.get.mockResolvedValue(shown);
+    const user = userEvent.setup();
+    renderButton();
+
+    await user.click(await screen.findByRole("button", { name: "Understand this record" }));
+    if (shown) await waitFor(() => expect(apiMock.get).toHaveBeenCalled());
+    await user.click(await screen.findByRole("button", { name: /Explain|Generate/ }));
+    await waitFor(() => expect(apiMock.create).toHaveBeenCalledTimes(1));
+    expect(apiMock.create.mock.calls[0][1]).toMatchObject({ mode: "auto", refresh });
+  });
+
   it("keeps the authorized basic result visible when its explicit update is rejected", async () => {
     enableGeneration();
     apiMock.source.mockResolvedValue({
