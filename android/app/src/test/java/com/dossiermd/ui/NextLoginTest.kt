@@ -276,6 +276,21 @@ class NextLoginTest {
     }
 
     /** The app stopped after the new session was stored and before the note about the old one went. */
+    /** The ended session could not even be read, so the note names no session: storing the next one renames it. */
+    @Test fun aNoteThatNamesNoSessionNeverRemovesTheNextOne() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val note = java.io.File(app.noBackupFilesDir, "session_removal_pending")
+        var duringWrite: String? = null
+        val store = TokenStore(app, beforeCredentialWrite = { duringWrite = note.takeIf { it.exists() }?.readText() })
+        store.save(TokenPair("first-access", "first-refresh"))
+        note.writeText("any")
+
+        store.save(TokenPair("next-access", "next-refresh"))
+
+        assertTrue(duringWrite.orEmpty().length > 3)
+        assertFalse(note.exists())
+    }
+
     @Test fun aNoteAboutAnEarlierSessionNeverRemovesTheNextOne() = runBlocking {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val note = java.io.File(app.noBackupFilesDir, "session_removal_pending")

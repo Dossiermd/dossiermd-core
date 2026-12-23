@@ -507,10 +507,27 @@ class OfflineVault(
     @Volatile var unsentWorkLost = false
         private set
 
-    private fun keepUnsentWork(userId: String, familyId: String) {
+    /** The datasets kept. */
+    private fun keepUnsentWork(userId: String, familyId: String): List<String> {
+        val kept = mutableListOf<String>()
         unsentWorkLost = unsentWork?.invoke().orEmpty().map { (dataset, work) ->
-            runCatching { work.getOrThrow()?.let { write(userId, familyId, dataset, it) } }.isFailure
+            runCatching { work.getOrThrow()?.let { write(userId, familyId, dataset, it); kept += dataset } }.isFailure
         }.any { it }
+        return kept
+    }
+
+    /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
+     *  was, and no copy stays here to come back once that work is saved. */
+    private fun keepingUnsentWork(scope: Pair<String, String>, end: () -> Unit) {
+        val kept = keepUnsentWork(scope.first, scope.second)
+        try {
+            if (unsentWorkLost) throw java.io.IOException("Unsent work could not be kept")
+            end()
+        } catch (error: Exception) {
+            unsentWorkLost = false
+            kept.forEach { dataset -> runCatching { remove(scope.first, scope.second, dataset) } }
+            throw error
+        }
     }
 
     /** Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
@@ -520,7 +537,8 @@ class OfflineVault(
     @Synchronized
     fun hold() {
         val (userId, familyId) = activeScope() ?: run {
-            if (heldUser() == null) wipeAll()
+            // Held already, by a hold cut short before the sign-out: work typed since is kept too.
+            held()?.let { keepUnsentWork(it.first, it.second) } ?: wipeAll()
             return
         }
         keepUnsentWork(userId, familyId)
@@ -578,7 +596,7 @@ class OfflineVault(
         val held = marker(HELD)
         if (active != expected.scope) return false
         if (active == null) {
-            if (held != null) return true
+            if (held != null) { keepingUnsentWork(held) {}; return true }
             // Absence is checked; orphaned encrypted data is not an empty vault.
             val children = try { java.nio.file.Files.newDirectoryStream(baseDir.toPath()).use { it.toList() } }
             catch (_: java.nio.file.NoSuchFileException) { emptyList() }
@@ -590,11 +608,11 @@ class OfflineVault(
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
-        beforeRetentionActiveRemoval()
-        java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
-        if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")
-        // Not before: a failure above leaves the session open, and a copy made then would go stale.
-        keepUnsentWork(active.first, active.second)
+        keepingUnsentWork(active) {
+            beforeRetentionActiveRemoval()
+            java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
+            if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")
+        }
         // Only now may caches/queue instances be retired. Failure above preserves their usability.
         retireExplanations()
         synchronized(queueMembership) { queues.values.forEach { it.invalidate() }; queues.clear() }

@@ -155,6 +155,38 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(WorkoutDraftStore.load(), newer)
     }
 
+    /// Holding failed and the session stays open, with its draft. TWIN: Android aHoldThatFailsLeavesNoCopyBehind.
+    func testAHoldThatFailsPutsTheDraftBack() throws {
+        let draft = try leaveADraft()
+        fixture.vault.beforeRetentionActiveRemoval = { throw CredentialStorageError() }
+
+        XCTAssertThrowsError(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp()))
+
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keptDraft.path))
+    }
+
+    /// TWIN: Android aRouteThatCannotBeKeptStopsSigningInAgain.
+    func testADraftThatCannotBeKeptStopsSigningInAgain() throws {
+        let draft = try leaveADraft()
+        fixture.vault.keepUnsentWork = { _ in false }
+
+        XCTAssertThrowsError(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp()))
+
+        XCTAssertNotNil(fixture.vault.activeScope())
+        XCTAssertEqual(WorkoutDraftStore.load(), draft)
+    }
+
+    /// TWIN: Android signingInAgainAfterAStopKeepsTheWork.
+    func testSigningInAgainAfterAStopKeepsTheDraft() throws {
+        XCTAssertTrue(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp()))
+        _ = try leaveADraft()
+
+        XCTAssertTrue(try fixture.vault.retainForReauthentication(expected: fixture.vault.scopeStamp()))
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptDraft.path))
+    }
+
     func testADifferentUserSigningInNeverSeesTheDraft() async throws {
         _ = try leaveADraft()
         try await refreshRefusedAs("refresh_expired")

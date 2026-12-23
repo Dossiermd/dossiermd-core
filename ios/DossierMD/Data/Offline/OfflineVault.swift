@@ -362,11 +362,25 @@ final class OfflineVault: @unchecked Sendable {
     /// lock of the repository's or the token store's. TWIN: Android OfflineVault.unsentWork.
     /// False when there was a draft and it could not be kept.
     var keepUnsentWork: ((URL) -> Bool)?
+    /// Puts it back when the session stays open after all.
+    var returnUnsentWork: ((URL) -> Void)?
     /// Something unsaved could not be kept by the last hold: the sign-in form must not say it was.
     private(set) var unsentWorkLost = false
 
     private func unsentWorkFile(_ userId: String, _ familyId: String) -> URL {
         familyDir(userId, familyId).appendingPathComponent("workout-draft.json")
+    }
+
+    /// ``keepUnsentWork``, then `end`. When either fails the session stays open with its work where it
+    /// was. TWIN: Android `keepingUnsentWork`.
+    private func keepingUnsentWork(_ userId: String, _ familyId: String, _ end: () throws -> Void) throws {
+        let kept = unsentWorkFile(userId, familyId)
+        guard keepUnsentWork?(kept) ?? true else { throw CredentialStorageError() }
+        unsentWorkLost = false
+        do { try end() } catch {
+            returnUnsentWork?(kept)
+            throw error
+        }
     }
 
     /// Where this user's unsaved work is kept, or nil when the active vault is not theirs.
@@ -382,7 +396,10 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope() else {
-            if heldUser() == nil { wipeAll() }
+            // Held already, by a hold cut short before the sign-out: work typed since is kept too.
+            if let held = held() {
+                unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(held.user, held.family)) ?? true)
+            } else { wipeAll() }
             return
         }
         // A held vault serves nothing. Saved explanations are a server cache, not the entries being
@@ -430,7 +447,10 @@ final class OfflineVault: @unchecked Sendable {
         let active = try marker(Self.ACTIVE), held = try marker(Self.HELD)
         guard active?["user"] == expected.user, active?["family"] == expected.family else { return false }
         guard let active else {
-            if held != nil { return true }
+            if let user = held?["user"], let family = held?["family"] {
+                try keepingUnsentWork(user, family) {}
+                return true
+            }
             let children: [URL]
             do { children = try FileManager.default.contentsOfDirectory(at: baseDir, includingPropertiesForKeys: [.isDirectoryKey]) }
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { children = [] }
@@ -444,13 +464,12 @@ final class OfflineVault: @unchecked Sendable {
         try beforeRetentionMarkerWrite()
         let bytes = try JSONSerialization.data(withJSONObject: active)
         guard atomicWrite(baseDir.appendingPathComponent(Self.HELD), bytes) else { throw CredentialStorageError() }
-        try beforeRetentionActiveRemoval()
-        do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
-        catch { throw CredentialStorageError() }
-        guard try marker(Self.ACTIVE) == nil else { throw CredentialStorageError() }
-        // Only now: a failure above leaves the session open, with its draft where it was.
-        if let user = active["user"], let family = active["family"] {
-            unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(user, family)) ?? true)
+        guard let user = active["user"], let family = active["family"] else { throw CredentialStorageError() }
+        try keepingUnsentWork(user, family) {
+            try beforeRetentionActiveRemoval()
+            do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
+            catch { throw CredentialStorageError() }
+            guard try marker(Self.ACTIVE) == nil else { throw CredentialStorageError() }
         }
         retireExplanations()
         queuesLock.lock()

@@ -37,6 +37,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -227,6 +228,53 @@ class HeldVaultTest {
 
         assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
         assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** "Sign in again" must not delete what it could not keep: the session stays, with the work. */
+    @Test fun aRouteThatCannotBeKeptStopsSigningInAgain() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.isFailure)
+
+        assertEquals("user-1" to FAMILY_ID, vault.activeScope())
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
+    /** The app stopped after the vault was held and before the sign-out: what was typed since is kept too. */
+    @Test fun signingInAgainAfterAStopKeepsTheWork() {
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+        leaveWorkUnsaved()
+
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+
+        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
+        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
+    }
+
+    /** Given back, continued, and the kept copy still there: it goes, or it would return once this is saved. */
+    @Test fun aKeptCopyOfTheSameWorkoutIsDropped() {
+        leaveWorkUnsaved()
+        val mine = draft.copy(submissionKey = "key-1")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
+        val continued = mine.copy(title = "Pull day")
+        runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(continued)) }
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(continued, runBlocking { WorkoutDraftStore.load(app) })
+        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
+    }
+
+    /** A refused session whose credential cannot be removed has still ended, and says so. */
+    @Test fun aRefusedSessionThatCannotBeRemovedStillReachesTheSignInForm() {
+        repo.tokens.beforeCredentialRemoval = { throw java.io.IOException("fixture") }
+        refreshRefusedAs("revoked")
+
+        assertTrue(repo.tokens.removalPending())
+        assertTrue(repo.tokens.isCurrentRejection())
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { repo.tokens.sessionRejections.first() } }
+        repo.tokens.beforeCredentialRemoval = {}
     }
 
     @Test fun aKeptDraftNeverReplacesANewerOne() {

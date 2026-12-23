@@ -2128,24 +2128,29 @@ class DossierMDRepository(
     }
 
     /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]
-     *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. */
+     *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. A later
+     *  version of the same workout means it was back already. */
     private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) {
         val context = tokens.appContext
         val (user, family) = v.activeScope()?.takeIf { it.first == userId } ?: return
-        suspend fun restore(dataset: String, current: suspend () -> String?, save: suspend (String) -> Unit) {
+        suspend fun restore(dataset: String, current: suspend () -> String?,
+                            same: (String, String) -> Boolean = { a, b -> a == b }, save: suspend (String) -> Unit) {
             val kept = v.read(user, family, dataset)?.first ?: return
             try {
                 val back = tokens.whileLogin(login) {
                     val now = current()
                     if (now == null) save(kept)
-                    now == null || now == kept
+                    now == null || same(now, kept)
                 }
                 if (back) v.remove(user, family, dataset)
             } catch (ended: LoginEndedException) { throw ended
             } catch (_: Exception) { } // kept: tried again at the next session read
         }
         restore(VaultDatasets.WORKOUT_DRAFT,
-            { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) }) { WorkoutDraftStore.save(context, it) }
+            { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            same = { a, b ->
+                a == b || WorkoutDraftStore.fromJson(a)?.submissionKey.let { it != null && it == WorkoutDraftStore.fromJson(b)?.submissionKey }
+            }) { WorkoutDraftStore.save(context, it) }
         restore(VaultDatasets.PENDING_TRACK,
             { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }) {
             PendingTrackStore.save(context, PendingTrackStore.fromJson(it))

@@ -1266,6 +1266,8 @@ final class TokenStore: @unchecked Sendable {
         try mutation {
             if let login { try withLogin(login) }
             let next = try CredentialRecord.fromPair(tokens, apiBase: apiBase())
+            // "Any" must not come to mean the session about to be stored.
+            if condemned == Self.anyCredential { condemned = try readableFingerprint() }
             loginCount += 1
             // Before the credential: a stop in between leaves the old login with less, never the new
             // one with something of the old.
@@ -1329,13 +1331,23 @@ final class TokenStore: @unchecked Sendable {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// An ended session is still waiting to be removed from storage: nobody is signed in.
+    func removalPending() -> Bool { mutation { condemned != nil } }
+
     private func finishRemoval() throws {
         guard let ended = condemned else { return }
         // A sign-in stored since is another credential, and stays.
-        if ended == Self.anyCredential || (storedFingerprint() ?? ended) == ended {
+        if try ended == Self.anyCredential || (readableFingerprint() ?? ended) == ended {
             guard removeCredentials() else { throw CredentialStorageError() }
         }
         condemned = nil
+    }
+
+    /// Nil only when nothing is stored: an item that cannot be read may be a newer sign-in.
+    private func readableFingerprint() throws -> String? {
+        if credentialReader(credentialKey) == .absent { return nil }
+        guard let stored = storedFingerprint() else { throw CredentialStorageError() }
+        return stored
     }
 
     /// Every slot is tried; false when one could not be removed.

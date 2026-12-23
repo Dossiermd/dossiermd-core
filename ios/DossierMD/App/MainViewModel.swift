@@ -494,7 +494,7 @@ final class MainViewModel: ObservableObject {
         repo.tokens.setSessionRejectionHandler { [weak self] refusal in
             Task { @MainActor [weak self] in
                 // TokenStore already cleared the rejected session; do not clear a newer one.
-                if let self, self.repo.tokens.credentialState() == .absent,
+                if let self, self.repo.tokens.credentialState() == .absent || self.repo.tokens.removalPending(),
                    self.repo.tokens.isCurrentRejection() {
                     guard await self.finishLoggedOutState(currentRejection: true) else { return }
                     // The repository's cleanup held this user's entries; say they are kept —

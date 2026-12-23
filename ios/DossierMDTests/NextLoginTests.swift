@@ -213,6 +213,21 @@ final class NextLoginTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: note))
     }
 
+    /// The note names no session: storing the next one renames it. TWIN: Android aNoteThatNamesNoSessionNeverRemovesTheNextOne.
+    func testANoteThatNamesNoSessionNeverRemovesTheNextOne() throws {
+        let note = "session_removal_pending"
+        nonisolated(unsafe) var duringWrite: String?
+        let store = TokenStore(beforeCredentialWrite: { duringWrite = UserDefaults.standard.string(forKey: note) })
+        try store.save(Self.pair("first"))
+        UserDefaults.standard.set("any", forKey: note)
+
+        try store.save(Self.pair("next"))
+
+        XCTAssertNotNil(duringWrite)
+        XCTAssertNotEqual(duringWrite, "any")
+        XCTAssertNil(UserDefaults.standard.string(forKey: note))
+    }
+
     func testKeysAreStoredOnlyWhileTheirLoginLasts() throws {
         let login = try tokens.save(Self.pair("first"))
         var stored = 0

@@ -156,7 +156,8 @@ class TokenStore(
             else {
                 if (refusal == null) ending()
                 bumpGeneration()
-                clearValue()
+                // Ended even when its credential is still to be removed: the person must reach the sign-in form.
+                try { clearValue() } catch (error: Exception) { if (!removalPending()) throw error }
                 onReservedSessionFinalized()
                 if (refusal != null) {
                     rejectedGeneration = sessionGeneration
@@ -1200,6 +1201,9 @@ class TokenStore(
     suspend fun save(tokens: TokenPair, login: Int = loginGeneration()): Int = mutateSession {
         if (login != logins.value) throw LoginEndedException()
         val next = CredentialRecord.fromPair(tokens, apiBase())
+        // "Any" must not come to mean the session about to be stored.
+        if (condemned == ANY_CREDENTIAL)
+            condemned = context.dataStore.data.first()[credentialKey]?.let(::refreshFingerprint)
         val mine = logins.updateAndGet { it + 1 }
         // Before the credential: a stop in between leaves the old login with less, never the new one
         // with something of the old.
@@ -1287,6 +1291,9 @@ class TokenStore(
 
     /** Tests only: a removal that fails. */
     internal var beforeCredentialRemoval: () -> Unit = {}
+
+    /** An ended session is still waiting to be removed from storage: nobody is signed in. */
+    internal fun removalPending(): Boolean = condemned != null
 
     private suspend fun finishRemoval() {
         val ended = condemned ?: return

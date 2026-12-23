@@ -364,6 +364,7 @@ final class DossierMDRepository: @unchecked Sendable {
             Task.detached { _ = self?.retireWidgetPolicyStatus(familyId) }
         }
         vault?.keepUnsentWork = WorkoutDraftStore.keep(at:)
+        vault?.returnUnsentWork = WorkoutDraftStore.restore(from:)
         (api as? OfflineFallbackApi)?.setHubPublication { [weak self] in
             guard let self else { return nil }
             return self.withSweepState { self.vaultPublication }

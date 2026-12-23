@@ -630,7 +630,8 @@ class MainViewModel(
             repo.tokens.sessionRejections.collect { refusal ->
                 // TokenStore already cleared this rejected session and its local data.
                 // Check generation after suspending reads; never clear credentials a second time.
-                if (repo.tokens.credentialState() is com.dossiermd.data.CredentialLoadState.Absent &&
+                if ((repo.tokens.credentialState() is com.dossiermd.data.CredentialLoadState.Absent ||
+                        repo.tokens.removalPending()) &&
                     repo.tokens.isCurrentRejection()) {
                     finishLoggedOutState(rejectionAlreadyCleared = true)
                     // The cleanup held this user's offline data rather than wiping it: say so —
