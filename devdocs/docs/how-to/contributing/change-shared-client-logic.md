@@ -51,7 +51,7 @@ and outputs.
    ```
 
    The command prints the cross-reference lines from each copy. Also read the twin's entry in
-   the root `CLAUDE.md` and in
+   [shared/TWINS.md](gh:shared/TWINS.md) and in
    [the twins reference](../../reference/shared-logic-twins.md). Some twins have more members
    than their file header lists, for example a Python copy that a server-side resolver uses.
 
@@ -74,7 +74,7 @@ and outputs.
    strings exactly. Do not re-derive a conversion factor or reword a sentence on one platform.
 
 5. Keep the cross-reference comments correct. If you add a member, rename a function or move a
-   file, update the `TWIN:` comment in every copy and the twin's entry in the root `CLAUDE.md`.
+   file, update the `TWIN:` comment in every copy and the twin's entry in `shared/TWINS.md`.
 
 6. Run each platform's tests:
 
