@@ -353,7 +353,7 @@ internal class FormWriteState(
                 error = when {
                     phase == WritePhase.PARKED -> if (savedRegimenEntry(failure) != null) REGIMEN_INTENT_CHANGED else KEYED_WRITE_SPENT
                     uncertain -> KEYED_WRITE_UNKNOWN
-                    local -> "Could not save on this device. Your details are still here."
+                    local -> failure.message
                     refused || partial -> failure.message ?: "Couldn't save. Your details are still here."
                     else -> failureMessage(failure, "Couldn't save. Your details are still here.")
                 }

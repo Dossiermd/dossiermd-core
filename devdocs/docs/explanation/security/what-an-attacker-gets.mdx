@@ -80,7 +80,7 @@ Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never
 
 <Scenario id="backup" label="Family backup file" group="copies">
 
-A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L708)).
+A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L709)).
 
 <Yield rows="t0" verdict="open">
 
@@ -336,7 +336,7 @@ A personal access token reads, within its scopes, one family's roster, records, 
 
 <Yield rows="t2" verdict="none">
 
-Private items never reach a personal access token: the public API filters them out in SQL before anything is decrypted ([`source_predicate`](gh:app/services/private_egress.py#L556-L567)).
+Private items never reach a personal access token: the public API filters them out in SQL before anything is decrypted ([`source_predicate`](gh:app/services/private_egress.py#L558-L569)).
 
 </Yield>
 

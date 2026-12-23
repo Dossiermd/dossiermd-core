@@ -1169,6 +1169,7 @@ def test_every_export_job_error_writer_is_reviewed():
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         ("app/services/export_jobs.py", "("),  # export_authorization_changed / POLICY_DENIED
         ("app/services/recovery/registry.py", "RECOVERY_CANCELLED, expires_at=past),"),
+        ("app/services/recovery/registry.py", '"failed",'),  # a family_key_changes row, no job
     ]
 
 

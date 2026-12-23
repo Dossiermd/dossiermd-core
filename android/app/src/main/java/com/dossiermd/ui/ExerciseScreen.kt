@@ -187,8 +187,11 @@ fun ExerciseScreen(
     val memberId = requestedId?.takeIf { id -> localMembers.any { it.id == id } }
         ?: session.selfMemberId?.takeIf { id -> localMembers.any { it.id == id } }
         ?: localMembers.firstOrNull()?.id
-    LaunchedEffect(quickAddRequest, members, memberId) {
-        if (quickAddRequest && members != null && memberId == null) {
+    // The roster [memberId] was chosen from: read live in the effect, a roster that landed in between would pair
+    // with the old null [memberId] and decline a request that has a person.
+    val roster = members
+    LaunchedEffect(quickAddRequest, roster, memberId) {
+        if (quickAddRequest && roster != null && memberId == null) {
             quickAddRequest = false
             quickAddResolution?.invoke(QuickAddResolution.Declined)
             quickAddResolution = null

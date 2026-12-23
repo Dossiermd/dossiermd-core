@@ -20,6 +20,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.family_key import FamilyKey
+from app.models.family_key_change import FamilyKeyChange
 from app.models.inbound_mail import InboundAddress
 from app.models.integration import Integration
 from app.models.user import User
@@ -73,6 +74,7 @@ async def _engine():
                     FamilyKey.__table__,
                     InboundAddress.__table__,
                     Integration.__table__,
+                    FamilyKeyChange.__table__,
                 ],
             )
         )

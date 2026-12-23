@@ -92,6 +92,10 @@ dark and high contrast, at both adaptive widths and at a 2.0× font scale. Golde
 `app/src/test/snapshots` and CI gates them with an unqualified `verifyRoborazziDebug`; re-record
 with `./gradlew :app:recordRoborazziDebug` and **read the diff** — a golden that changed without a
 change to the screen is the suite telling you something.
+A capture may differ from its golden by 0.01% of its pixels, less than one changed word: the one
+`SCREENSHOT_CHANGE_THRESHOLD` in `testShared/`, for `:app` and `:wear`. Don't raise it for a capture
+that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
+seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
 
 ## UI conventions
 
@@ -753,6 +757,14 @@ Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
   or `KEY` for a dead `vault.key`); null is a Keystore that did not answer or a newer build's file, and
   offers nothing. `OfflineQueue.discardUnreadable` deletes exactly the damage the confirmation named,
   checked again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Dead key, nothing waiting.** With no `queue.bin`, `open()` checks the key and answers `KeyDamaged`
+  (damage `KEY_ONLY`) for a `vault.key` that never opens: reads stay empty, but every new entry fails with
+  `VAULT_KEY_DAMAGED_MESSAGE` until the person discards the key. A silent Keystore or a newer key is `Empty`.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: iOS, same names.
 - **Saved copies.** A snapshot that is there and cannot be opened throws
   `SavedCopyUnreadableException` (`ReadFailureKind.SAVED_COPY`), never "nothing saved".
 - **Surfaces:** `UnreadableQueueNotice` under the shell's banner (also while online) shows

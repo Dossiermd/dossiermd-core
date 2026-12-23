@@ -9066,6 +9066,7 @@ class EmailInSettingsTest {
         api.on("me/trusted-senders", "[$sender]")
         compose.onNodeWithText("Add").performScrollTo().performClick()
         compose.awaitText("Confirmed")
+        compose.waitUntil(5_000) { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() != null }
         assertEquals("Added fixture@example.test", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
