@@ -391,7 +391,7 @@ async def test_a_dead_webhook_does_not_hold_back_the_next_rules(client, webhook,
         return []
 
     monkeypatch.setattr(notify, "post_webhook", hangs)
-    monkeypatch.setitem(detection._RULES, "sensitive_on_new_device", last)
+    monkeypatch.setitem(detection._RULES, "reset_spike", last)
     await _rows(50, subjects=False)
     assert await asyncio.wait_for(_run(), timeout=20) == 1
 

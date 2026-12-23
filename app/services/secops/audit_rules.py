@@ -213,11 +213,12 @@ async def _sensitive_on_new_device(session: AsyncSession, now: datetime.datetime
 
 
 _RULES: dict[str, Callable[[AsyncSession, datetime.datetime], Awaitable[list[Finding]]]] = {
+    # First: it looks back the least, so a run that stops at its budget must not leave it out.
+    "sensitive_on_new_device": _sensitive_on_new_device,
     "account_failures": _account_failures,
     "ip_stuffing": _ip_stuffing,
     "service_failures": _service_failures,
     "reset_spike": _reset_spike,
-    "sensitive_on_new_device": _sensitive_on_new_device,
 }
 
 
