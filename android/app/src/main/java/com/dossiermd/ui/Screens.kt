@@ -1484,7 +1484,7 @@ private fun DataPortabilityCard(
                     "archive_passphrase_required" in detail ->
                         "This archive is passphrase-protected — enter its passphrase and import again."
                     "archive_passphrase_incorrect" in detail -> "That passphrase didn't match the archive."
-                    else -> e.message ?: "Import failed."
+                    else -> friendlyWriteError(e, "Import failed.")
                 }
             }
         }
