@@ -80,7 +80,7 @@ A path out of a family is any code that sends family data somewhere other than t
 
 `processing` and `public_share` exclude private rows in the same way; the purpose records why the data is leaving.
 
-Filtered paths build their query with one SQL predicate, [`source_predicate`](gh:app/services/private_egress.py#L556-L567), applied **before** any ciphertext is selected, before any limit or count, and before anything is decrypted. Because it runs before limits and counts, a page of results or a count never includes private items, even as a number. Because it runs before decryption, private plaintext never enters memory on a processing path. The encrypted backup is the one copy that needs no filter: it never decrypts anything.
+Filtered paths build their query with one SQL predicate, [`source_predicate`](gh:app/services/private_egress.py#L558-L569), applied **before** any ciphertext is selected, before any limit or count, and before anything is decrypted. Because it runs before limits and counts, a page of results or a count never includes private items, even as a number. Because it runs before decryption, private plaintext never enters memory on a processing path. The encrypted backup is the one copy that needs no filter: it never decrypts anything.
 
 The predicate also follows links between items, because privacy has to be inherited to be meaningful:
 
@@ -94,7 +94,7 @@ The predicate also excludes a family or a person whose erasure is pending, so no
 
 ### Making an item private later
 
-Report links, digests and the assistant read live data, so an item made private drops out of them on the next read. For a medical record, which can also have standing outward copies, turning on "Keep private" retires those copies at once, in the same transaction ([`retire_source_egress`](gh:app/services/private_egress.py#L882)):
+Report links, digests and the assistant read live data, so an item made private drops out of them on the next read. For a medical record, which can also have standing outward copies, turning on "Keep private" retires those copies at once, in the same transaction ([`retire_source_egress`](gh:app/services/private_egress.py#L884)):
 
 - every share of the record with another family is revoked and the recipient's key wrap is deleted,
 - report links that name the record or a hub built on it are revoked, and the hub is marked `inherited_private`,
@@ -117,7 +117,7 @@ A copy that has already left cannot be recalled. A report someone opened and sav
 
 ## The exception: emergency access
 
-One outward path can include private items: a **break-glass** emergency release. An owner sets up a grant in advance for a connected family; when someone in that family asks, the owner has a veto window (24 hours by default, configurable from 0 to 7 days) before anything is released. Only if the owner explicitly turned on "include private" when creating the grant does the released report include private **records and documents** ([`app/models/breakglass.py`](gh:app/models/breakglass.py)). Private medications, lab panels, cycle days and treatment cycles stay out even then, and genetics is never a report section. In a zero-standing-key family the release is a copy sealed in advance, and a copy that includes private items can be prepared only on the device of the person who created the grant ([sealed copies](sharing-and-links.md#emergency-access)). Turning "include private" off later revokes a released link that carried private items, and such a link is never reissued ([`end_links_beyond_terms`](gh:app/services/breakglass.py#L617-L651)).
+One outward path can include private items: a **break-glass** emergency release. An owner sets up a grant in advance for a connected family; when someone in that family asks, the owner has a veto window (24 hours by default, configurable from 0 to 7 days) before anything is released. Only if the owner explicitly turned on "include private" when creating the grant does the released report include private **records and documents** ([`app/models/breakglass.py`](gh:app/models/breakglass.py)). Private medications, lab panels, cycle days and treatment cycles stay out even then, and genetics is never a report section. In a zero-standing-key family the release is a copy sealed in advance, and a copy that includes private items can be prepared only on the device of the person who created the grant ([sealed copies](sharing-and-links.md#emergency-access)). Turning "include private" off later revokes a released link that carried private items, and such a link is never reissued ([`end_links_beyond_terms`](gh:app/services/breakglass.py#L616-L650)).
 
 ## Adding a new egress path
 

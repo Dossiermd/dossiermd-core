@@ -13,6 +13,7 @@ import { AssessmentFlagCallout } from "@/components/AssessmentRisk";
 import { PollReadError } from "@/components/PollReadError";
 import { QuestionnairePicker } from "@/components/QuestionnairePicker";
 import { Button } from "@/components/ui/button";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -207,10 +208,7 @@ export function TakeAssessmentDialog({
             />
       </Dialog>
 
-      <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-        title="This save hasn't been confirmed. Leave this form?"
-        description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-        confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+      <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
 
       <ConfirmDialog
         open={confirmDiscard !== null}

@@ -1181,41 +1181,6 @@ async def test_signup_reset_operation_enforcement(
     await _exercise_public_operation(client, monkeypatch, mail, target, policy=memory_auth_policy)
 
 
-@pytest.mark.security_foundation
-@pytest.mark.parametrize(
-    "method,path,body",
-    [
-        ("POST", "/auth/register-and-accept", {"token": "invalid", "password": PASSWORD}),
-        ("POST", "/auth/register-and-graduate", {"token": "invalid", "password": PASSWORD}),
-        ("GET", "/invitations/lookup?token=invalid", None),
-        ("POST", "/auth/email/verify-link", {"token": "invalid", "password": PASSWORD}),
-    ],
-)
-async def test_retired_signup_reset_requests_are_fixed_410(
-    client, monkeypatch, memory_auth_policy, password_work_spies, method, path, body
-):
-    """The retired transports answer the fixed 410 even with every bucket saturated;
-    they spend no admission and do no password work. (Reset keeps its prepare-mode body
-    transport and is not retired here.)"""
-    from app.config import get_settings
-    from tests.capability_retirement_cases import RETIRED_BODY
-
-    monkeypatch.setattr(get_settings(), "client_ip_mode", "direct")
-    identity = limits.ClientIdentity("127.0.0.1", "direct", True)
-    for purpose in ("register_accept", "register_graduate", "invitation_lookup", "email_confirm"):
-        key = f"auth:v1:network:{purpose}:{limits.network_bucket(identity)}"
-        memory_auth_policy.counters[key] = (limits.AUTH_POLICIES[purpose].network[0], 3600000)
-    before = dict(memory_auth_policy.counters)
-    r = await client.request(method, path, **({"json": body} if body is not None else {}))
-    assert r.status_code == 410, r.text
-    assert r.json() == RETIRED_BODY
-    assert "retry-after" not in r.headers and "location" not in r.headers
-    for spy in password_work_spies:
-        spy.assert_not_called()
-    assert memory_auth_policy.counters == before
-    assert memory_auth_policy.global_calls == 0
-
-
 async def test_signup_resend_review_has_only_executed_admission(
     client, monkeypatch, mail, memory_auth_policy
 ):
@@ -1403,13 +1368,6 @@ async def test_chunked_auth_body_cap_precedes_dependencies(client, monkeypatch, 
         key.method, path, content=chunks(), headers={"Content-Type": "application/json"}
     )
     assert "content-length" not in response.request.headers
-    from app.api.legacy_capabilities import RETIRED_OPERATIONS
-
-    if (key.method, key.path) in RETIRED_OPERATIONS:
-        # A retired route is refused before routing and never reads its body.
-        assert response.status_code == 410, response.text
-        dependency_work.assert_not_called()
-        return
     assert response.status_code == 413, response.text
     assert response.headers["cache-control"] in ("no-store", "no-store, private")
     assert response.json()["detail"]["code"] == "payload_too_large"
@@ -1732,12 +1690,6 @@ async def test_all_auth_received_body_caps(client):
         response = await client.request(
             key.method, path, content=b" " * 65537, headers={"Content-Type": "application/json"}
         )
-        from app.api.legacy_capabilities import RETIRED_OPERATIONS
-
-        if (key.method, key.path) in RETIRED_OPERATIONS:
-            # Refused before routing, so no body bound is needed or observed.
-            assert response.status_code == 410, (key, response.text)
-            continue
         assert response.status_code == 413, (key, response.text)
         assert response.json()["detail"]["code"] == "payload_too_large"
         # A small request also reaches the matched route, attaching middleware evidence

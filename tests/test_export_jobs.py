@@ -560,7 +560,7 @@ async def test_import_source_delete_failure_does_not_replay(client, monkeypatch,
                 )
             )
             assert receipt is not None
-            return job, counts, (receipt.id, receipt.fingerprint, receipt.last_imported_at)
+            return job, counts, (receipt.id, receipt.fingerprint)
 
     job, counts, receipt = await saved_state()
     ref = job.artifact_ref
@@ -1169,6 +1169,7 @@ def test_every_export_job_error_writer_is_reviewed():
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         ("app/services/export_jobs.py", "("),  # export_authorization_changed / POLICY_DENIED
         ("app/services/recovery/registry.py", "RECOVERY_CANCELLED, expires_at=past),"),
+        ("app/services/recovery/registry.py", '"failed",'),  # a family_key_changes row, no job
     ]
 
 

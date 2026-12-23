@@ -46,11 +46,7 @@ def test_warning_only_client_fixture_matches_backend_message_codec(path):
     from pathlib import Path
 
     from app.schemas import ImportPreviewOut
-    from app.services.measurement_import import (
-        _decode_messages,
-        _encode_messages,
-        safe_import_messages,
-    )
+    from app.services.measurement_import import safe_import_messages
     from app.services.parser_limits import STOP_WARNING, TAIL_WARNING
 
     text = (Path(__file__).resolve().parents[1] / path).read_text()
@@ -74,8 +70,6 @@ def test_warning_only_client_fixture_matches_backend_message_codec(path):
         messages = safe_import_messages(preview.warnings + preview.errors, issues)
         assert messages.warnings == expected
         assert messages.issues == messages.errors == []
-        restored = _decode_messages(_encode_messages(messages.warnings, [], [], messages.issues))
-        assert restored.warnings == expected and restored.issues == restored.errors == []
 
 
 def _auth(token):
@@ -282,7 +276,6 @@ async def test_seven_formats_preview_commit_reimport_keeps_semantics(client, mon
     from app.models.import_run import ImportRun
     from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from app.services.measurement_import import _decode_messages
 
     token, unit, member = await _ctx(client, f"s08-{fmt.replace('_', '-')}@example.com")
     _scripted(monkeypatch, unit, FORMAT_FIXTURES[fmt], fmt)
@@ -300,21 +293,13 @@ async def test_seven_formats_preview_commit_reimport_keeps_semantics(client, mon
     user = (await client.get("/me", headers=_auth(token))).json()["id"]
     async with db.SessionLocal() as session:
         run = await session.get(ImportRun, uuid.UUID(preview["run_id"]))
-        await session.refresh(run, ["staged_ciphertext", "errors_ciphertext"])
+        await session.refresh(run, ["staged_ciphertext"])
         async with open_family_cipher(
             session, uuid.UUID(unit), Principal.user(user), reason="test import payload"
         ) as cipher:
             assert (
                 cipher.decrypt(run.staged_ciphertext, context=run.aad_context("staged_ciphertext"))
                 == EXPECTED_SAMPLE_BYTES[fmt]
-            )
-            assert (
-                _decode_messages(
-                    cipher.decrypt(
-                        run.errors_ciphertext, context=run.aad_context("errors_ciphertext")
-                    )
-                ).issues
-                == []
             )
     committed = await _commit(client, token, unit, preview["run_id"])
     assert committed.status_code == 200, committed.text
@@ -409,10 +394,7 @@ async def test_warning_only_capped_import_commits_and_continues_without_counting
     import app.db as db
     from app.api import measurement
     from app.models.import_run import ImportRun
-    from app.security.boundary import open_family_cipher
-    from app.security.principal import Principal
     from app.services import parser_limits
-    from app.services.measurement_import import _decode_messages
 
     token, unit, member = await _ctx(client, "s08-warning-commit@example.com")
     monkeypatch.setattr(parser_limits, "MAX_PARSE_ROWS", 3)
@@ -432,19 +414,14 @@ async def test_warning_only_capped_import_commits_and_continues_without_counting
             "stopped after 20000 readings (very large export)",
             "Additional input was not counted; split the file to import the rest.",
         ]
-        # Commit must neither decode diagnostics nor reparse the upload.
-        async with db.SessionLocal() as session:
-            run = await session.get(ImportRun, uuid.UUID(preview["run_id"]))
-            await session.refresh(run, ["errors_ciphertext"])
-            encrypted_messages = run.errors_ciphertext
+        # Commit must not reparse the upload.
         jobs_before_commit = list(transport.job_ids)
         with monkeypatch.context() as commit_patch:
-            from app.services import measurement_import, parser_algorithms
+            from app.services import parser_algorithms
 
             def forbidden(*args, **kwargs):
-                pytest.fail("commit attempted to parse input or decode diagnostic messages")
+                pytest.fail("commit attempted to parse input")
 
-            commit_patch.setattr(measurement_import, "_decode_messages", forbidden)
             commit_patch.setattr(parser_algorithms, "parse_health_isolated", forbidden)
             committed = await _commit(client, token, unit, preview["run_id"])
         assert committed.status_code == 200, committed.text
@@ -458,19 +435,8 @@ async def test_warning_only_capped_import_commits_and_continues_without_counting
         assert transport.job_ids == jobs_before_commit
         async with db.SessionLocal() as session:
             run = await session.get(ImportRun, uuid.UUID(preview["run_id"]))
-            await session.refresh(run, ["staged_ciphertext", "errors_ciphertext"])
+            await session.refresh(run, ["staged_ciphertext"])
             assert run.staged_ciphertext == b""
-            assert run.errors_ciphertext == encrypted_messages
-            async with open_family_cipher(
-                session, uuid.UUID(unit), Principal.worker("test"), reason="Action recorded."
-            ) as cipher:
-                messages = _decode_messages(
-                    cipher.decrypt(
-                        run.errors_ciphertext, context=run.aad_context("errors_ciphertext")
-                    )
-                )
-            assert messages.warnings == preview["warnings"]
-            assert messages.issues == messages.errors == []
     sources = (await client.get(f"/families/{unit}/health-sources", headers=_auth(token))).json()
     assert len(sources) == 1 and source_ids == {sources[0]["id"]}
     assert sources[0]["reading_count"] == 3
@@ -688,10 +654,6 @@ async def test_old_staged_sample_array_commits_without_issue_version(client, mon
         ) as cipher:
             run.staged_ciphertext = cipher.encrypt(
                 EXPECTED_SAMPLE_BYTES["csv"], context=run.aad_context("staged_ciphertext")
-            )
-            run.errors_ciphertext = cipher.encrypt(
-                b'{"warnings":[],"errors":["row 8: ValueError PHI_SENTINEL"],"rejected":[]}',
-                context=run.aad_context("errors_ciphertext"),
             )
         await session.commit()
     response = await _commit(client, token, unit, preview["run_id"])

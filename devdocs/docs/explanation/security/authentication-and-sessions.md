@@ -203,12 +203,12 @@ sequenceDiagram
 
 ## Failed attempts and throttling
 
-Authentication admission is one table of policies, [`AUTH_POLICIES`](gh:app/services/ratelimit.py#L408)
+Authentication admission is one table of policies, [`AUTH_POLICIES`](gh:app/services/ratelimit.py#L406)
 in [`app/services/ratelimit.py`](gh:app/services/ratelimit.py), backed by Redis.
 
 - Wrong passwords, factor codes and re-authentication failures share one per-account ledger that
   starts at the first failure and lasts 15 minutes. After 5, 10 and 20 failures the next attempt
-  must wait 2, 10 and 30 seconds ([`auth_delay_seconds`](gh:app/services/ratelimit.py#L488)).
+  must wait 2, 10 and 30 seconds ([`auth_delay_seconds`](gh:app/services/ratelimit.py#L486)).
   There is no permanent lockout, so an attacker cannot lock the
   owner out by guessing.
 - Per-network limits run before any account lookup. A network is an IPv4 /32 or IPv6 /64, turned
@@ -228,7 +228,7 @@ and any second factor, are still required.
 
 An access token lives 15 minutes; a production server refuses to start with a longer configured
 lifetime. Each token carries its auth realm (`user` or `admin`), the account's `token_version` as
-the `tv` claim, and the device id as the `did` claim ([`create_token`](gh:app/security/tokens.py#L81)).
+the `tv` claim, and the device id as the `did` claim ([`create_token`](gh:app/security/tokens.py#L84)).
 Changing or resetting the password, recovering the account, changing the email address, signing
 out everywhere, an account rescue and closing the account all bump `token_version`, which
 invalidates every token minted before ([`get_current_user`](gh:app/deps.py#L154)).
@@ -288,7 +288,7 @@ The two clients carry the refresh credential differently.
 - On Android and iOS, tokens live in the app's private storage or the Keychain, and can be
   sealed behind a biometric or PIN lock. See [Devices and offline data on phones](devices-and-offline-data.md).
 
-In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2787) checks the account, then
+In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2777) checks the account, then
 `token_version`, then the device, then expiry, in that order. Every sign-out raises the device's
 sign-out epoch, which each token carries, so a token copied before a sign-out stays refused
 (`device_revoked`) after the owner signs in again on the same install; access tokens are checked
@@ -315,7 +315,7 @@ Every client sends a device id it minted itself (`X-Device-Id`). The server keep
 `user_devices` row per login and device, with a label, platform, and when it was last seen
 ([`app/models/device.py`](gh:app/models/device.py)). A sign-in from an unknown device, from a
 device that was signed out, or with no device id at all, emails the account holder and adds a
-security notification ([`_finalize_signin`](gh:app/api/auth.py#L340)). Absence of the header is
+security notification ([`_finalize_signin`](gh:app/api/auth.py#L336)). Absence of the header is
 treated as a new device, so dropping it does not avoid the alert. The device that registers the
 account is recorded as known without an alert.
 
@@ -369,7 +369,7 @@ A receipt lasts five minutes and can be reused within that time, so several shar
 once ([`require_recent_auth`](gh:app/services/recent_auth.py#L177)). It is bound to its purpose,
 family and session, so a download receipt cannot authorise a share. Step-up takes the password or
 a passkey assertion, plus the TOTP code when the authenticator app is on
-([`step_up`](gh:app/api/auth.py#L4793)). On an account with a passkey and no authenticator app,
+([`step_up`](gh:app/api/auth.py#L4783)). On an account with a passkey and no authenticator app,
 the password branch of step-up is refused and the passkey is required. None of these routes exists under the public `/api/v1`, so a
 personal access token cannot reach them.
 
@@ -406,7 +406,7 @@ off, and the account is active ([`_still_bound`](gh:app/services/password_reset_
 **The recovery phrase** is the 24-word phrase shown when a family is created
 ([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
 ([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and it can also authenticate
-[`POST /auth/recover-account`](gh:app/api/auth.py#L4649) for someone who has lost their password
+[`POST /auth/recover-account`](gh:app/api/auth.py#L4639) for someone who has lost their password
 and access to their inbox. The request carries the owner's email address, the phrase and a new
 password, and needs nothing from the inbox. The phrase must unwrap a family's key, the login must
 be the one recorded as holding that phrase, the login must still own that family, and the phrase
@@ -425,7 +425,7 @@ no session: the person then signs in with the new password and any second factor
 Forgetting the password loses the key derived from it, so an OPAQUE reset carries a whole new
 credential: a new record, key pair and wrapped keys, and for each family the family keys wrapped to
 the new key pair, with a proof that the device held them
-([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3375-L3398)). The device can get those keys
+([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3387-L3410)). The device can get those keys
 from another of the person's signed-in devices, from the family's recovery phrase or from the
 72-hour recovery escrow. The server cannot tell which.
 

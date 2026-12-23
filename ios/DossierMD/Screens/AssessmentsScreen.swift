@@ -747,10 +747,7 @@ private struct AssessmentReminderDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(locked)
         .formPresentation(isPresented)
@@ -845,10 +842,7 @@ private struct ScheduleRetakeDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive) { onDismiss(true) }
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving) { onDismiss(true) }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
@@ -1139,10 +1133,7 @@ struct TakeAssessmentDialog: View {
         }
 
         .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // TWIN: Android TakeAssessmentDialog / web TakeAssessmentDialog's fresh-open generation.

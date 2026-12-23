@@ -1214,8 +1214,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             "tests/test_invitation_proof.py::test_pg_invitation_admission[existing]"
         ),
     }
-    # The retired GET /invitations/lookup and POST /invitations/accept bind nothing;
-    # their handle successors are bound in _capability_bindings.
     anonymous = (
         "register_and_accept",
         "register_and_graduate",
@@ -1599,6 +1597,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         # Claiming a restored family erases the claimant's own, re-authenticated the same way.
         ("family_erase", "app.api.units.finish_family_claim", True),
         ("recovery_reissue", "app.api.units.reissue_unit_recovery_phrase", True),
+        # The family's keys change together with its recovery phrase.
+        ("recovery_reissue", "app.api.family_key_change.request_family_key_change", True),
         ("security_read", "app.api.passkeys.list_passkeys", False),
         ("security_read", "app.api.users.security_activity", False),
     )
@@ -1901,7 +1901,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 public_node if purpose in ("register_accept", "register_graduate") else regression,
             )
     # The invitation preview's only route is /capabilities/invite/preview (bound in
-    # _capability_bindings); the retired GET /invitations/lookup no longer binds it.
+    # _capability_bindings).
     lookup_network = cast(tuple[int, int], AUTH_POLICIES["invitation_lookup"].network)
     definitions["auth.invitation_lookup.network"] = LimiterDefinition(
         "auth.invitation_lookup.network",
@@ -2524,33 +2524,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     definitions["claim.mutation"] = LimiterDefinition(
         "claim.mutation", "user", 30, 60, None, 1, "closed", None, None, grant_refs
     )
-    definitions["catalog.repair"] = LimiterDefinition(
-        "catalog.repair",
-        "user",
-        60,
-        60,
-        None,
-        1,
-        "closed",
-        None,
-        None,
-        tuple(
-            EnforcementRef(
-                "app.services.ratelimit.catalog_repair_limit",
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    f"app.api.records.{name}",
-                    "app.services.ratelimit.catalog_repair_limit",
-                ),
-                regression_node=f"tests/test_condition_catalog_repair.py::test_catalog_repair_budget_denies_before_effects[False-{method}]",
-            )
-            for name, method in (
-                ("catalog_repair_status", "get"),
-                ("repair_catalog_record", "post"),
-            )
-        ),
-    )
     # The combined record → linked documents/collections read, per path family.
     definitions["record-links.family"] = LimiterDefinition(
         "record-links.family",
@@ -3102,6 +3075,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         "app.api.opaque_auth.get_vault_keys",
         "app.api.units.list_member_public_keys",
         "app.api.units.get_unit_recovery_wrap",
+        "app.api.family_key_change.get_family_key_change",
     ):
         vk_admit = (
             read_ep,

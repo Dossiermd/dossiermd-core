@@ -39,7 +39,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import {
   hasJumpRule,
   measurementDraftError,
@@ -767,7 +767,7 @@ export function AddMeasurementDialog({
               </>}
             </>}
             {softPrompt && !formError && (
-              <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+              <p role="status" className="text-[13px] text-ochre">
                 {softPrompt}
               </p>
             )}
@@ -804,7 +804,7 @@ export function AddMeasurementDialog({
             </fieldset>
             {displayedError && <p id="ms-error" className="text-sm text-destructive" role="alert">{displayedError.message}</p>}
             {heldFor && heldFor.id !== member.id && (
-              <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+              <p role="alert" className="text-sm text-ochre">
                 {`These readings for ${heldFor.display_name} aren't confirmed yet. Retry them, or check ${heldFor.display_name}'s saved history, before entering readings for ${member.display_name}.`}
               </p>
             )}
@@ -846,12 +846,8 @@ export function AddMeasurementDialog({
           onRemove: rows.length > 1 && !dayStarted ? () => setRows((all) => all.filter((r) => r.id !== row.id)) : undefined,
         }} />
     ))}
-    <ConfirmDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => {
-        const href = leaveTo;
-        setConfirmLeave(false); setLeaveTo(null); setOpen(false);
+    <LeaveFormDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }} onLeave={() => {
+        const href = leaveTo; setLeaveTo(null); setOpen(false);
         if (href) navigate(href);
       }} />
     </>

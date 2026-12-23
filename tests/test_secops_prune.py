@@ -89,7 +89,6 @@ def block_row(expires_at: datetime) -> SecopsBlock:
     return SecopsBlock(
         level="network",
         network_hash=secrets.token_bytes(32),
-        created_via="cli",
         created_at=expires_at - timedelta(hours=1),
         expires_at=expires_at,
         mac=b"\0" * 32,

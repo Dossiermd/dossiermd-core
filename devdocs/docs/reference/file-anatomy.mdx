@@ -121,7 +121,7 @@ The builder never opens the family key. It copies every column of every row as t
 - **Plaintext:** the member names, the manifest header, every Tier 0 column and the row counts.
 - **Ciphertext:** every encrypted column, every document file and the wrapped DEK.
 - **Key:** the recovery phrase gives the recovery key, which unwraps the family DEK, which opens the rest.
-- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L708-L729), [`preflight_backup`](gh:app/backup/archive.py#L554-L705), [`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)
+- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L707-L728), [`preflight_backup`](gh:app/backup/archive.py#L553-L704), [`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)
 
 </Facts>
 
@@ -135,7 +135,7 @@ The backup's `manifest.json` is one JSON document holding everything except the 
 - **Plaintext:** the header, every Tier 0 column and the counts.
 - **Ciphertext:** every encrypted column, as base64, and the wrapped DEK.
 - **Key:** the family DEK for the columns; the recovery key for the DEK.
-- **Code:** [`preflight_backup`](gh:app/backup/archive.py#L554-L705), [`app/backup/limits.py`](gh:app/backup/limits.py)
+- **Code:** [`preflight_backup`](gh:app/backup/archive.py#L553-L704), [`app/backup/limits.py`](gh:app/backup/limits.py)
 
 </Facts>
 
@@ -149,7 +149,7 @@ The backup manifest's header has four fields: `format` (`dossiermd.backup.v2`, o
 - **Plaintext:** all four fields.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the header](gh:app/backup/archive.py#L570-L579)
+- **Code:** [the header](gh:app/backup/archive.py#L569-L578)
 
 </Facts>
 
@@ -158,7 +158,7 @@ The backup manifest's header has four fields: `format` (`dossiermd.backup.v2`, o
 
 The backup manifest's `key` object carries the family DEK, wrapped by the recovery key, and the salt needed to derive that key again. `recovery_salt` is 16 random bytes, plaintext and not secret. `recovery_wrapped_dek` is one version byte, a 12-byte random nonce, then the DEK encrypted with AES-256-GCM, with its tag. The associated data is `recovery:family:<family id>`, so a wrapped key copied into another family's backup does not unwrap.
 
-A family in the zero-standing-key custody mode (created under `DM_TNO_MODE=enforce`) writes a `dossiermd.backup.v3` file instead ([the v3 key block](gh:app/backup/archive.py#L594-L611)). Its `key` object also names the custody mode and key epoch, carries the family's two public vault keys with their signatures and the `strict_tno` flag, all plaintext. Its `recovery_wrapped_dek` is a 173-byte version 4 wrap: Argon2id (time cost 2, 19 MiB, parallelism 1) over the phrase, then AES-256-GCM over 128 bytes holding both the standard key and the private key with their vault seeds, with the associated data `dm-recovery-v4:<family id>` ([`wrap_recovery_v4`](gh:app/security/opaque.py#L828)). The recovery phrase therefore opens private items too.
+A family in the zero-standing-key custody mode (created under `DM_TNO_MODE=enforce`) writes a `dossiermd.backup.v3` file instead ([the v3 key block](gh:app/backup/archive.py#L593-L610)). Its `key` object also names the custody mode and key epoch, carries the family's two public vault keys with their signatures and the `strict_tno` flag, all plaintext. Its `recovery_wrapped_dek` is a 173-byte version 4 wrap: Argon2id (time cost 2, 19 MiB, parallelism 1) over the phrase, then AES-256-GCM over 128 bytes holding both the standard key and the private key with their vault seeds, with the associated data `dm-recovery-v4:<family id>` ([`wrap_recovery_v4`](gh:app/security/opaque.py#L828)). The recovery phrase therefore opens private items too.
 
 The recovery key is Argon2id over the normalised phrase (lowercase words, single spaces) and the salt. The version byte selects the Argon2id profile; version 1 is time cost 3, 64 MiB of memory, parallelism 4 and a 32-byte output. The phrase is not in the file, and the server never stores it.
 
@@ -167,7 +167,7 @@ The recovery key is Argon2id over the normalised phrase (lowercase words, single
 - **Plaintext:** the salt.
 - **Ciphertext:** the DEK.
 - **Key:** the recovery key, derived from the 24-word phrase.
-- **Code:** [the key block](gh:app/backup/archive.py#L575-L578), [`wrap_dek_prepared`](gh:app/security/recovery.py#L241-L251), [the associated data](gh:app/security/recovery.py#L93-L94), [the derivation](gh:app/security/recovery.py#L97-L98)
+- **Code:** [the key block](gh:app/backup/archive.py#L574-L577), [`wrap_dek_prepared`](gh:app/security/recovery.py#L241-L251), [the associated data](gh:app/security/recovery.py#L93-L94), [the derivation](gh:app/security/recovery.py#L97-L98)
 
 </Facts>
 
@@ -185,7 +185,7 @@ Profile photos, meal photos and GPS routes are inlined in their rows, bound to `
 - **Plaintext:** every Tier 0 column.
 - **Ciphertext:** every `_ciphertext` column, including the inline photos and routes.
 - **Key:** the family DEK, through a per-field HKDF subkey.
-- **Code:** [`_dump_row`](gh:app/backup/archive.py#L432-L449), [`BACKUP_TABLES`](gh:app/backup/archive.py#L166-L270), [inline files](gh:app/backup/archive.py#L661-L678), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119), [the subkey](gh:app/security/envelope.py#L167-L176)
+- **Code:** [`_dump_row`](gh:app/backup/archive.py#L431-L448), [`BACKUP_TABLES`](gh:app/backup/archive.py#L166-L270), [inline files](gh:app/backup/archive.py#L660-L677), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119), [the subkey](gh:app/security/envelope.py#L167-L176)
 
 </Facts>
 
@@ -199,7 +199,7 @@ The backup manifest's `counts` object gives the number of rows written for each 
 - **Plaintext:** the counts.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the counts](gh:app/backup/archive.py#L686-L689)
+- **Code:** [the counts](gh:app/backup/archive.py#L685-L688)
 
 </Facts>
 
@@ -215,7 +215,7 @@ The document's row in `manifest.json` names its member in `content_path`, and ke
 - **Plaintext:** the member name, which is the document's id.
 - **Ciphertext:** the file.
 - **Key:** the family DEK, through the subkey for `document:<id>`.
-- **Code:** [the document members](gh:app/backup/archive.py#L631-L660), [`_blob_chunks`](gh:app/backup/archive.py#L517-L537), [encryption at upload](gh:app/services/documents.py#L255-L264)
+- **Code:** [the document members](gh:app/backup/archive.py#L630-L659), [`_blob_chunks`](gh:app/backup/archive.py#L516-L536), [encryption at upload](gh:app/services/documents.py#L250-L259)
 
 </Facts>
 
@@ -349,7 +349,7 @@ The archive's `README.md` is a plain-language guide: the family name and export 
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_render_readme`](gh:app/export/portable.py#L5194-L5252)
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5195-L5253)
 
 </Facts>
 

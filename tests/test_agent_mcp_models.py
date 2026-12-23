@@ -54,7 +54,6 @@ CONTRACT = {
         "last_four",
         "expires_at",
         "revoked_at",
-        "replaced_by",
         "used_at",
         # Zero-standing-key custody: the family's standard key wrapped under a key derived
         # from this token, so the connector can read while the member is offline.

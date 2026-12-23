@@ -192,7 +192,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     save();
     await calledTimes(write, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
@@ -562,7 +562,7 @@ describe("GettingStartedWizard record step, Medication", () => {
     // Another type now would drop the only copy of the unconfirmed save.
     expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
@@ -605,6 +605,31 @@ describe("GettingStartedWizard record step, Medication", () => {
         }
       } finally { delete authState.user.disclaimer_acknowledged_at; }
     });
+});
+
+it("opens by itself on a first run while Documents is switched off", async () => {
+  unitState.role = "owner";
+  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  vi.mocked(mockedApi.listDocuments).mockClear();
+  try {
+    renderProvider("/", { documents: false });
+    expect(await screen.findByRole("button", { name: /get started/i })).toBeTruthy();
+    expect(screen.queryByText("Upload a document")).toBeNull();
+    expect(mockedApi.listDocuments).not.toHaveBeenCalled();
+  } finally { delete authState.user.disclaimer_acknowledged_at; }
+});
+
+it("waits on a first run while it isn't known whether Documents is on", async () => {
+  unitState.role = "owner";
+  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  // The fixture's flags never land, and the flag request itself fails.
+  vi.spyOn(QueryClient.prototype, "setQueryData").mockImplementation(() => undefined);
+  try {
+    renderProvider();
+    await waitFor(() => expect(mockedApi.listRecords).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally { delete authState.user.disclaimer_acknowledged_at; }
 });
 
 describe("GettingStartedWizard document step footer", () => {
@@ -1035,6 +1060,40 @@ describe("GettingStartedWizard goal gate", () => {
     qc.clear();
   });
 
+  it("leaves out both document steps while Documents is switched off", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["documents"];
+    await openWizard(undefined, { documents: false, email_in: true });
+    for (let i = 0; i < 4; i++) { expect(screen.queryByText("Upload a document")).toBeNull(); skipStep(); }
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    expect(await screen.findByText("Set up your email-in address")).toBeTruthy();
+    expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
+  });
+
+  it("keeps the document step and its file when Documents is switched off after setup started", async () => {
+    const flags = { documents: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 4; i++) skipStep();
+    fireEvent.change(await screen.findByLabelText("File"), { target: { files: [new File(["x"], "letter.pdf")] } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { documents: false }); });
+    expect((screen.getByLabelText("File") as HTMLInputElement).files?.[0]?.name).toBe("letter.pdf");
+    qc.clear();
+  });
+
+  it.each([[true, true], [false, false]])("welcome screen with Nutrition %s shows the food units: %s", async (nutrition, shown) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={{ nutrition }}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByLabelText("Measurement units")).toBeTruthy();
+    expect(screen.queryByLabelText("Food units") !== null).toBe(shown);
+  });
+
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {
     await openAtGate();
     fireEvent.click(dialog().getByLabelText(/Track everyday health/));
@@ -1181,6 +1240,23 @@ describe("GettingStartedWizard resume", () => {
     authState.user.goals = ["everyday"];
   });
 
+  it("keeps the document step after a resume when Documents is switched off meanwhile", async () => {
+    saveResume({ userId: "u1", step: "device", saved: [] });
+    const flags = { documents: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <OnboardingProvider><p>page</p></OnboardingProvider>
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByText("Connect a device")).toBeTruthy();
+    back();
+    await screen.findByText(GATE_QUESTION);
+    back();
+    expect(await screen.findByText("Upload a document")).toBeTruthy();
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { documents: false }); });
+    expect(screen.getByText("Upload a document")).toBeTruthy();
+    qc.clear();
+  });
+
   it("reopens on the device step with the saved items restored, then drops the marker", async () => {
     saveResume({ userId: "u1", step: "device", saved: [ASTHMA] });
     renderProvider();
@@ -1247,7 +1323,7 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...FLAGS, medications: stillOn }); });

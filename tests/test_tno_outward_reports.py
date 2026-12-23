@@ -414,8 +414,6 @@ async def test_hereditary_auto_share_works_once_linked_between_device_held_famil
     assert record.status_code == 201, record.text
     # Works: the worker opened Amy's family through the request's sealed ticket and wrapped the
     # share to Bob's family's public vault key.
-    incoming = await bob.get(f"/families/{bob.fid}/shares/incoming")
-    assert incoming.status_code == 200 and len(incoming.json()) == 1
     history = await bob.get(f"/families/{bob.fid}/family-history")
     assert history.status_code == 200, history.text
     [entry] = history.json()["entries"]

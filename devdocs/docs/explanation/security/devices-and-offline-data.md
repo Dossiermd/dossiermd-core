@@ -176,7 +176,7 @@ when the server refuses a refresh with `revoked`, `device_revoked`, `invalid` or
 code
 ([`SessionEnd.kt`](gh:android/app/src/main/java/com/dossiermd/data/SessionEnd.kt),
 [`SessionEnd.swift`](gh:ios/DossierMD/Data/SessionEnd.swift),
-[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1210)).
+[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1193)).
 A wipe also deletes the device's vault key. Switching to another family of
 the same person keeps both: each family's files stay bound to that family by their associated
 data, and the queue belongs to the person.
@@ -185,7 +185,7 @@ One refusal keeps them: `refresh_expired`, which means the session was otherwise
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
 ([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L487),
-[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1269)). If the same person signs in again, the data becomes active and
+[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1252)). If the same person signs in again, the data becomes active and
 the queue replays. If someone else signs in, it is wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
@@ -199,7 +199,7 @@ After every successful live read of `/me`, the app also checks that the vault's 
 one of the person's memberships. If it is not, because the person left or the family was erased
 on another device, the whole vault (the unsent queue included) and the app's temporary exports
 are wiped
-([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1226)). A failed or offline read
+([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1209)). A failed or offline read
 cannot prove removal and never triggers this. A phone that stays offline therefore keeps its copy
 until it next reaches the server; files the person copied elsewhere are out of the app's reach.
 
@@ -252,7 +252,13 @@ signing out still warns that it deletes them. When the file or some entries are 
 phone offers to discard them after a confirmation, and every entry it can still read stays queued
 ([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
 offers nothing while the phone is locked, while its key store does not answer, or when a newer
-version of the app wrote the file.
+version of the app wrote the file. On Android the vault's own key can also be damaged for good while
+nothing is waiting. New entries cannot be saved then, so the phone says so and offers to discard the
+unreadable copy.
+
+Unsaved journal words follow the same rule. When a day's words are on the phone but cannot be opened,
+the journal says so and never writes over them. It offers to discard them, after a confirmation, only
+when they can never be opened again.
 
 ## Only DossierMD can end a session
 
@@ -273,7 +279,7 @@ everything in place.
 The same reasoning reaches the server. When an operator blocks a network in the security console,
 the API answers `503 network_blocked`, never 401 or 403, so that the block does not wipe the phones
 of every patient behind that network
-([`block_refusal`](gh:app/services/secops/blocks.py#L238-L242); see
+([`block_refusal`](gh:app/services/secops/blocks.py#L236-L240); see
 [What an operator can see and do](operator-access.md)).
 
 Requests are bounded so the app never hangs waiting: a cold start waits at most 4 seconds before

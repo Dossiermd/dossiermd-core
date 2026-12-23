@@ -1,7 +1,6 @@
 """Bounded, actionable diagnostics without exception disclosure."""
 
 import dataclasses
-import json
 
 import pytest
 
@@ -14,7 +13,7 @@ from app.services.import_issues import (
     safe_import_value,
     safe_import_warning,
 )
-from app.services.measurement_import import _decode_messages, _encode_messages, _encode_samples
+from app.services.measurement_import import _encode_samples
 from tests.import_issue_fixtures import EXPECTED_SAMPLE_BYTES, FORMAT_FIXTURES
 
 pytestmark = pytest.mark.security_foundation
@@ -352,157 +351,6 @@ def test_operational_warnings_are_recognized_in_full(notice):
 @pytest.mark.parametrize("number", ["0", "01", "20001", "-1", "True", "1.5", "١"])
 def test_warning_quantities_are_bounded_ascii_integers(number):
     assert safe_import_warning(f"refused {number} implausible reading(s)") is None
-
-
-def test_legacy_payload_never_echoes_stored_exception():
-    payload = json.dumps(
-        {
-            "warnings": ["PHI_SENTINEL /srv/patient.xml"],
-            "errors": ["row 8: ValueError PHI_SENTINEL <Record>"],
-            "rejected": [],
-        }
-    ).encode()
-    decoded = _decode_messages(payload)
-    assert [i.code for i in decoded.issues] == ["unreadable_file"]
-    assert decoded.errors == [format_import_issue(make_import_issue(code="unreadable_file"))]
-    assert "PHI_SENTINEL" not in repr(decoded)
-    assert "ValueError" not in repr(decoded)
-
-
-def test_v2_messages_are_versioned_bounded_and_round_trip():
-    issue = ImportIssue(
-        row=8,
-        column="Value",
-        code="not_number",
-        value="abc",
-        message="Row 8: 'abc' isn't a number.",
-    )
-    blob = _encode_messages([], [issue.message], [], [issue])
-    assert json.loads(blob)["version"] == 2
-    assert _decode_messages(blob).issues == [issue]
-    capped = _decode_messages(_encode_messages([], [issue.message] * 812, [], [issue] * 812))
-    assert len(capped.issues) == len(capped.errors) == 25
-
-
-@pytest.mark.parametrize("version", [None, 2])
-@pytest.mark.parametrize("state", ["absent", "null", "empty"])
-@pytest.mark.parametrize("channel", ["warnings", "errors"])
-def test_warning_only_payload_keeps_caps_without_diagnostic_failure(version, state, channel):
-    payload = {"warnings": [], "errors": [], "rejected": [], channel: SAFE_WARNINGS * 2}
-    if version is not None:
-        payload["version"] = version
-    if state != "absent":
-        payload["issues"] = None if state == "null" else []
-    decoded = _decode_messages(json.dumps(payload).encode())
-    assert decoded.warnings == SAFE_WARNINGS
-    assert decoded.errors == decoded.issues == []
-
-
-@pytest.mark.parametrize("version", [None, 2, 99])
-@pytest.mark.parametrize("state", ["absent", "null", "empty"])
-def test_legacy_diagnostics_do_not_hide_safe_operational_warnings(version, state):
-    payload = {
-        "warnings": [SAFE_WARNINGS[1], "PHI_SENTINEL /srv/patient.xml"],
-        "errors": ["row 8: ValueError PHI_SENTINEL <Record>"],
-        "rejected": [],
-    }
-    if version is not None:
-        payload["version"] = version
-    if state != "absent":
-        payload["issues"] = None if state == "null" else []
-    decoded = _decode_messages(json.dumps(payload).encode())
-    assert decoded.warnings == [SAFE_WARNINGS[1]]
-    # A supported explicit empty array is authoritative, including over raw strings.
-    assert [issue.code for issue in decoded.issues] == (
-        [] if version == 2 and state == "empty" else ["unreadable_file"]
-    )
-    assert "PHI_SENTINEL" not in repr(decoded)
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"row": True},
-        {"row": 0},
-        {"column": "PHI_SENTINEL"},
-        {"code": "ValueError"},
-        {"value": "/srv/PHI_SENTINEL"},
-        {"value": "ab\x00c"},
-        {"value": "x" * 81},
-        {"extra": "PHI_SENTINEL"},
-        {"message": "x" * 241},
-    ],
-)
-def test_malformed_stored_issue_is_generic(change):
-    issue = {
-        "row": 8,
-        "column": "Value",
-        "code": "not_number",
-        "value": "abc",
-        "message": "Row 8: 'abc' isn't a number.",
-    }
-    decoded = _decode_messages(
-        json.dumps(
-            {
-                "version": 2,
-                "warnings": [SAFE_WARNINGS[1]],
-                "errors": ["PHI_SENTINEL"],
-                "issues": [issue | change],
-                "rejected": [],
-            }
-        ).encode()
-    )
-    assert decoded.warnings == [SAFE_WARNINGS[1]]
-    assert [i.code for i in decoded.issues] == ["unreadable_file"]
-    assert "PHI_SENTINEL" not in repr(decoded)
-
-
-def test_valid_stored_fields_regenerate_message_and_replace_legacy_diagnostics():
-    issue = {
-        "row": 8,
-        "column": "Value",
-        "code": "not_number",
-        "value": "abc",
-        "message": "ValueError PHI_SENTINEL /srv/patient",
-    }
-    decoded = _decode_messages(
-        json.dumps(
-            {
-                "version": 2,
-                "warnings": SAFE_WARNINGS,
-                "errors": ["PHI_SENTINEL"],
-                "issues": [issue],
-                "rejected": [],
-            }
-        ).encode()
-    )
-    assert decoded.warnings == SAFE_WARNINGS
-    assert decoded.errors == ["Row 8: 'abc' isn't a number."]
-    assert decoded.issues[0].message == decoded.errors[0]
-    assert "PHI_SENTINEL" not in repr(decoded)
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        b"{",
-        b"null",
-        b"[]",
-        b'{"version":2,"issues":"PHI_SENTINEL"}',
-        b'{"issues":"PHI_SENTINEL"}',
-        b'{"issues":[{}]}',
-        b'{"version":99}',
-        b'{"warnings":null}',
-        b'{"errors":[false]}',
-    ],
-)
-def test_invalid_message_payload_is_generic(payload):
-    assert [i.code for i in _decode_messages(payload).issues] == ["unreadable_file"]
-
-
-def test_empty_old_payload_stays_empty():
-    decoded = _decode_messages(b'{"warnings":[],"errors":[],"rejected":[]}')
-    assert decoded.errors == decoded.warnings == decoded.issues == decoded.rejected == []
 
 
 def test_health_issue_wire_round_trip_has_only_bounded_data():

@@ -23,6 +23,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.JournalEntryUpsert
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.security.TnoCrypto
 import com.dossiermd.security.VaultCustody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,13 @@ internal data class StoredJournalDraft(
         return JournalDraft(words, mood, tags, conditions)
     }
 
+    /** The author's journal key is here and does not fit: it was replaced (a password reset makes a
+     *  new one), and the old one is gone for good. */
+    fun neverOpens(userId: String, day: String): Boolean = encrypted_text != null &&
+        TnoCrypto.isJournalProse(encrypted_text) &&
+        // Asked before and after: a key that comes or goes during the attempt is not damage.
+        VaultCustody.hasJournalKey(userId) && open(userId, day) == null && VaultCustody.hasJournalKey(userId)
+
     companion object {
         /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
         fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String): StoredJournalDraft? {
@@ -83,6 +91,32 @@ internal data class StoredJournalDraft(
             return stored.copy(text = "", encrypted_text = sealed)
         }
     }
+}
+
+/** One day whose unsaved words are on this device and do not open. [damaged]: they never will. */
+internal data class UnreadableJournalDraft(val day: String, val damaged: Boolean)
+
+/** What this device keeps for one person, newest day first. TWIN: iOS `StoredJournalDrafts`. */
+internal data class StoredJournalDrafts(
+    val kept: List<Pair<String, StoredJournalDraft>> = emptyList(),
+    val unreadable: List<UnreadableJournalDraft> = emptyList(),
+)
+
+internal data class RestoredJournalDraft(val day: String, val words: JournalDraft, val base: String?)
+internal data class OpenedJournalDrafts(val newest: RestoredJournalDraft?, val unreadable: List<UnreadableJournalDraft>)
+
+/** The newest words that open, and every day whose words do not. Sealed text whose journal key is not
+ *  here may open later, so it is not damaged. TWIN: iOS `openJournalDrafts`. */
+internal fun openJournalDrafts(stored: StoredJournalDrafts, userId: String): OpenedJournalDrafts {
+    val opened = stored.kept.map { (day, draft) -> Triple(day, draft.open(userId, day), draft.base) }
+    // Split on that one attempt: a key that arrives meanwhile must not drop a day from both lists.
+    val sealed = stored.kept.zip(opened).filter { (_, tried) -> tried.second == null }
+        .map { (kept, _) -> UnreadableJournalDraft(kept.first, damaged = kept.second.neverOpens(userId, kept.first)) }
+    val newest = opened.firstOrNull { it.second?.isEmpty == false }
+    return OpenedJournalDrafts(
+        newest?.let { RestoredJournalDraft(it.first, it.second!!, it.third) },
+        (stored.unreadable + sealed).sortedByDescending { it.day },
+    )
 }
 
 /**
@@ -302,4 +336,46 @@ internal fun RefusedJournalCapture(
         }
         error?.let { com.dossiermd.ui.design.WriteError(it) }
     }
+}
+
+/** Byte-identical with iOS `UnreadableDraftCopy`. */
+internal object UnreadableDraftCopy {
+    const val DISCARD = "Discard unreadable words"
+    const val DISCARD_TITLE = "Discard unreadable words?"
+    const val DISCARD_FAILED = "Couldn't discard the unreadable words. Try again."
+    const val NOT_KEPT = "What you type for this day isn't kept on this device until you save it."
+    fun line(date: String, damaged: Boolean): String =
+        if (damaged) "Unsaved words for $date can't be opened on this device any more. They are kept until you discard them."
+        else "Unsaved words for $date can't be opened on this device right now. They are kept."
+    fun discardBody(date: String): String =
+        "The unsaved words for $date can never be opened again. Discarding deletes them from this device, and they can't be " +
+            "recovered. If you saved an entry for that day, it stays as it is."
+}
+
+/** Unsaved words of one day that do not open: never read as "no draft". The way to discard them shows
+ *  only when they never will. [onDiscard] answers false when it failed. TWIN: iOS. */
+@Composable
+internal fun UnreadableJournalDraftNotice(draft: UnreadableJournalDraft, editing: Boolean, onDiscard: suspend () -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var confirming by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val date = fmtDate(draft.day)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MutedText(UnreadableDraftCopy.line(date, draft.damaged) + if (editing) " " + UnreadableDraftCopy.NOT_KEPT else "")
+        if (failed) com.dossiermd.ui.design.WriteError(UnreadableDraftCopy.DISCARD_FAILED)
+        if (draft.damaged) TextButton(onClick = { failed = false; confirming = true }) { Text(UnreadableDraftCopy.DISCARD) }
+    }
+    if (confirming) com.dossiermd.ui.design.ConfirmDialog(
+        title = UnreadableDraftCopy.DISCARD_TITLE,
+        body = UnreadableDraftCopy.discardBody(date),
+        confirmLabel = "Discard",
+        destructive = true,
+        onConfirm = {
+            confirming = false
+            scope.launch {
+                failed = try { !onDiscard() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { true }
+            }
+        },
+        onDismiss = { confirming = false },
+    )
 }

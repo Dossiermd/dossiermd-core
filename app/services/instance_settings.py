@@ -9,7 +9,6 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.instance_setting import InstanceSetting
 
 AI_CHAT_KEY = "ai_chat"
@@ -55,9 +54,3 @@ async def get_demo_state(session: AsyncSession) -> dict[str, Any]:
     ``DEMO_KEY``; a ``user_id`` present means the instance is seeded. Resilient like
     the other accessors: ``{}`` when unset (or before the table exists)."""
     return await get_setting(session, DEMO_KEY) or {}
-
-
-def default_ai_chat_config() -> dict[str, str | None]:
-    """Fallback shown in the admin UI before anything is saved (mirrors the ai/ env defaults)."""
-    _ = get_settings()
-    return {"provider": "extractive", "base_url": "", "model": ""}

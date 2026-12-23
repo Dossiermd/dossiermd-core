@@ -1522,8 +1522,6 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
 
     from app import db, main
     from app.models.erasure import ErasureRequest
-    from app.models.instance_setting import InstanceSetting
-    from app.services.authority_repair import _REPAIR_KEYS
     from app.services.erasure import ledger
     from scripts.generate_route_policy import started_inventory
     from tests import conftest
@@ -1541,11 +1539,6 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "open_redis", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr(main, "_snapshot_loop", AsyncMock())
-    # db_session creates tables without running the migrations' startup repairs.
-    # Supply their completion metadata while leaving both startup guards real.
-    for key in _REPAIR_KEYS.values():
-        db_session.add(InstanceSetting(key=key, value={"state": "complete", "version": 1}))
-    await db_session.commit()
     # Match client -> nested monkeypatch -> client disposal -> monkeypatch undo.
     # Mixing manual restoration with monkeypatch resurrected the disposed SQLite DB.
     client_fixture = asynccontextmanager(unwrap(conftest.client))
@@ -1651,11 +1644,6 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/signin-link/exchange"),
     }
     assert owner_operations <= reviewed_keys
-    catalog_operations = {
-        ("GET", "/families/{family_id}/catalog-repair"),
-        ("POST", "/families/{family_id}/records/{record_id}/repair-catalog"),
-    }
-    assert catalog_operations <= reviewed_keys
     record_link_operations = {("GET", "/families/{family_id}/records/{record_id}/document-links")}
     assert record_link_operations <= reviewed_keys
     # The capability open/action adapters (no baseline or debt rows).
@@ -1747,13 +1735,6 @@ def test_measurement_reference_sealed_input_amendment():
     stock = "/families/{family_id}/supplements/{supplement_id}/stock"
     supply_operations = {("GET", stock), ("POST", stock), ("DELETE", stock + "/{event_id}")}
     assert supply_operations <= reviewed_keys
-    # Each retired capability operation also answers on its explicit trailing-slash
-    # alias, so Starlette never 307s an old token into Location.
-    from tests.capability_retirement_cases import RETIRED_TEMPLATES
-
-    retired_aliases = {(m, path) for m, path in RETIRED_TEMPLATES if path.endswith("/")}
-    assert len(retired_aliases) == (16 if hosted() else 11)  # 5 retired hosted aliases
-    assert retired_aliases <= reviewed_keys
     tno_auth_operations = {
         ("GET", "/auth/vault-epoch"),
         ("POST", "/auth/opaque/register/start"),
@@ -1801,13 +1782,38 @@ def test_measurement_reference_sealed_input_amendment():
     # ADR-0062: the public minimum-version policy read (no baseline or debt row).
     client_policy_operations = {("GET", "/client-policy")}
     assert client_policy_operations <= reviewed_keys
-    # Retired with its handler; its sealed baseline and debt rows stay as history.
-    retired_operations = {("POST", family + "/events/{event_id}/complete")}
+    # Retired with their handlers; their sealed baseline and debt rows stay as history.
+    retired_operations = {
+        ("POST", family + "/events/{event_id}/complete"),
+        ("POST", family + "/records/{record_id}/shares"),
+        ("GET", family + "/shares/incoming"),
+        ("GET", family + "/shares/incoming/{shared_id}"),
+        ("GET", family + "/shares/outgoing"),
+        ("GET", family + "/records/{record_id}/documents"),
+        ("DELETE", family + "/daily-checkins/{checkin_id}"),
+        ("POST", "/admin/measurement-compaction/run"),
+        ("POST", "/admin/reindex"),
+        ("GET", "/invitations/lookup"),
+        ("POST", "/invitations/accept"),
+        ("POST", "/auth/email/verify-link"),
+        ("POST", "/inbound/confirm-sender"),
+        ("GET", "/shared/report/{token}"),
+        ("GET", "/shared/report/{token}/meta"),
+        ("GET", "/shared/intake/{token}"),
+        ("GET", "/shared/intake/{token}/meta"),
+        ("POST", "/shared/intake/{token}"),
+        ("GET", "/shared/{token}"),
+        ("GET", "/shared/{token}/meta"),
+    }
     assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
     # family-erase re-auth (no baseline or debt row).
     family_claim_operations = {("POST", "/family-claims/start"), ("POST", "/family-claims/finish")}
     assert family_claim_operations <= reviewed_keys
+    # An owner's change of the family's keys: closed-admitted, the request under the
+    # recovery-phrase re-auth (no baseline or debt row).
+    key_change_operations = {("GET", family + "/key-change"), ("POST", family + "/key-change")}
+    assert key_change_operations <= reviewed_keys
     assert len(reviewed_keys) == (
         # The core alone lacks the 47 operations of moved handlers with sealed rows (and the
         # agent MCP routes).
@@ -1821,7 +1827,6 @@ def test_measurement_reference_sealed_input_amendment():
         - len(disabled_docs)
         - len(retired_operations)
         + len(owner_operations)
-        + len(catalog_operations)
         + len(record_link_operations)
         + len(capability_operations)
         + len(operator_operations)
@@ -1834,11 +1839,11 @@ def test_measurement_reference_sealed_input_amendment():
         + len(takeover_operations)
         + len(intake_operations)
         + len(supply_operations)
-        + len(retired_aliases)
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)
         + len(family_claim_operations)
+        + len(key_change_operations)
         # One hosted operation reviewed without a baseline row.
         + (1 if hosted() else 0)
     )

@@ -460,7 +460,6 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
         assert conn.responded_by_user_id is None
         link = await session.scalar(select(MemberLink).where(MemberLink.connection_id == conn.id))
         assert link is not None and link.status == LinkStatus.pending
-        assert link.proposed_by_user_id == owner_id
         assert link.a_member_id == uuid.UUID(kid["id"])
         assert link.suggested_b_member_id == uuid.UUID(new_self["id"])
         assert link.b_member_id is None and link.confirmed_by_user_id is None

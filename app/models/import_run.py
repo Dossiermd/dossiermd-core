@@ -36,15 +36,12 @@ aggregate — the same rule ``MeasurementChunk`` states in ``app/models/measurem
 per-series ranges the preview shows are computed from the decrypted staged payload in memory
 and are never persisted in the clear.
 
-Two columns are Tier 1, encrypted under the family DEK and AAD-bound to ``import_run:<id>``:
-
-* ``staged_ciphertext`` — the parsed samples awaiting commit. Readings are PHI by
-  definition. Cleared to ``b""`` on commit so the readings are not kept twice at rest.
-* ``errors_ciphertext`` — the warnings, row errors and rejections. **Non-negotiable:** the
-  parsers interpolate RAW CELL VALUES into their messages (``unrecognised date/time '…'``,
-  ``malformed blood pressure '…'``), so the message list is PHI too.
-
-Both are ``deferred()`` so a Tier-0 history scan never detoasts them.
+``staged_ciphertext`` is Tier 1, encrypted under the family DEK and AAD-bound to
+``import_run:<id>``: the parsed samples awaiting commit. Readings are PHI by definition. It is
+cleared to ``b""`` on commit so the readings are not kept twice at rest, and it is
+``deferred()`` so a Tier-0 history scan never detoasts it. The warnings and row errors go back
+with the preview and are never stored; the parsers put RAW CELL VALUES into them, so they are
+PHI too.
 
 ``expires_at`` is indexed because an abandoned ``pending`` row is reaped by a daily cron
 rather than by a discard endpoint — closing the tab IS the discard.
@@ -109,9 +106,8 @@ class ImportRun(UUIDPrimaryKey, Timestamps, Base):
         DateTime(timezone=True), default=None
     )
 
-    # --- Tier 1: the staged payload and the raw-value-bearing messages ------
+    # --- Tier 1: the staged payload ------
     staged_ciphertext: Mapped[bytes] = deferred(mapped_column(LargeBinary, default=b""))
-    errors_ciphertext: Mapped[bytes] = deferred(mapped_column(LargeBinary, default=b""))
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("import_run", self.id, column)

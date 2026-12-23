@@ -27,7 +27,7 @@ import { Field } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useUnitCapabilities } from "@/lib/capabilities";
-import { useFeatureFlags } from "@/lib/featureFlags";
+import { useFeatureFlags, useFeatureFlagState } from "@/lib/featureFlags";
 import {
   availableGoals,
   followUpKeys,
@@ -56,6 +56,7 @@ import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditi
 import { FormWriteError } from "@/components/FormWriteError";
 import { RECORD_TYPE_LABELS, RecordForm } from "@/components/RecordForm";
 import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordFormValue } from "@/lib/records";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
 import { parseNumber } from "@/lib/utils";
@@ -117,6 +118,8 @@ export function buildStarterSteps(input: {
   canAddOthers?: boolean;
   /** False while Medications is switched off: the record step then doesn't offer one. */
   medications?: boolean;
+  /** False while Documents is switched off — drops the "upload a document" step. */
+  documents?: boolean;
 }): StarterStep[] {
   const self = input.selfHref ?? "/people";
   const steps = [
@@ -166,7 +169,8 @@ export function buildStarterSteps(input: {
       cta: "Upload a file",
     },
   ];
-  return input.canAddOthers === false ? steps.filter((s) => s.key !== "member") : steps;
+  return steps.filter((s) => !(s.key === "member" && input.canAddOthers === false)
+    && !(s.key === "document" && input.documents === false));
 }
 
 export function stepsProgress(steps: StarterStep[]): { done: number; total: number } {
@@ -226,14 +230,16 @@ export function useOnboardingState() {
     enabled: eligible,
   });
   const medications = useMedicationProbe(familyId, eligible);
+  // Switched off, neither documents read ever runs: that is an answer, not a wait. Not knowing yet is a wait.
+  const flags = useFeatureFlagState();
+  const documentsOn = flags.flag("documents");
 
   const allLoaded =
     members.isSuccess &&
     records.isSuccess &&
     medications.known &&
     measurements.isSuccess &&
-    documents.isSuccess &&
-    collections.isSuccess;
+    ((flags.raw !== undefined && !documentsOn) || (documents.isSuccess && collections.isSuccess));
   const self = members.data?.find((m) => m.is_self) ?? null;
   const hasRealActivity =
     (members.data?.length ?? 0) > 1 ||
@@ -250,6 +256,7 @@ export function useOnboardingState() {
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
     medications: medications.on,
+    documents: documentsOn,
   });
 
   return {
@@ -331,6 +338,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
  * `unit_system` is a synced per-user setting, so this follows them across devices.
  */
 function PreferencesSection() {
+  const nutrition = useFeatureFlags()("nutrition");
   const { activeUnit } = useUnit();
   const { user, refreshUser } = useAuth();
   const qc = useQueryClient();
@@ -393,7 +401,7 @@ function PreferencesSection() {
         <option value="imperial">Imperial (lb / in)</option>
       </Select>
     </div>
-    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+    {nutrition && <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
       <div className="min-w-0">
         <p className="text-sm font-medium">Food &amp; nutrition units</p>
         <p className="text-xs text-muted-foreground">
@@ -410,7 +418,7 @@ function PreferencesSection() {
         <option value="metric">Metric (g / ml)</option>
         <option value="imperial">Imperial (oz / fl oz)</option>
       </Select>
-    </div>
+    </div>}
     </div>
   );
 }
@@ -680,7 +688,7 @@ function RecordStepForm({ familyId, self, onDone, renderContent = (form) => form
   // A listed condition/allergy is stored coded, exactly as the main Add-record dialog does.
   const buildBody = () => recordCreateBody(value, self.id);
   // A medication is saved as a real one, by the same step the goals add (MedicationStep). Its form
-  // stays mounted here, above the dialog, so "Leave" cannot drop its frozen save (FollowUpHost).
+  // stays mounted here, above the dialog, so "Leave form" cannot drop its frozen save (FollowUpHost).
   const isMedication = value.type === "medication";
   const offered = useFeatureFlags()("medications") || isMedication
     ? ONBOARD_RECORD_TYPES : ONBOARD_RECORD_TYPES.filter((t) => t !== "medication");
@@ -853,7 +861,7 @@ const save = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]
           error={draftError?.field === "value2" ? draftError.message : undefined} />}
       </div>
       {softPrompt && (
-        <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+        <p role="status" className="text-[13px] text-ochre">
           {softPrompt}
         </p>
       )}
@@ -1057,6 +1065,11 @@ export function GettingStartedWizard({
   const self = members.data?.find((m) => m.is_self);
   const caps = useUnitCapabilities();
   const solo = caps.soloMembers;
+  const { flag, raw: rawFlags } = useFeatureFlagState();
+  // Fixed once the welcome screen is left: the document step going away later would drop a chosen
+  // file and move every screen after it.
+  const [documentsPage, setDocumentsPage] = useState<boolean | null>(null);
+  const documentsOn = documentsPage ?? flag("documents");
   const steps = buildStarterSteps({
     selfHref: self ? `/people/${self.id}` : null,
     selfHasProfileDetail: !!(self?.has_photo || self?.birth_year || self?.sex),
@@ -1066,14 +1079,14 @@ export function GettingStartedWizard({
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
     medications: medications.on,
+    documents: documentsOn,
   });
   const { done, total } = stepsProgress(steps);
 
   // The goals question and its follow-up steps (lib/onboardingGoals.ts). A goal the user can't act
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
-  const flag = useFeatureFlags();
-  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs") };
+  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs"), documentsEnabled: documentsOn };
   // Fixed once the goal question is left: a page switched off later must not take away a step the
   // person is typing in, or one that holds an unconfirmed save.
   const [stepPages, setStepPages] = useState<typeof livePages | null>(null);
@@ -1110,6 +1123,10 @@ export function GettingStartedWizard({
     setPin(null);
     setBaseScreen(n);
   }, []);
+  // Any way past the welcome screen counts (a resume skips "Get started"), but only a known flag.
+  useEffect(() => {
+    if (screen > 0 && documentsPage === null && rawFlags !== undefined) setDocumentsPage(flag("documents"));
+  });
   const resolved = useRef(false);
   // Reset to the welcome screen each time it opens (stored goals pre-ticked); arm the settle-on-close.
   useEffect(() => {
@@ -1118,6 +1135,7 @@ export function GettingStartedWizard({
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
       setStepPages(null);
+      setDocumentsPage(null);
       dirtyRef.current = false;
       resolved.current = false;
     }
@@ -1197,12 +1215,12 @@ export function GettingStartedWizard({
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
     setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-    setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
+    setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
       setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-      setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
+      setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
@@ -1262,7 +1280,7 @@ export function GettingStartedWizard({
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               {total === done
-                ? "You're all set — everything's in place. Take a look around, or set your food units below."
+                ? "You're all set — everything's in place. Take a look around, or set your units below."
                 : "We'll walk through a few essentials. Each one is optional; do them now or later."}
             </p>
             <PreferencesSection />
@@ -1337,7 +1355,7 @@ export function GettingStartedWizard({
     <StarterSavedContext.Provider value={getSaved}>
     <StarterDocumentContext.Provider value={docCtx}>
     {/* A follow-up step stays mounted here, above the dialog, and shows inside it (FollowUpHost),
-        so "Leave" cannot drop its frozen save body or idempotency key. */}
+        so "Leave form" cannot drop its frozen save body or idempotency key. */}
     {followKey && self && (
       <FollowUpHost key={`${ownerScope}:${generation}:${followKey}`} container={followSlot}>
         <FollowUpForm stepKey={followKey} familyId={familyId ?? ""} self={self} onDone={advance} />
@@ -1353,11 +1371,7 @@ export function GettingStartedWizard({
       <MeasurementForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
         onDone={advance} renderContent={renderDialog} />
     ) : renderDialog()}
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting again if you reload."
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { setOpen(false); onOpenChange(false); }} />
     <ConfirmDialog open={discardAction !== null} onOpenChange={(o) => { if (!o) setDiscardAction(null); }}
       title="Discard what you've typed?"
       description="What you typed in this step hasn't been saved."

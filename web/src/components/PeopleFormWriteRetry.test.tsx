@@ -163,7 +163,7 @@ it("people/local-intake retains the real wizard review and answers while hidden"
   fireEvent.click(screen.getByRole("button", { name: "Finish & save" }));
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   fireEvent.click(screen.getByRole("button", { name: /Start health-history intake/ }));
   expect(screen.getByRole("button", { name: "Finish & save" }).closest("fieldset")?.disabled).toBe(true);

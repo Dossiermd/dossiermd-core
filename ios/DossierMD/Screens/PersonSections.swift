@@ -173,19 +173,8 @@ struct PersonHealthSections: View {
     private let dedicatedTypes = ["allergy", "intolerance"]
 
     // Split into stages: as one expression the page passed the type checker's time limit.
-    private func repairPersonRecord(_ rec: RecordOut) async throws {
-        _ = try await repo.repairCatalogRecord(fid, rec.id)
-        try Task.checkCancellation()
-        guard editRecord?.id == rec.id else { throw CancellationError() }
-        editRecord = nil
-        recRefresh += 1
-        HubsRefresh.shared.bump(.DATA)
-    }
-
     private func editRecordDialog(_ rec: RecordOut) -> some View {
-        var repair: (@MainActor () async throws -> Void)? = nil
-        if editable { repair = { @MainActor () async throws -> Void in try await repairPersonRecord(rec) } }
-        return AddRecordDialog(
+        AddRecordDialog(
             memberId: memberId,
             repo: repo,
             familyId: fid,
@@ -200,8 +189,7 @@ struct PersonHealthSections: View {
             },
             preferredTaxonomy: preferred,
             existing: rec,
-            onDelete: { deletePersonRecord(rec) },
-            onRepairCatalogCode: repair
+            onDelete: { deletePersonRecord(rec) }
         )
         .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
     }
@@ -1886,10 +1874,7 @@ struct LogDoseDialog: View {
                     onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in

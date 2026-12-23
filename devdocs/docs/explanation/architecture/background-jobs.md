@@ -20,7 +20,7 @@ The worker is the same image as the API, started with a different command:
 arq app.worker.main.WorkerSettings
 ```
 
-[`WorkerSettings`](gh:app/worker/main.py#L2151) in `app/worker/main.py` lists two kinds of
+[`WorkerSettings`](gh:app/worker/main.py#L1886) in `app/worker/main.py` lists two kinds of
 function: **queued jobs**, which the API enqueues on demand, and **cron jobs**, which the worker
 runs on a schedule. Both come from one Redis-backed arq queue.
 
@@ -45,8 +45,8 @@ Three things about the worker process matter:
 
 Work that follows from a write goes through the dispatch seam in
 [`app/tasks.py`](gh:app/tasks.py), which ties the job to a committed transaction. A few routes
-enqueue directly: operator actions in the console (a catalogue import, a reindex, a compaction
-run) and wake-ups for durable rows that are already committed.
+enqueue directly: an operator's catalogue import in the console and wake-ups for durable rows
+that are already committed.
 
 ```mermaid
 sequenceDiagram
@@ -83,8 +83,10 @@ rules follow.
   record explanation, a share refresh, a hereditary propagation or an export seals the family
   keys the job needs to a key only the worker can open. A ticket lasts at most 30 minutes and
   opens at most three times. It holds the standard key only; an export ticket may also hold the
-  key for private items. A malware scan gets a narrower ticket: the key of the one file, for 15
-  minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py)).
+  key for private items. A change of a family's keys uses two tickets, one for the keys in use
+  and one for the new ones. Both hold every key and open once. A malware scan gets a narrower
+  ticket: the key of the one file, for 15 minutes
+  ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py)).
   A finished job marks its ticket as used in Redis. If Redis does not answer at that moment, the
   job still counts as finished and does not run again: the worker process that ran it refuses the
   ticket, and any other is held to the same open count and expiry.
@@ -106,13 +108,15 @@ service to unwrap its key for each job.
 For the work that matters most, the arq job is only a **wake-up call**. The truth is a row in
 PostgreSQL, written in the same transaction as the change that caused it. If Redis loses the job,
 a sweep finds the row and enqueues it again. Export jobs are the exception: their sweep
-enqueues nothing. It ends a job whose process has stopped, and the person starts it again.
+enqueues nothing. It ends a job whose process has stopped, and the person starts it again. A key change works the same way, because the new recovery phrase is
+on the owner's screen and a second run could not show it again.
 
 | Work | Durable record | Wake-up job | Backstop sweep |
 | --- | --- | --- | --- |
 | Document parsing, OCR and record explanations | `ai_jobs` row | `ai_queue_wake` | `ai_queue_sweep`, every 5 minutes |
 | Malware scanning | the file's `scan_status = pending` | `scan_file_job` | `scan_sweep`, every 2 minutes |
 | Exports, backups and archive imports | `export_jobs` row | `build_export_job` | `end_stale_exports_job`, every 5 minutes: a running job that has given no sign of life for 15 minutes fails, and an import's uploaded file is deleted |
+| A change of a family's keys | `family_key_changes` row | `change_family_keys` | `sweep_key_changes_job`, every minute: an attempt nobody is working on fails and the family keeps its old keys, and recovery holds that carry the old keys are purged if that did not work at once |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 | Deleting the stored file of a deleted or replaced row, or of an upload that was never saved | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
 
@@ -153,6 +157,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 | `ai_queue_wake` | Drains the durable AI queue: document text extraction, OCR and record explanations |
 | `scan_file_job` | Scans one stored file with ClamAV |
 | `build_export_job` | Builds a backup or portable archive, or imports one |
+| `change_family_keys` | Re-encrypts one family under new keys that an owner's device made. While it runs, requests for that family get `503` with a `Retry-After` header |
 | `sync_one_integration` | Pulls new data from one wearable or CGM connection |
 | `erasure_wake` | Runs due erasure requests and their side effects |
 | `bulk_food_import_job`, `bulk_code_import_job`, `bulk_supplement_import_job` | Load reference catalogues |
@@ -162,7 +167,7 @@ the family gets a notification. Every route that serves file bytes checks this s
 
 The cron list is long; these are the groups. Times are UTC.
 
-- **Every minute:** erasure sweeps, security notices, release of password-reset holds, the audit
+- **Every minute:** erasure sweeps, key-change sweeps, security notices, release of password-reset holds, the audit
   sink flush (when configured), account-takeover detection, expiry of live-update tickets,
   Email in IMAP polling (when configured), worker metrics, and the security-operations tick
   (when `DM_SECOPS_ENABLED` is on).
@@ -205,11 +210,13 @@ does not block the next enqueue.
 
 Jobs that rewrite a family's ciphertext must not interleave. A chunk packed under a data key that
 a rotation is retiring, with its source rows already deleted, could not be read again. So DEK
-rotation (which exists for legacy families only), measurement compaction and chunk rewrites all take the same per-family PostgreSQL
+rotation (which exists for legacy families only), a change of a zero-standing-key family's keys,
+measurement compaction and chunk rewrites all take the same per-family PostgreSQL
 advisory lock ([`app/security/locks.py`](gh:app/security/locks.py)), in exclusive mode. Ordinary
 reads take it in shared mode. Compaction uses the non-blocking form and skips a family that is
 busy. Rotation waits only for the database's bounded lock timeout, then fails as busy rather than
-queue behind other work.
+queue behind other work. A key change can take minutes, so other work on that family is refused at once
+meanwhile instead of waiting.
 
 A few whole-instance jobs hold a session-level advisory lock for their whole run. For example,
 the nightly backup capture and a DEK rotation exclude each other, because rotation moves stored

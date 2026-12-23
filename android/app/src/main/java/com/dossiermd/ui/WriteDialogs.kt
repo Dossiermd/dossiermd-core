@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.EditorDialog
@@ -631,12 +630,6 @@ internal class ConditionCatalogSelection {
 
 }
 
-// Twin: iOS AddRecordDialog repair error handling. Keep clinical/server detail out of the notice.
-internal fun recordWriteError(error: Throwable, fallback: String): String =
-    if (fallback == "Couldn't correct the code. Try again.") {
-        if ((error as? retrofit2.HttpException)?.code() == 409) "This code may need review" else fallback
-    } else friendlyWriteError(error, fallback)
-
 @Composable
 internal fun AddRecordDialog(
     memberId: String,
@@ -648,7 +641,6 @@ internal fun AddRecordDialog(
     existing: RecordOut? = null,
     memberName: String? = null,
     onDelete: (() -> Unit)? = null,
-    onRepairCatalogCode: (() -> Unit)? = null,
     defaultType: String = "condition",
     // Seed the title on a fresh add — e.g. enabling a condition hub pre-fills the matching
     // condition so it's genuinely one tap. Still fully editable. TWIN: web `defaultTitle`.
@@ -822,23 +814,6 @@ internal fun AddRecordDialog(
             if (ongoing) null else endedOn.trim().ifBlank { null })
     } else null
 
-    // Compare every editable field, including untouched type-specific details and coding selection.
-    val repairDirty = existing != null && (selection.concept != null ||
-        listOf(type, title, body, precision, occurredOn, occurredYear, approximate, ongoing, endedOn, hereditary, inheritance, keepPrivate, onsetPrecision, onsetAge,
-            dose, frequency, route, intakeTiming, reaction, severity, pattern, surgeon, facility, bodySite,
-            outcome, followUp, injury, erVisit) !=
-        listOf(existing.record_type, existing.title, existing.body ?: "", initialDates.precision, initialDates.occurredOn,
-            initialDates.occurredYear, initialDates.approximate, existing.ended_on == null, existing.ended_on ?: "",
-            existing.is_hereditary, existing.inheritance_pattern ?: "unknown", existing.exclude_from_processing, initialOnset.precision, initialOnset.age,
-            d["dose"] ?: "", d["frequency"] ?: "", d["route"] ?: "", d["intake_timing"] ?: "",
-            d["reaction"] ?: "", d["severity"] ?: "", d["pattern"] ?: "", d["surgeon"] ?: "",
-            d["facility"] ?: "", d["body_site"] ?: "", d["outcome"] ?: "", d["follow_up"] ?: "",
-            d["injury"] ?: "", d["er_visit"] == "true"))
-    var repairRequested by remember { mutableStateOf(false) }
-    val repairFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(busy, error) {
-        if (repairRequested && !locked && error != null) repairFocus.requestFocus()
-    }
 
     if (open) EditorDialog(
         presentation = EditorPresentation.Sheet,
@@ -846,13 +821,13 @@ internal fun AddRecordDialog(
         onDismissRequest = dismiss,
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormActionMessage(if (repairRequested) null else write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+                FormActionMessage(write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
                 androidx.compose.material3.Button(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && !repairRequested && heldMatch == null && !codingChoiceRequired,
+                    enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && heldMatch == null && !codingChoiceRequired,
                     onClick = {
-                        if (coreOwner.allowed && session.activeFamilyId == familyId && !locked && valid && blockedReason == null && !repairRequested && heldMatch == null && !codingChoiceRequired) {
+                        if (coreOwner.allowed && session.activeFamilyId == familyId && !locked && valid && blockedReason == null && heldMatch == null && !codingChoiceRequired) {
                             val details = buildMap {
                                 // Keep fields supplied by other clients; rebuild only fields this editor owns.
                                 if (existing?.record_type == type) putAll(d)
@@ -902,7 +877,7 @@ internal fun AddRecordDialog(
                             )
                         }
                     },
-                // The keyed create names its busy state in text; a repair or delete in flight is not "Saving…".
+                // The keyed create names its busy state in text; a delete in flight is not "Saving…".
                 ) { Text(if (write?.busy == true) "Saving…" else "Save") }
             }
         },
@@ -1021,26 +996,6 @@ internal fun AddRecordDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                if (existing?.catalog_repair_status == "needs_review" || (repairRequested && error == "This code may need review")) {
-                    Text("This code may need review", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-                if (existing?.catalog_repair_status == "available" && onRepairCatalogCode != null) {
-                    TextButton(
-                        modifier = Modifier.focusRequester(repairFocus),
-                        enabled = !locked && blockedReason == null && !repairDirty,
-                        onClick = {
-                            if (!locked && blockedReason == null && !repairDirty) {
-                                repairRequested = true
-                                onRepairCatalogCode()
-                            }
-                        },
-                    ) { Text("Correct catalogue code") }
-                    if (repairDirty) MutedText("Save or discard your changes before correcting the code.")
-                    if (repairRequested && busy) Text("Correcting catalogue code…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    if (repairRequested && error != null && error != "This code may need review") {
-                        com.dossiermd.ui.design.WriteError("Couldn't correct the code. Try again.")
-                    }
-                }
                 if (canCode && catalogFailed) {
                     com.dossiermd.ui.design.WriteError(RecordCopy.CODING_ERROR)
                     TextButton(enabled = !locked, onClick = { OfflineState.retry(); catalogRetry += 1 }) { Text("Try again") }
@@ -1143,14 +1098,23 @@ private suspend fun <T> recordDialogRead(
     throw failure
 }
 
-/** The same deliberate-leave warning as AddMeasurementDialog; no draft survives teardown. */
+/** The one question before a form closes over a save whose answer never arrived.
+ * TWIN: web components/LeaveFormDialog.tsx / iOS UI/DialogSheet.swift `leaveFormPrompt`. */
 @Composable
 internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: () -> Unit) {
-    if (open) AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("This save hasn't been confirmed. Leave this form?") },
-        text = { Text("Check your saved history before starting a new entry.") },
-        confirmButton = { TextButton(onClick = onLeave) { Text("Leave form") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep editing") } },
+    if (open) com.dossiermd.ui.design.ConfirmDialog(
+        title = "This save hasn't been confirmed. Leave this form?",
+        body = "Check your saved history before starting a new entry.",
+        confirmLabel = "Leave form", dismissLabel = "Keep editing",
+        onConfirm = onLeave, onDismiss = onKeep,
     )
+}
+
+/** What closes a form: nothing while its save is on the wire, and [FormLeaveConfirmation] first
+ * while [write] holds a save whose answer never arrived. */
+@Composable
+internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
+    var confirmLeave by remember { mutableStateOf(false) }
+    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
 }
