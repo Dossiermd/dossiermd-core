@@ -798,7 +798,9 @@ function EntryEditor({
   const [conditions, setConditions] = useState<string[]>(
     rescued?.conditions ?? existing?.record_ids ?? [],
   );
-  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  // The version the "Replace?" question was asked about (undefined: not asked). A newer one, or a
+  // damaged one that opens after all, takes the question away.
+  const [askedOver, setAskedOver] = useState<string | null>();
 
   const hasContent = !!text.trim() || mood !== null || tags.length > 0 || conditions.length > 0;
   const draft: JournalDraft = useMemo(
@@ -980,7 +982,7 @@ function EntryEditor({
     setResend(false);
     // The save that was refused goes out again, now over the version just shown. One that can't be
     // shown needs the person's word first.
-    if (resend && damaged) setConfirmOverwrite(true);
+    if (resend && damaged) setAskedOver(revision);
     else if (resend) submitSave(revision);
   };
 
@@ -1041,7 +1043,7 @@ function EntryEditor({
           onSubmit={(e) => {
             e.preventDefault();
             if (!hasContent || dayRead !== "ready" || moved || dayLocked) return;
-            if (stored) setConfirmOverwrite(true);
+            if (stored) setAskedOver(revision);
             else submitSave();
           }}
         >
@@ -1167,8 +1169,8 @@ function EntryEditor({
       </WriteGate>
 
       <ConfirmDialog
-        open={confirmOverwrite}
-        onOpenChange={(o) => !o && setConfirmOverwrite(false)}
+        open={askedOver !== undefined && askedOver === revision && !moved}
+        onOpenChange={(o) => !o && setAskedOver(undefined)}
         destructive
         title={damaged ? JOURNAL_UNREADABLE_COPY.replaceTitle : `Replace the entry for ${formatDate(date)}?`}
         description={
@@ -1179,7 +1181,7 @@ function EntryEditor({
         confirmLabel={JOURNAL_UNREADABLE_COPY.replaceConfirm}
         loading={save.busy}
         onConfirm={() => {
-          setConfirmOverwrite(false);
+          setAskedOver(undefined);
           submitSave();
         }}
       />

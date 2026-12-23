@@ -781,7 +781,7 @@ struct CycleScreen: View {
                                         await MainActor.run {
                                             refresh += 1
                                             guard date == c.logged_on, memberId == clearedMember else { return }
-                                            reviewDay = nil
+                                            reviewPick = nil
                                             daySubmit.clear()
                                             dayReseedOnRead = true
                                             dayReseed += 1
