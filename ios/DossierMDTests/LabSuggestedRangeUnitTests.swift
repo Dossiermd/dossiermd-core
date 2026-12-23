@@ -12,6 +12,10 @@ import UIKit
         panels: [PanelCatalogEntry(key: "lipid", label: "Electrolytes", analytes: ["potassium"])]
     )
 
+    // Attempts outlive their form in the shared store, so one test must not reopen another's draft.
+    override func setUp() async throws { CreateSubmitStore.shared.clearAll() }
+    override func tearDown() async throws { CreateSubmitStore.shared.clearAll() }
+
     /// Opens the template row, applies `edits`, saves and returns the one result sent.
     private func saved(_ edits: (DecimalFormHost<AddLabPanelDialog>) async throws -> Void) async throws -> LabResultIn {
         var saves: [LabPanelCreate] = []
