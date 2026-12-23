@@ -1,0 +1,38 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Member } from "@/lib/types";
+import { MemberChip, MemberFilterChips } from "./MemberChip";
+
+const people = ["Alex", "Sam", "Robin", "Kim", "Lee", "Max", "Ana", "Ben", "Cleo", "Dev", "Eli", "Noor"].map(
+  (name, i) => ({ id: `m${i}`, display_name: name, has_photo: false, is_deceased: false }) as Member,
+);
+
+const mount = (node: React.ReactNode) =>
+  render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>);
+
+afterEach(cleanup);
+
+/** The avatar repeated the name written beside it, so a screen reader said "Alex Alex". */
+describe("people chips read each name once", () => {
+  it("in the person menu", async () => {
+    mount(<MemberChip members={people.slice(0, 2)} familyId="f1" value="m0" onChange={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Switch person" }));
+    expect(screen.getByRole("menuitem", { name: "Alex" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Sam" })).toBeTruthy();
+  });
+
+  it("on a chip that cannot switch", () => {
+    mount(<MemberChip members={people.slice(0, 1)} familyId="f1" value="m0" onChange={vi.fn()} />);
+    expect(screen.getByText("Alex")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("on the filter chips and in their overflow menu", async () => {
+    mount(<MemberFilterChips members={people} familyId="f1" value="all" onChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Alex" })).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: /more people/ }));
+    expect(screen.getByRole("menuitem", { name: "Noor" })).toBeTruthy();
+  });
+});

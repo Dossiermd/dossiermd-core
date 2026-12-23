@@ -1683,7 +1683,7 @@ function SetRow({
         {prBadges.length > 0 && (
           <span
             title={prBadges.join(" · ")}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-ochre/15 px-1.5 py-0.5 text-[10px] font-semibold text-ochre"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-ochre-tint px-1.5 py-0.5 text-[10px] font-semibold text-ochre"
           >
             <Trophy className="size-3" aria-hidden /> PR
           </span>
