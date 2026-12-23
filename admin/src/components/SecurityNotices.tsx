@@ -14,7 +14,8 @@ export const NOTICE_LABELS: Record<string, string> = {
   role_change: "Your operator role changed",
   password_change: "Your operator password was changed",
   passkey_added: "A passkey was added to your account",
-  passkey_removed: "A passkey was removed from your account",
+  passkey_removed: "A passkey or phone was removed from your account",
+  phone_added: "A phone was paired with your account",
 };
 
 export function SecurityNotices() {

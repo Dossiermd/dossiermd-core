@@ -43,7 +43,10 @@ def test_the_coverage_report_merges_every_shard_without_rerunning_tests() -> Non
     ]
     assert "android-coverage-data-*" in patterns
     report = _step("coverage", "Coverage report (debug)")["run"]
-    assert "-x :app:testDebugUnitTest -x :wear:testDebugUnitTest" in report
+    assert (
+        "-x :app:testDebugUnitTest -x :wear:testDebugUnitTest -x :operator:testDebugUnitTest"
+        in report
+    )
 
 
 def test_every_gradle_run_but_the_tests_uses_the_build_cache() -> None:

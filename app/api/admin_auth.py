@@ -7,7 +7,8 @@ signs in here; patient apps never touch these routes.
 Every operator session requires a password AND a WebAuthn user-verified passkey.
 ``/login`` only answers the next step: ``factor`` (a UV assertion challenge) or
 ``enrollment`` (no passkey yet: enroll with the one-use CLI capability, then sign in
-again). ``/factor/complete`` is the only operator session issuer. Enrollment never creates
+again). ``/phone/options`` starts the sign-in of a paired phone (the operator app, ADR-0084).
+``/factor/complete`` is the only operator session issuer. Enrollment never creates
 a session. All ceremonies are browser-transport only (exact Origin, CSRF header and
 context), the RP ID/origin come only from trusted installation configuration, and each
 route is admitted before any account lookup, KDF or ceremony work.
@@ -41,11 +42,15 @@ from app.schemas.admin_auth import (
     AdminChallengeOut,
     AdminEnrollmentOptionsRequest,
     AdminEnrollmentRequiredOut,
+    AdminFactorAnswerRequest,
     AdminFactorCompleteRequest,
     AdminFactorRequiredOut,
     AdminPasskeyCompleteRequest,
     AdminPasskeyOut,
     AdminPasswordChangeRequest,
+    AdminPhoneCodeOut,
+    AdminPhonePairOptionsRequest,
+    AdminPhoneSigninRequest,
     AdminSecurityNoticeOut,
     AdminSigninChallengeOut,
     AdminStepUpOptionsRequest,
@@ -63,12 +68,13 @@ from app.security.browser_transport import (
     session_error,
 )
 from app.security.passwords import hash_password_async, needs_rehash
-from app.services import admin_account, admin_factors
+from app.services import admin_account, admin_factors, admin_phones
 from app.services import sessions as core
 from app.services.cost_admission import (
     admit_operator_ceremony,
     admit_operator_notice_read,
     admit_operator_password_change,
+    admit_operator_phone_password,
     admit_operator_step_up,
 )
 from app.services.email import MailIntent, send_email, spawn_email
@@ -191,7 +197,8 @@ async def admin_login(
     proof = await _password(session, req.email, req.password)
     enrolled = await session.scalar(
         select(AdminWebauthnCredential.id).where(
-            AdminWebauthnCredential.admin_user_id == proof.admin_id
+            AdminWebauthnCredential.admin_user_id == proof.admin_id,
+            AdminWebauthnCredential.kind == "passkey",
         )
     )
     stored_hash = await session.scalar(
@@ -231,7 +238,7 @@ async def admin_login(
     response_description="Operator session issued after a user-verified passkey assertion.",
 )
 async def admin_factor_complete(
-    req: AdminFactorCompleteRequest,
+    req: AdminFactorAnswerRequest,
     request: Request,
     response: Response,
     session: AsyncSession = Depends(get_session),
@@ -241,12 +248,13 @@ async def admin_factor_complete(
     await _admit(request, redis, "adminfactor", account=f"challenge:{req.challenge_id}")
     now = _now()
     binding = await _binding(request, session, "admin", now)
+    phone = await admin_factors.is_phone_signin(session, req.challenge_id)
     try:
         proof = await admin_factors.verify_operator_factor(
             session,
             challenge_id=req.challenge_id,
             credential=req.credential,
-            purpose="signin",
+            purpose="phone_signin" if phone else "signin",
             rp_id=rp_id,
             origin=origin,
             now=now,
@@ -255,12 +263,14 @@ async def admin_factor_complete(
         if exc.status_code == 400:
             emit(SignalKind.ADMIN_LOGIN_FAILED, attrs={"stage": "factor"})
         raise
+    password_proof = await _phone_password(session, redis, proof, req.password, now)
     outcome = await admin_factors.complete_operator_signin(
-        session, binding=binding, proof=proof, now=now
+        session, binding=binding, proof=proof, password_proof=password_proof, now=now
     )
     issued = await _session_response(request, response, session, "admin", outcome, now)
     admin = await session.get(AdminUser, proof.admin_id)
-    if admin is not None:
+    # Not at every unlock of a phone: only when its password was asked for again.
+    if admin is not None and (not phone or password_proof is not None):
         _spawn_security_email(
             request,
             admin.email,
@@ -269,6 +279,127 @@ async def admin_factor_complete(
             user_id=admin.id,
         )
     return issued
+
+
+async def _phone_password(
+    session: AsyncSession,
+    redis: Any,
+    proof: admin_factors.VerifiedOperatorFactor,
+    password: str | None,
+    now: datetime,
+) -> admin_factors.VerifiedOperatorPassword | None:
+    """The password beside a phone's verified signature; ignored with a passkey's."""
+    if password is None or not proof.by_phone:
+        return None
+    await admit_operator_phone_password(redis, proof.admin_id)
+    try:
+        return await admin_factors.prove_phone_password(
+            session, proof=proof, password=password, now=now
+        )
+    except HTTPException as exc:
+        if exc.status_code == 400:
+            emit(SignalKind.ADMIN_LOGIN_FAILED, attrs={"stage": "password"})
+        raise
+
+
+@router.post(
+    "/phone/options",
+    response_model=AdminChallengeOut,
+    responses=_CEREMONY_RESPONSES,
+    dependencies=[Depends(admin_issuer_guard)],
+    response_description="A single-use challenge that only the named phone can answer.",
+)
+async def admin_phone_signin_options(
+    req: AdminPhoneSigninRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> AdminChallengeOut:
+    """Start a paired phone's sign-in; ``/factor/complete`` finishes it."""
+    rp_id, origin = admin_factors.ceremony_config()
+    await _admit(request, redis, "adminphone", account=f"credential:{req.credential_id}")
+    now = _now()
+    binding = await _binding(request, session, "admin", now)
+    return await admin_phones.begin_phone_signin(
+        session,
+        binding=binding,
+        credential_id=req.credential_id,
+        rp_id=rp_id,
+        origin=origin,
+        now=now,
+    )
+
+
+@router.post(
+    "/phone/pair/options",
+    response_model=AdminChallengeOut,
+    responses=_CEREMONY_RESPONSES,
+    dependencies=[Depends(admin_issuer_guard)],
+    response_description="A single-use registration challenge for the phone being paired.",
+)
+async def admin_phone_pair_options(
+    req: AdminPhonePairOptionsRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> AdminChallengeOut:
+    """Password plus the one-use code from the signed-in console. The code is consumed only
+    by a completed pairing."""
+    rp_id, origin = admin_factors.ceremony_config()
+    await _admit(request, redis, "adminphonepair", account=f"email:{req.email}")
+    now = _now()
+    binding = await _binding(request, session, "admin", now)
+    proof = await _password(session, req.email, req.password)
+    return await admin_phones.begin_phone_pairing(
+        session,
+        binding=binding,
+        password_proof=proof,
+        code=req.code,
+        rp_id=rp_id,
+        origin=origin,
+        now=now,
+    )
+
+
+@router.post(
+    "/phone/pair/complete",
+    response_model=AdminPasskeyOut,
+    status_code=201,
+    responses=_CEREMONY_RESPONSES,
+    dependencies=[Depends(admin_issuer_guard)],
+    response_description="The paired phone. No session: it signs in with its key.",
+)
+async def admin_phone_pair_complete(
+    req: AdminPasskeyCompleteRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> AdminPasskeyOut:
+    rp_id, origin = admin_factors.ceremony_config()
+    await _admit(request, redis, "adminphonepair", account=f"challenge:{req.challenge_id}")
+    now = _now()
+    binding = await _binding(request, session, "admin", now)
+    proof = await admin_factors.verify_operator_factor(
+        session,
+        challenge_id=req.challenge_id,
+        credential=req.credential,
+        purpose="phone_add",
+        rp_id=rp_id,
+        origin=origin,
+        now=now,
+    )
+    phone, email = await admin_phones.complete_phone_pairing(
+        session, binding=binding, proof=proof, label=req.label, now=now
+    )
+    _spawn_security_email(
+        request,
+        email,
+        subject="A phone was added to your DossierMD operator account",
+        event="A phone was just paired with your DossierMD operator account. "
+        "It can sign in to the operator app.",
+        user_id=proof.admin_id,
+    )
+    return AdminPasskeyOut.model_validate(phone, from_attributes=True)
 
 
 @router.post(
@@ -467,7 +598,7 @@ async def admin_step_up_options(
     response_description="A one-use step-up receipt, returned once.",
 )
 async def admin_step_up_complete(
-    req: AdminFactorCompleteRequest,
+    req: AdminFactorAnswerRequest,
     request: Request,
     response: Response,
     current: CurrentAdmin = Depends(get_current_admin),
@@ -486,12 +617,14 @@ async def admin_step_up_complete(
         origin=origin,
         now=now,
     )
+    password_proof = await _phone_password(session, redis, proof, req.password, now)
     raw, receipt = await admin_factors.complete_operator_step_up(
         session,
         admin_id=admin_id,
         session_id=session_id,
         binding=binding,
         proof=proof,
+        password_proof=password_proof,
         now=now,
     )
     response.headers["Cache-Control"] = "no-store"
@@ -579,7 +712,7 @@ async def admin_change_password(
     "/passkeys",
     response_model=list[AdminPasskeyOut],
     responses=SESSION_ERROR_RESPONSES,
-    response_description="The signed-in operator's own passkeys, oldest first.",
+    response_description="The signed-in operator's own passkeys and phones, oldest first.",
 )
 async def admin_passkeys(
     current: CurrentAdmin = Depends(get_current_admin),
@@ -591,6 +724,29 @@ async def admin_passkeys(
         AdminPasskeyOut.model_validate(row, from_attributes=True)
         for row in await admin_account.list_passkeys(session, current.admin.id)
     ]
+
+
+@router.post(
+    "/phone/code",
+    response_model=AdminPhoneCodeOut,
+    responses=_ACCOUNT_RESPONSES,
+    response_description="A one-use pairing code for the operator app, returned once.",
+)
+async def admin_phone_code(
+    response: Response,
+    current: CurrentAdmin = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    receipt: str | None = StepUpReceipt,
+) -> AdminPhoneCodeOut:
+    admin_id, session_id = current.admin.id, current.session_id
+    await admit_operator_step_up(redis, admin_id)
+    await session.rollback()
+    out = await admin_phones.issue_phone_code(
+        session, admin_id=admin_id, session_id=session_id, receipt=receipt, now=_now()
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return out
 
 
 @router.post(
@@ -681,12 +837,12 @@ async def admin_passkey_remove(
     redis: Any = Depends(get_redis),
     receipt: str | None = StepUpReceipt,
 ) -> Response:
-    """Remove one of several own passkeys. The confirmation must come from another one, so
-    the last passkey can't be removed and the operator can still sign in."""
+    """Remove a paired phone or one of several own passkeys. The confirmation must come from a
+    passkey that stays, so the last one can't be removed and the operator can still sign in."""
     admin_id, email, session_id = current.admin.id, current.admin.email, current.session_id
     await admit_operator_step_up(redis, admin_id)
     await session.rollback()
-    await admin_account.remove_passkey(
+    kind = await admin_account.remove_passkey(
         session,
         admin_id=admin_id,
         session_id=session_id,
@@ -694,11 +850,12 @@ async def admin_passkey_remove(
         passkey_id=passkey_id,
         now=_now(),
     )
+    what = "paired phone" if kind == "phone" else "passkey"
     _spawn_security_email(
         request,
         email,
-        subject="A passkey was removed from your DossierMD operator account",
-        event="A passkey was just removed from your DossierMD operator account. "
+        subject=f"A {what} was removed from your DossierMD operator account",
+        event=f"A {what} was just removed from your DossierMD operator account. "
         "Every session was signed out.",
         user_id=admin_id,
     )

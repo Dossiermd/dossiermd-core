@@ -452,6 +452,7 @@ export function NotificationsBell() {
     supplementId: string;
     memberId: string;
     notificationId: string;
+    dueOn: string;
     memberName: string;
   } | null>(null);
 
@@ -532,7 +533,7 @@ export function NotificationsBell() {
                     const notificationId = n.id;
                     const memberName = n.member_name ?? "";
                     setTimeout(
-                      () => setSupplementReminder({ supplementId, notificationId, memberName, memberId: n.member_id }),
+                      () => setSupplementReminder({ supplementId, notificationId, dueOn: n.due_on, memberName, memberId: n.member_id }),
                       0,
                     );
                     return;
@@ -598,6 +599,7 @@ export function NotificationsBell() {
         canEdit={canEdit}
         memberName={supplementReminder.memberName}
         notificationId={supplementReminder.notificationId}
+        dueOn={supplementReminder.dueOn}
         open
         onOpenChange={(o) => !o && setSupplementReminder(null)}
       />

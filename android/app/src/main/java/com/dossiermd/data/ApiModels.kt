@@ -1958,6 +1958,8 @@ data class NotificationOut(
     // For supply alerts (kind == "supply_low" | "supply_out"): whether the item is a
     // "medication" or a "supplement", so a tap opens the right page. Null for every other kind.
     val regimen_kind: String? = null,
+    // security_reset_hold: "reset", "recovery" or "recovery_ready", what is waiting now.
+    val reset_hold_kind: String? = null,
 
     val title: String? = null,
     val scheduled_for: String? = null,
@@ -6499,6 +6501,7 @@ data class MemberPublicKeyOut(
     val has_family_key: Boolean = false,
     val pub_user_kem: String? = null,
     val pub_user_sign: String? = null,
+    val reset_on: String? = null,
 )
 
 /** One member's sealed copy of the new keys; [sealed_to] is the SHA-256 of their public key. */

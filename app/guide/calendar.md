@@ -80,7 +80,10 @@ account's. An event without a zone keeps the day-granular path exactly (the UTC 
 it is generated when `scheduled_for − reminder_days_before` ≤ local today, and a same-day timed
 reminder gets **`Notification.due_at`** (Tier-0, `ix_notifications_due_at`) = the slot's instant in
 the zone as UTC (DST-safe). The read path gates on it: `list_notifications` hides a row until
-`due_at <= now` and judges "a past day" by the event's local date, and stale expiry gives a
+`due_at <= now` and judges "a past day" by the event's local date (a timed dose still shows for
+`DOSE_LATE_GRACE`, two hours, after its time or a snooze's end once its day has ended, because a
+phone may only wake late; its row names the day it was due, and the clients file the answer on that
+day), and stale expiry gives a
 `due_at` row a one-day grace, so a 21:00 Los Angeles dose survives UTC midnight. A zone tzdata no
 longer knows degrades to legacy delivery instead of raising (one bad row must not stall the tick
 for every family). The tick runs at one `now`, keeps idle families free (the roll pre-filter

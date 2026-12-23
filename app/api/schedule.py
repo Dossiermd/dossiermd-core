@@ -54,6 +54,7 @@ from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
 from app.services.members import get_member
+from app.services.password_reset_hold import hold_kind
 from app.services.private_egress import source_predicate
 from app.services.schedule import (
     SELF_LOG_REMINDER_TYPES,
@@ -64,6 +65,7 @@ from app.services.schedule import (
     decrypt_event,
     event_local_day,
     has_reminder_notifications,
+    is_late_dose,
     is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
@@ -1207,6 +1209,11 @@ async def list_notifications(
 
     # Security alerts — user-scoped like support (the list filter already hid them
     # from co-members). No text stored; clients compose the copy and destination.
+    held = (
+        await hold_kind(session, current.user)
+        if any(n.kind == "security_reset_hold" for n in security_alerts)
+        else None
+    )
     for n in security_alerts:
         out.append(
             NotificationOut(
@@ -1216,6 +1223,7 @@ async def list_notifications(
                 member_name=name(n.member_id),
                 due_on=n.due_on,
                 read=n.read_at is not None,
+                reset_hold_kind=held if n.kind == "security_reset_hold" else None,
             )
         )
 
@@ -1399,7 +1407,10 @@ async def list_notifications(
                         questionnaire_key=event.questionnaire_key,
                         record_id=event.record_id,
                         title=content.title,
-                        scheduled_for=event.scheduled_for,
+                        # A dose's event may have rolled on to the next day already.
+                        scheduled_for=n.due_on
+                        if event.event_type == EventType.supplement
+                        else event.scheduled_for,
                         scheduled_time=event.scheduled_time,
                         due_on=n.due_on,
                         read=n.read_at is not None,
@@ -1427,7 +1438,8 @@ async def _surfacing_reminders(
     Assessment reminders with non-null unknown/unavailable questionnaire keys
     stay dormant; key-less reminders keep their
     legacy behaviour. An event with a timezone judges "past" by its local date,
-    so a 21:00 Los Angeles dose survives UTC midnight.
+    so a 21:00 Los Angeles dose survives UTC midnight. A timed dose shows for
+    ``DOSE_LATE_GRACE`` after its time even when its day has ended meanwhile.
     Plain Tier-0 reads: no decryption, no cipher."""
     reminders = [n for n in reminders if n.member_id not in deceased]
     if not reminders:
@@ -1524,7 +1536,8 @@ async def _surfacing_reminders(
         if event.event_type == EventType.supplement and event.supplement_id is not None:
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
-            if past or (event.supplement_id, n.due_on) in satisfied_supp:
+            over = past and not is_late_dose(n, now)
+            if over or (event.supplement_id, n.due_on) in satisfied_supp:
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)
@@ -1714,7 +1727,7 @@ async def snooze_notification(
     # User-scoped rows (kind=support) aren't shared bell state — only the owner snoozes them.
     if n.user_id is not None and n.user_id != current.user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "notification not found")
-    n.snoozed_until = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(minutes=minutes)
+    n.snoozed_until = _now() + datetime.timedelta(minutes=minutes)
     n.read_at = None
     await session.commit()
     await publish_change(redis, family_id, "notifications")

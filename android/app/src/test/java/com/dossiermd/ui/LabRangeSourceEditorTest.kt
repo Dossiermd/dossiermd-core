@@ -160,6 +160,15 @@ class LabRangeSourceEditorTest {
         assertEquals("user", row.ref_source)
     }
 
+    // TWIN: web AddLabPanelDialog.test.tsx ↔ iOS LabDisplayRegressionTests.
+    @Test fun aReportsUnknownCollectionDateIsAskedForNotToday() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", null, "doc",
+            listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L"))))
+        compose.onNodeWithText(COLLECTION_DATE_NEEDED).assertExists()
+        compose.onNodeWithText("Save results").assertIsNotEnabled()
+        assertTrue(saved.isEmpty())
+    }
+
     @Test fun aReviewedPrintedRangeIsTheReports() {
         val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
             listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L", 3.6, 5.2))))

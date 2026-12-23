@@ -102,7 +102,8 @@ Files at the root:
 | [`widget/`](gh:android/app/src/main/java/com/dossiermd/widget/) | Home-screen widgets and the watch sync |
 | `MainActivity.kt`, `DossierMDApp.kt` | Entry points |
 
-The Wear OS app is in [`android/wear/`](gh:android/wear/).
+The Wear OS app is in [`android/wear/`](gh:android/wear/), and the operator app in
+[`android/operator/`](gh:android/operator/).
 
 ## `ios/DossierMD`: the iOS app
 

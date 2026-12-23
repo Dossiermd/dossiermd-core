@@ -716,6 +716,11 @@ struct ExtractedMeasurement: Codable, Hashable {
     // Aggregate qualifier ("mean"/"min"/"max"/…): a summary statistic, not a point-in-time
     // reading — badge + default-exclude in the review UI.
     var qualifier: String?
+    // Two-reader provenance: "regex" (or nil) is the deterministic parser, "llm" the optional AI
+    // second reader, "both" when they agreed. `conflict` names the other reading when they didn't.
+    var source: String?
+    var confidence: Double?
+    var conflict: String?
 }
 
 struct DocumentExtract: Codable, Hashable {
@@ -738,6 +743,10 @@ struct ExtractedLabResult: Codable, Hashable {
     var range_unread: Bool?
     @DefaultEmptyString var label: String = ""
     @DefaultEmptyString var context: String = ""
+    // Same two-reader provenance as ExtractedMeasurement.
+    var source: String?
+    var confidence: Double?
+    var conflict: String?
 }
 
 struct DocumentLabExtract: Codable, Hashable {

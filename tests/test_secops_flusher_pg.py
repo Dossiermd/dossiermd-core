@@ -5,7 +5,7 @@ import os
 import random
 import time
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -97,9 +97,13 @@ async def test_a_real_sketch_lives_by_its_day_and_a_read_unions_eight(
     midnight = datetime(now.year, now.month, now.day, tzinfo=UTC)
     network = pseudonym.network_keys("203.0.113.9")[0].hex()
 
+    # Fixed ids: a sketch counts two users that share a register as one, and random ones
+    # sometimes do.
+    users = (UUID(int=n) for n in range(1, 11))
+
     async def note_at(when):
         monkeypatch.setattr(flusher, "_now", lambda: when)
-        note_active(user_id=uuid4(), ip="203.0.113.9")
+        note_active(user_id=next(users), ip="203.0.113.9")
         await flush_now(redis=real_redis, session_factory=factory)
 
     for days_ago in range(9):

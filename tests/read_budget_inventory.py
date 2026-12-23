@@ -31,6 +31,7 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "AccountAcceptanceRequest.privacy_version": _AUTH,
     "AccountAcceptanceRequest.terms_version": _AUTH,
     "AccountRescueRequest.token": _AUTH,
+    "AdminFactorAnswerRequest.credential.<key>": _AUTH,
     "AdminFactorCompleteRequest.credential.<key>": _AUTH,
     "AdminPasskeyCompleteRequest.credential.<key>": _AUTH,
     "AdminLoginRequest.password": _AUTH,

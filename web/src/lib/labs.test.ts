@@ -9,6 +9,7 @@ import {
   computeQualitativeFlag,
   convertLabValue,
   humanizeAnalyte,
+  COLLECTION_DATE_NEEDED,
   LAB_DIALOG_INTRO,
   LAB_DISCLAIMER,
   normaliseLabUnit,
@@ -83,6 +84,7 @@ describe("reference range sources (shared vectors)", () => {
     expect(RANGE_UNREAD_NOTE).toBe(fixture.copy.range_unread_note);
     expect(RANGE_CAVEAT).toBe(fixture.copy.range_caveat);
     expect(LAB_DIALOG_INTRO).toBe(fixture.copy.lab_dialog_intro);
+    expect(COLLECTION_DATE_NEEDED).toBe(fixture.copy.collection_date_needed);
     expect(LAB_DISCLAIMER).toBe(fixture.copy.lab_disclaimer);
     expect([...REPORT_FLAG_OPTIONS]).toEqual(fixture.report_flag_options);
   });

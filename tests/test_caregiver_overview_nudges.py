@@ -309,6 +309,35 @@ async def test_lab_extract_endpoint(client):
     assert flags["sodium"] == "normal"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("printed", "stored", "expected"),
+    [
+        ("", "2026-08-14", "2026-08-14"),
+        ("Collected: 12/06/2026\n", "2026-08-14", "2026-06-12"),
+        ("", None, None),
+    ],
+)
+async def test_lab_extract_dates_undated_results_with_the_documents_own_date(
+    client, printed, stored, expected
+):
+    token, unit, me = await _ctx(client, "labdate@example.com")
+    r = await client.post(
+        f"/families/{unit}/documents",
+        files={
+            "file": ("report.txt", f"{printed}Sodium 140 mmol/L 135-145\n".encode(), "text/plain")
+        },
+        data={"member_id": me} | ({"document_date": stored} if stored else {}),
+        headers=_auth(token),
+    )
+    assert r.status_code in (200, 201), r.text
+    doc_id = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    ex = await client.post(f"/families/{unit}/documents/{doc_id}/lab-extract", headers=_auth(token))
+    assert ex.status_code == 200, ex.text
+    assert [c["analyte"] for c in ex.json()["candidates"]] == ["sodium"]
+    assert ex.json()["collected_on"] == expected
+
+
 def test_compute_adherence_window():
     today = datetime.date(2026, 7, 11)
     supp = Supplement(

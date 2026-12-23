@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Darker than the patient app's icon, so the two are easy to tell apart. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#0E2A33" />
+</shape>

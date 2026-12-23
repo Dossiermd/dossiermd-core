@@ -612,7 +612,7 @@ func labTrendChart(_ analyte: String, memberId: String, _ plot: LabTrendSeries) 
             member_id: memberId,
             metric_type: analyte,
             unit: plot.unit,
-            measured_at: "\(entry.point.collected_on)T00:00:00",
+            measured_at: civilNoonIso(entry.point.collected_on),
             value: entry.value
         )
     }
@@ -708,7 +708,8 @@ struct LabTrendSection: View {
                             pointRanges: chart.pointRanges,
                             yLabel: series.unit.map { "\(labelOf(active)) (\($0))" } ?? labelOf(active),
                             formatValue: { formatLabValue(active, $0, series.unit) },
-                            trendCaption: true
+                            trendCaption: true,
+                            dateOnly: true
                         )
                     }
                     if let note = unitNote(series.converted, series.excluded, series.unit) {
@@ -896,6 +897,9 @@ func rowFlag(
 let SUGGESTED_SUFFIX = " (suggested)"
 let REPORT_FLAG_LABEL = "Flag on the report"
 let REPORT_FLAG_NOT_MARKED = "Not marked"
+/// Under an empty collection date: a report's date we don't know is never filled with today.
+let COLLECTION_DATE_NEEDED = "Add the date these results were collected."
+
 let LAB_DIALOG_INTRO =
     "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report."
 let LAB_DISCLAIMER =
@@ -1076,7 +1080,8 @@ struct AddLabPanelDialog: View {
                 ?? firstPanel?.label
                 ?? "Test panel"
         )
-        self._collectedOn = State(initialValue: panel?.collected_on ?? seedCollectedOn ?? today())
+        // A report whose date nobody knows is asked for, never dated today.
+        self._collectedOn = State(initialValue: panel?.collected_on ?? (seed == nil ? today() : seedCollectedOn ?? ""))
         self._fasting = State(initialValue: panel?.fasting ?? false)
         self._keepPrivate = State(initialValue: panel?.exclude_from_processing ?? false)
         self._labName = State(initialValue: panel?.lab_name ?? "")
@@ -1333,7 +1338,7 @@ struct AddLabPanelDialog: View {
         let firstPanel = panelTemplates.first { $0.key == "lipid" } ?? panelTemplates.first
         panelType = seed?.panelType ?? firstPanel?.key ?? "custom"
         panelName = seed?.panelName ?? panelTemplates.first { $0.key == seed?.panelType }?.label ?? firstPanel?.label ?? "Test panel"
-        collectedOn = seed?.collectedOn ?? today()
+        collectedOn = seed == nil ? today() : seed?.collectedOn ?? ""
         fasting = false
         keepPrivate = defaultPrivate ?? false
         privacyTouched = false
@@ -1367,6 +1372,7 @@ struct AddLabPanelDialog: View {
                         }
                         Field("Panel name", text: $panelName)
                         DateField("Collected on", value: collectedOn) { collectedOn = $0 }
+                        if collectedOn.isEmpty { MutedText(COLLECTION_DATE_NEEDED) }
 
                         ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                             LabRowEditor(

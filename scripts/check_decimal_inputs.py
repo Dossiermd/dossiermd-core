@@ -26,8 +26,12 @@ EXCEPTIONS = ROOT / "scripts/decimal_input_exceptions.json"
 # A private extension tree, named by DM_EXTENSION_DIR, is held to the same rules: its web code
 # under <dir>/web, its exceptions in <dir>/decimal_input_exceptions.json.
 EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
-ROOTS = ("web/src", "android/app/src/main/java", "ios/DossierMD") + (
-    (f"{EXTENSION_DIR}/web",) if EXTENSION_DIR else ()
+ROOTS = (
+    "web/src",
+    "android/app/src/main/java",
+    "android/operator/src/main/java",
+    "ios/DossierMD",
+    *((f"{EXTENSION_DIR}/web",) if EXTENSION_DIR else ()),
 )
 FLOAT_CALLS = {
     "Number",

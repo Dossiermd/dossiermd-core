@@ -5,6 +5,12 @@ patient clients over the DossierMD API, kept in step with the web app and the iO
 binding parity rules and the shared client logic ("twins") are described in the root
 `CLAUDE.md`, and the Android conventions in `android/CLAUDE.md`.
 
+`operator/` is a separate app for the people who run an installation: the operator console on a
+phone, opened with a fingerprint (ADR-0084). It uses the console's own API, with its own
+hand-written DTOs in `ConsoleModels.kt`, and compiles the patient app's design system from the list
+in `operator/build.gradle.kts`. Build it with `./gradlew :operator:assembleDebug`. A debug build may
+also pair with `http://localhost:7402` after `adb reverse tcp:7402 tcp:7402`.
+
 ## What it does
 
 - Signs in to a DossierMD server: one of the hosted regions, or **Your own server** (the sign-in
