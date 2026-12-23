@@ -206,6 +206,13 @@ class TokenStore(
     /** Which login this is; compare two reads to learn whether it ended in between. */
     fun loginGeneration(): Int = logins.value
 
+    /** Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+     *  may already be the family's only one. */
+    private fun loginEnded() {
+        logins.update { it + 1 }
+        FamilyKeyChange.forget()
+    }
+
     private class LoginFence(val login: Int) : AbstractCoroutineContextElement(LoginFence) {
         companion object Key : CoroutineContext.Key<LoginFence>
     }
@@ -1159,7 +1166,7 @@ class TokenStore(
     /** A new sign-in. Refreshes and password changes keep their login: [publishPair]. */
     suspend fun save(tokens: TokenPair) = mutateSession {
         val next = CredentialRecord.fromPair(tokens, apiBase())
-        logins.update { it + 1 }
+        loginEnded()
         val raw = writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
             runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
             runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
@@ -1183,7 +1190,7 @@ class TokenStore(
     }
 
     private suspend fun clearValue() {
-        logins.update { it + 1 }
+        loginEnded()
         runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
         runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
         reminderPublication.retire()
@@ -1562,7 +1569,7 @@ class TokenStore(
         synchronized(sessionMutationLock) {
             reminderPublication.retire()
             bumpGeneration()
-            if (sessionEnding) logins.update { it + 1 }
+            if (sessionEnding) loginEnded()
             record = null
             com.dossiermd.security.VaultCustody.lockInMemory()
         }

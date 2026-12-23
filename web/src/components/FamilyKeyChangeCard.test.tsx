@@ -79,6 +79,12 @@ it("shows the new phrase only when the change is done", async () => {
   expect(screen.getByText(/alpha/)).toBeTruthy();
 });
 
+it("still shows the new phrase when the person is no longer an owner or the feature is off", async () => {
+  vi.mocked(pendingKeyChange).mockReturnValue({ familyId: "fam-a", attemptId: "a", recoveryPhrase: "alpha bravo", done: true });
+  mount(<FamilyKeyChangeCard />, "viewer", false);
+  expect(await screen.findByText(KEY_CHANGE_COPY.done)).toBeTruthy();
+});
+
 it("words a change that failed, and one started elsewhere", async () => {
   vi.mocked(api.familyKeyChange).mockResolvedValue(attempt("failed", "expired"));
   mount();

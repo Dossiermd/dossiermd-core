@@ -133,7 +133,8 @@ export function FamilyKeyChangeCard() {
 
   // Only a family whose keys live on its members' devices can change them here.
   const holdsKeys = (vaultKeys.data?.family_keys ?? []).some((k) => k.family_id === familyId);
-  if (!on || !(holdsKeys || mine)) return null;
+  // An attempt from this page stays, whatever became of the role or the feature: its phrase is here.
+  if (!mine && !(on && holdsKeys)) return null;
 
   const failure = ended && ended.familyId === familyId
     ? ended.message

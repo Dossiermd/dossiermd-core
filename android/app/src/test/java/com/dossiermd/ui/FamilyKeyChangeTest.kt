@@ -349,9 +349,25 @@ class FamilyKeyChangeTest {
         onRequest { json(attempt(it["attempt_id"].asString, "pending"), 202) }
         change()
         assertNotNull(FamilyKeyChange.pending)
+        // An ending that is called off keeps it.
+        tokens.notifySessionEnding()
+        assertNotNull(FamilyKeyChange.pending)
         runBlocking { tokens.clear() }
-        waitFor("dropped") { FamilyKeyChange.pending == null }
+        assertNull(FamilyKeyChange.pending)
         assertNull(FamilyKeyChange.ended)
+    }
+
+    /** Neither is charged as a password attempt. */
+    @Test fun oldKeysOrAMissingSecretKeyAreRefusedBeforeThePassword() {
+        signedIn()
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(1).copy(has_secret_key = true)))
+        assertEquals("This account also needs its Secret Key to confirm your password.",
+            keyChangeRequestFailure(runCatching { change() }.exceptionOrNull()!!))
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        assertEquals(KeyChangeCopy.PROMPT_BANNER, keyChangeRequestFailure(runCatching { change() }.exceptionOrNull()!!))
+        assertEquals(family, VaultUnlockPrompt.familyId)
+        assertNull(FamilyKeyChange.pending)
+        assertTrue(fake.requests.none { it.contains("reauth/start") })
     }
 
     /** The other phones: a refused request raises the prompt, and the password opens the new copy. */

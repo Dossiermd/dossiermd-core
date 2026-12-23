@@ -594,7 +594,6 @@ class MainViewModel(
         repo.tokens.onSessionEnding = {
             ActivePerson.clear()
             com.dossiermd.data.VaultUnlockPrompt.clear()
-            com.dossiermd.data.FamilyKeyChange.forget()
             sessionOwner.get()?.let {
                 it.unlockLifecycle.lock()
                 // The restore may itself be clearing an absent session. Let it finish that
