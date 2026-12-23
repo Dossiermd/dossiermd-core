@@ -596,32 +596,21 @@ private fun ProviderDialog(
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
 ) {
-    var name by remember(memory) { memory?.state("name") { existing?.name ?: "" } ?: mutableStateOf(existing?.name ?: "") }
-    var specialty by remember(memory) { memory?.state("specialty") { existing?.specialty ?: "" } ?: mutableStateOf(existing?.specialty ?: "") }
-    var phone by remember(memory) { memory?.state("phone") { existing?.phone ?: "" } ?: mutableStateOf(existing?.phone ?: "") }
-    var email by remember(memory) { memory?.state("email") { existing?.email ?: "" } ?: mutableStateOf(existing?.email ?: "") }
-    var address by remember(memory) { memory?.state("address") { existing?.address ?: "" } ?: mutableStateOf(existing?.address ?: "") }
-    var notes by remember(memory) { memory?.state("notes") { existing?.notes ?: "" } ?: mutableStateOf(existing?.notes ?: "") }
-    var memberId by remember(memory) { memory?.state("memberId") { existing?.member_id ?: "" } ?: mutableStateOf(existing?.member_id ?: "") }
-    var recordIds by remember(memory) { memory?.state("recordIds") { existing?.record_ids.orEmpty().toSet() } ?: mutableStateOf(existing?.record_ids.orEmpty().toSet()) }
+    var name by rememberField(memory, "name") { existing?.name ?: "" }
+    var specialty by rememberField(memory, "specialty") { existing?.specialty ?: "" }
+    var phone by rememberField(memory, "phone") { existing?.phone ?: "" }
+    var email by rememberField(memory, "email") { existing?.email ?: "" }
+    var address by rememberField(memory, "address") { existing?.address ?: "" }
+    var notes by rememberField(memory, "notes") { existing?.notes ?: "" }
+    var memberId by rememberField(memory, "memberId") { existing?.member_id ?: "" }
+    var recordIds by rememberField(memory, "recordIds") { existing?.record_ids.orEmpty().toSet() }
     val valid = name.trim().isNotBlank()
 
     // On UPDATE the server pops empty values, so "" (not null) clears an optional field.
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {

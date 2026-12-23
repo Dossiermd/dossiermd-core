@@ -328,10 +328,7 @@ struct GettingStartedCard: View {
                     wizardSheet(data)
                         .interactiveDismissDisabled(unresolved || busy || isDirty(currentKey))
                         .onAppear { begun = true }
-                        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("Leave form", role: .destructive) { finish(nil) }
-                            Button("Keep editing", role: .cancel) {}
-                        } message: { Text("Check your saved history before starting a new entry.") }
+                        .leaveFormPrompt($leaving) { finish(nil) }
                         .alert(DISCARD_TITLE, isPresented: discardOpen) {
                             Button(DISCARD_CONFIRM, role: .destructive) {
                                 let leave = pendingDiscard

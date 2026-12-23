@@ -1678,9 +1678,7 @@ private fun LogEarlierDialog(
     var time by remember { mutableStateOf(nowClock()) }
     // Every control locks while the dose is in flight or unresolved; leaving then asks first.
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -4138,9 +4136,7 @@ internal fun DoseChangeDialog(
     var date by remember { mutableStateOf(currentDay) }
     val busy = createWrite?.busy == true
     val locked = createWrite?.editsLocked == true
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
 
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = close,

@@ -125,6 +125,9 @@ export interface ViewerContextUser {
   timezone: string | null;
   temperature_unit: "c" | "f" | null;
   country: string | null;
+  /** Null = Automatic; absent in an archive written before context version 2. */
+  date_style?: "auto" | "dmy" | "mdy" | "ymd" | "long" | null;
+  time_style?: "auto" | "h12" | "h24" | null;
 }
 
 /**
@@ -231,12 +234,9 @@ export interface MeasurementMetadata {
   nutrient_reference?: unknown;
 }
 
-/** The family owner's country and zone, carried only by an archive with no exporting user
+/** The family owner's country, zone and styles, carried only by an archive with no exporting user
  *  (`viewer_context` null: a CLI or operator export) so its dates still read the account's way. */
-export interface ArchiveDisplayFormat {
-  country: string | null;
-  timezone: string | null;
-}
+export type ArchiveDisplayFormat = Pick<ViewerContextUser, "country" | "timezone" | "date_style" | "time_style">;
 
 export interface ArchiveManifest extends MeasurementMetadata {
   /** Additive file classifier attestation; absent in legacy archives. Boot protocol is unchanged. */

@@ -25,9 +25,9 @@ For diagrams of every entry in a backup and an archive, with its tier, its state
 
 ## Encrypted backup, version 2
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#L707) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#L709) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L600-L618)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L602-L620)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -150,7 +150,7 @@ File names under `documents/` and `photos/` are the file's UUID with a suffix ch
 | `file_policy_version` | Version of the file-safety policy the files were classified under (`1`) |
 | `viewer` | `version` of the bundled viewer and the `boot_protocol` it speaks |
 | `viewer_context` | The requester's feature switches and preferences at export time, or `null` (show everything) |
-| `display_format` | Only when `viewer_context` is `null` (a command-line or operator archive): the family owner's `country` and `timezone`, so the viewer shows dates the way the account does |
+| `display_format` | Only when `viewer_context` is `null` (a command-line or operator archive): the family owner's `country`, `timezone`, `date_style` and `time_style`, so the viewer shows dates the way the account does |
 | `layout` | A short description of each top-level entry |
 | `explanation_notices` | Counts of saved record explanations whose generation could not be verified |
 

@@ -2307,7 +2307,8 @@ def _iso_us(at_us: int) -> str:
 def _merged_rollup_samples(
     cipher: FamilyCipher, rows: list[Measurement], chunks: list[MeasurementChunk]
 ) -> list[tuple[RollupKey, _RollupSample]]:
-    """Canonical samples with the rollup's original-identity, row-wins dedup."""
+    """Canonical samples with the rollup's original-identity, row-wins dedup. Raises
+    ``MeasurementDataUnreadable`` when any of them can't be read: never a partial answer."""
     row_keys = {
         _dedup_key(
             m.member_id,
@@ -2321,10 +2322,15 @@ def _merged_rollup_samples(
         )
         for m in rows
     }
-    samples = [
-        (rollup_key(m), _canonical_rollup_sample(cipher, m, _measurement_chunk_sample(cipher, m)))
-        for m in rows
-    ]
+
+    def _row_sample(m: Measurement) -> _RollupSample:
+        try:
+            return _canonical_rollup_sample(cipher, m, _measurement_chunk_sample(cipher, m))
+        except (InvalidTag, ValueError, KeyError, TypeError):
+            logging.getLogger(__name__).error("measurement_data_unreadable row=%s", m.id)
+            raise MeasurementDataUnreadable() from None
+
+    samples = [(rollup_key(m), _row_sample(m)) for m in rows]
     for chunk in chunks:
         key = (chunk.member_id, chunk.metric_type, chunk.custom_metric, chunk.day)
         for sample in decode_chunk(cipher, chunk):
@@ -2503,13 +2509,19 @@ async def _refresh_rollups(
     cipher: FamilyCipher,
     keys: set[RollupKey],
     principal: Principal,
+    strict: bool = False,
 ) -> None:
     """Recompute the rollups for the given (member, metric, custom, day) buckets by
     re-aggregating each day from THE MERGED VIEW — raw rows unioned with any packed
     chunks covering the day, with the same exact-timestamp row-wins dedup the read
     path applies — using the ALREADY-OPEN ``cipher`` (no extra key_unwrap). A day
     with no remaining readings has its rollup deleted. Called on every measurement
-    write/delete; ``keys`` is small (the few days a batch touched)."""
+    write/delete; ``keys`` is small (the few days a batch touched).
+
+    A stored reading that can't be read must not stop a write to its day, and a total that
+    leaves it out must not be served as whole. So the buckets of ``keys`` are dropped (they may
+    still count a reading this write removed) and the family's cache is marked stale.
+    ``strict`` (the rebuild) raises ``MeasurementDataUnreadable`` instead."""
     from app.security.boundary import validate_family_cipher
 
     validate_family_cipher(session, family_id, cipher)
@@ -2650,7 +2662,17 @@ async def _refresh_rollups(
                 )
         return empty
 
-    empty = await asyncio.to_thread(_work)
+    try:
+        empty = await asyncio.to_thread(_work)
+    except MeasurementDataUnreadable:
+        # Raised while the day is read, before any bucket is touched.
+        if strict:
+            raise
+        for bk, row in existing.items():
+            if bk[:4] in keys:
+                await session.delete(row)
+        await mark_rollups_stale(session, family_id)
+        return
     for k, row in new_rows.items():
         if k not in empty:
             session.add(row)  # pending rows for empty buckets are simply never added
@@ -3101,6 +3123,7 @@ async def backfill_rollups(
                                 cipher=cipher,
                                 keys=keys,
                                 principal=principal,
+                                strict=True,
                             )
                             state.built_through = (
                                 window_end - datetime.timedelta(days=1) if prefix else None
@@ -3376,7 +3399,8 @@ async def mark_rollups_stale(session: AsyncSession, family_id: uuid.UUID) -> Non
 
     Call this from every path that writes measurements WITHOUT going through
     ``_refresh_rollups`` — archive import, backup restore, the demo bulk seeder,
-    mirror-cascade deletes. Those paths leave real readings with no aggregate, and the
+    mirror-cascade deletes. ``_refresh_rollups`` itself calls it for a day it can't read.
+    Those paths leave real readings with no aggregate, and the
     difference between "no rollup" and "no data" is invisible at read time: without this
     the client would render a confidently empty chart over data that exists. Marking
     stale makes ``coverage.complete`` false, which routes the clients back to raw rows

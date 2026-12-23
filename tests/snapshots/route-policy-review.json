@@ -15499,6 +15499,79 @@
       "absence_reasons": [
         [
           "capability",
+          "No FAMILY capability applies."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.api.family_erase.require_family_owner",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          },
+          {
+            "arguments": [
+              [
+                "key",
+                "family_key_change"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_flag.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Closed security_read admission precedes two rows read by the path family_id.",
+        "role": "owner",
+        "scope": null,
+        "subject_rule": "An owner of the path family reads whether a key change is recommended and the state of the latest attempt: ids, times and fixed codes, no key material."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.family_key_change.get_family_key_change",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [
+        {
+          "action": "use",
+          "flag": "family_key_change"
+        }
+      ],
+      "key": {
+        "method": "GET",
+        "path": "/families/{family_id}/key-change"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.security_read.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
           "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
         ],
         [
@@ -40648,6 +40721,96 @@
       "payload_bounds": [],
       "realm": "patient-session",
       "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.api.family_erase.require_family_owner",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          },
+          {
+            "arguments": [
+              [
+                "key",
+                "family_key_change"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_flag.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.family_key_change.request_family_key_change",
+              "app.api.family_erase.require_family_owner"
+            ],
+            "callable": "app.api.family_erase.require_family_owner",
+            "kind": "service-call",
+            "phase": "post-proof",
+            "regression_node": "tests/test_family_key_change.py::test_only_an_owner_with_the_password_may_ask"
+          }
+        ],
+        "reason": "Closed recovery_reissue admission precedes the proof. The new keys must be whole, new, one epoch on and signed by this owner, with a copy for exactly the current key holders. The re-encryption runs once in a worker job, one attempt per family at a time.",
+        "role": "owner",
+        "scope": null,
+        "subject_rule": "An owner of the path family, past the new-device hold, proves the password and second factor and sends the current keys (X-Vault-Grant) and the new ones. Owner, credential and session are checked again under the family crypto lock before one row is written."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "decrypt",
+        "kdf"
+      ],
+      "endpoint": "app.api.family_key_change.request_family_key_change",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [
+        {
+          "action": "use",
+          "flag": "family_key_change"
+        }
+      ],
+      "key": {
+        "method": "POST",
+        "path": "/families/{family_id}/key-change"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "kdf.process",
+        "kdf.family",
+        "auth.recovery_reissue.account",
+        "auth.recovery_reissue.user",
+        "auth.recovery_reissue.session"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
     },
     {
       "absence_reasons": [
