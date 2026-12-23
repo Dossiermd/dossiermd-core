@@ -718,12 +718,13 @@ patient `get_current_user`). Admin accounts have their own `token_version`
 (deactivation / password change revokes live admin sessions), roles
 (`super_admin > admin > support`) gate mutations, and all console actions are audited
 as `ActorType.admin`. The legacy patient `User.is_superuser` flag no longer grants
-console access. Operators sign in with a password plus a user-verified passkey; the only
-issuer is the passkey step. Provisioning and recovery are the audited CLI commands
+console access. Operators sign in with a password plus a user-verified passkey, or
+with a key on a phone they paired (ADR-0084, which says what that key may do); the only
+issuer is that step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
-A signed-in operator changes their own password and adds or removes passkeys in the console,
-each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+A signed-in operator changes their own password and adds or removes passkeys and phones in the
+console, each behind a fresh step-up; a password change or a removal ends all of their sessions, and
 the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and

@@ -381,7 +381,10 @@ async def operator_bearer(
         assert admin is not None, "seed the operator first"
         admin_id = admin.id
         stored = await session.scalar(
-            select(AdminWebauthnCredential).where(AdminWebauthnCredential.admin_user_id == admin_id)
+            select(AdminWebauthnCredential).where(
+                AdminWebauthnCredential.admin_user_id == admin_id,
+                AdminWebauthnCredential.kind == "passkey",
+            )
         )
         count = (stored.sign_count + 1) if stored is not None else 1
         capability = None

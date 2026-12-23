@@ -6553,6 +6553,369 @@
       "authentication": [
         {
           "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_signin_options",
+            "app.services.admin_phones.begin_phone_signin"
+          ],
+          "callable": "app.services.admin_phones.begin_phone_signin",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_signin_options",
+              "app.services.admin_phones.begin_phone_signin"
+            ],
+            "callable": "app.services.admin_phones.begin_phone_signin",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+          }
+        ],
+        "reason": "Names a paired phone's 32-random-byte credential ID and mints one 300 s sign-in challenge bound to the exact admin context that only that phone's key can answer. Says whether the password must come with the answer; an unknown, removed or deactivated phone gets one refusal. No session, token or cookie.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Names a paired phone's 32-random-byte credential ID and mints one 300 s sign-in challenge bound to the exact admin context that only that phone's key can answer. Says whether the password must come with the answer; an unknown, removed or deactivated phone gets one refusal. No session, token or cookie."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_signin_options",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/options"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_options",
+            "app.api.admin_auth._password",
+            "app.services.admin_factors.prove_operator_password",
+            "app.security.passwords.verify_password_async"
+          ],
+          "callable": "app.security.passwords.verify_password_async",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+        },
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_options",
+            "app.services.admin_phones.begin_phone_pairing"
+          ],
+          "callable": "app.services.admin_phones.begin_phone_pairing",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_options",
+              "app.api.admin_auth._password",
+              "app.services.admin_factors.prove_operator_password",
+              "app.security.passwords.verify_password_async"
+            ],
+            "callable": "app.security.passwords.verify_password_async",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_options",
+              "app.services.admin_phones.begin_phone_pairing"
+            ],
+            "callable": "app.services.admin_phones.begin_phone_pairing",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          }
+        ],
+        "reason": "Password plus the one-use pairing code from the signed-in console (stored hashed, 600 s) mint a UV registration challenge bound to the exact admin context. No session, token or cookie; the code is consumed only by a completed pairing.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Password plus the one-use pairing code from the signed-in console (stored hashed, 600 s) mint a UV registration challenge bound to the exact admin context. No session, token or cookie; the code is consumed only by a completed pairing."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "kdf"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_options",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/pair/options"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network",
+        "kdf.process"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_complete",
+            "app.services.admin_factors.verify_operator_factor"
+          ],
+          "callable": "app.services.admin_factors.verify_operator_factor",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+        },
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_complete",
+            "app.services.admin_phones.complete_phone_pairing"
+          ],
+          "callable": "app.services.admin_phones.complete_phone_pairing",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_complete",
+              "app.services.admin_factors.verify_operator_factor"
+            ],
+            "callable": "app.services.admin_factors.verify_operator_factor",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_complete",
+              "app.services.admin_phones.complete_phone_pairing"
+            ],
+            "callable": "app.services.admin_phones.complete_phone_pairing",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          }
+        ],
+        "reason": "Verifies a UV registration against the pairing challenge, relocks context, operator, challenge and code, consumes both and stores the phone's public key (at most five phones) with a security notice and audit row in one commit; the email is spawned after. Never creates a session.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Verifies a UV registration against the pairing challenge, relocks context, operator, challenge and code, consumes both and stores the phone's public key (at most five phones) with a security notice and audit row in one commit; the email is spawned after. Never creates a session."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_complete",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/pair/complete"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_code",
+              "app.services.admin_phones.issue_phone_code",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_phones.py::test_a_code_needs_its_own_passkey_confirmation"
+          }
+        ],
+        "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget; a fresh own_phone_add receipt, which only a passkey can confirm, for exactly the caller's account is consumed with one pairing code (stored hashed, 600 s) that replaces any earlier one. Returned once, no-store.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget; a fresh own_phone_add receipt, which only a passkey can confirm, for exactly the caller's account is consumed with one pairing code (stored hashed, 600 s) that replaces any earlier one. Returned once, no-store."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_code",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/code"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
           "call_chain": [],
           "callable": "app.deps.get_current_admin",
           "kind": "dependency",
@@ -26100,14 +26463,15 @@
             "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[factor]"
           }
         ],
-        "reason": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after.",
+        "reason": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after. A paired phone answers its own challenge the same way; its password is checked only after its signature, and is required 30 days after the last proof or after a password change.",
         "role": null,
         "scope": null,
-        "subject_rule": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after."
+        "subject_rule": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after. A paired phone answers its own challenge the same way; its password is checked only after its signature, and is required 30 days after the last proof or after a password change."
       },
       "capability": null,
       "cost": [
         "bounded-db",
+        "kdf",
         "email"
       ],
       "endpoint": "app.api.admin_auth.admin_factor_complete",
@@ -26122,8 +26486,10 @@
       "limiter_ids": [
         "admin.ceremony.account",
         "admin.ceremony.network",
+        "admin.phone_password.user",
         "anonymous.global",
-        "browser.admin.network"
+        "browser.admin.network",
+        "kdf.process"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -26411,14 +26777,15 @@
             "regression_node": "tests/test_admin_step_up.py::test_session_revoked_during_the_step_up_prompt_gets_no_receipt"
           }
         ],
-        "reason": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store.",
+        "reason": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store. A session a phone opened is confirmed by that phone's key alone, with the password for purposes outside a short list and never for adding or removing a way to sign in.",
         "role": "support",
         "scope": null,
-        "subject_rule": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store."
+        "subject_rule": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store. A session a phone opened is confirmed by that phone's key alone, with the password for purposes outside a short list and never for adding or removing a way to sign in."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "kdf"
       ],
       "endpoint": "app.api.admin_auth.admin_step_up_complete",
       "exposure": "operator",
@@ -26430,7 +26797,9 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "admin.step_up.user"
+        "admin.phone_password.user",
+        "admin.step_up.user",
+        "kdf.process"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],

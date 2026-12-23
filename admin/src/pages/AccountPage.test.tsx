@@ -11,6 +11,7 @@ import {
   PASSKEY_UNCONFIRMED,
   PASSWORD_CHANGED,
   PASSWORD_UNCONFIRMED,
+  PHONE_REMOVED,
 } from "./AccountPage";
 
 const ME = "00000000-0000-4000-8000-000000000001";
@@ -19,12 +20,14 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   clearTokens: vi.fn(),
   create: vi.fn(),
+  qr: vi.fn(),
   api: {
     changePassword: vi.fn(),
     passkeys: vi.fn(),
     passkeyAddOptions: vi.fn(),
     passkeyAddComplete: vi.fn(),
     removePasskey: vi.fn(),
+    phoneCode: vi.fn(),
   },
 }));
 const errors = vi.hoisted(() => ({
@@ -45,6 +48,7 @@ vi.mock("@/lib/api", () => ({
   createOperatorPasskey: mocks.create,
   ...errors,
 }));
+vi.mock("qrcode", () => ({ default: { toDataURL: mocks.qr } }));
 vi.mock("@/components/OperatorStepUp", () => ({ useStepUp: () => mocks.stepUp }));
 vi.mock("@/components/Toast", () => ({ toast: mocks.toast }));
 vi.mock("@/components/AdminShell", () => ({
@@ -56,14 +60,23 @@ vi.mock("@/providers/AuthProvider", () => ({
 
 const LAPTOP = {
   id: "00000000-0000-4000-8000-00000000000a",
+  kind: "passkey",
   label: "Laptop",
   created_at: "2026-10-26T12:00:00Z",
   last_used_at: "2026-11-26T12:00:00Z",
 };
 const KEY = {
   id: "00000000-0000-4000-8000-00000000000b",
+  kind: "passkey",
   label: "Security key",
   created_at: "2026-11-01T12:00:00Z",
+  last_used_at: null,
+};
+const PHONE = {
+  id: "00000000-0000-4000-8000-00000000000c",
+  kind: "phone",
+  label: "Test phone",
+  created_at: "2026-12-01T12:00:00Z",
   last_used_at: null,
 };
 const CHALLENGE = { challenge_id: "c-1", options: {} };
@@ -74,6 +87,7 @@ beforeEach(() => {
       mutate("receipt-1"),
   );
   mocks.api.passkeys.mockResolvedValue([LAPTOP, KEY]);
+  mocks.qr.mockResolvedValue("data:image/png;base64,qr");
 });
 afterEach(() => {
   cleanup();
@@ -259,4 +273,56 @@ it("the only passkey offers no removal and says why", async () => {
   render(<AccountPage />);
   expect(await screen.findByText(/This is your only passkey/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+});
+
+it("a phone never counts as the passkey that is left, and can always be removed", async () => {
+  vi.stubGlobal("confirm", () => true);
+  mocks.api.passkeys.mockResolvedValue([LAPTOP, PHONE]);
+  mocks.api.removePasskey.mockResolvedValue(undefined);
+  render(<AccountPage />);
+  expect(await screen.findByText(/This is your only passkey/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Remove Laptop" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Remove Test phone" }));
+  expect(mocks.stepUp).toHaveBeenCalledWith(
+    "own_passkey_remove",
+    PHONE.id,
+    'remove the phone "Test phone"',
+    expect.any(Function),
+  );
+  expect(mocks.toast).toHaveBeenCalledWith(PHONE_REMOVED);
+  expect(mocks.clearTokens).toHaveBeenCalledTimes(1);
+});
+
+it("pairing shows the code once and reads the list when it closes", async () => {
+  mocks.api.phoneCode.mockResolvedValue({
+    code: "pairing-code",
+    expires_at: "2026-12-23T12:10:00Z",
+  });
+  render(<AccountPage />);
+  await screen.findByText("Laptop");
+  await userEvent.click(screen.getByRole("button", { name: "Pair a phone" }));
+  expect(mocks.stepUp).toHaveBeenCalledWith(
+    "own_phone_add",
+    ME,
+    "pair a phone",
+    expect.any(Function),
+  );
+  expect(mocks.api.phoneCode).toHaveBeenCalledExactlyOnceWith("receipt-1");
+  const dialog = within(await screen.findByRole("dialog", { name: "Pair a phone" }));
+  expect(await dialog.findByRole("img", { name: /Pairing code/ })).toBeInTheDocument();
+  expect(mocks.qr.mock.calls[0][0]).toBe(
+    `dossiermd-operator:pair?v=1&origin=${encodeURIComponent(window.location.origin)}&email=me%40example.com&code=pairing-code`,
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(mocks.api.passkeys).toHaveBeenCalledTimes(2));
+});
+
+it("a cancelled confirmation shows no code", async () => {
+  mocks.stepUp.mockResolvedValue(undefined);
+  render(<AccountPage />);
+  await screen.findByText("Laptop");
+  await userEvent.click(screen.getByRole("button", { name: "Pair a phone" }));
+  expect(mocks.api.phoneCode).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

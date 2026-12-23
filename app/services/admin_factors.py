@@ -19,7 +19,7 @@ import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast, get_args
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -70,6 +70,9 @@ from app.services.admin_sessions import (
 )
 
 CAPABILITY_SECONDS = 600
+# How long a phone signs in with its key alone after its last password proof (ADR-0084).
+PHONE_PASSWORD_AGE = timedelta(days=30)
+PHONE_PASSWORD_REQUIRED = "operator_password_required"  # noqa: S105 - refusal code
 CHALLENGE_SECONDS = 300
 MAX_FAILED_ATTEMPTS = 5
 CREDENTIAL_LIMIT = 32 * 1024
@@ -97,7 +100,10 @@ _DEFAULT_PORTS = {"https": 443, "http": 80}
 # Same shape as the console login's placeholder: an unknown email still pays one KDF.
 _PLACEHOLDER_HASH = "$argon2id$v=19$m=65536,t=3,p=4$" + "A" * 22 + "$" + "A" * 43
 
-CeremonyPurpose = Literal["signin", "enrollment", "step_up", "passkey_add"]
+CeremonyPurpose = Literal[
+    "signin", "enrollment", "step_up", "passkey_add", "phone_add", "phone_signin"
+]
+_REGISTRATIONS = frozenset({"enrollment", "passkey_add", "phone_add"})
 _Transient = (
     type[AdminWebauthnChallenge] | type[AdminEnrollmentCapability] | type[AdminStepUpReceipt]
 )
@@ -140,6 +146,8 @@ class VerifiedOperatorFactor:
     source_sign_count: int
     resulting_sign_count: int
     credential_row_id: UUID | None = None
+    # A phone's key answered it, not a passkey.
+    by_phone: bool = False
     capability_id: UUID | None = None
     credential_id: str | None = field(default=None, repr=False)
     public_key: bytes = field(default=b"", repr=False)
@@ -256,7 +264,7 @@ async def _lock_context(
 
 
 async def _lock_capability(
-    session: AsyncSession, *, admin: AdminUser, raw: str | None, now: datetime
+    session: AsyncSession, *, admin: AdminUser, raw: str | None, kind: str, now: datetime
 ) -> AdminEnrollmentCapability:
     if not isinstance(raw, str) or core._decode_random(raw) is None:
         raise _invalid()
@@ -268,7 +276,7 @@ async def _lock_capability(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    if row is None or not _capability_live(row, admin=admin, now=now):
+    if row is None or row.kind != kind or not _capability_live(row, admin=admin, now=now):
         raise _invalid()
     return row
 
@@ -303,6 +311,51 @@ async def prove_operator_password(
     await session.rollback()
     verified = await verify_password_async(password, stored)
     return captured if verified else None
+
+
+def _proves(proof: VerifiedOperatorPassword, admin: AdminUser) -> bool:
+    """A password proof against the locked row's current password and version."""
+    return (
+        proof.admin_id == admin.id
+        and proof.token_version == admin.token_version
+        and proof.fingerprint == _fingerprint(admin.password_hash)
+    )
+
+
+def phone_password_recent(
+    credential: AdminWebauthnCredential, admin: AdminUser, now: datetime
+) -> bool:
+    """The phone's last password proof is recent and names the current password."""
+    return (
+        credential.password_proved_at is not None
+        and core._utc(credential.password_proved_at) + PHONE_PASSWORD_AGE > now
+        and credential.password_fingerprint == _fingerprint(admin.password_hash)
+    )
+
+
+async def prove_phone_password(
+    session: AsyncSession, *, proof: VerifiedOperatorFactor, password: str, now: datetime
+) -> VerifiedOperatorPassword:
+    """The password that goes with a phone's signature. Run only after the signature verified,
+    so nobody without the phone can guess here; a wrong one counts as a failed attempt."""
+    email = await session.scalar(select(AdminUser.email).where(AdminUser.id == proof.admin_id))
+    await session.rollback()
+    proven = (
+        await prove_operator_password(session, email=email, password=password)
+        if email is not None
+        else None
+    )
+    if proven is None or proven.admin_id != proof.admin_id:
+        await _record_failure(session, proof.challenge_id, now)
+        raise HTTPException(
+            400,
+            {
+                "code": "current_password_invalid",
+                "field": "password",
+                "message": "The password is not right.",
+            },
+        )
+    return proven
 
 
 async def issue_enrollment_locked(session: AsyncSession, *, admin: AdminUser, now: datetime) -> str:
@@ -391,11 +444,18 @@ async def _begin(
         challenge = secrets.token_bytes(32)
         capability_id = None
         options: Any
-        if purpose == "enrollment":
-            if credentials:
+        if purpose in ("enrollment", "phone_add"):
+            # The first passkey of a factorless operator, or a phone beside a passkey.
+            if bool(credentials) != (purpose == "phone_add"):
                 raise _invalid()
             capability_id = (
-                await _lock_capability(session, admin=admin, raw=capability, now=now)
+                await _lock_capability(
+                    session,
+                    admin=admin,
+                    raw=capability,
+                    kind="phone" if purpose == "phone_add" else "enrollment",
+                    now=now,
+                )
             ).id
             options = generate_registration_options(
                 rp_id=rp_id,
@@ -411,6 +471,7 @@ async def _begin(
                 ),
             )
         else:
+            credentials = [row for row in credentials if row.kind == "passkey"]
             if not credentials:
                 raise _invalid()
             options = generate_authentication_options(
@@ -508,6 +569,40 @@ async def begin_operator_signin(
     )
 
 
+async def _session_credential(
+    session: AsyncSession, session_id: UUID | None
+) -> AdminWebauthnCredential | None:
+    """The credential that opened an operator session."""
+    return (
+        await session.execute(
+            select(AdminWebauthnCredential)
+            .join(
+                AdminSessionAssurance,
+                AdminSessionAssurance.credential_id == AdminWebauthnCredential.id,
+            )
+            .where(AdminSessionAssurance.session_id == session_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+async def _may_answer(
+    session: AsyncSession, challenge: AdminWebauthnChallenge, credential: AdminWebauthnCredential
+) -> bool:
+    """Which kind of credential a challenge accepts. A phone answers only its own sign-in and
+    the step-ups of a session it opened; everything else takes a passkey. Checked before the
+    verifier and again by the finalizers under their locks."""
+    if challenge.purpose == "phone_signin":
+        return credential.kind == "phone" and credential.id == challenge.credential_id
+    if challenge.purpose == "step_up":
+        opened_by = await _session_credential(session, challenge.session_id)
+        if opened_by is None:
+            return False
+        if opened_by.kind == "phone":
+            return credential.id == opened_by.id
+    return credential.kind == "passkey"
+
+
 async def _record_failure(session: AsyncSession, challenge_id: UUID, now: datetime) -> None:
     try:
         row = (
@@ -528,6 +623,15 @@ async def _record_failure(session: AsyncSession, challenge_id: UUID, now: dateti
         raise session_error(503, "session_unavailable", 5) from None
 
 
+async def is_phone_signin(session: AsyncSession, challenge_id: UUID) -> bool:
+    """Which of the two sign-ins a challenge belongs to; the verifier checks everything else."""
+    purpose = await session.scalar(
+        select(AdminWebauthnChallenge.purpose).where(AdminWebauthnChallenge.id == challenge_id)
+    )
+    await session.rollback()
+    return purpose == "phone_signin"
+
+
 async def verify_operator_factor(
     session: AsyncSession,
     *,
@@ -541,7 +645,7 @@ async def verify_operator_factor(
     """Verify a UV ceremony outside locks. A failure counts toward the challenge's five
     attempts and creates no authority; success returns a proof for the locked finalizer."""
     _check_ceremony_config(rp_id, origin)
-    if purpose not in ("signin", "enrollment", "step_up", "passkey_add"):
+    if purpose not in get_args(CeremonyPurpose):
         raise ValueError("unsupported operator ceremony")
     core._require_clean(session)
     now = core._utc(now)
@@ -562,7 +666,7 @@ async def verify_operator_factor(
             raise _invalid()
         stored = None
         capability_id = None
-        if purpose == "enrollment":
+        if purpose in ("enrollment", "phone_add"):
             capability = (
                 await session.get(
                     AdminEnrollmentCapability, row.capability_id, populate_existing=True
@@ -590,7 +694,7 @@ async def verify_operator_factor(
                 or context.epoch != row.context_epoch
                 or core._utc(context.expires_at) <= now
                 else _signin_context_refusal(context)
-                if purpose == "signin"
+                if purpose in ("signin", "phone_signin")
                 # Step-up and adding a passkey run on the caller's own live (active) context.
                 else None
                 if context.state == "active"
@@ -608,6 +712,8 @@ async def verify_operator_factor(
                         )
                     )
                 ).scalar_one_or_none()
+                if stored is not None and not await _may_answer(session, row, stored):
+                    stored = None
         captured = (
             row.id,
             row.admin_user_id,
@@ -615,6 +721,7 @@ async def verify_operator_factor(
             row.context_epoch,
             row.token_version,
             bytes(row.challenge),
+            stored is not None and stored.kind == "phone",
         )
         # Plain values only: the rollback below expires every ORM row.
         key = (stored.id, bytes(stored.public_key), stored.sign_count) if stored else None
@@ -624,9 +731,18 @@ async def verify_operator_factor(
     except (DBAPIError, PoolTimeoutError, OSError, TimeoutError):
         await core._rollback_unavailable(session)
         raise session_error(503, "session_unavailable", 5) from None
-    row_id, admin_id, context_id, context_epoch, token_version, expected = captured
+    (
+        row_id,
+        admin_id,
+        context_id,
+        context_epoch,
+        token_version,
+        expected,
+        by_phone,
+    ) = captured
+    ceremony = cast(CeremonyPurpose, purpose)
     try:
-        if purpose in ("enrollment", "passkey_add"):
+        if purpose in _REGISTRATIONS:
             registered = verify_registration_response(
                 credential=credential,
                 expected_challenge=expected,
@@ -644,7 +760,7 @@ async def verify_operator_factor(
                 context_id=context_id,
                 context_epoch=context_epoch,
                 token_version=token_version,
-                purpose="enrollment" if purpose == "enrollment" else "passkey_add",
+                purpose=ceremony,
                 verified_at=now,
                 source_sign_count=0,
                 resulting_sign_count=registered.sign_count,
@@ -670,11 +786,12 @@ async def verify_operator_factor(
             context_id=context_id,
             context_epoch=context_epoch,
             token_version=token_version,
-            purpose="step_up" if purpose == "step_up" else "signin",
+            purpose=ceremony,
             verified_at=now,
             source_sign_count=sign_count,
             resulting_sign_count=asserted.new_sign_count,
             credential_row_id=stored_id,
+            by_phone=by_phone,
         )
     except (WebAuthnException, ValueError, TypeError, KeyError, IndexError):
         await _record_failure(session, row_id, now)
@@ -828,8 +945,12 @@ async def complete_operator_signin(
     binding: core.BrowserBinding,
     proof: VerifiedOperatorFactor,
     now: datetime,
+    password_proof: VerifiedOperatorPassword | None = None,
 ) -> core.SessionOutcome:
     """The ONLY operator session issuer: a verified UV assertion -> one browser session.
+
+    A phone (``phone_signin``) needs its password proven against the CURRENT hash: with this
+    request (``password_proof``), or by an earlier proof that is still recent.
 
     Commit-owning, on a clean session. Under context -> operator -> challenge -> credential
     locks it rechecks that the proof was minted on the caller's OWN reserved context and
@@ -839,7 +960,7 @@ async def complete_operator_signin(
     assurance row, sign-in notice and audit in the same commit. A refusal rolls back
     everything: no cookie, token, counter change or challenge consumption.
     """
-    if proof.purpose != "signin" or proof.credential_row_id is None:
+    if proof.purpose not in ("signin", "phone_signin") or proof.credential_row_id is None:
         raise ValueError("not a sign-in proof")
     core._require_clean(session)
     now = core._utc(now)
@@ -874,7 +995,7 @@ async def complete_operator_signin(
                 if (
                     challenge is None
                     or challenge.admin_user_id != admin.id
-                    or challenge.purpose != "signin"
+                    or challenge.purpose != proof.purpose
                     or challenge.consumed_at is not None
                     or core._utc(challenge.expires_at) <= now
                     or challenge.failed_attempts >= MAX_FAILED_ATTEMPTS
@@ -882,7 +1003,10 @@ async def complete_operator_signin(
                     or challenge.context_epoch != context.epoch
                     or challenge.token_version != admin.token_version
                     or challenge.deployment_epoch != get_settings().auth_deployment_epoch
-                    or challenge.password_fingerprint != _fingerprint(admin.password_hash)
+                    or (
+                        proof.purpose == "signin"
+                        and challenge.password_fingerprint != _fingerprint(admin.password_hash)
+                    )
                 ):
                     raise core.SessionRefusal(400, "operator_factor_invalid")
                 credential = (
@@ -899,8 +1023,15 @@ async def complete_operator_signin(
                     credential is None
                     or credential.admin_user_id != admin.id
                     or credential.sign_count != proof.source_sign_count
+                    or not await _may_answer(session, challenge, credential)
                 ):
                     raise core.SessionRefusal(400, "operator_factor_invalid")
+                if credential.kind == "phone":
+                    if password_proof is not None and _proves(password_proof, admin):
+                        credential.password_fingerprint = password_proof.fingerprint
+                        credential.password_proved_at = now
+                    elif not phone_password_recent(credential, admin, now):
+                        raise core.SessionRefusal(400, PHONE_PASSWORD_REQUIRED)
                 challenge.consumed_at = now
                 credential.sign_count = proof.resulting_sign_count
                 credential.last_used_at = now
@@ -923,14 +1054,17 @@ async def complete_operator_signin(
                     )
                 )
                 admin.last_login_at = now
-                await record_operator_notice_locked(
-                    session,
-                    admin_id=admin.id,
-                    session_id=result.session_id,
-                    kind="signin",
-                    event_key=f"signin:{result.session_id}",
-                    now=now,
-                )
+                # A phone opens a session at every unlock; a notice for each would bury the rest.
+                # The audit row below is written either way.
+                if proof.purpose == "signin" or password_proof is not None:
+                    await record_operator_notice_locked(
+                        session,
+                        admin_id=admin.id,
+                        session_id=result.session_id,
+                        kind="signin",
+                        event_key=f"signin:{result.session_id}",
+                        now=now,
+                    )
                 await record_audit(
                     session,
                     actor_type=ActorType.admin,
@@ -969,11 +1103,17 @@ STEP_UP_MIN_ROLE: dict[str, AdminRole] = {
     "own_password": AdminRole.support,
     "own_passkey_add": AdminRole.support,
     "own_passkey_remove": AdminRole.support,
+    "own_phone_add": AdminRole.support,
 }
 # An extension's own purposes (``Extension.step_up_purposes``).
 STEP_UP_MIN_ROLE.update(
     {p: AdminRole(role) for p, role in extension_step_up_purposes(STEP_UP_MIN_ROLE).items()}
 )
+# A phone session may have been opened without a password. Its key alone confirms these; it can't
+# confirm the second set at all (they add or remove ways in); anything else, an extension's
+# purposes included, takes the operator's password too.
+PHONE_KEY_PURPOSES = frozenset({"destructive", "security_response", "own_password"})
+PHONE_REFUSED_PURPOSES = frozenset({"own_passkey_add", "own_passkey_remove", "own_phone_add"})
 STEP_UP_HEADER = "X-Operator-Step-Up"
 _RECEIPT_PREFIX = b"dossiermd/operator-step-up/v1\0"
 
@@ -1005,11 +1145,23 @@ def _own_target(
 ) -> bool:
     """Self-service purposes name the operator's own account, or one of its own passkeys while
     another remains to confirm with and keep. Other purposes check their target on use."""
-    if purpose in ("own_password", "own_passkey_add"):
+    if purpose in ("own_password", "own_passkey_add", "own_phone_add"):
         return target == str(actor.id)
     if purpose == "own_passkey_remove":
-        return len(credentials) > 1 and target in {str(row.id) for row in credentials}
+        return may_remove(credentials, target)
     return True
+
+
+def may_remove(credentials: list[AdminWebauthnCredential], target: UUID | str) -> bool:
+    """A phone can always go. A passkey only while another passkey remains: a phone can't sign
+    in to the web console, so it never counts as the one that is left."""
+    passkeys = {str(row.id) for row in credentials if row.kind == "passkey"}
+    phones = {str(row.id) for row in credentials if row.kind == "phone"}
+    return str(target) in phones or (len(passkeys) > 1 and str(target) in passkeys)
+
+
+def phone_step_up_needs_password(purpose: str) -> bool:
+    return purpose not in PHONE_KEY_PURPOSES
 
 
 async def _lock_actor_chain(
@@ -1090,6 +1242,14 @@ async def begin_operator_step_up(
             raise session_error(401, "revoked")
         if not _own_target(actor, purpose, target, credentials):
             raise step_up_required()
+        opened_by = await _session_credential(session, chain.id)
+        by_phone = opened_by is not None and opened_by.kind == "phone"
+        if by_phone and purpose in PHONE_REFUSED_PURPOSES:
+            raise step_up_required()
+        if opened_by is not None and by_phone:
+            credentials = [row for row in credentials if row.id == opened_by.id]
+        else:
+            credentials = [row for row in credentials if row.kind == "passkey"]
         await session.execute(
             delete(AdminWebauthnChallenge).where(
                 AdminWebauthnChallenge.admin_user_id == actor.id,
@@ -1139,6 +1299,7 @@ async def begin_operator_step_up(
             challenge_id=row.id,
             options=json.loads(options_to_json(options)),
             expires_at=row.expires_at,
+            password_required=by_phone and phone_step_up_needs_password(purpose),
         )
     except HTTPException:
         await session.rollback()
@@ -1156,6 +1317,7 @@ async def complete_operator_step_up(
     binding: core.BrowserBinding,
     proof: VerifiedOperatorFactor,
     now: datetime,
+    password_proof: VerifiedOperatorPassword | None = None,
 ) -> tuple[str, AdminStepUpReceipt]:
     """Lock context -> operator -> chain -> challenge -> credential, recheck the proof's own
     session/context/purpose/target/version, consume the challenge, advance the counter and
@@ -1211,6 +1373,7 @@ async def complete_operator_step_up(
             credential is None
             or credential.admin_user_id != actor.id
             or credential.sign_count != proof.source_sign_count
+            or not await _may_answer(session, challenge, credential)
             # The passkey being removed can't confirm its own removal.
             or (
                 challenge.step_up_purpose == "own_passkey_remove"
@@ -1218,6 +1381,13 @@ async def complete_operator_step_up(
             )
         ):
             raise _invalid()
+        if credential.kind == "phone":
+            if challenge.step_up_purpose in PHONE_REFUSED_PURPOSES:
+                raise _invalid()
+            if phone_step_up_needs_password(challenge.step_up_purpose) and not (
+                password_proof is not None and _proves(password_proof, actor)
+            ):
+                raise session_error(400, PHONE_PASSWORD_REQUIRED)
         challenge.consumed_at = now
         credential.sign_count = proof.resulting_sign_count
         credential.last_used_at = now

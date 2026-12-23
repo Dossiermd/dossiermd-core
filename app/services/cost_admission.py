@@ -449,6 +449,24 @@ async def admit_operator_password_change(redis: RedisScriptClient | None, admin_
     )
 
 
+# Each password sent with a phone's signature (ADR-0084), per 300 s.
+OPERATOR_PHONE_PASSWORD_LIMIT = 10
+OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS = 300
+
+
+async def admit_operator_phone_password(redis: RedisScriptClient | None, admin_id: UUID) -> None:
+    """Closed per-operator budget for the password beside a phone's verified signature, so a
+    stolen, unlocked phone can't be used to guess it; runs before the KDF work."""
+    await _admit_closed(
+        redis,
+        key=f"rl:admin-phone-password:admin:{admin_id}",
+        limiter_id="admin.phone_password.user",
+        limit=OPERATOR_PHONE_PASSWORD_LIMIT,
+        window_seconds=OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS,
+        unavailable="Password checks are temporarily unavailable. Try again.",
+    )
+
+
 async def admit_operator_privileged(redis: RedisScriptClient | None, admin_id: UUID) -> None:
     """Closed per-operator budget (30/minute) for a super_admin's privileged actions (the
     online factor reset, and finding and rescuing families without an owner) and for any

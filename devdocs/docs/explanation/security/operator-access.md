@@ -55,8 +55,9 @@ auth realms are kept apart in several ways at once:
 ### Signing in
 
 Operators sign in with a password and then a passkey with user verification
-([ADR-0049](/adr/0049-operator-passkeys)). The passkey step is the only way to obtain a console
-session; a password alone never does. Console sessions are short: by default, and at most, a
+([ADR-0049](/adr/0049-operator-passkeys)). A phone paired with the operator app signs in with a key
+of its own instead ([below](#a-paired-phone)). Those are the only ways to obtain a console session;
+a password alone never does. Console sessions are short: by default, and at most, a
 five-minute access token, a 30-minute idle limit and an eight-hour absolute limit.
 
 The first operator is created, and a locked-out operator recovered, only from the command line on
@@ -111,9 +112,30 @@ fresh receipt of its own, and an operator can reach only their own account.
 - **Removing a passkey** must be confirmed with a different passkey, and ends every session. The last
   passkey cannot be removed.
 
+- **Pairing a phone** keeps existing sessions, and is confirmed with a passkey like adding one. An
+  operator can have up to five phones. Removing one is confirmed with a passkey and ends every
+  session.
+
 Each change is written to the audit log, appears in the operator's security notices and is emailed
 to them when email is set up. With security monitoring on, it also raises an alert. A super admin
 can still set another operator's password on the **Admins** page, but not their own.
+
+### A paired phone
+
+The operator app for Android opens with a fingerprint. The phone holds a key that Android lets it use
+only after a fingerprint, once each time, and each use starts a normal short session
+([`app/services/admin_phones.py`](gh:app/services/admin_phones.py),
+[ADR-0084](/adr/0084-operator-app-phone-keys)). The app also asks for the password:
+
+- when 30 days have passed since it was last given, or the password has changed;
+- to manage operators, reset an operator's passkey, erase a patient, or change or prune the audit
+  log.
+
+The phone's key alone confirms the other step-up actions, such as changing a feature flag. A phone
+can't add or remove a passkey or a phone, and it can't sign in to the web console.
+
+The server can't check that the key is in secure hardware or that a fingerprint was read. It trusts
+the app that the operator installed and paired. If a phone is lost, remove it on **Your account**.
 
 ### Giving a family without an owner an owner
 

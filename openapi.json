@@ -666,6 +666,11 @@
             "additionalProperties": true,
             "title": "Options",
             "type": "object"
+          },
+          "password_required": {
+            "default": false,
+            "title": "Password Required",
+            "type": "boolean"
           }
         },
         "required": [
@@ -827,6 +832,41 @@
           "accepted_at"
         ],
         "title": "AdminErasureOut",
+        "type": "object"
+      },
+      "AdminFactorAnswerRequest": {
+        "additionalProperties": false,
+        "description": "An assertion. ``password`` goes only with a phone's answer, when its challenge asked.",
+        "properties": {
+          "challenge_id": {
+            "format": "uuid",
+            "title": "Challenge Id",
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "credential"
+        ],
+        "title": "AdminFactorAnswerRequest",
         "type": "object"
       },
       "AdminFactorCompleteRequest": {
@@ -1025,7 +1065,7 @@
         "type": "object"
       },
       "AdminPasskeyOut": {
-        "description": "One of the operator's own passkeys; never its credential ID or public key.",
+        "description": "One of the operator's own passkeys or phones; never its credential ID or public key.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1035,6 +1075,14 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "passkey",
+              "phone"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "label": {
@@ -1056,6 +1104,7 @@
         },
         "required": [
           "id",
+          "kind",
           "label",
           "created_at",
           "last_used_at"
@@ -1085,6 +1134,71 @@
           "new_password"
         ],
         "title": "AdminPasswordChangeRequest",
+        "type": "object"
+      },
+      "AdminPhoneCodeOut": {
+        "description": "A one-use pairing code for the operator app, returned once. The console shows it as a QR\ncode; it works only together with the operator's password.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "AdminPhoneCodeOut",
+        "type": "object"
+      },
+      "AdminPhonePairOptionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 43,
+            "minLength": 43,
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "code"
+        ],
+        "title": "AdminPhonePairOptionsRequest",
+        "type": "object"
+      },
+      "AdminPhoneSigninRequest": {
+        "additionalProperties": false,
+        "description": "The paired phone names its own key: 32 random bytes, unpadded base64url.",
+        "properties": {
+          "credential_id": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Credential Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential_id"
+        ],
+        "title": "AdminPhoneSigninRequest",
         "type": "object"
       },
       "AdminRole": {
@@ -1118,7 +1232,8 @@
               "role_change",
               "password_change",
               "passkey_added",
-              "passkey_removed"
+              "passkey_removed",
+              "phone_added"
             ],
             "title": "Kind",
             "type": "string"
@@ -53363,7 +53478,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminFactorCompleteRequest"
+                "$ref": "#/components/schemas/AdminFactorAnswerRequest"
               }
             }
           },
@@ -53835,7 +53950,7 @@
                 }
               }
             },
-            "description": "The signed-in operator's own passkeys, oldest first."
+            "description": "The signed-in operator's own passkeys and phones, oldest first."
           },
           "400": {
             "content": {
@@ -54260,7 +54375,7 @@
     },
     "/admin/auth/passkeys/{passkey_id}": {
       "delete": {
-        "description": "Remove one of several own passkeys. The confirmation must come from another one, so\nthe last passkey can't be removed and the operator can still sign in.",
+        "description": "Remove a paired phone or one of several own passkeys. The confirmation must come from a\npasskey that stays, so the last one can't be removed and the operator can still sign in.",
         "operationId": "admin_passkey_remove_admin_auth_passkeys__passkey_id__delete",
         "parameters": [
           {
@@ -54576,6 +54691,547 @@
         ]
       }
     },
+    "/admin/auth/phone/code": {
+      "post": {
+        "operationId": "admin_phone_code_admin_auth_phone_code_post",
+        "parameters": [
+          {
+            "description": "One-use operator step-up receipt for exactly this action and target.",
+            "in": "header",
+            "name": "X-Operator-Step-Up",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One-use operator step-up receipt for exactly this action and target.",
+              "title": "X-Operator-Step-Up"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPhoneCodeOut"
+                }
+              }
+            },
+            "description": "A one-use pairing code for the operator app, returned once."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Phone Code Admin Auth Phone Code Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Phone Code Admin Auth Phone Code Post"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Phone Code Admin Auth Phone Code Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Phone Code",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/phone/options": {
+      "post": {
+        "description": "Start a paired phone's sign-in; ``/factor/complete`` finishes it.",
+        "operationId": "admin_phone_signin_options_admin_auth_phone_options_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPhoneSigninRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallengeOut"
+                }
+              }
+            },
+            "description": "A single-use challenge that only the named phone can answer."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Phone Signin Options Admin Auth Phone Options Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "description": "Invalid email or password."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 403 Admin Phone Signin Options Admin Auth Phone Options Post"
+                }
+              }
+            },
+            "description": "Existing authentication or demo write policy refused the request."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Phone Signin Options Admin Auth Phone Options Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Phone Signin Options",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/phone/pair/complete": {
+      "post": {
+        "operationId": "admin_phone_pair_complete_admin_auth_phone_pair_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasskeyCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasskeyOut"
+                }
+              }
+            },
+            "description": "The paired phone. No session: it signs in with its key."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Phone Pair Complete Admin Auth Phone Pair Complete Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "description": "Invalid email or password."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 403 Admin Phone Pair Complete Admin Auth Phone Pair Complete Post"
+                }
+              }
+            },
+            "description": "Existing authentication or demo write policy refused the request."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Phone Pair Complete Admin Auth Phone Pair Complete Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Phone Pair Complete",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/phone/pair/options": {
+      "post": {
+        "description": "Password plus the one-use code from the signed-in console. The code is consumed only\nby a completed pairing.",
+        "operationId": "admin_phone_pair_options_admin_auth_phone_pair_options_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPhonePairOptionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallengeOut"
+                }
+              }
+            },
+            "description": "A single-use registration challenge for the phone being paired."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Phone Pair Options Admin Auth Phone Pair Options Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "description": "Invalid email or password."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 403 Admin Phone Pair Options Admin Auth Phone Pair Options Post"
+                }
+              }
+            },
+            "description": "Existing authentication or demo write policy refused the request."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Phone Pair Options Admin Auth Phone Pair Options Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Phone Pair Options",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
     "/admin/auth/refresh": {
       "post": {
         "description": "Cookie-only rotation of a UV-assured operator chain. There is no native or\nstateless admin refresh: old admin JWT pairs carry no authority.",
@@ -54827,7 +55483,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminFactorCompleteRequest"
+                "$ref": "#/components/schemas/AdminFactorAnswerRequest"
               }
             }
           },

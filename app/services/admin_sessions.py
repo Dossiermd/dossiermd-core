@@ -47,6 +47,7 @@ NOTICE_KINDS = frozenset(
         "password_change",
         "passkey_added",
         "passkey_removed",
+        "phone_added",
     }
 )
 _EVENT_KEY = re.compile(r"[a-z_]{1,32}:[0-9a-f-]{36}")
