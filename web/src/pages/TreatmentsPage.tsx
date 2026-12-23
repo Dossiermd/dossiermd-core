@@ -18,6 +18,7 @@ import { DividedList, SectionCard } from "@/components/ui/section";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import {
   courseProgress,
   cycleSchedule,
@@ -458,7 +459,8 @@ function cycleFields(c?: TreatmentCycleItem) {
     cyclesPlanned: c?.cycles_planned != null ? String(c.cycles_planned) : "",
     status: c?.status ?? "active",
     notes: c?.notes ?? "",
-    keepPrivate: c?.exclude_from_processing ?? false,
+    // Null until the person chooses: a new treatment then follows the family's "Private by default".
+    keepPrivate: c?.exclude_from_processing ?? null,
   };
 }
 
@@ -506,8 +508,15 @@ function CycleDialog({
       cycles_planned: f.cyclesPlanned ? Math.max(1, Math.min(99, Number.parseInt(f.cyclesPlanned, 10))) : null,
       status: f.status,
       notes: f.notes.trim() || (existing ? "" : null),
-      exclude_from_processing: f.keepPrivate,
+      // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+      exclude_from_processing: f.keepPrivate ?? (familyDefault.defaultPrivate || undefined),
     });
+  const familyDefault = useKeepPrivateDefault(familyId, dialog.open && !existing);
+  const privacyReady = f.keepPrivate !== null || familyDefault.privacyReady;
+  // While a save has no confirmed answer the form shows what that save sent.
+  const shownPrivate = dialog.write.editsLocked && dialog.write.snapshot
+    ? !!dialog.write.snapshot.body.exclude_from_processing
+    : f.keepPrivate ?? familyDefault.defaultPrivate;
 
   return (
     <RecordDialog
@@ -519,7 +528,7 @@ function CycleDialog({
       }
       title={existing ? "Edit treatment" : "Add a treatment"}
       description="The regimen name is encrypted and never appears in a reminder. The schedule drives the cycle/day display and the infusion-day reminders."
-      valid={f.regimen.trim() !== "" && f.startedOn !== "" && Number.parseInt(f.cycleLength, 10) >= 1}
+      valid={privacyReady && f.regimen.trim() !== "" && f.startedOn !== "" && Number.parseInt(f.cycleLength, 10) >= 1}
       submitLabel={existing ? "Save changes" : "Add treatment"}
       onSubmit={submit}
     >
@@ -592,7 +601,7 @@ function CycleDialog({
             you here.
           </span>
         </span>
-        <Switch checked={f.keepPrivate} onCheckedChange={(keepPrivate) => set({ keepPrivate })} aria-label="Keep private" />
+        <Switch checked={shownPrivate} onCheckedChange={(keepPrivate) => set({ keepPrivate })} disabled={!privacyReady} aria-label="Keep private" />
       </label>
     </RecordDialog>
   );

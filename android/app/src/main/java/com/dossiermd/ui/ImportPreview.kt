@@ -94,6 +94,7 @@ private val warningTemplates = listOf(
     "refused {} implausible reading(s)",
     "only the first {} readings were imported",
     "skipped {} reading(s) already imported",
+    "left out {} reading(s) from a time when stored readings can't be read",
 )
 private val warningPatterns = warningTemplates.map { template ->
     Regex(template.split("{}").joinToString("([1-9][0-9]{0,4})") { Regex.escape(it) })

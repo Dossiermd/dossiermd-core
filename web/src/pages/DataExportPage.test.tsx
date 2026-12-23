@@ -129,13 +129,13 @@ it("announces cancellation again after reopening the real prompt",async()=>{
 
 
 const portabilityStates: UnitUsage[] = [
-  { billing_enabled: false, plan: "free", plan_status: "none", members_used: 2, member_seats: 3, users_used: 1, user_seats: 2, storage_used_bytes: 1024, storage_quota_bytes: 1000000,
+  { billing_enabled: false, plan: "free", plan_status: "none", members_used: 2, member_seats: 3, users_used: 1, user_seats: 2, storage_used_bytes: 1024, storage_quota_bytes: 1000000, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 },
     preferred_taxonomy: "icd10" as const, nutrition_units: "metric" as const, default_private: false, hide_past_reminders: true, caregiver_digest_enabled: false, digest_email_enabled: false, archive_import_enabled: false, cancel_at_period_end: false,
     plan_summary: { mode: "early_access" as const, display_name: "Early access", included_features: [], excluded_features: [], upgrade_available: false, manage_available: false } },
 ].flatMap(base => [base,
   { ...base, billing_enabled: true, plan_summary: { ...base.plan_summary!, mode: "billing" as const, display_name: "Free plan" } },
   { ...base, billing_enabled: true, plan: "family", plan_status: "active", plan_summary: { ...base.plan_summary!, mode: "billing" as const, display_name: "Family plan", manage_available: true } },
-  { ...base, billing_enabled: true, plan: "free", plan_status: "canceled", member_seats: 0, user_seats: 0, storage_quota_bytes: 0, plan_summary: { ...base.plan_summary!, mode: "billing" as const, display_name: "Free plan", upgrade_available: true } },
+  { ...base, billing_enabled: true, plan: "free", plan_status: "canceled", member_seats: 0, user_seats: 0, storage_quota_bytes: 0, upload_limits: { file_bytes: 26214400, total_bytes: 104857600, files: 200 }, plan_summary: { ...base.plan_summary!, mode: "billing" as const, display_name: "Free plan", upgrade_available: true } },
 ]);
 const readyJob = (kind: "archive" | "backup"): ExportJob => ({ id: `ready-${kind}`, kind, status: "ready", filename: `${kind}.zip`, byte_size: 4, result: null, error: null, created_at: "2026-10-20T12:00:00Z", expires_at: "2099-01-01T00:00:00Z" });
 function renderYourData(usage: UnitUsage = portabilityStates[0], jobs: ExportJob[] = []) {

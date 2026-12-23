@@ -3,7 +3,7 @@ import XCTest
 
 // Same wire fixtures: android/app/src/test/java/com/dossiermd/CaregiverDtoTest.kt.
 final class CaregiverDtoTests: XCTestCase {
-    private let current = #"{"generated_on":"2026-10-19","adherence_window_days":14,"members":[{"member_id":"m","member_name":"Robin","labs_recent":3,"appointments_tracked":2,"supplements_tracked":7,"supplements_assessed":4,"supplements_unassessed":3,"supplements_behind":2,"supplement_adherence":0.5}]}"#
+    private let current = #"{"generated_on":"2026-10-19","adherence_window_days":14,"members":[{"member_id":"m","member_name":"Robin","labs_recent":3,"appointments_tracked":2,"supplements_tracked":7,"supplements_assessed":4,"supplements_unassessed":3,"supplements_behind":2,"supplement_adherence":0.5,"supplement_adherence_window_days":28,"last_lab_on":"2026-08-14","last_appointment_on":"2026-07-02"}]}"#
     private let legacy = #"{"generated_on":"2026-10-19","members":[{"member_id":"m","member_name":"Robin","supplements_tracked":7,"supplements_behind":0}]}"#
 
     private func decode(_ json: String) throws -> CaregiverOverviewOut {
@@ -26,6 +26,9 @@ final class CaregiverDtoTests: XCTestCase {
             XCTAssertEqual(row.supplements_tracked, 7)
             XCTAssertEqual(row.supplements_behind, 2)
             XCTAssertEqual(row.supplement_adherence, 0.5)
+            XCTAssertEqual(row.supplement_adherence_window_days, 28)
+            XCTAssertEqual(row.last_lab_on, "2026-08-14")
+            XCTAssertEqual(row.last_appointment_on, "2026-07-02")
         }
     }
 
@@ -37,6 +40,8 @@ final class CaregiverDtoTests: XCTestCase {
                 XCTAssertNil(value.adherence_window_days)
                 XCTAssertNil(row.supplements_assessed)
                 XCTAssertNil(row.supplements_unassessed)
+                XCTAssertNil(row.last_lab_on)
+                XCTAssertNil(row.last_appointment_on)
                 XCTAssertEqual(row.labs_recent, 0)
                 XCTAssertEqual(row.appointments_tracked, 0)
             }

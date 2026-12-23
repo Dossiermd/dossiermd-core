@@ -13,6 +13,7 @@
  * so no one sees a worse tile. A headline read that a
  * busy server refuses (429, 503) is never replaced by the raw one: the line stays and the figure
  * is unavailable.
+ * TWIN: Android ui/TileSeries.kt ↔ iOS UI/TileSeries.swift.
  */
 import { bucketFetchWindow, bucketToPoint, canRenderBuckets, shouldPromoteToRaw } from "@/lib/rollup";
 import { isCumulativeMetric, measurementSeriesKey } from "@/lib/schedule";

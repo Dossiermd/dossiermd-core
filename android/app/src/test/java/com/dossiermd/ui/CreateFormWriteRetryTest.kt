@@ -517,8 +517,9 @@ class CreateFormWriteRetryTest {
         site.lossAfterCommit(); site.submit(); site.assertFieldsLocked()
         val first = site.wire().single()
         val body = com.google.gson.JsonParser.parseString(first.body).asJsonObject
-        if (privacy == null) Assert.assertFalse(body.has("exclude_from_processing"))
-        else Assert.assertEquals(privacy, body["exclude_from_processing"].asBoolean)
+        // An untouched "off" is left to the server, which applies the default as it is by then.
+        if (privacy != true) Assert.assertFalse(body.has("exclude_from_processing"))
+        else Assert.assertTrue(body["exclude_from_processing"].asBoolean)
         api.on("$base/usage", """{"default_private":${privacy != true}}""")
         site.changeLiveContext(); site.retry()
         Assert.assertEquals(listOf(first, first), site.wire())

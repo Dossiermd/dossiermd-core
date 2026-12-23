@@ -148,11 +148,17 @@ export function TriggersPanel({
         </span>
         <Switch
           checked={!!reminder}
-          disabled={events.isLoading || toggleReminder.isPending || reminderWrite.editsLocked} aria-describedby="checkin-reminder-error"
+          disabled={events.data === undefined || toggleReminder.isPending || reminderWrite.editsLocked} aria-describedby="checkin-reminder-error"
           onCheckedChange={setReminder}
           aria-label="Remind me to check in daily"
         />
       </label></WriteGate>
+      {events.isError && events.data === undefined && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p className="text-destructive">Couldn't check whether a reminder is set.</p>
+          <Button variant="outline" size="sm" disabled={events.isFetching} onClick={() => void events.refetch()}>Try again</Button>
+        </div>
+      )}
 
       <FormWriteError id={logAttackErrorId} nothingToCorrect write={logAttack} onRetry={logAttack.retry} onStartNewAfterReview={logAttack.startNewAfterReview} />
       <FormWriteError id="checkin-reminder-error" write={reminderWrite} onRetry={reminderWrite.retry} onStartNewAfterReview={reminderWrite.startNewAfterReview} />

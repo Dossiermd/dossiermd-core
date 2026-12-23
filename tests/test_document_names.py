@@ -434,10 +434,8 @@ async def test_document_text_search_uses_new_name_after_warming_the_index(client
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", ["v1", "v2"])
-async def test_custom_name_survives_encrypted_backup_restore(client, db_session, version):
-    import app.db as db
-    from app.backup.archive import create_backup, restore_backup_archive
+async def test_custom_name_survives_encrypted_backup_restore(client, db_session):
+    from app.backup.archive import restore_backup_archive
     from app.models.document import Document
     from app.security.principal import Principal
     from tests.file_safety_helpers import read_stored_file
@@ -453,18 +451,12 @@ async def test_custom_name_survives_encrypted_backup_restore(client, db_session,
         headers=_auth(token),
     )
     assert patched.status_code == 200
-    if version == "v1":
-        async with db.SessionLocal() as session:
-            manifest = await create_backup(session, UUID(family), Principal.worker("backup"))
-        backup = json.dumps(manifest).encode()
-    else:
-        response = await client.get(
-            f"/families/{family}/backup", headers=await proof_headers(client, _auth(token), family)
-        )
-        assert response.status_code == 200
-        backup = response.content
+    response = await client.get(
+        f"/families/{family}/backup", headers=await proof_headers(client, _auth(token), family)
+    )
+    assert response.status_code == 200
     restored = await restore_in_scope(
-        restore_backup_archive, db_session, backup, recovery, Principal.worker("restore")
+        restore_backup_archive, db_session, response.content, recovery, Principal.worker("restore")
     )
     await db_session.commit()
     assert str(restored) == family

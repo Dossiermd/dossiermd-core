@@ -50,7 +50,7 @@ import {
   StarterWriteContext,
   useReportDirty,
 } from "@/components/onboarding/contexts";
-import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
+import { DOCUMENT_TYPES } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditionIdentity";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -59,7 +59,8 @@ import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordF
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
-import { parseNumber } from "@/lib/utils";
+import { birthYearProblem } from "@/lib/lifeDates";
+import { parseNumber, today } from "@/lib/utils";
 import { measurementDraftError, unusualNote } from "@/lib/measurementBounds";
 import { onboardingStatus, useMarkOnboarding, type OnboardingStatus } from "@/lib/onboarding";
 import { ownWrite } from "@/lib/realtime";
@@ -86,7 +87,7 @@ import type {
   RecordType,
   UnitUsage,
 } from "@/lib/types";
-import { useUploadCapBytes } from "@/lib/useUploadCap";
+import { uploadRefusal, useUploadLimits } from "@/lib/useUploadLimits";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -528,6 +529,10 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
   const qc = useQueryClient();
   const [birthYear, setBirthYear] = useState(self.birth_year ? String(self.birth_year) : "");
   const [sex, setSex] = useState<string>(self.sex ?? "");
+  const yearProblem = birthYearProblem(birthYear, today());
+  // A half-typed year isn't a mistake yet.
+  const [yearFocused, setYearFocused] = useState(false);
+  const shownYearProblem = yearFocused && birthYear.length < 4 ? null : yearProblem;
   const setDirty = useReportDirty(birthYear !== (self.birth_year ? String(self.birth_year) : "") || sex !== (self.sex ?? ""));
   const addRecap = useContext(StarterRecapContext);
   const save = useMutation({
@@ -542,17 +547,20 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
       setDirty(false);
       onDone();
     },
-    onError: () => toast.error("Couldn't save your profile."),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Couldn't save your profile."),
   });
   return (
     <div className="w-full space-y-3 text-left">
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Birth year" htmlFor="ob-by">
+        <Field label="Birth year" htmlFor="ob-by" error={shownYearProblem ?? undefined}>
           <Input
             id="ob-by"
             type="number"
             inputMode="numeric"
             placeholder="1990"
+            aria-invalid={!!shownYearProblem || undefined}
+            onFocus={() => setYearFocused(true)}
+            onBlur={() => setYearFocused(false)}
             value={birthYear}
             onChange={(e) => setBirthYear(e.target.value)}
           />
@@ -567,7 +575,7 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
           </Select>
         </Field>
       </div>
-      <SaveRow onSave={() => save.mutate()} pending={save.isPending} disabled={!birthYear && !sex} />
+      <SaveRow onSave={() => save.mutate()} pending={save.isPending} disabled={(!birthYear && !sex) || !!yearProblem} />
     </div>
   );
 }
@@ -895,7 +903,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
   const setDirty = useReportDirty(!!file || name.trim() !== "");
   const addRecap = useContext(StarterRecapContext);
   const doc = useContext(StarterDocumentContext);
-  const capBytes = useUploadCapBytes(familyId, true);
+  const limits = useUploadLimits(familyId);
   // As in UploadDocumentDialog: one frozen attempt — the file's bytes, the
   // person and type — with its own key. A lost answer keeps the file locked with Retry of the same
   // upload; leaving the step (the wizard's unconfirmed-save guard) is the deliberate way out.
@@ -933,7 +941,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
   useEffect(() => () => setPending?.(false), [setPending]);
   const submit = () => {
     if (!file) return;
-    const tooBig = oversizeMessage([file], capBytes);
+    const tooBig = uploadRefusal([file], limits);
     if (tooBig) { toast.error(tooBig); return; }
     const body = { file, member_id: self.id, document_type: type, display_name: name.trim() || undefined };
     save.correct(body);

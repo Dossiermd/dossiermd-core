@@ -1008,7 +1008,9 @@ struct AddRecordDialog: View {
             code_display: retainCode ? existing?.code_display : (matchedCode != nil ? matched?.label : nil),
             // The typed onset pair, never the reserved keys echoed back in details.
             details: withoutOnsetKeys(details),
-            exclude_from_processing: keepPrivate
+            // On a new record an "off" nobody chose is left out: the server applies the family's
+            // setting as it is at save time.
+            exclude_from_processing: existing != nil || keepPrivate == true || privacyTouched ? keepPrivate : nil
         ).withDates(recordDates(dateState))
         if let pair = onsetWirePair(onset, initial: existing.map { onsetFormState($0) }, shown: showOnset) {
             record.onset_age_years = pair.years
@@ -1247,7 +1249,7 @@ struct AddRecordDialog: View {
                 catalog = result.concepts
                 catalogFailed = false
             } catch {
-                guard session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
+                guard !Task.isCancelled, session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
                 catalogFailed = true
             }
         }

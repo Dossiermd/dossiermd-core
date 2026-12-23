@@ -175,19 +175,13 @@ describe("EventDetailBody resolve keys", () => {
 
     fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? screen.getByRole("button", { name: /mark done/i }));
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(1));
-    // A second tap on the row before it has refreshed is the SAME occurrence: it replays.
-    rerenderWith({ ...ev });
-    fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? screen.getByRole("button", { name: /mark done/i }));
-    await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
-    expect(keyOf(1)).toBe(keyOf(0));
-
     // Once the row shows its next day, that occurrence is a new resolve.
     rerenderWith({ ...ev, scheduled_for: addDaysIso(ev.scheduled_for, 1) });
     fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? screen.getByRole("button", { name: /mark done/i }));
-    await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(3));
-    expect(keyOf(2)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
-    expect(keyOf(2)).not.toBe(keyOf(0));
-    expect(dayOf(2)).toBe(addDaysIso(ev.scheduled_for, 1));
+    await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
+    expect(keyOf(1)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(keyOf(1)).not.toBe(keyOf(0));
+    expect(dayOf(1)).toBe(addDaysIso(ev.scheduled_for, 1));
   });
 
   it("aRemountKeepsTheUnconfirmedKey", async () => {
@@ -279,44 +273,22 @@ describe("EventDetailBody resolve keys", () => {
     }
   });
 
-  it("aConfirmedOccurrenceReplaysOnALaterDay", async () => {
-    // A row that has not refreshed since its resolve landed still shows D the next morning. A tap
-    // on it is that same occurrence, so it replays instead of resolving whatever the row holds now.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date(2026, 8, 24, 12));
-      state.resolveEvent.mockResolvedValue({ id: "event-9" });
-      const ev = event({ id: "event-9", scheduled_for: today() });
-      const { rerenderWith } = renderBody(ev);
-      fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? doneButton());
-      await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(1));
-
-      vi.setSystemTime(new Date(2026, 8, 25, 12));
-      rerenderWith({ ...ev });
-      fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? doneButton());
-      await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
-      expect(keyOf(1)).toBe(keyOf(0));
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("anEditForgetsTheConfirmedOccurrence", async () => {
-    // An edit PATCHes the date the form holds, so saving it over a row still showing an
-    // already-resolved D puts the event back on D. Resolving that is a new resolve, not a replay
-    // (which would log nothing and say it had).
+  it("anEventMovedBackToAResolvedDateIsResolvedAgain", async () => {
+    // Another device can move the event back to a date this tab already resolved. Replaying the
+    // confirmed resolve would log nothing and say it had; the server tells a repeat apart itself.
     state.resolveEvent.mockResolvedValue({ id: "event-10" });
     const ev = event({ id: "event-10", scheduled_for: today() });
     const { rerenderWith } = renderBody(ev);
-    fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? doneButton());
+    fireEvent.click(doneButton());
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+    rerenderWith({ ...ev, scheduled_for: addDaysIso(ev.scheduled_for, 1) });
     rerenderWith({ ...ev });
-    fireEvent.click(screen.queryByRole("button", { name: "Retry" }) ?? doneButton());
+    fireEvent.click(doneButton());
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
     expect(keyOf(1)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(keyOf(1)).not.toBe(keyOf(0));
+    expect(dayOf(1)).toBe(ev.scheduled_for);
   });
 
   it("aRescheduleRetryReusesTheKey", async () => {

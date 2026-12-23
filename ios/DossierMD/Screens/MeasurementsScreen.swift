@@ -64,6 +64,13 @@ private struct SeriesRawLoad {
     let refused: Bool
 }
 
+/// What draws the snapshot tiles of a dense history: its day buckets, or its raw window.
+private struct TileLines {
+    let task: String
+    var days: [MeasurementDailyOut]? = nil
+    var raw: [MeasurementOut]? = nil
+}
+
 /// The summary load's answer — the active series' true reading count (`summaryCountFor`), tagged
 /// with the (member, refresh, window, series) it was asked for, so another window's count never
 /// reaches the chart. Twin: android `SummaryCount`.
@@ -158,6 +165,10 @@ struct MeasurementsScreen: View {
     // the active series alone (`seriesRaw`); only THAT read's refusal charts buckets
     // (UI/Rollup.swift `needsSeriesRawRead`). TWIN: android MeasurementsRead ↔ web useMeasurementSeries.
     @State private var indexRefusedTask: String? = nil
+    // Set to the task whose index named a dense history without all of its readings. The snapshot
+    // tiles then have a read of their own, which the chart and the picker never wait for.
+    @State private var sparseIndexTask: String? = nil
+    @State private var tileLines: LoadState<TileLines> = .loading
     @State private var seriesRaw: LoadState<SeriesRawLoad> = .loading
     // Per-reading identity/provenance is RAW-only (delete by id, source label, notes), so the
     // recent list has its own small newest-first fetch that works at any window.
@@ -635,8 +646,10 @@ struct MeasurementsScreen: View {
                     let onToggleFavorite: ((String, String?, Bool) -> Void)? = !editable ? nil : { mt, cm, fav in
                     actions.setFavorite(vm.repo, fid, MetricRangeFavorite(member_id: memberId, metric_type: mt, custom_metric: cm, favorite: fav)) { refresh += 1 }
                     }
+                    let lines = tileLines.value?.task == measurementsTask ? tileLines.value : nil
                     MeasurementSparklines(
-                        points: readings,
+                        points: lines?.raw ?? readings,
+                        days: sparseIndexTask != measurementsTask || lines?.raw != nil ? nil : lines?.days ?? [],
                         onPick: { selectedMetric = $0 },
                         overrides: overrides,
                         onToggleFavorite: onToggleFavorite,
@@ -786,6 +799,26 @@ struct MeasurementsScreen: View {
         let withReads = AnyView(
         columnView
         .loadTask(id: measurementsTask, into: $measurements) {
+            // The index read holds every series of its 90 days without a dense one in full; a longer or
+            // earlier window still needs the raw read. Incomplete, it only names the series, as a
+            // refused one, and the tiles read their own lines below. TWIN: android MeasurementsRead.
+            var held: MeasurementIndexOut?
+            if indexHolds(requestedWindow) {
+                // Too dense even for the index: the window itself may still be read raw below.
+                do { held = try await vm.repo.api.measurementIndex(fid, memberId: memberId) }
+                catch { guard isRawWindowRefusal(error) else { throw error } }
+            }
+            if let index = held {
+                let inWindow = index.readings.filter { measurementContains($0.measured_at, requestedWindow) }
+                try Task.checkCancellation()
+                await MainActor.run {
+                    if !index.complete { indexRefusedTask = measurementsTask }
+                    else if indexRefusedTask == measurementsTask { indexRefusedTask = nil }
+                    sparseIndexTask = index.complete ? nil : measurementsTask
+                }
+                return inWindow
+            }
+            await MainActor.run { sparseIndexTask = nil }
             do {
                 let rows = try await vm.repo.api.measurements(
                     // Every metric of the person, so always decimated: exact counts come from the
@@ -804,6 +837,17 @@ struct MeasurementsScreen: View {
                 // MeasurementsRead ↔ web `listMeasurementIndex` (the same all-time newest-50 read).
                 return try await vm.repo.api.measurements(fid, memberId: memberId, limit: 50, tz: requestedWindow.tz)
             }
+        }
+        // The tiles' lines over a dense history: day buckets, else the raw window. Until they land, or
+        // where neither can be read, the tiles keep their latest figures.
+        .loadTask(id: "\(measurementsTask)|\(sparseIndexTask == measurementsTask)|t", into: $tileLines) {
+            guard sparseIndexTask == measurementsTask else { return TileLines(task: measurementsTask) }
+            let utc = TimeZone(secondsFromGMT: 0)!
+            if let days = try await vm.repo.tileBuckets(fid, memberId, start: isoDate(requestedWindow.startInstant, in: utc), end: isoDate(Date(), in: utc)) {
+                return TileLines(task: measurementsTask, days: days)
+            }
+            return TileLines(task: measurementsTask, raw: try await vm.repo.api.measurements(
+                fid, memberId: memberId, start: fetchStartIso, end: endIso, maxPoints: 1000, tz: requestedWindow.tz))
         }
         // The active series' own raw window, only when the index was refused and a raw chart needs
         // it. Its refusal alone is "too many readings" (UI/Rollup.swift `needsSeriesRawRead`).
@@ -1436,6 +1480,8 @@ private struct SparseNudge: View {
 /// MeasurementSparklines; shown on the person screen and atop the Measurements screen.
 struct MeasurementSparklines: View {
     let points: [MeasurementOut]
+    /// The lines of a dense history (`PersonReadings.days`); nil when `points` holds every reading.
+    var days: [MeasurementDailyOut]? = nil
     let onPick: (String) -> Void
     var overrides: [MetricRangeOut] = []
     var onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil
@@ -1447,9 +1493,11 @@ struct MeasurementSparklines: View {
     var repo: DossierMDRepository? = nil
     var familyId: String? = nil
     @State private var policies: [String: SummaryState] = [:]
+    @State private var policiesReadFor: String? = nil
 
     init(
         points: [MeasurementOut],
+        days: [MeasurementDailyOut]? = nil,
         onPick: @escaping (String) -> Void,
         overrides: [MetricRangeOut] = [],
         onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil,
@@ -1459,6 +1507,7 @@ struct MeasurementSparklines: View {
         familyId: String? = nil
     ) {
         self.points = points
+        self.days = days
         self.onPick = onPick
         self.overrides = overrides
         self.onToggleFavorite = onToggleFavorite
@@ -1475,6 +1524,8 @@ struct MeasurementSparklines: View {
     }
     private var policyKey: String {
         (familyId ?? "") + "|" + latestOriginals.map { "\($0.id)@\($0.measured_at)" }.sorted().joined(separator: ",")
+            // A bucketed day total comes from the policy read, so a changed history must read it again.
+            + (days.map { own in "|\(points.count)|\(own.reduce(0) { $0 + $1.n_total })|\(own.reduce(0.0) { $0 + ($1.total ?? 0) })" } ?? "")
     }
 
     private var allTiles: [SparkTile] {
@@ -1493,6 +1544,10 @@ struct MeasurementSparklines: View {
             let label = prettyMetric(original.metric_type,original.custom_metric) + (original.metric_type == "other" ? " (\(original.unit ?? ""))" : "")
             guard let latest=measurementForAccount(original, me) else {
                 return SparkTile(key:key,label:label,headline:"—",vals:[],count:rows.count,latestAt:original.measured_at,statusLabel:"Unit needs review — excluded from calculations",statusTone:"neutral",metricType:original.metric_type,customMetric:original.custom_metric)
+            }
+            if let own = lineDays(rows, days) {
+                return bucketTile(key, label, original, latest, rows.count,
+                                  bucketTileLine(own, original, accountDisplayUnit(original.metric_type, me)))
             }
             // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
             // must match, else it shows the last partial reading (~0) vs the chart's total.
@@ -1535,6 +1590,28 @@ struct MeasurementSparklines: View {
         return tiles.sorted { $0.latestAt > $1.latestAt }
     }
 
+    /// A dense series' tile: its line from day buckets, its headline from its newest reading. A day
+    /// bucket is a UTC day, so a cumulative headline is the account's own day, from the server.
+    private func bucketTile(_ key: String, _ label: String, _ original: MeasurementOut, _ latest: MeasurementOut,
+                            _ held: Int, _ line: TileLine) -> SparkTile {
+        let policy = policyFor(policies, original)
+        let cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric)
+        var total: Double? = nil
+        if cumulative, case .ready(let summary) = policy { total = summary.daily_totals?.last }
+        let (sl, st): (String, String) = cumulative && total == nil ? (policiesReadFor == policyKey ? DAY_TOTAL_UNAVAILABLE : "", "neutral") : sparkStatus(
+            latest.metric_type, latest.custom_metric, latest.unit,
+            total ?? latest.value, cumulative ? nil : latest.value2, original, policy
+        )
+        let headline = !cumulative ? latest.display()
+            : total.map { fmtReadingValue($0) + (latest.unit.map { " \($0)" } ?? "") } ?? "—"
+        return SparkTile(
+            key: key, label: label, headline: headline,
+            vals: line.values, count: max(line.count, held), latestAt: latest.measured_at,
+            statusLabel: sl, statusTone: st,
+            metricType: latest.metric_type, customMetric: latest.custom_metric
+        )
+    }
+
     var body: some View {
         if !points.isEmpty {
             let allTiles = self.allTiles
@@ -1552,7 +1629,7 @@ struct MeasurementSparklines: View {
             }
             .task(id: policyKey) {
                 let loaded = await loadReadingPolicies(repo, familyId, latestOriginals)
-                if !Task.isCancelled { policies = loaded }
+                if !Task.isCancelled { policies = loaded; policiesReadFor = policyKey }
             }
         }
     }

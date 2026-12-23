@@ -211,6 +211,9 @@ object OfflineState {
         return if (elapsed < 0) 0L else (dwellMs - elapsed).coerceAtLeast(0L)
     }
 
+    /** The family's keys were opened again: every mounted read asks once more. */
+    fun refreshReads() { recoveryVersion++ }
+
     /** The one offline→online transition: [recoveryVersion] bumps exactly once per episode. */
     private fun goOnline() {
         retryArmedAt = 0L

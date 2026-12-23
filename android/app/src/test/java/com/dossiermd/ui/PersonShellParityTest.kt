@@ -97,7 +97,7 @@ class PersonShellParityTest {
     private val vitalsReads get() = listOf(
         "$base/members/mem-2",
         "$base/events",
-        "$base/measurements",
+        "$base/measurements/index",
         "$base/metric-ranges",
         "$base/lab-panels",
         "$base/sleep-entries",

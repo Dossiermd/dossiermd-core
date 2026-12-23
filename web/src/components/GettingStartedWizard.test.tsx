@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   conditionCatalog: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  listImportRuns: vi.fn(),
   addSupplement: vi.fn(),
 }));
 const self = { id: "self-1", display_name: "Jamie", is_self: true } as Member;
@@ -44,7 +43,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     listDocuments: vi.fn(async () => []),
     listCollections: vi.fn(async () => []),
     listIntegrations: vi.fn(async () => []),
-    unitUsage: vi.fn(async () => ({ nutrition_units: "metric" })),
+    unitUsage: vi.fn(async () => ({
+      nutrition_units: "metric",
+      upload_limits: { file_bytes: 1024 * 1024, total_bytes: 1024 * 1024, files: 200 },
+    })),
     updateProfile: vi.fn(async () => ({})),
   },
 }));
@@ -85,10 +87,6 @@ beforeEach(() => {
   vi.mocked(mockedApi.listSupplements).mockReset().mockResolvedValue([]);
   api.conditionCatalog.mockResolvedValue({ concepts: [] });
   api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
-  api.listImportRuns.mockResolvedValue({
-    runs: [],
-    limits: { max_import_rows: 10000, max_parse_rows: 20000, max_upload_mb: 1 },
-  });
 });
 
 afterEach(() => {
@@ -1148,6 +1146,23 @@ describe("GettingStartedWizard recap", () => {
     await screen.findByText(GATE_QUESTION);
     cont();
     expect((await screen.findByRole("link", { name: "Open Robin" })).getAttribute("href")).toBe("/people/m-new");
+  });
+});
+
+describe("GettingStartedWizard birth year", () => {
+  it("explains an impossible year beside the field and holds Save", async () => {
+    await openWizard();
+    const year = screen.getByLabelText("Birth year");
+    fireEvent.change(year, { target: { value: "2030" } });
+    expect(dialog().getByRole("alert").textContent).toBe("Birth year can't be in the future.");
+    expect((dialog().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Nothing is wrong yet while a year is still being typed.
+    fireEvent.focus(year);
+    fireEvent.change(year, { target: { value: "19" } });
+    expect(dialog().queryByRole("alert")).toBeNull();
+    fireEvent.blur(year);
+    expect(dialog().getByRole("alert").textContent).toBe("Enter a year from 1850 on, like 1990.");
   });
 });
 

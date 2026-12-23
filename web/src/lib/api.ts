@@ -56,11 +56,12 @@ import {
   unlockFromVaultKeys,
   markDemoSession,
   updateVaultClockSkew,
+  sealNewFamilyKeys,
   vaultClockSkewSec,
   wipeVaultBundle,
   withPendingTwofaMuk,
 } from "./vaultCustody";
-import type { SignedGrantEpochWire } from "./tnoCrypto";
+import type { SignedGrantEpochWire, VaultKeyBundle } from "./tnoCrypto";
 import type { EpisodeItem } from "@/lib/episodes";
 import { HISTORY_PAGE_LIMIT, type HistoryPage, type HistoryPageRequest } from "@/lib/historyPage";
 import type { CatalogueAnswer } from "@/lib/useCatalogueSearch";
@@ -311,6 +312,8 @@ export class ApiError extends Error {
   authAttemptEpoch?: number;
   /** Set only for an exact JSON foreground admission 503 (busy/unavailable lane). */
   foregroundRetry?: ForegroundRetry;
+  /** When DossierMD answered, by the server's own clock (its `Date` header). */
+  serverTimeMs?: number;
   constructor(
     public status: number,
     message: string,
@@ -956,6 +959,7 @@ async function responseError(res: Response, receivedAt = Date.now() / 1000): Pro
     retry?.retryAfterSeconds ?? reportRetry ?? undefined, retry?.deadlineEpochSeconds);
   // An exact foreground admission 503 keeps its kind, code and receipt deadline.
   if (isApiResponse(res)) {
+    error.serverTimeMs = Date.parse(res.headers?.get?.("Date") ?? "") || undefined;
     error.foregroundRetry = foregroundRetry(res.status, code, res.headers?.get?.("Retry-After"),
       res.headers?.get?.("Date"), receivedAt);
   }
@@ -1544,6 +1548,32 @@ export const api = {
       { method: "POST", body, auth: false, read: true },
     ),
   vaultKeys: () => request<Schemas["VaultKeysOut"]>("/auth/vault-keys"),
+  familyKeyChange: (familyId: string) =>
+    request<Schemas["FamilyKeyChangeOut"]>(`/families/${familyId}/key-change`),
+  /** The new keys travel sealed to the server like the current ones in `X-Vault-Grant`, which has
+   *  to carry all of them from the start: a second try would find the password proof spent. */
+  requestFamilyKeyChange: async (
+    familyId: string,
+    body: Omit<Schemas["FamilyKeyChangeIn"], "new_keys">,
+    keys: { bundle: VaultKeyBundle; epoch: SignedGrantEpochWire },
+  ) => {
+    // Before the seal, which is bound to the access token.
+    await freshAccessForChange();
+    const tokens = browserSession.snapshot();
+    if (!tokens) throw new NetworkError(SESSION_CHANGED);
+    const newKeys = await sealNewFamilyKeys({ ...keys, bearerToken: tokens.access_token, familyId });
+    return requestWithin<Schemas["FamilyKeyChangeOut"]>(
+      `/families/${familyId}/key-change`,
+      {
+        method: "POST",
+        body: { ...body, new_keys: newKeys },
+        retry: false,
+        _grantIncludePrivate: true,
+        _grantIncludeBlindSeeds: true,
+      },
+      FORM_WRITE_TIMEOUT_MS,
+    );
+  },
   // The strict-mode switch and the proof steps keep the session.
   setStrictTno: (body: Omit<Schemas["StrictTnoIn"], "opaque_record" | "change_id">) =>
     requestWithin<Schemas["StrictTnoOut"]>("/auth/strict-tno", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
@@ -3411,7 +3441,7 @@ export const api = {
     return historyRead<WorkoutSession>(`/families/${seg(familyId)}/workout-sessions`, p, page);
   },
   logWorkout: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
-    request<WorkoutSession>(`/families/${seg(familyId)}/workout-sessions`, {
+    request<WorkoutSession | Schemas["IdempotentReplayOut"]>(`/families/${seg(familyId)}/workout-sessions`, {
       method: "POST",
       body,
       headers: idempotencyHeader(opts),
@@ -3980,12 +4010,13 @@ export const api = {
     }),
 
   // --- member profile photos ---
-  uploadMemberPhoto: (familyId: string, memberId: string, file: File) => {
+  uploadMemberPhoto: (familyId: string, memberId: string, file: File, signal?: AbortSignal) => {
     const fd = new FormData();
     fd.append("file", file);
     return request<Member>(`/families/${seg(familyId)}/members/${seg(memberId)}/photo`, {
       method: "PUT",
       body: fd,
+      signal,
     });
   },
   getMemberPhoto: async (familyId: string, memberId: string): Promise<Blob> => {

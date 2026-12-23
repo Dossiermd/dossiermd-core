@@ -13,7 +13,7 @@ func reminderDeliveryText(lockArmed: Bool, kind: String? = nil, title: String, b
     switch kind {
     case "support", "security", "security_api_token", "file_blocked",
          "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue", "security_reset_hold",
-         "security_export", "share_used", "sharing_policy": return (title, body)
+         "security_export", "key_change", "emergency_key_change", "share_used", "sharing_policy": return (title, body)
     case "family_history", "adherence_drop", "inbox", "inbox_held", "supply_low", "supply_out":
         return (title, "Open DossierMD to see it.")
     default: return ("DossierMD", "1 reminder due")

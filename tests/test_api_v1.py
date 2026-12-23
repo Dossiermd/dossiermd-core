@@ -1385,3 +1385,25 @@ async def test_v1_exact_and_legacy_dates(client, window_case):
         at for at in all_at if first <= at < stop
     ]
     assert legacy.headers["x-measurement-time-zone-source"] == "default-utc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent, private", [(None, True), ("false", False)])
+async def test_an_uploaded_document_follows_private_by_default(client, sent, private):
+    session_token, unit_id, member_id = await _ctx(client, "docs-default@example.com")
+    changed = await client.patch(
+        f"/units/{unit_id}", json={"default_private": True}, headers=_auth(session_token)
+    )
+    assert changed.status_code == 200, changed.text
+    pat = await _mint(client, session_token, ["documents:write"])
+    data = {"member_id": member_id, "document_type": "other"}
+    if sent is not None:
+        data["exclude_from_processing"] = sent
+    uploaded = await client.post(
+        "/api/v1/documents",
+        data=data,
+        files={"file": ("report.txt", b"hello world", "text/plain")},
+        headers=_auth(pat),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()[0]["exclude_from_processing"] is private
