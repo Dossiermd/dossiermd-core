@@ -55,7 +55,7 @@ class HereditaryOnsetRenderingTest {
                         """{"shared_id":"share-$i","owner_family_id":"other","source_member_id":"mem-shared","source_member_name":"Other relative","record_type":"condition","title":"Shared $i","degree":1${onset(age, precision)}}""",
                         FamilyHistoryEntry::class.java,
                     )
-                    HereditaryDetailBody(hereditaryRows("family", listOf(shared), listOf(record), listOf(member), tree))
+                    HereditaryDetailBody(hereditaryRows(listOf(shared), listOf(record), listOf(member), tree))
                 }
             }
         }

@@ -15309,6 +15309,10 @@ export interface components {
          *     may be predisposed to. Shown on the person's profile.
          */
         HereditaryRiskItem: {
+            /** Code */
+            code?: string | null;
+            /** Code System */
+            code_system?: string | null;
             /** Date Precision */
             date_precision?: ("day" | "year" | "unknown") | null;
             /** Degree */

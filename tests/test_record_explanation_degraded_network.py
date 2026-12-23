@@ -240,12 +240,8 @@ class StalledRedis:
     def __init__(self) -> None:
         self.asked: list[str] = []
 
-    async def incr(self, key: str) -> int:
+    async def eval(self, script: str, numkeys: int, key: str, *args) -> int:
         self.asked.append(key)
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
-
-    async def expire(self, key: str, ttl: int, *, nx: bool = False) -> bool:
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
@@ -296,12 +292,9 @@ async def test_the_rate_limiter_fails_open_on_a_stalled_redis():
 class SilentAfterCommitRedis(StalledRedis):
     """Answers the rate limiter, then goes silent for the post-commit wake and publish."""
 
-    async def incr(self, key: str) -> int:
+    async def eval(self, script: str, numkeys: int, key: str, *args) -> int:
         self.asked.append(key)
         return 1
-
-    async def expire(self, key: str, ttl: int, *, nx: bool = False) -> bool:
-        return True
 
     async def enqueue_job(self, *args, **kwargs) -> None:
         self.asked.append("enqueue_job")

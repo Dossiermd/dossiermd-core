@@ -302,17 +302,13 @@ async def _send_signin_email(
         logger.warning("mail purpose=security outcome=failed")
 
 
-# Strong refs for fire-and-forget alert emails, so the tasks aren't GC'd mid-send.
-_BG_EMAIL_TASKS: set[asyncio.Task] = set()
-
-
 def _spawn_signin_email(
     user: User, request: Request, device: UserDevice | None, rescue_token: str
 ) -> None:
     """Send the new-device alert WITHOUT holding up the login response (SMTP can take
     seconds; the send is best-effort either way). Request-derived values are captured
     here, before the request context ends."""
-    task = asyncio.get_running_loop().create_task(
+    spawn_email(
         _send_signin_email(
             user.email,
             user_id=user.id,
@@ -322,8 +318,6 @@ def _spawn_signin_email(
             secure_url=rescue_url(rescue_token),
         )
     )
-    _BG_EMAIL_TASKS.add(task)
-    task.add_done_callback(_BG_EMAIL_TASKS.discard)
 
 
 async def _finalize_signin(

@@ -3,18 +3,21 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import db
 from app.api.auth import _issue_tokens
+from app.audit.log import record_audit
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.device import UserDevice
 from app.models.user import User
-from app.services.device_hold import DEVICE_HOLD_MINUTES
+from app.services.device_hold import DEVICE_HOLD_MINUTES, _refusal_row_due
 from tests.account_takeover_support import (
     PASSWORD,
     _auth,
@@ -347,3 +350,32 @@ async def test_a_new_device_cannot_sign_out_the_owner_but_can_sign_itself_out(cl
 
     signed_out = await client.post(f"/me/devices/{mine}/revoke", headers=headers)
     assert signed_out.status_code == 204, signed_out.text
+
+
+@pytest.mark.pg
+async def test_refusals_at_the_same_moment_write_one_row():
+    url = os.environ.get("DM_TEST_DATABASE_URL", "")
+    if "postgresql" not in url:
+        pytest.skip("DM_TEST_DATABASE_URL not supplied")
+    engine = create_async_engine(url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    actor, now = str(uuid.uuid4()), datetime.now(UTC)
+    try:
+        async with sessions() as first, sessions() as second:
+            assert await _refusal_row_due(first, actor, now)
+            assert not await _refusal_row_due(second, actor, now)  # the first is still writing
+            assert await _refusal_row_due(second, str(uuid.uuid4()), now)  # another account
+            await second.rollback()
+            await record_audit(
+                first,
+                actor_type=ActorType.user,
+                actor_id=actor,
+                action=AuditAction.security_hold_refused,
+            )
+            await first.commit()
+            assert not await _refusal_row_due(second, actor, now)  # recorded
+    finally:
+        async with sessions() as session:
+            await session.execute(delete(AuditLog).where(AuditLog.actor_id == actor))
+            await session.commit()
+        await engine.dispose()

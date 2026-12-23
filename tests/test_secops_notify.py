@@ -425,7 +425,7 @@ async def test_a_failed_recipient_cannot_read_as_a_clean_digest(factory, postbox
     assert "last_digest_at" not in written
 
 
-async def test_no_retry_after_a_mail_that_may_have_landed(factory, smtp, monkeypatch):
+async def test_a_mail_the_relay_took_before_a_crash_is_not_sent_again(factory, smtp, monkeypatch):
     alert = await seed(factory, CRITICAL)
     real_write = state.write_notify
 
@@ -440,7 +440,7 @@ async def test_no_retry_after_a_mail_that_may_have_landed(factory, smtp, monkeyp
     await notify.run_notify(now=NOW + timedelta(minutes=1))
 
     assert len(smtp.sent) == 1
-    assert (await stored(factory, alert)).notify_state == "uncertain"
+    assert (await stored(factory, alert)).notify_state == "sent"
 
 
 async def test_console_backend_is_undelivered(factory, mail):

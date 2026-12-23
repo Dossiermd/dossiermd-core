@@ -12,7 +12,7 @@ import datetime
 import math
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
@@ -28,6 +28,24 @@ _REFUSAL_ROW_EVERY = datetime.timedelta(minutes=1)
 
 def _utc(value: datetime.datetime) -> datetime.datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=datetime.UTC)
+
+
+async def _refusal_row_due(session: AsyncSession, actor_id: str, now: datetime.datetime) -> bool:
+    if session.get_bind().dialect.name == "postgresql" and not await session.scalar(
+        text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"security-hold-refused:{actor_id}"},
+    ):
+        return False  # a refusal at the same moment is writing the row
+    recorded = await session.scalar(
+        select(AuditLog.id)
+        .where(
+            AuditLog.action == AuditAction.security_hold_refused,
+            AuditLog.actor_id == actor_id,
+            AuditLog.created_at > now - _REFUSAL_ROW_EVERY,
+        )
+        .limit(1)
+    )
+    return recorded is None
 
 
 async def require_settled_device(session: AsyncSession, current: CurrentUser) -> None:
@@ -56,16 +74,7 @@ async def require_settled_device(session: AsyncSession, current: CurrentUser) ->
     await session.rollback()
     # The hold runs before any rate limit, so one row a minute bounds what a stolen session
     # can write here. The refusal itself still answers every time.
-    recorded = await session.scalar(
-        select(AuditLog.id)
-        .where(
-            AuditLog.action == AuditAction.security_hold_refused,
-            AuditLog.actor_id == actor_id,
-            AuditLog.created_at > now - _REFUSAL_ROW_EVERY,
-        )
-        .limit(1)
-    )
-    if recorded is None:
+    if await _refusal_row_due(session, actor_id, now):
         await record_audit(
             session,
             actor_type=current.principal.actor_type,

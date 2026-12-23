@@ -143,7 +143,10 @@ struct FamilyHistoryEntry: Codable, Hashable, Identifiable {
     var owner_family_name: String?
     var source_member_id: String?
     var source_member_name: String?
+    var linked_member_id: String? // the person here this is identity-linked to
     var degree: Int?
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    var relatedness_known: Bool?
     var record_type: String
     var title: String
     var body: String?

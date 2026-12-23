@@ -3492,10 +3492,9 @@
       {
        "test_file": "android/app/src/test/java/com/dossiermd/ui/HomeHouseholdSignalTest.kt",
        "fixture_file": "clinical_correctness.json",
-       "test_name": "noRangeMeansNoSignalUnlessTheLatestReadingIsUrgent",
+       "test_name": "noKnownRangeMeansNoSignal",
        "checks": [
-        "no personal range: no band and no verdict",
-        "urgent reading without a range"
+        "no personal range: no band and no verdict"
        ]
       },
       {
@@ -3504,6 +3503,15 @@
        "test_name": "theCountUsesTheInclusiveEdgesOfThePersonalRangeAndOnlyThat",
        "checks": [
         "target from delivered policy"
+       ]
+      },
+      {
+       "test_file": "android/app/src/test/java/com/dossiermd/ui/UrgentReadingTest.kt",
+       "fixture_file": "urgent_reading_v1.json",
+       "test_name": "onlyLivingPeoplesFreshCompleteKnownPromptsNewestFirst",
+       "checks": [
+        "urgent reading decided by the server only",
+        "incomplete summary never prompts"
        ]
       }
      ],
@@ -3521,6 +3529,13 @@
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 1
+      },
+      {
+       "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+       "owner": "<file>",
+       "kind": "call",
+       "callee": "measurementsSummary",
+       "ordinal": 3
       }
      ]
     },
@@ -3534,6 +3549,15 @@
        "checks": [
         "canonical values only",
         "excluded never counted"
+       ]
+      },
+      {
+       "test_file": "ios/DossierMDTests/UrgentReadingTests.swift",
+       "test_name": "testOnlyLivingPeoplesFreshCompleteKnownPromptsNewestFirst",
+       "fixture_file": "urgent_reading_v1.json",
+       "checks": [
+        "urgent reading decided by the server only",
+        "incomplete summary never prompts"
        ]
       }
      ],
@@ -3558,6 +3582,13 @@
        "kind": "mean",
        "callee": "reduce/count",
        "ordinal": 2
+      },
+      {
+       "path": "ios/DossierMD/Data/DossierMDRepository.swift",
+       "owner": "DossierMDRepository.familyMeasurementSummaries",
+       "kind": "call",
+       "callee": "measurementsSummary",
+       "ordinal": 1
       }
      ]
     }

@@ -306,11 +306,11 @@ async def test_late_retry_answers_already_written(client, store, connector_on, m
     second = await _token(client, session_token, fid, scope="write")
     for name, model, args, changes in cases:
         with monkeypatch.context() as patched:
-            patched.setattr(core_writes, "PREVIEW_TTL_SECONDS", 1)
-            token = (await _preview(client, raw, name, args))["preview_token"]
-            written = await _confirm(client, raw, name, args, token)
+            patched.setattr(core_writes, "PREVIEW_TTL_SECONDS", -1)
+            expired = (await _preview(client, raw, name, args))["preview_token"]
+        token = (await _preview(client, raw, name, args))["preview_token"]
+        written = await _confirm(client, raw, name, args, token)
         assert written["written"] is True and "already_written" not in written, written
-        expired = f"1.{token.partition('.')[2]}"
         same = {
             "written": True,
             "already_written": True,
