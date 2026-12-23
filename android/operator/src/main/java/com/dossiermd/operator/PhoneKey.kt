@@ -10,12 +10,15 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.LifecycleDestroyedException
+import androidx.lifecycle.withResumed
 import com.dossiermd.BuildConfig
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
+import java.security.UnrecoverableKeyException
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import kotlin.coroutines.resume
@@ -59,6 +62,7 @@ object KeystorePhoneKeys : PhoneKeys {
             delete(alias)
             generate(alias, strongBox = false)
         }
+        // An emulator has no secure hardware, so a debug build pairs without it.
         if (!inSecureHardware(alias) && !BuildConfig.DEBUG) {
             delete(alias)
             throw PhoneException("This phone can't keep the key in secure hardware, so it can't be paired.")
@@ -98,11 +102,14 @@ object KeystorePhoneKeys : PhoneKeys {
     }
 
     override fun signature(alias: String): Signature? {
-        val key = store().getKey(alias, null) as? PrivateKey ?: return null
         return try {
+            val key = store().getKey(alias, null) as? PrivateKey ?: return null
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
             null
+        } catch (e: UnrecoverableKeyException) {
+            // Loading an invalidated key throws this without a cause. A Keystore fault has one.
+            if (e.cause == null) null else throw e
         }
     }
 
@@ -120,8 +127,14 @@ fun fingerprintProblem(context: Context): String? =
         else -> "This app needs a phone with a fingerprint reader or strong face unlock."
     }
 
-/** The system's fingerprint prompt over [this] activity. */
+/** The system's fingerprint prompt over [this] activity. It waits until the activity is in front,
+ *  because Android drops a prompt asked for behind another app without an answer. */
 fun FragmentActivity.fingerprintPrompt() = FingerprintPrompt { signature, title, subtitle ->
+    try {
+        withResumed { }
+    } catch (_: LifecycleDestroyedException) {
+        return@FingerprintPrompt null
+    }
     suspendCancellableCoroutine { done ->
         val prompt = BiometricPrompt(
             this,

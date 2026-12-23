@@ -23,6 +23,8 @@ class FakeConsole : Dispatcher() {
     @Volatile var passwordRequired = false
     @Volatile var phoneKnown = true
     @Volatile var refreshStatus = 200
+    /** A proxy in front of the console answers a renewal with its own page. */
+    @Volatile var refreshPage = false
     @Volatile var loseNext: String? = null
     @Volatile private var epoch = 0L
     @Volatile private var generation = 0
@@ -80,7 +82,8 @@ class FakeConsole : Dispatcher() {
             }
             "admin/auth/refresh" -> {
                 rule(path, "refresh cookie") { "refresh=r" in request.getHeader("Cookie").orEmpty() }
-                if (refreshStatus == 200) session() else refused(refreshStatus, "refused")
+                if (refreshPage) MockResponse().setBody("<html>Sign in</html>")
+                else if (refreshStatus == 200) session() else refused(refreshStatus, "refused")
             }
             "admin/auth/logout" -> {
                 rule(path, "target") { body!!["target_epoch"].asLong == epoch && body["context_id"].asString == "ctx" }

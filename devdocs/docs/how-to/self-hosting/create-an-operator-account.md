@@ -181,11 +181,23 @@ are signed out everywhere. The last passkey cannot be removed.
 
 ## Use the console on an Android phone
 
-The operator app opens with your fingerprint. It is not in an app store. Build it from
-[`android/`](gh:android/README.md) with `./gradlew :operator:assembleDebug` and install the APK from
-`operator/build/outputs/apk/debug/`. The phone must be able to reach the console's address, for
-example over your home network or VPN. If the console's certificate comes from your own certificate
-authority, install that authority's certificate on the phone too.
+The operator app opens with your fingerprint. It is not in an app store, so you build and sign it from
+[`android/`](gh:android/README.md). Make a signing key once, and keep the file and its password safe:
+an update installs over the app only when the same key signed it.
+
+```bash
+keytool -genkeypair -keystore ~/operator.jks -alias operator -keyalg RSA -keysize 4096 -validity 10000
+export ANDROID_KEYSTORE_FILE=~/operator.jks ANDROID_KEY_ALIAS=operator
+read -rs ANDROID_KEYSTORE_PASSWORD && export ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+./gradlew :operator:assembleRelease
+```
+
+Install the APK from `operator/build/outputs/apk/release/`. Do not use a debug build for a real
+console: it accepts a phone without secure hardware, and a connected computer can read its memory.
+
+The phone must be able to reach the console's address, for example over your home network or VPN. If
+the console's certificate comes from your own certificate authority, install that authority's
+certificate on the phone too.
 
 1. In the console, open **Your account**, select **Pair a phone** and confirm with your passkey.
 

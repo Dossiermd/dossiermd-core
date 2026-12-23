@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.BrandMark
 import com.dossiermd.ui.MutedText
@@ -69,7 +70,10 @@ private fun LockScreen(state: OperatorState.Locked, model: OperatorModel, prompt
         MutedText(state.paired.email)
         if (state.passwordNeeded) {
             MutedText("Enter your password too. You're asked for it every 30 days and after it changes.")
-            DossierTextField(password, "Password", { password = it }, password = true, enabled = !model.busy)
+            DossierTextField(
+                password, "Password", { password = it },
+                password = true, enabled = !model.busy, keyboardType = KeyboardType.Password,
+            )
         }
         WriteError(model.message)
         Button(

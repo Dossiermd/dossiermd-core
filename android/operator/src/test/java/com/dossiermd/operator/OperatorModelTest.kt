@@ -201,6 +201,23 @@ class OperatorModelTest {
         assertNotNull(open())
     }
 
+    @Test fun aRenewalAnsweredByAnotherPageIsAnError() {
+        pair()
+        console.expireAccess()
+        console.refreshPage = true
+        val failure = runCatching { runBlocking { open().console.api.stats() } }.exceptionOrNull()
+        assertEquals("Can't reach the console. Check your connection and try again.", errorMessage(failure!!))
+        assertNotNull(open())
+    }
+
+    @Test fun aSignOutWithALostConnectionIsSentAgain() {
+        pair()
+        val before = console.count("admin/auth/logout")
+        console.loseNext = "admin/auth/logout"
+        model.lock()
+        await("signed out again") { console.count("admin/auth/logout") == before + 2 }
+    }
+
     @Test fun unpairingDeletesTheKey() {
         pair()
         model.unpair()

@@ -80,7 +80,7 @@ internal fun PairScreen(model: OperatorModel, prompt: FingerprintPrompt) {
         DossierTextField(address, "Console address", { address = it }, enabled = free, keyboardType = KeyboardType.Uri)
         DossierTextField(email, "Email", { email = it }, enabled = free, keyboardType = KeyboardType.Email)
         DossierTextField(code, "Pairing code", { code = it }, enabled = free, keyboardType = KeyboardType.Password)
-        DossierTextField(password, "Password", { password = it }, enabled = free, password = true)
+        DossierTextField(password, "Password", { password = it }, enabled = free, password = true, keyboardType = KeyboardType.Password)
         DossierTextField(label, "Name for this phone", { label = it.take(64) }, enabled = free)
         if (origin != null) {
             Text("Your password goes to ${consoleHost(origin)}. Only continue if this is your own console.")

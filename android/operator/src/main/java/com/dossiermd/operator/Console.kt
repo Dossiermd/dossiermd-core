@@ -3,10 +3,12 @@ package com.dossiermd.operator
 import android.os.Build
 import com.dossiermd.BuildConfig
 import com.dossiermd.data.AppGson
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -71,12 +73,25 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
         access = api.signinComplete(answer).access_token
     }
 
-    /** Forgets the session at once, then tells the server. */
+    /** Forgets the session at once, then tells the server. Without a connection it keeps trying for
+     *  some minutes; after that the server's idle limit ends the session. */
     suspend fun end() {
         val ended = context ?: return
         access = null
         context = null
-        runCatching { api.logout(BrowserLogoutRequest(ended.id, ended.epoch, randomId())) }
+        val request = BrowserLogoutRequest(ended.id, ended.epoch, randomId())
+        var wait = 1_000L
+        while (wait <= 256_000L) {
+            try {
+                api.logout(request)
+                break
+            } catch (_: IOException) {
+                delay(wait)
+                wait *= 2
+            } catch (_: HttpException) {
+                break
+            }
+        }
         cookies.clear()
     }
 
@@ -118,7 +133,13 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
         chain.proceed(prepared(request, access = null)).use { answer ->
             when {
                 answer.isSuccessful -> {
-                    access = AppGson.fromJson(answer.body.string(), BrowserSessionOut::class.java).access_token
+                    // Only an IOException may leave an interceptor: OkHttp ends the app on any other.
+                    val session: BrowserSessionOut? = try {
+                        AppGson.fromJson(answer.body.string(), BrowserSessionOut::class.java)
+                    } catch (e: JsonParseException) {
+                        throw IOException("The renewal wasn't answered by the console", e)
+                    }
+                    access = session?.access_token ?: throw IOException("The renewal had no answer")
                     refreshId = null
                 }
                 answer.code in setOf(400, 401, 403, 409) -> {
