@@ -146,6 +146,15 @@ final class NextLoginTests: XCTestCase {
         XCTAssertFalse(tokens.hasSession())
     }
 
+    func testASaveThatFailsAfterItsWriteLeavesNoSession() {
+        let failing = TokenStore(afterCredentialWrite: { throw CredentialStorageError() })
+
+        XCTAssertThrowsError(try failing.save(Self.pair("next")))
+
+        XCTAssertFalse(failing.hasSession())
+        XCTAssertEqual(TokenStore().loadCredentials(), .absent)
+    }
+
     func testKeysAreStoredOnlyWhileTheirLoginLasts() throws {
         let login = try tokens.save(Self.pair("first"))
         var stored = 0

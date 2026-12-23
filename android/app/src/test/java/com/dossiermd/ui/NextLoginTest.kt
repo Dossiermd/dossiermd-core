@@ -7,10 +7,12 @@ import com.dossiermd.data.OpaqueRegisterFinishIn
 import com.dossiermd.data.PasskeyFactorCompleteRequest
 import com.dossiermd.data.PendingSignup
 import com.dossiermd.data.TokenPair
+import com.dossiermd.data.TokenStore
 import com.dossiermd.data.VaultKeysOut
 import com.dossiermd.security.TnoCrypto
 import com.dossiermd.security.VaultCustody
 import java.io.IOException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -206,6 +208,25 @@ class NextLoginTest {
         assertTrue("a session was saved before its password was marked never to be sent", marked)
         assertTrue("$failure", com.dossiermd.data.offline.OfflinePolicy.isUnreachable(failure!!))
         assertFalse(tokens.hasSession())
+    }
+
+    @Test fun aSignInCutOffWhileItIsSavedLeavesNoSession() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        var round: kotlinx.coroutines.Job? = null
+        var cutOff = false
+        val store = TokenStore(app, beforeCredentialWrite = { round?.cancel(); cutOff = true })
+        val raw = repo.rawApi
+        val late = DossierMDRepository(object : ApiService by raw {
+            override suspend fun passkeyFactorComplete(body: PasskeyFactorCompleteRequest) = TokenPair("access", "refresh")
+        }, store, com.dossiermd.health.HealthConnectManager(app))
+        VaultCustody.stashPendingTwofaMuk(ByteArray(32) { 1 }, "challenge")
+
+        round = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { late.passkeyFactorComplete("challenge", "handle", "{}") }
+        round.join()
+
+        assertTrue("the round never reached its save", cutOff)
+        assertTrue(round.isCancelled)
+        assertFalse(store.hasSession())
     }
 
     /** A phone whose clock is wrong learns the server's time in the check before a sign-in; the save

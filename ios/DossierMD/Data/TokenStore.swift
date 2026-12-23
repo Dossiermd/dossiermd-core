@@ -1259,10 +1259,19 @@ final class TokenStore: @unchecked Sendable {
             // Before the credential: a stop in between leaves the old login with less, never the new
             // one with something of the old.
             wipeLogin(newSignIn: true)
-            let raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
-                reminderPublication.retireIdentity()
-                retireDurableIdentity()
-            })
+            var written = false
+            let raw: String
+            do {
+                raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
+                    written = true
+                    reminderPublication.retireIdentity()
+                    retireDurableIdentity()
+                })
+            } catch {
+                // Written but not confirmed: a sign-in that failed must leave no session behind.
+                if written { clearValue() }
+                throw error
+            }
             record = next; installedItem = raw
             credentialsLoaded = true; credentialsUnavailable = false
             biometricMode = false; pinMode = false

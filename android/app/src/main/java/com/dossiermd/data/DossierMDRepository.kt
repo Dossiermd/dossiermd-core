@@ -615,10 +615,15 @@ class DossierMDRepository(
     }
 
     /** Every sign-in and sign-up is saved here. Its password must never be sent, and that is
-     *  recorded first, so no saved session is ever without the mark. TWIN: iOS `saveSignIn`. */
+     *  recorded first, so no saved session is ever without the mark. Not cancellable once begun:
+     *  a caller that is timed out meanwhile must learn the login that was saved, to give it up.
+     *  TWIN: iOS `saveSignIn`. */
     private suspend fun saveSignIn(pair: TokenPair, login: Int): Int {
-        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-        return tokens.save(pair, login)
+        currentCoroutineContext().ensureActive()
+        return withContext(kotlinx.coroutines.NonCancellable) {
+            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+            tokens.save(pair, login)
+        }
     }
 
     /**
