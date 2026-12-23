@@ -1525,7 +1525,9 @@ async def test_voice_llm_runs_after_discovery_commit(client, monkeypatch, model_
     def observe(execution):
         if not egress_state or execution.session is not request_session.sync_session:
             return
-        entities = {entry.get("entity") for entry in execution.statement.column_descriptions}
+        entities = {
+            entry.get("entity") for entry in getattr(execution.statement, "column_descriptions", ())
+        }
         if FeatureFlag in entities:
             policy_locks.append(
                 uuid.UUID(fid) in execution.session.info.get("family_crypto_locks", {})
@@ -1714,7 +1716,9 @@ async def test_transcribe_hints_lock_only_target_and_never_read_other_families(c
         return await original_policy(session, *args, **kwargs)
 
     def observe(execution):
-        entities = {entry.get("entity") for entry in execution.statement.column_descriptions}
+        entities = {
+            entry.get("entity") for entry in getattr(execution.statement, "column_descriptions", ())
+        }
         if Supplement in entities:
             reads.append(list(execution.session.info.get("family_crypto_locks", {})))
 
