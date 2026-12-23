@@ -151,6 +151,57 @@ class FeatureReadinessTest {
         }
     }
 
+    /** Holds the first `/me` of two session reads until [release]; it answers [first], later ones [later]. */
+    private fun holdFirstMe(repo: DossierMDRepository, first: Me, later: Me): Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        repo.rebindApi(object : ApiService by repo.rawApi {
+            override suspend fun me(): Me {
+                if (entered.isCompleted) return later
+                entered.complete(Unit); release.await()
+                return first
+            }
+            override suspend fun members(familyId: String): List<MemberDto> = emptyList()
+            override suspend fun featureFlags(familyId: String?): Map<String, Boolean> = emptyMap()
+            override suspend fun usage(familyId: String): UsageOut = throw java.io.IOException("optional")
+        })
+        return entered to release
+    }
+
+    // TWIN: iOS FeatureReadinessTests.testABackgroundReadAndAnAdoptedOneLeaveEachOtherAlone.
+    @Test fun aBackgroundReadAndAnAdoptedOneLeaveEachOtherAlone() = runSessionIo {
+        for (backgroundFirst in listOf(true, false)) {
+            val repo = api.repository()
+            val me = testSession().me
+            val (entered, release) = holdFirstMe(repo, me, me)
+            val first = async { runCatching { repo.loadSession(refreshVault = false, applyPreferences = false, background = backgroundFirst) } }
+            entered.await()
+            repo.loadSession(refreshVault = false, applyPreferences = false, background = !backgroundFirst)
+            release.complete(Unit)
+            assertEquals(FlagResolution.RESOLVED, first.await().getOrThrow().flagResolution)
+        }
+    }
+
+    // TWIN: iOS FeatureReadinessTests.testAnOvertakenBackgroundReadLeavesTheVaultAndFormatAlone.
+    @Test fun anOvertakenBackgroundReadLeavesTheVaultAndFormatAlone() = runSessionIo {
+        val v = vault()
+        val repo = api.repository(v)
+        val me = testSession().me
+        val a = me.units.first()
+        // The held answer is from before the person joined family B.
+        val (entered, release) = holdFirstMe(repo, me.copy(date_style = "mdy"),
+            me.copy(units = listOf(a, a.copy(id = "B", is_personal = false)), date_style = "ymd"))
+        val background = async { runCatching { repo.loadSession(background = true) } }
+        entered.await()
+        repo.loadSession(refreshVault = false, preferredFamilyId = "B")
+        assertEquals("ymd", com.dossiermd.ui.DateFormatPrefs.context.dateStyle)
+        release.complete(Unit)
+        assertEquals(a.id, background.await().getOrThrow().activeFamilyId)
+        assertEquals("ymd", com.dossiermd.ui.DateFormatPrefs.context.dateStyle)
+        assertEquals("B", v.activeScope()?.second)
+        assertNotNull("an old answer wiped the vault", v.read(me.id, "B", VaultDatasets.ME))
+    }
+
     @Test fun offlineUsesVaultFamilyRatherThanPersonalFirst() = runSessionIo {
         val saved = requireNotNull(api.repository(vault()).loadSessionOffline())
         assertEquals("B", saved.activeFamilyId)

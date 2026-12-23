@@ -186,6 +186,45 @@ final class FeatureReadinessTests: XCTestCase {
         }
     }
 
+    // TWIN: Android FeatureReadinessTest.aBackgroundReadAndAnAdoptedOneLeaveEachOtherAlone.
+    func testABackgroundReadAndAnAdoptedOneLeaveEachOtherAlone() async throws {
+        for backgroundFirst in [true, false] {
+            RecoveryURLProtocol.reset()
+            let fixture = VMFixture.make(), gate = RecoveryResponseGate()
+            defer { gate.release(); fixture.tearDown() }
+            RecoveryURLProtocol.route("/me", .init(body: try json(twoFamilyMe())))
+            RecoveryURLProtocol.route("/feature-flags", .init(body: "{}", gate: gate), .init(body: "{}"))
+            let first = Task { try await fixture.repository.loadSession(refreshVault: false, background: backgroundFirst) }
+            await waitForGate(gate)
+            _ = try await fixture.repository.loadSession(refreshVault: false, background: !backgroundFirst)
+            gate.release()
+            let session = try await first.value
+            XCTAssertEqual(session.flagResolution, .resolved)
+        }
+    }
+
+    // TWIN: Android FeatureReadinessTest.anOvertakenBackgroundReadLeavesTheVaultAndFormatAlone.
+    @MainActor func testAnOvertakenBackgroundReadLeavesTheVaultAndFormatAlone() async throws {
+        let fixture = VMFixture.make(), gate = RecoveryResponseGate()
+        defer { gate.release(); fixture.tearDown(); DateFormatPrefs.clear() }
+        try seed(fixture)
+        // The held answer is from before the person joined family B.
+        let old = String(RecoveryURLProtocol.me("Old").dropLast()) + #", "date_style":"mdy"}"#
+        let new = String(try json(twoFamilyMe()).dropLast()) + #", "date_style":"ymd"}"#
+        RecoveryURLProtocol.route("/me", .init(body: old, gate: gate), .init(body: new))
+        let background = Task { try await fixture.repository.loadSession(background: true) }
+        await waitForGate(gate)
+        _ = try await fixture.repository.loadSession(refreshVault: false, preferredFamilyId: "B")
+        XCTAssertEqual(DateFormatPrefs.dateStyle, "ymd")
+        gate.release()
+        let session = try await background.value
+        XCTAssertNotEqual(session.activeFamilyId, "B")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(DateFormatPrefs.dateStyle, "ymd")
+        XCTAssertEqual(fixture.vault.activeScope()?.family, "B")
+        XCTAssertNotNil(fixture.vault.read("user-1", "B", VaultDatasets.RECORDS), "an old answer wiped the vault")
+    }
+
     func testOfflineUsesVaultFamilyRatherThanPersonalFirst() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown() }

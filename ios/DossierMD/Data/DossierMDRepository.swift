@@ -845,6 +845,11 @@ final class DossierMDRepository: @unchecked Sendable {
     /// failure by type, so ``OfflinePolicy/isUnreachable(_:)`` reads it as "could not reach", never
     /// as the caller's own cancellation. Nil (every other caller) leaves the reads to the caller's
     /// own bound. Twin: Android `loadSession(callDeadlineMs)`.
+    ///
+    /// [background] is a read whose session the app does not adopt: a reminder check, a sync, a
+    /// snapshot refresh. It neither ends another session read nor is ended by one. When a read the
+    /// app adopts (or a profile save) starts meanwhile, that one decides the preferences and the
+    /// vault, and this read leaves them alone. Twin: Android `loadSession(background)`.
     private let flagGenerationLock = NSLock()
     private var flagGeneration = 0
     private func beginFlagRequest() -> Int {
@@ -853,20 +858,26 @@ final class DossierMDRepository: @unchecked Sendable {
         return flagGeneration
     }
     func invalidateFeatureFlags() { _ = beginFlagRequest() }
+    private func currentFlagRequest() -> Int {
+        flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
+        return flagGeneration
+    }
     private func flagRequestCurrent(_ request: Int) -> Bool {
         flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
         return request == flagGeneration
     }
 
     func loadSession(
-        refreshVault: Bool = true, applyPreferences: Bool = true, callDeadline: TimeInterval? = nil, preferredFamilyId: String? = nil
+        refreshVault: Bool = true, applyPreferences: Bool = true, callDeadline: TimeInterval? = nil, preferredFamilyId: String? = nil,
+        background: Bool = false
     ) async throws -> Session {
         if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
             onVaultUnlocked()
         }
-        let flagsRequest = beginFlagRequest()
+        let flagsRequest = background ? currentFlagRequest() : beginFlagRequest()
         let preferenceGeneration = tokens.displayGeneration()
-        let preferenceRevision = applyPreferences ? tokens.reserveFormatRevision(preferenceGeneration) : nil
+        let preferenceRevision = !applyPreferences ? nil
+            : background ? tokens.currentFormatRevision() : tokens.reserveFormatRevision(preferenceGeneration)
         func bounded<T: Sendable>(_ call: @escaping @Sendable () async throws -> T) async throws -> T {
             guard let callDeadline else { return try await call() }
             guard let value = try await OfflinePolicy.withDeadline(callDeadline, call) else {
@@ -875,7 +886,8 @@ final class DossierMDRepository: @unchecked Sendable {
             return value
         }
         func requireCurrent() throws {
-            guard tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { throw CancellationError() }
+            guard tokens.displayGeneration() == preferenceGeneration,
+                  background || flagRequestCurrent(flagsRequest) else { throw CancellationError() }
         }
         let me = try await bounded { [rawApi] in try await rawApi.me() }
         try requireCurrent()
@@ -888,7 +900,8 @@ final class DossierMDRepository: @unchecked Sendable {
         try Task.checkCancellation()
         // An older user's answer must not wipe another account's active vault, even if it
         // switches AFTER this check: the generation is compared again under the vault lock.
-        if let stamp = vault?.scopeStamp(), stamp.user == me.id,
+        // Nor may an older background answer wipe a family adopted since it began.
+        if let stamp = vault?.scopeStamp(), stamp.user == me.id, flagRequestCurrent(flagsRequest),
            !OfflinePolicy.vaultFamilyStillMember(stamp.family, me.units.map(\.id)) {
             _ = wipeOfflineVaultIfScope(stamp)
         }
@@ -914,13 +927,13 @@ final class DossierMDRepository: @unchecked Sendable {
             usage = bounded
         }
         try Task.checkCancellation()
-        guard flagRequestCurrent(flagsRequest) else { throw CancellationError() }
-        if applyPreferences {
+        try requireCurrent()
+        if applyPreferences, flagRequestCurrent(flagsRequest) {
             let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
-            guard accepted else { throw CancellationError() }
-            persistDisplayPrefs(me, generation: preferenceGeneration, revision: preferenceRevision)
+            guard accepted || background else { throw CancellationError() }
+            if accepted { persistDisplayPrefs(me, generation: preferenceGeneration, revision: preferenceRevision) }
         }
-        guard tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { throw CancellationError() }
+        try requireCurrent()
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
@@ -934,7 +947,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // that did land before the session expired is answered with its original receipt.
         if held == .resumed { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
-        if refreshVault { refreshVaultSoon(session) }
+        if refreshVault, flagRequestCurrent(flagsRequest) { refreshVaultSoon(session) }
         return session
     }
 
@@ -2012,7 +2025,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         Task { [self] in
             guard current() else { return }
-            if let session = try? await loadSession(refreshVault: false, applyPreferences: false), current() {
+            if let session = try? await loadSession(refreshVault: false, applyPreferences: false, background: true), current() {
                 await refreshVaultNow(session, queueOwner: queue)
             }
         }

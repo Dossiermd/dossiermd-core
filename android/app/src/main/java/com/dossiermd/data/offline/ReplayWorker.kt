@@ -291,7 +291,7 @@ private suspend fun drainOwnedQueue(
     if (outcome == ReplayOutcome.DONE && drained && current()) {
         // The replayed rows are server-side now — refresh the snapshot to include them.
         runCatching {
-            val session = repo.loadSession(refreshVault = false, applyPreferences = false)
+            val session = repo.loadSession(refreshVault = false, applyPreferences = false, background = true)
             if (current() && session.me.id == owner.first && session.activeFamilyId == owner.second) {
                 repo.refreshVaultNow(session, queueOwner = queue)
             }
