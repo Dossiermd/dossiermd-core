@@ -64,15 +64,15 @@ lookup that only a self-hoster can turn on.
   unique SHA-256 hashes of each entry after NFKC normalisation and case folding, beside a
   manifest and the source licence. `scripts/build_password_corpus.py` rebuilds it from a
   reviewed local copy and never fetches.
-- [`load_password_corpus`](gh:app/security/password_policy.py#L24-L50) checks the manifest's
+- [`load_password_corpus`](gh:app/security/password_policy.py#load_password_corpus) checks the manifest's
   schema and policy version, the SHA-256 of the hash file and of the licence, the byte size,
   the entry count, and that every row is a lowercase hash in strictly increasing order. Any
   mismatch is a start-up failure, in every environment.
-- [`validate_new_password`](gh:app/security/password_policy.py#L96) refuses a password that is
+- [`validate_new_password`](gh:app/security/password_policy.py#validate_new_password) refuses a password that is
   outside 12–256 characters (or over 1,024 UTF-8 bytes), that matches the corpus with or
   without surrounding whitespace, or that is built only from words taken from the person's
   email address and display name (or "DossierMD") plus digits and punctuation.
-- [`screen_new_password`](gh:app/services/password_screening.py#L41) is the one refusal
+- [`screen_new_password`](gh:app/services/password_screening.py#screen_new_password) is the one refusal
   boundary every patient credential writer calls: sign-up, invitation sign-up, password
   change, password reset and account recovery. Refusals are a `422` with a fixed code and plain guidance, never an echo of the
   password.

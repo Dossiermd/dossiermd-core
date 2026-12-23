@@ -1,9 +1,9 @@
 /**
  * The Tier lab's data: for each way a medical record can leave DossierMD, what happens to each
  * part of it, with or without "Keep private". Every cell was read from the code on main, and
- * every cite names the lines that enforce it. matrix.test.ts reads each cited file from the
- * repository and fails when a path is missing, a line is out of range, or the quoted text has
- * moved away from the cited lines.
+ * every cite names the definition that enforces it. matrix.test.ts reads each cited file from
+ * the repository and fails when a path or definition is missing, or the quoted text is no longer
+ * in it.
  *
  * Two things in the code shape this file:
  * - A tier belongs to a field, not to a record. On a medical record the type, dates and
@@ -31,11 +31,11 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   optIn: "Only if opted in",
 };
 
-/** A pointer into the repository. `contains` must appear within lines `from`..`to`. */
+/** A pointer into the repository: `contains` must appear in the definition `symbol`, or in the
+ *  file when there is none. The build looks its line up (docusaurus.config.ts, `citeLines`). */
 export interface Cite {
   path: string;
-  from: number;
-  to?: number;
+  symbol?: string;
   contains: string;
 }
 
@@ -87,19 +87,21 @@ export function tierOf(part: Part, isPrivate: boolean): 0 | 1 | 2 {
 
 const REPO = "https://github.com/Dossiermd/dossiermd-core/blob/main/";
 
-export function citeUrl(c: Cite): string {
-  const anchor = c.to && c.to !== c.from ? `#L${c.from}-L${c.to}` : `#L${c.from}`;
-  return `${REPO}${c.path}${anchor}`;
+/** The cite's key in the `citeLines` map the build makes. */
+export function citeKey(c: Cite): string {
+  return `${c.path}#${c.symbol ?? ""}#${c.contains}`;
 }
 
-export function citeLabel(c: Cite): string {
-  const file = c.path.split("/").pop() ?? c.path;
-  return c.to && c.to !== c.from ? `${file}:${c.from}–${c.to}` : `${file}:${c.from}`;
+export function citeUrl(c: Cite, line: number): string {
+  return `${REPO}${c.path}#L${line}`;
 }
 
-export function citeDescription(c: Cite): string {
-  const lines = c.to && c.to !== c.from ? `lines ${c.from} to ${c.to}` : `line ${c.from}`;
-  return `Source: ${c.path}, ${lines}, on GitHub`;
+export function citeLabel(c: Cite, line: number): string {
+  return `${c.path.split("/").pop() ?? c.path}:${line}`;
+}
+
+export function citeDescription(c: Cite, line: number): string {
+  return `Source: ${c.path}, line ${line}, on GitHub`;
 }
 
 const all = (verdict: Verdict, reason: string): Cell => ({ verdict, reason });
@@ -118,9 +120,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("carries", "A restorable copy has to hold everything, so the private content travels too, still encrypted and still marked private."),
     },
     cites: [
-      { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
-      { path: "app/backup/archive.py", from: 474, to: 490, contains: "return select(model).where(model.family_id == family_id)" },
-      { path: "app/api/data.py", from: 299, to: 303, contains: "Depends(require_family_admin)" },
+      { path: "app/backup/archive.py", contains: "never opens the crypto boundary" },
+      { path: "app/backup/archive.py", symbol: "_table_select", contains: "return select(model).where(model.family_id == family_id)" },
+      { path: "app/api/data.py", symbol: "download_backup", contains: "Depends(require_family_admin)" },
     ],
   },
   {
@@ -135,9 +137,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("carries", "Decrypted like any other record and marked private, so the choice survives a re-import."),
     },
     cites: [
-      { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
-      { path: "app/export/portable.py", from: 1199, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/services/records.py", from: 771, to: 772, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/export/portable.py", symbol: "_collect", contains: "select(MedicalRecord)" },
+      { path: "app/export/portable.py", symbol: "_collect", contains: '"excluded_from_processing": r.exclude_from_processing' },
+      { path: "app/services/records.py", symbol: "import_record", contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   {
@@ -152,9 +154,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("carries", "Decrypted and included. JSON marks it excluded_from_processing: true; FHIR carries it with no marker."),
     },
     cites: [
-      { path: "app/export/exporter.py", from: 88, contains: "select(MedicalRecord).where(MedicalRecord.family_id == family_id)" },
-      { path: "app/export/exporter.py", from: 68, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/export/fhir.py", from: 171, contains: 'data["records"]' },
+      { path: "app/export/exporter.py", symbol: "_collect", contains: "select(MedicalRecord).where(MedicalRecord.family_id == family_id)" },
+      { path: "app/export/exporter.py", symbol: "_record_entry", contains: '"excluded_from_processing": r.exclude_from_processing' },
+      { path: "app/export/fhir.py", symbol: "to_bundle", contains: 'data["records"]' },
     ],
   },
   {
@@ -169,8 +171,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("carries", "Travels with them, re-encrypted under the new family's key and still marked private."),
     },
     cites: [
-      { path: "app/services/moveout.py", from: 238, to: 242, contains: "build_portable_archive(" },
-      { path: "app/services/records.py", from: 770, to: 771, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/services/moveout.py", symbol: "prepare_move_out", contains: "build_portable_archive(" },
+      { path: "app/services/records.py", symbol: "import_record", contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   // ---------------------------------------------------------------- outward
@@ -186,9 +188,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "The record query runs with the public-share filter, which excludes rows marked Keep private."),
     },
     cites: [
-      { path: "app/services/report_share.py", from: 1011, to: 1017, contains: "EgressPurpose.COPY_OF_RECORD if include_tier2 else EgressPurpose.PUBLIC_SHARE" },
-      { path: "app/services/report_share.py", from: 1064, to: 1074, contains: '_original_filter("medical_records"),' },
-      { path: "app/services/private_egress.py", from: 461, to: 464, contains: "if purpose != EgressPurpose.COPY_OF_RECORD:" },
+      { path: "app/services/report_share.py", symbol: "assemble_report", contains: "EgressPurpose.COPY_OF_RECORD if include_tier2 else EgressPurpose.PUBLIC_SHARE" },
+      { path: "app/services/report_share.py", symbol: "assemble_report", contains: '_original_filter("medical_records"),' },
+      { path: "app/services/private_egress.py", symbol: "_predicate", contains: "if purpose != EgressPurpose.COPY_OF_RECORD:" },
     ],
   },
   {
@@ -203,8 +205,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "The summary always uses the public-share filter, so a private condition is never read for a report, not even an emergency release."),
     },
     cites: [
-      { path: "app/services/hereditary.py", from: 81, to: 93, contains: "else EgressPurpose.PUBLIC_SHARE" },
-      { path: "app/services/report_share.py", from: 1697, to: 1699, contains: "include_relative_names=False" },
+      { path: "app/services/hereditary.py", symbol: "compute_hereditary_risk", contains: "else EgressPurpose.PUBLIC_SHARE" },
+      { path: "app/services/report_share.py", symbol: "assemble_report", contains: "include_relative_names=False" },
     ],
   },
   {
@@ -219,10 +221,10 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("optIn", "Left out unless the grant explicitly includes private items. This is the one outward path that can carry them."),
     },
     cites: [
-      { path: "app/models/breakglass.py", from: 54, contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
-      { path: "app/services/breakglass.py", from: 530, contains: "include_tier2=grant.include_private" },
-      { path: "app/services/report_share.py", from: 807, to: 811, contains: 'if include_tier2 and section in {"records", "documents"}' },
-      { path: "app/api/breakglass.py", from: 133, to: 139, contains: "member.user_id is not None and member.user_id != user_id" },
+      { path: "app/models/breakglass.py", symbol: "BreakGlassGrant.include_private", contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
+      { path: "app/services/breakglass.py", symbol: "resolve_request", contains: "include_tier2=grant.include_private" },
+      { path: "app/services/report_share.py", symbol: "assemble_report", contains: 'if include_tier2 and section in {"records", "documents"}' },
+      { path: "app/api/breakglass.py", symbol: "_private_needs_subject", contains: "member.user_id is not None and member.user_id != user_id" },
     ],
   },
   {
@@ -237,10 +239,10 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Refused with private_source. Marking a shared record private later revokes the share and removes the other family's copy of its key."),
     },
     cites: [
-      { path: "app/services/sharing.py", from: 86, to: 87, contains: "if record.exclude_from_processing:" },
-      { path: "app/services/sharing.py", from: 150, to: 168, contains: '"record_type": record.record_type.value' },
-      { path: "app/services/records.py", from: 493, to: 499, contains: "retire_source_egress(" },
-      { path: "app/services/private_egress.py", from: 941, to: 948, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
+      { path: "app/services/sharing.py", symbol: "share_record", contains: "if record.exclude_from_processing:" },
+      { path: "app/services/sharing.py", symbol: "_share_payload", contains: '"record_type": record.record_type.value' },
+      { path: "app/services/records.py", symbol: "update_record", contains: "retire_source_egress(" },
+      { path: "app/services/private_egress.py", symbol: "retire_source_egress", contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
     ],
   },
   {
@@ -255,10 +257,10 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Never propagated."),
     },
     cites: [
-      { path: "app/services/propagation.py", from: 81, to: 84, contains: "if not await sources_eligible(" },
-      { path: "app/services/propagation.py", from: 107, contains: "current = await _current_source(session, record, actor_id)" },
-      { path: "app/services/propagation.py", from: 170, contains: "current = await _current_source(session, record, shared_by_user_id)" },
-      { path: "app/models/policy.py", from: 30, to: 34, contains: "max_degree: Mapped[int] = mapped_column(Integer, default=1)" },
+      { path: "app/services/propagation.py", symbol: "_current_source", contains: "if not await sources_eligible(" },
+      { path: "app/services/propagation.py", symbol: "notify_first_degree_relatives", contains: "current = await _current_source(session, record, actor_id)" },
+      { path: "app/services/propagation.py", symbol: "propagate_record", contains: "current = await _current_source(session, record, shared_by_user_id)" },
+      { path: "app/models/policy.py", symbol: "SharingPolicy.max_degree", contains: "max_degree: Mapped[int] = mapped_column(Integer, default=1)" },
     ],
   },
   {
@@ -273,9 +275,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out. The app itself still shows a person their own private records; the API does not."),
     },
     cites: [
-      { path: "app/api/v1/records.py", from: 36, contains: "read_records_for_egress(" },
-      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/services/feature_flags.py", from: 97, contains: '"public_api"' },
+      { path: "app/api/v1/records.py", symbol: "list_records", contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", symbol: "read_records_for_egress", contains: 'source_predicate("medical_records", family_id=family_id),' },
+      { path: "app/services/feature_flags.py", symbol: "KNOWN_FLAGS", contains: '"public_api"' },
     ],
   },
   {
@@ -290,9 +292,9 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out in the same query."),
     },
     cites: [
-      { path: "app/mcp_patient/reads.py", from: 908, contains: "read_records_for_egress(" },
-      { path: "app/services/records.py", from: 568, to: 571, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/services/feature_flags.py", from: 100, contains: '"mcp_connector"' },
+      { path: "app/mcp_patient/reads.py", symbol: "_records", contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", symbol: "read_records_for_egress", contains: 'source_predicate("medical_records", family_id=family_id),' },
+      { path: "app/services/feature_flags.py", symbol: "KNOWN_FLAGS", contains: '"mcp_connector"' },
     ],
   },
   // ---------------------------------------------------------------- processing
@@ -308,10 +310,10 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Never indexed. Marking a record private deletes its chunks in the same save, and a reindex purges any that remain."),
     },
     cites: [
-      { path: "app/rag/indexer.py", from: 163, to: 172, contains: "source_predicate(model.__tablename__, family_id=family_id)" },
-      { path: "app/rag/indexer.py", from: 152, to: 155, contains: 'type_label = record.record_type.value.replace("_", " ")' },
-      { path: "app/services/records.py", from: 508, to: 512, contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
-      { path: "app/rag/indexer.py", from: 300, to: 313, contains: "Purge chunks whose parent is now Tier-2" },
+      { path: "app/rag/indexer.py", symbol: "reindex_family", contains: "select(model.id, model.member_id).where(" },
+      { path: "app/rag/indexer.py", symbol: "_record_text", contains: 'type_label = record.record_type.value.replace("_", " ")' },
+      { path: "app/services/records.py", symbol: "update_record", contains: "delete(RecordChunk).where(RecordChunk.record_id == record.id)" },
+      { path: "app/rag/indexer.py", symbol: "reindex_family", contains: "Purge chunks whose parent is now Tier-2" },
     ],
   },
   {
@@ -326,8 +328,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Never retrieved, so it never reaches a model, inside the deployment or outside it."),
     },
     cites: [
-      { path: "app/rag/retrieval.py", from: 131, to: 154, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/config.py", from: 454, contains: "ai_external_enabled: bool = False" },
+      { path: "app/rag/retrieval.py", symbol: "retrieve_prepared", contains: 'source_predicate("medical_records", family_id=family_id),' },
+      { path: "app/config.py", symbol: "Settings.ai_external_enabled", contains: "ai_external_enabled: bool = False" },
     ],
   },
 ];
@@ -341,13 +343,13 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     contentPrivate: "In a family created under enforce, Keep private uses a second key that a member's device sends only when a request needs it; tokens, the escrow and worker jobs other than an export never hold it. In an older family under compat, it falls back to the family key and hides nothing from the operator.",
   },
   cites: [
-    { path: "app/models/record.py", from: 109, to: 145, contains: "exclude_from_processing: Mapped[bool]" },
-    { path: "app/security/envelope.py", from: 334, to: 338, contains: "if not self.strict_versioned:" },
-    { path: "app/security/boundary.py", from: 1181, to: 1187, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
-    { path: "app/security/grant_context.py", from: 743, contains: "raise vault_locked_exception(family_id=family_id)" },
-    { path: "app/security/worker_ticket.py", from: 55, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
-    { path: "app/security/worker_ticket.py", from: 555, contains: "allow_private is restricted to exports and key changes" },
-    { path: "app/cli.py", from: 1805, contains: 'sub.add_parser("export"' },
+    { path: "app/models/record.py", symbol: "MedicalRecord.exclude_from_processing", contains: "exclude_from_processing: Mapped[bool]" },
+    { path: "app/security/envelope.py", symbol: "FamilyCipher._resolve_slot_key", contains: "if not self.strict_versioned:" },
+    { path: "app/security/boundary.py", symbol: "_acquire_family_cipher", contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
+    { path: "app/security/grant_context.py", symbol: "_resolve_raw_bundle", contains: "if not ctx.grant_header:" },
+    { path: "app/security/worker_ticket.py", symbol: "VAULT_TICKET_TTL_SECONDS", contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
+    { path: "app/security/worker_ticket.py", symbol: "seal_vault_ticket", contains: "allow_private is restricted to exports and key changes" },
+    { path: "app/cli.py", symbol: "build_parser", contains: 'sub.add_parser("export"' },
   ],
 };
 

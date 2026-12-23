@@ -103,7 +103,7 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
    longer than its text (16 and 19 characters): one version byte, `21`, one byte that names the
    key (`01` for the standard key, `02` for the private key), a two-byte key epoch, then a
    12-byte random nonce, the ciphertext and a 16-byte authentication tag
-   ([`FamilyCipher.encrypt`](gh:app/security/envelope.py#L346-L370)). Your hex values differ
+   ([`FamilyCipher.encrypt`](gh:app/security/envelope.py#FamilyCipher.encrypt)). Your hex values differ
    after the first four bytes, because the nonce is random.
 
 3. Show your weight reading:

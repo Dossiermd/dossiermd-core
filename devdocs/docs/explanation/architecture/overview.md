@@ -181,7 +181,7 @@ use them on your own computer.
 
 The FastAPI backend is the only process that answers clients. It checks access, reads and writes
 the database, and decrypts a family's data inside the one audited boundary,
-[`open_family_cipher`](gh:app/security/boundary.py#L1345), for one unit of work at a time. It runs
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher), for one unit of work at a time. It runs
 with a read-only filesystem and no Linux capabilities.
 
 <Facts>
@@ -608,7 +608,7 @@ Step by step, in [`list_records`](gh:app/api/records.py):
    A family ID that the caller does not belong to gets a 403, whatever record IDs follow it.
 2. The handler selects `medical_records` rows using only plaintext columns (`member_id`,
    `record_type`, `occurred_on`). No key is needed to filter or page.
-3. [`open_family_cipher`](gh:app/security/boundary.py#L1345) takes the family's crypto lock in
+3. [`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher) takes the family's crypto lock in
    shared mode (a read) and loads the family's row from `family_keys`. For a zero-standing-key
    family it opens the key that the request's `X-Vault-Grant` header carries, sealed to an hourly
    key from the key service; with no grant it answers `428 vault_locked`. For a legacy family it

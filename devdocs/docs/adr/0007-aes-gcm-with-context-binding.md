@@ -97,10 +97,10 @@ version prefix comes first, so the format can change without re-encrypting old d
 
 ## Where it lives
 
-- [`app/security/envelope.py`](gh:app/security/envelope.py#L111-L169): `encrypt`, `decrypt`
+- [`app/security/envelope.py`](gh:app/security/envelope.py#FamilyCipher.encrypt): `encrypt`, `decrypt`
   and `_aad`
-- [`app/security/kms.py`](gh:app/security/kms.py#L129): `LocalKMS` key wrapping with AAD
-- [`app/security/recovery.py`](gh:app/security/recovery.py#L93): the recovery-wrap AAD
+- [`app/security/kms.py`](gh:app/security/kms.py#LocalKMS): `LocalKMS` key wrapping with AAD
+- [`app/security/recovery.py`](gh:app/security/recovery.py#_aad): the recovery-wrap AAD
 - [`app/models/record.py`](gh:app/models/record.py): `aad_context()` for medical records
 - [`app/models/embedding.py`](gh:app/models/embedding.py): `vector_context` for embeddings
 - [`tests/test_crypto.py`](gh:tests/test_crypto.py): wrong-context and wrong-family refusals,

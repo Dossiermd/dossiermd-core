@@ -67,9 +67,9 @@ To combine compromises and see the result for each kind of data, use [What an at
 
 ### Outside attacker
 
-Every family route requires an authenticated session whose login is a member of the family in the URL path, checked on each request ([`require_family_access`](gh:app/deps.py#L326-L335)). Authentication, rate limits, factors and session handling are covered in [Authentication, sessions and account recovery](authentication-and-sessions.md).
+Every family route requires an authenticated session whose login is a member of the family in the URL path, checked on each request ([`require_family_access`](gh:app/deps.py#require_family_access)). Authentication, rate limits, factors and session handling are covered in [Authentication, sessions and account recovery](authentication-and-sessions.md).
 
-The unauthenticated surface is the set of capability links: report links, document links, intake forms, emergency releases. Each is a random token stored only as a SHA-256 digest ([`hash_token`](gh:app/services/share_link.py#L165-L168), [ADR-0009](/adr/0009-capability-tokens-stored-hashed)), so a database read yields no working link. Public responses are `no-store` and serve active file types only as downloads. Someone who obtains a link can read what the link was made to show, until it expires or is revoked. Private items are never in a link, with the one break-glass exception described in [Data tiers](data-tiers.md#the-exception-emergency-access). See [Sharing, invitations and capability links](sharing-and-links.md).
+The unauthenticated surface is the set of capability links: report links, document links, intake forms, emergency releases. Each is a random token stored only as a SHA-256 digest ([`hash_token`](gh:app/services/share_link.py#hash_token), [ADR-0009](/adr/0009-capability-tokens-stored-hashed)), so a database read yields no working link. Public responses are `no-store` and serve active file types only as downloads. Someone who obtains a link can read what the link was made to show, until it expires or is revoked. Private items are never in a link, with the one break-glass exception described in [Data tiers](data-tiers.md#the-exception-emergency-access). See [Sharing, invitations and capability links](sharing-and-links.md).
 
 ### User of another family
 

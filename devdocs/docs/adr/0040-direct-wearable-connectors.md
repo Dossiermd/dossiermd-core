@@ -66,7 +66,7 @@ for Health Connect and Apple Health.
 The change landed in two steps: Polar moved to a direct connector on 2026-10-07, and the
 sidecar, its settings, containers, CI job and schema were removed on 2026-10-08 by a forward
 migration
-(`0163_remove_wearable_state`). The registry ([`IntegrationDef`](gh:app/services/integration_registry.py#L39-L81))
+(`0163_remove_wearable_state`). The registry ([`IntegrationDef`](gh:app/services/integration_registry.py#IntegrationDef))
 no longer has an "ingest" field, because only one cloud path exists.
 
 The same work hardened the direct connectors to a shared standard:
