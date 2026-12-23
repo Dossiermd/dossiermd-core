@@ -345,6 +345,34 @@ class OnboardingWizardShellTest {
         assertTrue(posts("records").isEmpty())
     }
 
+    @Test fun aMedicationConfirmedAfterTheWizardWasReopenedMovesItOn() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = mapOf("welcome" to "done"))
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        val open = androidx.compose.runtime.mutableStateOf(true)
+        compose.renderScreen {
+            GettingStartedCard(vm, session, open.value, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        typeMedication("Tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.runOnIdle { open.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        compose.runOnIdle { open.value = true }
+        compose.awaitText("Tonic")
+        compose.retryUnknownWrite()
+        compose.awaitText("Log a measurement")
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+    }
+
     @Test fun changingTheTypeEndsARefusedMedicationAttempt() {
         api.on("$base/supplement-catalog", "[]")
             .onMethod("$base/supplements", "POST", """{"detail":"Check the name."}""", statusCode = 422)

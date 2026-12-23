@@ -119,6 +119,9 @@ internal fun GettingStartedCard(
     // Once the sheet has been shown, saving data must not retire it from under the user (the
     // "already in use" gate below is for deciding whether to OPEN, not whether to stay open).
     var begun by remember { mutableStateOf(false) }
+    // A retained save can be confirmed after the wizard was left and reopened: it must move the
+    // wizard on screen, not the one it was sent from.
+    var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
     val goalCtx = GoalContext(
         canManage = session.canManage,
         soloMembers = soloMembers(session.usage),
@@ -259,6 +262,8 @@ internal fun GettingStartedCard(
     fun advance() {
         if (step < steps.lastIndex) step++ else close("done")
     }
+    // A lambda, not `::advance`: two references to a local function compare equal, so the state would not change.
+    androidx.compose.runtime.SideEffect { currentAdvance = { advance() } }
     // Reaching the recap means the run is complete, so a bare dismiss there finishes it.
     fun dismissFrom(key: String) { if (key == RECAP_KEY) close("done") else dismiss() }
     FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = { leaving = false; dismiss() })
@@ -352,7 +357,7 @@ internal fun GettingStartedCard(
                     "member" -> self?.let { OnboardMemberForm(repo, fid, it.id, memberDraft, { item -> recapItems.add(item) }, ::advance) }
                     "record" -> self?.let { OnboardRecordForm(repo, fid, it.id, session.usage?.preferred_taxonomy ?: "none", recordDraft, medicationsOn,
                         // The record draft reports its own unsaved input.
-                        followUpScope(it.id, recordWrite, onDone = { recordDraft.reset(); advance() }, markDirty = {}),
+                        followUpScope(it.id, recordWrite, onDone = { recordDraft.reset(); currentAdvance() }, markDirty = {}),
                         { item -> recapItems.add(item) }, ::advance) }
                     "measurement" -> self?.let { OnboardMeasurementForm(repo, fid, it.id, { d -> formDirty = d }, { item -> recapItems.add(item) }, ::advance) }
                     "document" -> self?.let { OnboardDocumentForm(vm, session, it.id, documentDraft, { item -> recapItems.add(item) }, ::advance) }
@@ -367,7 +372,7 @@ internal fun GettingStartedCard(
                     }
                     RECAP_KEY -> OnboardRecap(recapItems) { route -> close("done"); onOpen(route) }
                     else -> self?.let {
-                        followUpDef(s.key).content(followUpScope(it.id, followUpWrites[s.key], ::advance) { d -> formDirty = d })
+                        followUpDef(s.key).content(followUpScope(it.id, followUpWrites[s.key], { currentAdvance() }) { d -> formDirty = d })
                     }
                 }
             }
