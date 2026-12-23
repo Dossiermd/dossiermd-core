@@ -6,7 +6,6 @@ import UIKit
 @MainActor final class DecimalFormHost<Content: View> {
     private let window: UIWindow
     private let controller: UIHostingController<Content>
-    private let clipboard = UIPasteboard.general.items
     private var closed = false
     private var keyboardShown = false
     private weak var previousWindow: UIWindow?
@@ -118,6 +117,12 @@ import UIKit
     }
 
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
+        // No on-screen keyboard: on a shared CI simulator, bringing it up can hang for minutes.
+        if field.inputView == nil {
+            field.inputView = UIView()
+            field.autocorrectionType = .no
+            field.spellCheckingType = .no
+        }
         // A form that has just saved keeps its fields locked until the answer is applied.
         try await waitFor(file: file, line: line) { field.isEnabled && field.becomeFirstResponder() }
         if !keyboardShown {
@@ -178,7 +183,6 @@ import UIKit
     func close() {
         guard !closed else { return }
         closed = true
-        UIPasteboard.general.items = clipboard
         window.isHidden = true
         previousWindow?.makeKeyAndVisible()
     }
