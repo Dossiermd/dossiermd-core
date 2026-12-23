@@ -1206,9 +1206,17 @@ class DossierMDRepository(
      *  though each read answered. A read that runs out throws an `InterruptedIOException` — a
      *  transport failure by type, as `boundedRead` raises — never a `TimeoutCancellationException`,
      *  which a caller's `catch (CancellationException) { throw }` would take for its own
-     *  cancellation. Null (every other caller) leaves the reads to the caller's own bound. */
+     *  cancellation. Null (every other caller) leaves the reads to the caller's own bound.
+     *
+     *  [background] is a read whose session the app does not adopt: a reminder check, a sync, a
+     *  snapshot refresh. It neither ends another session read nor is ended by one. When a read the
+     *  app adopts (or a profile save) starts meanwhile, that one decides the preferences and the
+     *  vault, and this read leaves them alone. Of reads that overlap, only one that started later
+     *  than the last to publish may publish. Twin: iOS `loadSession(background:)`. */
     private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
     fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
+    private val readOrder = java.util.concurrent.atomic.AtomicLong()
+    private val publishedRead = java.util.concurrent.atomic.AtomicLong()
 
     /** With no app lock, a new process gets its family keys back from the device's own wrap. A read the
      *  server must decrypt for (the reminder feed too) is refused without them. */
@@ -1221,17 +1229,22 @@ class DossierMDRepository(
         }
     }
 
-    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null, background: Boolean = false): Session {
         restoreBackgroundKeys()
-        val flagsRequest = flagGeneration.incrementAndGet()
+        val flagsRequest = if (background) flagGeneration.get() else flagGeneration.incrementAndGet()
+        val order = readOrder.incrementAndGet()
         val preferenceGeneration = tokens.displayGeneration()
-        val preferenceRevision = if (applyPreferences) tokens.reserveFormatRevision(preferenceGeneration) else null
+        val preferenceRevision = when {
+            !applyPreferences -> null
+            background -> tokens.currentFormatRevision()
+            else -> tokens.reserveFormatRevision(preferenceGeneration)
+        }
         suspend fun <T : Any> bounded(read: String, call: suspend () -> T): T =
             if (callDeadlineMs == null) call()
             else kotlinx.coroutines.withTimeoutOrNull(callDeadlineMs) { call() }
                 ?: throw java.io.InterruptedIOException("$read timed out after $callDeadlineMs ms")
         fun requireCurrent() {
-            if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get())
+            if (tokens.displayGeneration() != preferenceGeneration || (!background && flagsRequest != flagGeneration.get()))
                 throw kotlinx.coroutines.CancellationException("Session changed")
         }
         val me = bounded("me") { rawApi.me() }
@@ -1251,7 +1264,8 @@ class DossierMDRepository(
             val scope = stamp?.scope
             // An older user's answer must not wipe another account's active vault, even if it
             // switches AFTER this check: the generation is compared again under the vault lock.
-            if (stamp != null && scope != null && scope.first == me.id &&
+            // Nor may an older background answer wipe a family adopted since it began.
+            if (stamp != null && scope != null && scope.first == me.id && flagsRequest == flagGeneration.get() &&
                 !OfflinePolicy.vaultFamilyStillMember(scope.second, me.units.map { it.id })) {
                 wipeOfflineVaultIfScope(stamp)
             }
@@ -1272,22 +1286,25 @@ class DossierMDRepository(
             runCatching { rawApi.usage(unit.id) }.getOrNull()
         }
         currentCoroutineContext().ensureActive()
-        if (flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Family changed")
-        if (applyPreferences) {
+        requireCurrent()
+        var newest = flagsRequest == flagGeneration.get()
+        if (applyPreferences && newest) {
             val accepted = withContext(Dispatchers.Main.immediate) {
-                tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
+                newest = publishedRead.getAndUpdate { maxOf(it, order) } < order
+                !newest || tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
             }
-            if (!accepted) throw kotlinx.coroutines.CancellationException("Profile changed")
-            persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
+            if (!accepted && !background) throw kotlinx.coroutines.CancellationException("Profile changed")
+            newest = newest && accepted
+            if (newest) persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
         }
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
-        if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Session changed")
+        requireCurrent()
         val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = preferenceGeneration)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
-        if (refreshVault) refreshVaultSoon(session)
+        if (refreshVault && newest && flagsRequest == flagGeneration.get()) refreshVaultSoon(session)
         return session
     }
 

@@ -127,6 +127,7 @@ Beside it: [`DossierMDWidgets/`](gh:ios/DossierMDWidgets/) and [`DossierMDWidget
 | [`src/sections/`](gh:viewer/src/sections/) | One component per archive section |
 | [`src/data/`](gh:viewer/src/data/) | Loading the archive's data shards, the boot contract and offline ports of server logic |
 | [`src/shell/`](gh:viewer/src/shell/) | The page frame and navigation |
+| [`unlock/`](gh:viewer/unlock/) | The page that opens a passphrase-protected archive, built into [`shared/dossiermd-unlock.html`](gh:shared/dossiermd-unlock.html) for the apps to hand out |
 | [`fixtures/`](gh:viewer/fixtures/) | Sample archive data for the dev server and tests |
 | [`e2e/`](gh:viewer/e2e/) | Playwright tests that open an assembled archive over `file://` |
 

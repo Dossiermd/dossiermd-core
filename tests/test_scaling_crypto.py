@@ -475,8 +475,9 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     from app.services.blobstore import BACKEND_FS, BlobNotFound, FsBlobStore, new_ref
 
     store = FsBlobStore(str(tmp_path))
-    # Route rotation's blob reads/writes/deletes to our tmp fs store (default harness is "db").
-    monkeypatch.setattr("app.security.rotation.get_blob_store", lambda: store)
+    # Route rotation's blob reads/writes/deletes to our tmp fs store. The active backend is the
+    # harness default "db": a rotation follows the backend the row recorded.
+    monkeypatch.setattr("app.security.rotation.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.blob_mutation.blob_store_for", lambda backend: store)
 
     body = await _register(client, "fsrotate@example.com")
