@@ -88,7 +88,11 @@ async def test_a_revision_for_a_day_that_is_gone_is_refused(client):
     created = (
         await _save(client, unit, h, {"member_id": me, "logged_on": DAY, "flow": "light"})
     ).json()
-    deleted = await client.delete(f"/families/{unit}/cycle-logs/{created['id']}", headers=h)
+    deleted = await client.delete(
+        f"/families/{unit}/cycle-logs/{created['id']}",
+        params={"expected_updated_at": created["updated_at"]},
+        headers=h,
+    )
     assert deleted.status_code == 204
     late = await _save(
         client,
@@ -102,6 +106,34 @@ async def test_a_revision_for_a_day_that_is_gone_is_refused(client):
         },
     )
     assert late.status_code == 409, late.text
+
+
+async def test_a_delete_removes_only_the_version_it_names(client):
+    token, unit, me = await _ctx(client, "conflict-delete@example.com")
+    h = _auth(token)
+    first = (
+        await _save(client, unit, h, {"member_id": me, "logged_on": DAY, "flow": "light"})
+    ).json()
+    newer = await _save(
+        client,
+        unit,
+        h,
+        {
+            "member_id": me,
+            "logged_on": DAY,
+            "flow": "heavy",
+            "expected_updated_at": first["updated_at"],
+        },
+    )
+    assert newer.status_code == 201, newer.text
+    url = f"/families/{unit}/cycle-logs/{first['id']}"
+    assert (await client.delete(url, headers=h)).status_code == 422
+    stale = await client.delete(url, params={"expected_updated_at": first["updated_at"]}, headers=h)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "cycle_day_conflict"
+    assert (await _day(client, unit, me, h))["flow"] == "heavy"
+    seen = {"expected_updated_at": newer.json()["updated_at"]}
+    assert (await client.delete(url, params=seen, headers=h)).status_code == 204
 
 
 async def test_a_replayed_committed_write_is_acknowledged_not_refused(client):
@@ -161,10 +193,13 @@ def test_the_conflict_copy_is_the_same_on_every_client():
     from app.api.cycle import _conflict
 
     message = _conflict().detail["message"]
+    deleting = _conflict("deleting").detail["message"]
     root = Path(__file__).resolve().parents[1]
     for twin in (
         "web/src/lib/cycle.ts",
         "android/app/src/main/java/com/dossiermd/ui/CycleScreen.kt",
         "ios/DossierMD/Screens/CycleScreen.swift",
     ):
-        assert f'CYCLE_DAY_CONFLICT = "{message}"' in (root / twin).read_text(), twin
+        source = (root / twin).read_text()
+        assert f'CYCLE_DAY_CONFLICT = "{message}"' in source, twin
+        assert f'CYCLE_DAY_DELETE_CONFLICT = "{deleting}"' in source, twin

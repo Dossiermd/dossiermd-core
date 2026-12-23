@@ -424,7 +424,10 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown, known:
       for (const call of record.calls) {
         if (found.adapters.some(o => o.platform === actual.platform && o.adapter === call.name && `${o.method} ${normalizePath(o.path)}` === actual.operation)) helperSends.push({call, file: record.file});
         else {
-          for (const target of found.helperTargets.get(call) ?? []) collectSends(target);
+          const targets = found.helperTargets.get(call) ?? [];
+          // An owned, keyed call is the send, also when it goes through a repository method.
+          if (targets.length && call.owned && call.keyed) helperSends.push({call, file: record.file});
+          else targets.forEach(collectSends);
         }
       }
     };

@@ -191,6 +191,7 @@ REFERENCES = {
     "app.services.insurance:update_claim",
     "app.services.insurance:update_expense",
     "app.services.journal:decrypt_journal",
+    "app.services.journal:unreadable_reason",
     "app.services.journal:upsert_journal_entry",
     "app.services.measurement:<module>",
     "app.services.measurement:_canonical_rollup_window",

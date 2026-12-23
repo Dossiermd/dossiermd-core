@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentPreview } from "./DocumentPreview";
 import { ApiError } from "@/lib/api";
 import { toast, Toaster } from "sonner";
+import { UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
 import type { DocumentMeta } from "@/lib/types";
+
+vi.mock("@/lib/pdfPages", async (original) => ({
+  ...await original<typeof import("@/lib/pdfPages")>(),
+  openPdf: async () => { throw new Error("not a readable PDF"); },
+}));
 const download = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
@@ -222,13 +228,13 @@ describe("DocumentPreview custom loader (email in)", () => {
   });
 });
 
-it("offers extracted text and original download when a successfully fetched PDF embeds blank", async () => {
+it("offers the extracted text and the file when a fetched PDF can't be painted", async () => {
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:synthetic-pdf");
   const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   download.mockResolvedValue(new Blob(["%PDF-1.7\nsynthetic PDF"], {type: "application/pdf"}));
   const {unmount} = render(<DocumentPreview familyId="fam" doc={doc} fallback={<p>Authorized extracted passage</p>} />);
-  expect(await screen.findByTitle("letter.pdf")).toBeDefined();
-  expect(screen.getByRole("link", {name: "Download original"}).querySelector("button")).toBeNull();
+  expect(await screen.findByText(UNSUPPORTED_PREVIEW_COPY)).toBeDefined();
+  expect(screen.getByRole("link", {name: "Download"}).querySelector("button")).toBeNull();
   await userEvent.click(screen.getByRole("button", {name: "Read extracted text"}));
   expect(screen.getByText("Authorized extracted passage")).toBeDefined();
   unmount(); expect(revoke).toHaveBeenCalledWith("blob:synthetic-pdf");

@@ -39,6 +39,7 @@ from app.schemas import (
     IdempotentReplayOut,
     IntimacyLogCreate,
 )
+from app.security.locks import acquire_family_crypto_lock
 from app.services.cycle import (
     DEFAULT_LIST_LIMIT,
     UNCHECKED,
@@ -49,6 +50,7 @@ from app.services.cycle import (
     satisfied_cycle_days,
     set_sexual_activity,
 )
+from app.services.day_revision import same_revision
 from app.services.feature_flags import PolicyAction
 from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.measurement import require_keys_to_replace
@@ -76,13 +78,13 @@ def _out(entry: CycleLog, payload: dict) -> CycleLogOut:
     )
 
 
-def _conflict() -> HTTPException:
+def _conflict(before: str = "saving") -> HTTPException:
     # No medical data in the answer: the client re-reads the day it may open.
     return HTTPException(
         status.HTTP_409_CONFLICT,
         detail={
             "code": "cycle_day_conflict",
-            "message": "This day changed on another device. Review it before saving.",
+            "message": f"This day changed on another device. Review it before {before}.",
         },
     )
 
@@ -311,16 +313,25 @@ async def get_cycle(
 async def delete_cycle(
     family_id: uuid.UUID,
     entry_id: uuid.UUID,
+    expected_updated_at: datetime.datetime = Query(
+        description="The `updated_at` of the day the person saw when they chose to delete it."
+    ),
     _flag: CurrentUser = Depends(require_flag("cycle", action=PolicyAction("erase"))),
     current: CurrentUser = Depends(require_family_member),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> None:
+    """Delete the day, and only the version named by ``expected_updated_at`` (else 409
+    ``cycle_day_conflict``)."""
     # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
     await require_keys_to_replace(session, family_id)
-    entry = await session.get(CycleLog, entry_id)
+    # Under the lock every save takes, so a save can't slip in between the check and the delete.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    entry = await session.get(CycleLog, entry_id, populate_existing=True)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "cycle log not found")
+    if not same_revision(entry.updated_at, expected_updated_at):
+        raise _conflict("deleting")
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, entry.member_id, EventType.cycle, {entry.logged_on}
     )

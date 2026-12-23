@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
@@ -17,7 +19,11 @@ from app.models.audit import AuditAction
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
 from app.security.boundary import open_family_cipher
-from app.security.envelope import MAX_ENVELOPE_OVERHEAD, decrypt_with_file_dek
+from app.security.envelope import (
+    MAX_ENVELOPE_OVERHEAD,
+    PrivateSlotUnavailableError,
+    decrypt_with_file_dek,
+)
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
@@ -49,6 +55,7 @@ class FileMetadata:
     storage_ref: str | None
     has_file: bool
     wrapped_file_dek: bytes | None
+    filename_ciphertext: bytes | None
 
 
 @dataclass(frozen=True)
@@ -143,6 +150,7 @@ async def _capture_file(
                     row.storage_ref,
                     bool(row.content_ciphertext or row.storage_ref),
                     row.wrapped_file_dek,
+                    row.filename_ciphertext,
                 )
                 blob = row.content_ciphertext
                 backend = row.storage_backend
@@ -158,6 +166,7 @@ async def _capture_file(
                     row.updated_at,
                     row.photo_storage_ref,
                     row.has_photo,
+                    None,
                     None,
                 )
                 blob = row.photo_ciphertext
@@ -229,6 +238,15 @@ async def decrypt_file_snapshot(
         reason="read member photo" if photo else "download document",
         for_write=False,
     ) as cipher:
+        filename = snapshot.filename
+        if snapshot.filename_ciphertext:
+            # The row holds only a placeholder name, which would classify every file as binary.
+            with contextlib.suppress(PrivateSlotUnavailableError):
+                sealed = cipher.decrypt_str(
+                    snapshot.filename_ciphertext,
+                    context=field_aad("document", snapshot.file_id, "filename_ciphertext"),
+                )
+                filename = str(json.loads(sealed).get("filename") or filename)
         # A cancelled request waits for its decrypt thread before leaving, so a held
         # capability_work slot or lease is released only once the work has stopped.
         if not photo and snapshot.wrapped_file_dek is not None:
@@ -251,7 +269,7 @@ async def decrypt_file_snapshot(
                     max_output_bytes=max_output_bytes,
                 )
             )
-    safety = classify_stored_file(snapshot.filename, snapshot.content_type, data[:SIGNATURE_BYTES])
+    safety = classify_stored_file(filename, snapshot.content_type, data[:SIGNATURE_BYTES])
     unknown_photo_size = photo and snapshot.size_bytes <= 0
     if (unknown_photo_size and len(data) > MAX_PHOTO_BYTES) or (
         not unknown_photo_size and len(data) != snapshot.size_bytes

@@ -310,8 +310,33 @@ export const JOURNAL_CONFLICT_COPY = {
   discardDraft: "Discard draft",
 } as const;
 
+/** A saved day that can't be opened (`JournalEntry.unreadable`). `damaged` never will be, so the
+ *  person may replace or delete it, each after a confirmation. `locked` only lacks its key here, so
+ *  nothing offers to replace or delete it. `refused` is also the server's message.
+ *  TWIN (copy byte-identical): Android `ui/JournalDraft.kt` / iOS `UI/JournalDraft.swift`. */
+export const JOURNAL_UNREADABLE_COPY = {
+  damaged: "The entry saved for this day is damaged and can't be opened.",
+  locked: "The entry saved for this day is locked with a key that isn't available here, so it can't be opened or replaced.",
+  replaceTitle: "Replace the damaged entry?",
+  replaceBody: "What it says can't be shown. Replacing it removes it for good.",
+  replaceConfirm: "Replace entry",
+  refused: "The saved entry for this day can't be opened. Nothing was replaced.",
+} as const;
+
+/** Prose this browser holds no journal key for. Copy twin of the phones' `SEALED_PROSE_NOTE`. */
+export const SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it.";
+
+export const unreadableNote = (entry: { unreadable?: "damaged" | "locked" | null } | null): string | null =>
+  entry?.unreadable ? JOURNAL_UNREADABLE_COPY[entry.unreadable] : null;
+
+/** The save or delete named a version that is no longer the saved one, or a saved entry that can't
+ *  be opened: nothing was written, and the day must be read again. */
 export function isJournalConflict(err: unknown): boolean {
   const e = err as { status?: unknown; detail?: unknown; isApiResponse?: unknown } | null;
   const d = e?.detail as { code?: unknown } | null | undefined;
-  return e?.status === 409 && e.isApiResponse === true && d?.code === "journal_entry_conflict";
+  return (
+    e?.status === 409 &&
+    e.isApiResponse === true &&
+    (d?.code === "journal_entry_conflict" || d?.code === "journal_entry_unreadable")
+  );
 }

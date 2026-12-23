@@ -32,7 +32,7 @@ from fastapi import File as FileParam
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.journal import journal_conflict
+from app.api.journal import journal_conflict, journal_unreadable
 from app.api.measurement import _reject_measurement_canonical_fields
 from app.audit.log import record_audit
 from app.config import get_settings
@@ -93,6 +93,7 @@ from app.services.feature_flags import (
 from app.services.food_estimate import resolve_fragments, split_food_description
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import (
+    JournalEntryUnreadableError,
     journal_day_revision,
     list_journal_entries,
     require_journal_access,
@@ -852,15 +853,19 @@ async def _apply_one(
             merged["encrypted_text"] = sealed_now
             if payload.get("author_user_id"):
                 merged["author_user_id"] = payload["author_user_id"]
-        await upsert_journal_entry(
-            session,
-            family_id=family_id,
-            member_id=member.id,
-            entry_date=day,
-            payload=merged,
-            principal=current.principal,
-            expected_updated_at=revision,
-        )
+        try:
+            await upsert_journal_entry(
+                session,
+                family_id=family_id,
+                member_id=member.id,
+                entry_date=day,
+                payload=merged,
+                principal=current.principal,
+                expected_updated_at=revision,
+            )
+        except JournalEntryUnreadableError:
+            # The day was read without its content, so this note would have replaced it unseen.
+            raise journal_unreadable() from None
         await record_audit(
             session,
             actor_type=ActorType.user,
