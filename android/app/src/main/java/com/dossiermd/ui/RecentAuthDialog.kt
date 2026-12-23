@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,passwordEnabled:Boolean=true,passkeyEnabled:Boolean=true,onPassword:(String,String?)->Unit,onPasskey:(String?)->Unit,onCancel:()->Unit,ownerCode: @Composable () -> Unit = {},description:String=RECENT_AUTH_DESCRIPTION,ownerNeeded:Boolean=true,passkeyOffered:Boolean=true) {
     var ownerShown by remember{mutableStateOf(ownerNeeded)}
-    LaunchedEffect(ownerNeeded){if(ownerNeeded)ownerShown=true}
+    if(ownerNeeded)ownerShown=true
     var password by rememberUntilLock { "" };var factor by rememberUntilLock { "" };var visible by remember{mutableStateOf(false)}
     val focus=remember{FocusRequester()};val passkeyFocus=remember{FocusRequester()}
     Dialog(onDismissRequest=onCancel,properties=formDialogProperties(DialogProperties())){
@@ -47,7 +47,6 @@ internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,
         // the field after a refused proof. The canonical width avoids floating-label remeasurement.
         // A passkey-only account was asked for its passkey; the next step is that button.
         val passkeyNext=error==PASSKEY_REQUIRED && passkeyEnabled
-        val passkeyShown=passkeyOffered || error==PASSKEY_REQUIRED
         LaunchedEffect(busy,proofAttempt,fieldAttached,passkeyNext){if(!busy && fieldAttached){if(passkeyNext)passkeyFocus.requestFocus() else focus.requestFocus()}}
         Surface(shape=MaterialTheme.shapes.large,modifier=Modifier.width(formDialogWidth(LocalConfiguration.current.screenWidthDp.dp)).semantics{paneTitle=RECENT_AUTH_TITLE}){
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -58,7 +57,7 @@ internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,
                 if(!error.isNullOrEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
                 if(ownerShown)ownerCode()
                 Button(onClick={proofAttempt++;onPassword(password,factor.ifBlank{null})},enabled=!busy && passwordEnabled && password.isNotEmpty() && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().semantics{contentDescription="Confirm"}){Text("Confirm")}
-                if(passkeyShown)OutlinedButton(onClick={proofAttempt++;onPasskey(factor.ifBlank{null})},enabled=!busy && passkeyEnabled && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().focusRequester(passkeyFocus).semantics{contentDescription="Use a passkey"}){Text("Use a passkey")}
+                if(passkeyOffered)OutlinedButton(onClick={proofAttempt++;onPasskey(factor.ifBlank{null})},enabled=!busy && passkeyEnabled && (!factorRequired || factor.isNotEmpty()),modifier=Modifier.fillMaxWidth().focusRequester(passkeyFocus).semantics{contentDescription="Use a passkey"}){Text("Use a passkey")}
                 TextButton(onClick=onCancel,modifier=Modifier.fillMaxWidth().semantics{contentDescription="Cancel"}){Text("Cancel")}
             }
         }
@@ -138,7 +137,7 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
         }catch(e:Exception){
             if(pending!==reply)return
             if(e is retrofit2.HttpException && e.code() in listOf(404,405)){reply.completeExceptionally(IllegalStateException(RECENT_AUTH_UNAVAILABLE));pending=null;owner=null}
-            else{retry.record(method,e);error=if(e is StepUpPasskeysUnavailable)RECENT_AUTH_PASSKEY_UNAVAILABLE else if(recentAuthRequired(e))RECENT_AUTH_REQUIRED else if(sharingAuthRequired(e))RECENT_AUTH_SHARING_REQUIRED else reauthFactorMessage(e) ?: RECENT_AUTH_FAILED}
+            else{retry.record(method,e);if(isPasskeyRequired(e))passkeyOffered=true;error=if(e is StepUpPasskeysUnavailable)RECENT_AUTH_PASSKEY_UNAVAILABLE else if(recentAuthRequired(e))RECENT_AUTH_REQUIRED else if(sharingAuthRequired(e))RECENT_AUTH_SHARING_REQUIRED else reauthFactorMessage(e) ?: RECENT_AUTH_FAILED}
         }finally{if(pending==null || pending===reply)busy=false}
     }
 }

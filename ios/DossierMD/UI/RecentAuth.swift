@@ -231,7 +231,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         }catch{
             guard !(error is CancellationError),promptIdentity==identity,capturedOwner==owner,recentAuthOwner(repo,family)==owner else{return}
             if let api=error as? ApiError,[404,405].contains(api.status){let reply=pending;pending=nil;capturedOwner=nil;open=false;reply?.resume(throwing:api)}
-            else{retry.record(method,error);self.error=retry.message(method) ?? (error is StepUpPasskeysUnavailable ? RECENT_AUTH_PASSKEY_UNAVAILABLE : reauthFactorMessage(error) ?? (error as? ApiError)?.detail ?? RECENT_AUTH_FAILED)}
+            else{retry.record(method,error);if isPasskeyRequired(error){passkeyOffered=true};self.error=retry.message(method) ?? (error is StepUpPasskeysUnavailable ? RECENT_AUTH_PASSKEY_UNAVAILABLE : reauthFactorMessage(error) ?? (error as? ApiError)?.detail ?? RECENT_AUTH_FAILED)}
         }
     }
 }
