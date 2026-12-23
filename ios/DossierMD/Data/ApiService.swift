@@ -2207,6 +2207,11 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "connections/\(p(connectionId))/break-glass", body: body)
     }
 
+    /// Replace a lost one-time link: same scope and expiry, and the old link stops working.
+    func reissueBreakGlass(_ connectionId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", headers: stepUpHeaders(stepUpToken))
+    }
+
     // Account / password.
 
     /// The pair the server minted for THIS session; the caller must save it.
