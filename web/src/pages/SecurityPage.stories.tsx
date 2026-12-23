@@ -54,6 +54,20 @@ export const UnverifiedEmail: Story = {
   },
 };
 
+// The shared demo login can't change its sign-in: the forms show, switched off.
+export const Demo: Story = {
+  decorators: [withEmailUser({ ...demoMe, is_demo: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const gated = "[aria-disabled='true']";
+    for (const name of ["Add a passkey", "Sign out everywhere"]) {
+      await expect(canvas.getByRole("button", { name }).closest(gated)).not.toBeNull();
+    }
+    await expect(canvas.getByLabelText("New password").closest(gated)).not.toBeNull();
+    await expect(canvas.getByRole("link", { name: "How your encryption works" }).closest(gated)).toBeNull();
+  },
+};
+
 export const PendingEmail: Story = {
   decorators: [withEmailUser({ ...demoMe, pending_email: "new@example.com" })],
   play: async ({ canvasElement }) => {
