@@ -126,7 +126,7 @@ function HomeContent() {
   });
   const audit = useQuery({
     queryKey: ["audit", familyId, "recent_changes", 6],
-    queryFn: () => api.auditLog(familyId!, { view: "recent_changes", limit: 6 }),
+    queryFn: async () => (await api.auditLog(familyId!, { view: "recent_changes" }, { limit: 6 })).items,
     enabled: !!familyId,
   });
 

@@ -34,6 +34,11 @@ class AuditRedesignTest {
         compose.awaitText("Record updated")
         compose.capture(name)
     }
+    private fun renderForExport(export: (String) -> Unit) {
+        val repo = api.repository()
+        compose.renderScreen { AuditScreen(repo, testSession(), now = { fixedNow }, onExportJson = export) }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Export").fetchSemanticsNodes().isNotEmpty() && api.requests.isNotEmpty() }
+    }
     @Test fun lightGroupsActualDaysAndRetainsFullDetail() {
         render("audit-redesign")
         // Natural-case semantics text (the uppercase-semantics fix in `SectionLabel`).
@@ -62,11 +67,11 @@ class AuditRedesignTest {
         compose.onNodeWithText(longReason).performScrollTo().assertExists()
         compose.onNodeWithText("Close").performClick()
     }
-    @Test fun actorAndSearchResetOffsetAndUseServerFilter() {
-        api.on(path, page(100))
-            .onQuery(path, mapOf("offset" to "100"), "[${row("older", "older_record")}]")
-            .onQuery(path, mapOf("actor" to "system", "offset" to "0"), "[${row("system", "key_unwrap", "System worker")}]")
-            .onQuery(path, mapOf("actor" to "system", "q" to "laboratory", "offset" to "0"), "[${row("searched", "laboratory_export", "System worker")}]")
+    @Test fun actorAndSearchStartAgainFromTheNewestPageAndUseServerFilter() {
+        api.onQuery(path, mapOf("limit" to "100"), page(100), nextCursor = "older")
+            .onQuery(path, mapOf("cursor" to "older"), "[${row("older", "older_record")}]")
+            .onQuery(path, mapOf("actor" to "system"), "[${row("system", "key_unwrap", "System worker")}]")
+            .onQuery(path, mapOf("actor" to "system", "q" to "laboratory"), "[${row("searched", "laboratory_export", "System worker")}]")
         val repo = api.repository()
         compose.renderScreen { AuditScreen(repo, testSession(), now = { fixedNow }) }
         compose.awaitText("Record 0")
@@ -80,13 +85,13 @@ class AuditRedesignTest {
         compose.awaitText("Records opened")
         compose.onNodeWithText("Search actions, resources or reasons").performTextInput("laboratory")
         compose.awaitText("Laboratory export")
-        Assert.assertTrue(api.requestUrls.any { it.contains("offset=100") })
-        Assert.assertTrue(api.requestUrls.last().contains("offset=0") && api.requestUrls.last().contains("actor=system") && api.requestUrls.last().contains("q=laboratory"))
+        Assert.assertTrue(api.requestUrls.any { it.contains("cursor=older") })
+        Assert.assertTrue(!api.requestUrls.last().contains("cursor=") && api.requestUrls.last().contains("actor=system") && api.requestUrls.last().contains("q=laboratory"))
         compose.onNodeWithText("Record 0").assertDoesNotExist()
     }
     @Test fun exportIncludesOlderUnloadedPagesAndRetainsFilters() {
-        api.onQuery(path, mapOf("limit" to "500", "offset" to "0"), page(500))
-            .onQuery(path, mapOf("limit" to "500", "offset" to "500"), page(2, 500))
+        api.onQuery(path, mapOf("limit" to "500"), page(500), nextCursor = "older")
+            .onQuery(path, mapOf("limit" to "500", "cursor" to "older"), page(2, 500))
         var exported: String? = null
         render("audit-export-preview", export = { exported = it })
         compose.onNodeWithText("Export").performClick()
@@ -96,7 +101,46 @@ class AuditRedesignTest {
         Assert.assertEquals(502, json["entries"].asJsonArray.size())
         Assert.assertEquals(FAMILY_ID, json["family_id"].asString)
         Assert.assertEquals(fixedNow.toString(), json["filters"].asJsonObject["end"].asString)
-        Assert.assertTrue(api.requestUrls.any { it.contains("limit=500") && it.contains("offset=500") })
+        Assert.assertTrue(api.requestUrls.any { it.contains("limit=500") && it.contains("cursor=older") })
+    }
+    @Test fun aLogPast500EntriesLoadsToItsEnd() {
+        fun at(index: Int) = if (index == 0) null else "page-$index"
+        for (index in 0..5) {
+            api.onQuery(path, if (index == 0) mapOf("limit" to "100") else mapOf("limit" to "100", "cursor" to at(index)!!),
+                page(if (index == 5) 1 else 100, index * 100), nextCursor = if (index == 5) null else at(index + 1))
+        }
+        val repo = api.repository()
+        compose.renderScreen { AuditScreen(repo, testSession(), now = { fixedNow }) }
+        for (loaded in listOf(100, 200, 300, 400, 500)) {
+            compose.awaitText("$loaded loaded")
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load older entries"))
+            compose.onNodeWithText("Load older entries").performClick()
+        }
+        compose.awaitText("501 loaded")
+        compose.onNodeWithText("Load older entries").assertDoesNotExist()
+    }
+    @Test fun anExportPastTheLimitSaysSoAndMakesNoFile() {
+        // Every page points at another one, so the walk can only end at the limit.
+        api.onQuery(path, mapOf("limit" to "500"), page(500), nextCursor = "older")
+        var exported: String? = null
+        renderForExport { exported = it }
+        compose.onNodeWithText("Export").performClick()
+        compose.onNodeWithText("Export JSON").performClick()
+        compose.waitUntil(60_000) { compose.countOf(AUDIT_EXPORT_TOO_LARGE) > 0 }
+        Assert.assertNull(exported)
+        Assert.assertEquals(101, api.requestUrls.count { it.contains("limit=500") })
+    }
+    @Test fun cancelStopsARunningExport() {
+        var exported: String? = null
+        renderForExport { exported = it }
+        api.on(path, "[${row("late")}]", bodyDelayMs = 1_500)
+        compose.onNodeWithText("Export").performClick()
+        compose.onNodeWithText("Export JSON").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        Thread.sleep(2_000)
+        compose.waitForIdle()
+        Assert.assertNull(exported)
     }
     @Test fun exportFailureKeepsConfirmationAndRetryProducesCompleteJson() {
         var exported: String? = null

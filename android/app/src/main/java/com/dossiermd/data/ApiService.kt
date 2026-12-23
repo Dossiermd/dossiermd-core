@@ -1611,18 +1611,19 @@ interface ApiService {
     @GET("erasure-requests/{id}")
     suspend fun erasureRequest(@Path("id") id: String): ErasureRequestOut
 
+    // A history page: read the answer through `historyPage()` (data/HistoryPage.kt).
     @GET("families/{familyId}/audit")
     suspend fun auditLog(
         @Path("familyId") familyId: String,
         @Query("limit") limit: Int = 100,
-        @Query("offset") offset: Int = 0,
+        @Query("cursor") cursor: String? = null,
         @Query("action") action: String? = null,
         @Query("actor") actor: String? = null, // "people" | "system"
         @Query("q") q: String? = null, // substring on action/resource/reason
         @Query("start") start: String? = null, // ISO datetime, >=
         @Query("end") end: String? = null, // ISO datetime, <=
         @Query("view") view: String? = null, // "all" | "recent_changes"; omitted = all
-    ): List<AuditEntryOut>
+    ): retrofit2.Response<List<AuditEntryOut>>
 
     @GET("families/{familyId}/usage")
     suspend fun usage(@Path("familyId") familyId: String): UsageOut

@@ -16,9 +16,13 @@ struct AuditScreen: View {
     @State private var q = ""
     // Shared date-range picker (same as the Measurements screen); "all" = no date filter.
     @State private var range = TimeRangeSel(preset: "all")
-    @State private var limit = 100
     @State private var retry = 0
     @State private var entries: LoadState<[AuditEntryOut]> = .loading
+    @State private var more = HistoryContinuationState()
+    /// The filters the entries on screen were read with: an older page has to use the same ones.
+    @State private var loadedFilter = AuditFilter()
+    @State private var exportTask: Task<Void, Never>?
+    @State private var exportError: String?
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -37,6 +41,13 @@ struct AuditScreen: View {
                 ) { actor = $0 }
                 MutedText("Date range")
                 TimeRangeChips(value: range) { range = $0 }
+                Button(exportTask == nil ? "Export JSON" : "Preparing export…") { startExport(fid) }
+                    .buttonStyle(.bordered)
+                    .disabled(exportTask != nil)
+                MutedText(
+                    "Exports all entries matching these filters, including older pages. The file includes actor names, resource references and recorded reasons."
+                )
+                if let exportError { WriteErrorText(message: exportError) }
             }
             switch entries {
             case .loading:
@@ -54,13 +65,8 @@ struct AuditScreen: View {
                                 (a.reason.map { " · \($0)" } ?? "")
                         )
                     }
-                    if list.count >= limit {
-                        Button {
-                            limit += 100
-                        } label: {
-                            Text("Load more").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
+                    HistoryContinuation(rows: $entries, state: $more, idOf: { $0.id }) { [repo, loadedFilter] cursor in
+                        try await repo.api.auditHistory(fid, filter: loadedFilter, cursor: cursor)
                     }
                 }
             }
@@ -72,23 +78,58 @@ struct AuditScreen: View {
                 q = search.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        // Any filter change resets paging back to the first page.
-        .onChange(of: actor) { _, _ in limit = 100 }
-        .onChange(of: q) { _, _ in limit = 100 }
-        .onChange(of: range) { _, _ in limit = 100 }
         .loadTask(
-            id: "\(fid)|\(actor)|\(q)|\(range.preset)|\(range.start ?? "")|\(range.end ?? "")|\(limit)|\(retry)",
+            id: "\(fid)|\(actor)|\(q)|\(range.preset)|\(range.start ?? "")|\(range.end ?? "")|\(retry)",
             into: $entries
         ) {
-            let (rangeStart, rangeEnd) = rangeBounds(range)
-            return try await repo.api.auditLog(
-                fid,
-                limit: limit,
-                actor: actor == "all" ? nil : actor,
-                q: q.isEmpty ? nil : q,
-                start: rangeStart.map { "\($0)T00:00:00" },
-                end: range.preset == "all" ? nil : "\(rangeEnd)T23:59:59"
-            )
+            let filter = auditFilter(actor: actor, query: q, range: range)
+            let window = try await repo.api.auditHistory(fid, filter: filter)
+            try Task.checkCancellation()
+            loadedFilter = filter
+            more = HistoryContinuationState(window)
+            return window.items
+        }
+        // Leaving the page or switching family stops an export, so no file arrives afterwards.
+        .onChange(of: fid) { _, _ in stopExport() }
+        .onDisappear { stopExport() }
+    }
+
+    @MainActor
+    private func stopExport() {
+        exportTask?.cancel()
+        exportTask = nil
+        exportError = nil
+    }
+
+    @MainActor
+    private func startExport(_ familyId: String) {
+        exportError = nil
+        var filter = auditFilter(actor: actor, query: search.trimmingCharacters(in: .whitespacesAndNewlines), range: range)
+        filter.end = filter.end ?? auditInstant(Date())
+        let generation = repo.tokens.displayGeneration()
+        exportTask = Task { @MainActor [repo, filter] in
+            var failure: String?
+            do {
+                try await downloadZip(
+                    fileId: UUID().uuidString, format: .json, tokens: repo.tokens,
+                    ownerValid: { !Task.isCancelled && repo.tokens.displayGeneration() == generation }
+                ) {
+                    let file = try await OfflinePolicy.withDeadline(OfflinePolicy.longRequestDeadline, {
+                        try await readAuditExport(familyId: familyId, filter: filter) { cursor, limit in
+                            try await repo.api.auditLog(familyId, limit: limit, cursor: cursor, actor: filter.actor,
+                                                        q: filter.query, start: filter.start, end: filter.end)
+                        }
+                    })
+                    guard let file else { throw URLError(.timedOut) }
+                    return file
+                }
+            } catch {
+                failure = error is AuditExportTooLarge ? AUDIT_EXPORT_TOO_LARGE : AUDIT_EXPORT_FAILED
+            }
+            // A stopped export has already been cleared, and another may be running.
+            guard !Task.isCancelled else { return }
+            exportTask = nil
+            exportError = failure
         }
     }
 }

@@ -12237,7 +12237,10 @@
         "app.audit.log.audit_entry_fields",
         "app.audit.log.audit_search_sql",
         "app.models.audit.AuditAction",
-        "app.schemas.AuditEntryOut"
+        "app.schemas.AuditEntryOut",
+        "app.services.history_pages.history_scope",
+        "app.services.history_pages.read_history_page",
+        "app.services.history_pages.set_next_cursor"
       ],
       "endpoint": "app.api.audit.list_audit",
       "middleware": 0,
