@@ -141,7 +141,7 @@ class InstancePagesTest : ConsolePageHarness() {
     @Test fun theAssistantsAddressIsTestedAndSaved() {
         openSources(
             "POST admin/ai-settings/test" to """{"ok":false,"error":"no route","latency_ms":7}""",
-            "PUT admin/ai-settings" to ai,
+            "PUT admin/ai-settings" to ai.replace("extractive", "openai").replace("\"model\":\"\"", "\"model\":\"saved\""),
         )
         tap("Provider: extractive (offline excerpts)")
         compose.onNodeWithText("openai-compatible (LLM)").performClick()
@@ -157,6 +157,27 @@ class InstancePagesTest : ConsolePageHarness() {
         tap("Save")
         awaitText("AI settings saved")
         assertEquals("destructive", console.confirmed!!["purpose"].asString)
+        // The card shows what the server saved, without waiting for another read.
+        shows("saved")
+        assertEquals("one read, one save", 2, console.count("admin/ai-settings"))
+    }
+
+    @Test fun aTestWhoseAnswerIsLostChangedNothing() {
+        openSources("POST admin/ai-settings/test" to FakeConsole.LOST)
+        tap("Test connection")
+        awaitText("Can't reach the console. Check your connection and try again.")
+        compose.onNodeWithText(UNCONFIRMED).assertDoesNotExist()
+    }
+
+    @Test fun aRefusedSaveIsSaidOnAnotherPageToo() {
+        openSources()
+        val real = finger
+        finger = FingerprintPrompt { signature, title, subtitle ->
+            goTo("Your account")
+            real.release(signature, title, subtitle)
+        }
+        tap("Save")
+        awaitText("Could not save. (404)")
     }
 
     @Test fun anAdminCannotChangeWherePatientDataIsSent() {

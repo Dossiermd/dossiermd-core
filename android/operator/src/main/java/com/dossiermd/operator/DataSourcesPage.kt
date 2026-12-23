@@ -19,6 +19,7 @@ import com.dossiermd.ui.SectionCard
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -156,16 +157,14 @@ private fun AssistantCard(page: PageScope) {
     var provider by remember { mutableStateOf<String?>(null) }
     var baseUrl by remember { mutableStateOf<String?>(null) }
     var model by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
     var tested by remember { mutableStateOf<Pair<AISettingsUpdate, AITestResult>?>(null) }
     Loaded(load, "Couldn't load AI settings.") { saved ->
         val canWrite = page.atLeast("super_admin")
         val chosen = provider ?: saved.provider
         val shown = AISettingsUpdate(chosen, if (chosen == "extractive") "" else baseUrl ?: saved.base_url, model ?: saved.model)
         fun send(failure: String, action: String, change: suspend (receipt: String) -> Unit) {
-            error = null
             tested = null
-            page.act(failure, { error = it }) { page.stepUp.confirm("destructive", "instance", action, change) }
+            page.act(failure) { page.stepUp.confirm("destructive", "instance", action, change) }
         }
         SectionCard("AI assistant: chat provider") {
             Tags(
@@ -197,12 +196,11 @@ private fun AssistantCard(page: PageScope) {
                     Button(
                         onClick = {
                             send("Could not save.", "change where the assistant sends data") {
-                                page.api.setAiSettings(shown, it)
+                                load.data = page.api.setAiSettings(shown, it)
                                 page.say("AI settings saved")
                                 provider = null
                                 baseUrl = null
                                 model = null
-                                load.reload()
                             }
                         },
                         enabled = !page.busy,
@@ -210,13 +208,19 @@ private fun AssistantCard(page: PageScope) {
                     // Tries what the form says now, saved or not.
                     OutlinedButton(
                         onClick = {
-                            send("The test failed.", "test where the assistant sends data") { tested = shown to page.api.testAiSettings(shown, it) }
+                            send("The test failed.", "test where the assistant sends data") {
+                                // It changes nothing, so a lost answer is only a failed test.
+                                tested = shown to try {
+                                    page.api.testAiSettings(shown, it)
+                                } catch (e: IOException) {
+                                    AITestResult(ok = false, error = errorMessage(e))
+                                }
+                            }
                         },
                         enabled = !page.busy && saved.configured,
                     ) { Text("Test connection") }
                 }
             }
-            WriteError(error)
             // Only while the form still says what was tested.
             tested?.takeIf { it.first == shown }?.second?.let {
                 val took = if (it.latency_ms > 0) " · ${it.latency_ms} ms" else ""
