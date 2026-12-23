@@ -6,7 +6,7 @@
  * window holding a handful of readings must come back as those READINGS over the window that was
  * counted, and a window one reading over the cap must stay bucketed with no raw request at all.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type Query, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,8 +19,8 @@ import {
   rawRefusedNote,
 } from "@/lib/rollup";
 import { measurementContains, measurementFetchBounds, clampMeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
-import type { Measurement } from "@/lib/types";
-import { listMeasurementIndex, rawSeriesQuery, useMeasurementSeries } from "./useMeasurementSeries";
+import type { Measurement, MeasurementIndex } from "@/lib/types";
+import { listMeasurementIndex, measurementIndexQuery, rawSeriesQuery, useMeasurementSeries } from "./useMeasurementSeries";
 import measurementWindows from "../../../tests/fixtures/measurement_windows_v1.json";
 import bucketPlans from "../../../tests/fixtures/measurement_bucket_plans_v1.json";
 
@@ -166,6 +166,15 @@ describe("listMeasurementIndex", () => {
       await expect(listMeasurementIndex(FAM, MEM)).rejects.toBe(error);
       expect(raw).not.toHaveBeenCalled();
     });
+
+  it("asks for a refused index again by itself", () => {
+    const query = measurementIndexQuery("fam_demo", "mem_self");
+    const wait = (error: Error | null, data?: MeasurementIndex) =>
+      query.refetchInterval({ state: { error, data } } as Query<MeasurementIndex>);
+    expect(wait(new ApiError(429, "refused"))).toBe(60_000);
+    expect(wait(new ApiError(429, "refused"), { complete: true, readings: [] })).toBe(false);
+    expect(wait(new ApiError(409, "unreadable"))).toBe(false);
+  });
 });
 
 describe("rawSeriesQuery", () => {

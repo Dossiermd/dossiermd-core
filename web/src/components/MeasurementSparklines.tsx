@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
 import {
   drawableBand,
@@ -18,7 +18,7 @@ import {
   accountDisplayUnit,
 } from "@/lib/schedule";
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
-import { isStoreUnavailable, measurementIndexQuery } from "@/lib/useMeasurementSeries";
+import { busyRetryMs, isBusy, measurementIndexQuery } from "@/lib/useMeasurementSeries";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import {
   TILE_WINDOW_DAYS,
@@ -40,16 +40,6 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 
 const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
-
-/** A missing rate-limit store also answers 503, but the index has a read that does not need it. */
-const isBusy = (error: unknown): error is ApiError => error instanceof ApiError
-  && (error.status === 429 || (error.status === 503 && !isStoreUnavailable(error)));
-
-/** When to ask a busy server again: when it says, from five seconds to an hour, else in a minute. */
-const busyRetryMs = (error: ApiError) => {
-  const seconds = error.foregroundRetry?.wait.retryAfterSeconds ?? error.retryAfterSeconds ?? 60;
-  return Math.min(Math.max(seconds, 5), 3600) * 1000;
-};
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
 
@@ -107,11 +97,7 @@ export function MeasurementSparklines({
   // heads the tiles, so it is kept up to date.
   const indexFallback = latestReadings.isError && !latestReadings.data
     && (!isBusy(latestReadings.error) || indexHeld());
-  const index = useQuery({
-    ...indexQuery,
-    enabled: on && (source === "index" || indexFallback),
-    refetchInterval: ({ state }) => !state.data && isBusy(state.error) ? busyRetryMs(state.error) : false,
-  });
+  const index = useQuery({ ...indexQuery, enabled: on && (source === "index" || indexFallback) });
   const bucketsDraw = !!drawn && tileBucketsDraw(drawn);
   const raw = useQuery({
     queryKey: tileRawKey(familyId, memberId),
@@ -247,7 +233,12 @@ export function MeasurementSparklines({
   // Each shown tile's latest label is judged against the delivered server policy covering it.
   const policyFor = useReadingPolicies(familyId, headlineRefused ? [] : shown.map((s) => s.original));
 
-  if (shown.length === 0) return null;
+  if (shown.length === 0) {
+    // Refused with nothing to draw: say so until it answers. Never the raw window instead.
+    return source === "index" && !index.data && isBusy(index.failureReason ?? index.error)
+      ? <p className="text-sm text-muted-foreground">Latest readings unavailable. Trying again shortly.</p>
+      : null;
+  }
 
   const panel = variant === "panel";
   const tileClass = panel
@@ -308,7 +299,7 @@ export function MeasurementSparklines({
             {s.label}
           </p>
         );
-        const figure = headlineRefused ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : "Latest total unavailable in this window"}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
+        const figure = headlineRefused ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : measurementForComputation(s.original) ? "Latest total unavailable in this window" : "Latest unavailable. Unit needs review."}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
           // Split "117/75 mmHg" → big "117/75" + small muted "mmHg" so the figure reads as
           // the dominant serif number and the long unit never truncates it.
           const reading = formatReading(cumulative ? { ...s.latest, value: v } : s.latest);

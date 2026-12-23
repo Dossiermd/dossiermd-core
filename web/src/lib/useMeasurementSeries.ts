@@ -1,5 +1,5 @@
 import { measurementDailyForDisplay, measurementForComputation, measurementForDisplay } from "@/lib/units";
-import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { type Query, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -124,6 +124,16 @@ export function isStoreUnavailable(error: unknown): boolean {
     && (error.detail as { code?: string } | undefined)?.code === "security_store_unavailable";
 }
 
+/** A missing rate-limit store also answers 503, but the index has a read that does not need it. */
+export const isBusy = (error: unknown): error is ApiError => error instanceof ApiError
+  && (error.status === 429 || (error.status === 503 && !isStoreUnavailable(error)));
+
+/** When to ask a busy server again: when it says, from five seconds to an hour, else in a minute. */
+export const busyRetryMs = (error: ApiError) => {
+  const seconds = error.foregroundRetry?.wait.retryAfterSeconds ?? error.retryAfterSeconds ?? 60;
+  return Math.min(Math.max(seconds, 5), 3600) * 1000;
+};
+
 /**
  * The person's measurement INDEX: the readings behind the metric picker, the defaults, the latest
  * figure and the card's recent list. Shared by the Measurements page, the person-page card and the
@@ -152,6 +162,9 @@ export function measurementIndexQuery(familyId: string, memberId: string) {
   return {
     queryKey: ["measurements", familyId, memberId] as const,
     queryFn: () => listMeasurementIndex(familyId, memberId),
+    // A page a busy server left without an index asks again by itself.
+    refetchInterval: ({ state }: Query<MeasurementIndex>) =>
+      !state.data && isBusy(state.error) ? busyRetryMs(state.error) : false,
   };
 }
 

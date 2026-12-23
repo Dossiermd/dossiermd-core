@@ -588,6 +588,24 @@ describe("MeasurementSparklines over rollup buckets", () => {
     }
   });
 
+  it("says the readings are unavailable when a busy server refuses the index and no bucket can draw", async () => {
+    vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(new ApiError(429, "refused"));
+    const { listRaw } = renderBuckets({ days: [], coverage: { ...covered, complete: false } });
+
+    expect(await screen.findByText("Latest readings unavailable. Trying again shortly.")).toBeTruthy();
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("names the unit, not a total, when a dense series' newest reading needs review", async () => {
+    vi.spyOn(api, "listMeasurements").mockRejectedValue(new NetworkError("timed out"));
+    renderBuckets({
+      days: [], coverage: { ...covered, complete: false }, complete: false,
+      index: [reading("weight", "cups", 3, { canonical_status: "unconvertible", canonical_value: null, canonical_unit: null })],
+    });
+
+    expect(await screen.findByText("Latest unavailable. Unit needs review.")).toBeTruthy();
+  });
+
   it("keeps its tiles when a refresh of the buckets fails", async () => {
     const { qc, listRaw, readIndex } = renderBuckets({ days: [bucket("weight", "kg")], latest: [reading("weight", "kg", 71.5)] });
     vi.spyOn(api, "getMeasurementsDaily").mockRejectedValue(new NetworkError("timed out"));
