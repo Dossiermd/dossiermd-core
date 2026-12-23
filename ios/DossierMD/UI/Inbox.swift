@@ -86,8 +86,16 @@ func proposalZoneNote(_ tz: String?, _ accountTz: String?) -> String? {
           !tz.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           !accountTz.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           tz != accountTz else { return nil }
-    return tz.components(separatedBy: "/").last!.replacingOccurrences(of: "_", with: " ") + " time"
+    return zoneCity(tz) + " time"
 }
+
+private func zoneCity(_ tz: String) -> String {
+    tz.components(separatedBy: "/").last!.replacingOccurrences(of: "_", with: " ")
+}
+
+/// The editor's switch that gives a reminder without a zone the account's.
+/// TWIN: web/src/lib/zoneNote.ts ↔ Android ui/Inbox.kt.
+func adoptZoneLabel(_ accountTz: String) -> String { "Use \(zoneCity(accountTz)) time" }
 
 /// The "N forwarded emails to file" line; nil when nothing is waiting.
 func homeInboxLine(_ n: Int) -> String? {

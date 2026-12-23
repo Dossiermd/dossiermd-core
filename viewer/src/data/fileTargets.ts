@@ -6,7 +6,7 @@ export function safeArchiveTarget(path: string | null | undefined, kind: "docume
   if (!path || /[\x00-\x20\x7f\\%?#:]/.test(path) || path.startsWith("/")) return null;
   if (path.split("/").some(part => !part || part === "." || part === "..")) return null;
   const suffix = path.slice(path.lastIndexOf(".") + 1);
-  const allowed = kind === "preview" ? ["png"] : kind === "photo" ? ["png", "jpg", "webp", "gif", "bmp"] : ["png", "jpg", "webp", "gif", "bmp", "pdf", "txt", "docx", "rtf", "eml", "cdax", "dcm", "bin"];
+  const allowed = kind === "preview" ? ["png"] : kind === "photo" ? ["png", "jpg", "webp", "gif", "bmp"] : ["png", "jpg", "webp", "gif", "bmp", "heic", "pdf", "txt", "docx", "rtf", "eml", "cdax", "dcm", "bin"];
   return allowed.includes(suffix) ? path : null;
 }
 interface FileRow {
@@ -27,7 +27,7 @@ export function archiveFileSafety(row: FileRow): FileSafety | null {
   // stored metadata, which must then agree with the path by itself. Absent attests nothing.
   const attested = (row.file_policy_version === 1 ? row.file_content_type : row.content_type) ?? null;
   const safety = fileMetadata(name, attested);
-  return safety.previewKind !== "unsupported" && safety.contentType === attested ? safety : null;
+  return safety !== BINARY_SAFETY && safety.contentType === attested ? safety : null;
 }
 export function archivePreviewKind(row: FileRow): FilePreviewKind {
   const safety = archiveFileSafety(row);

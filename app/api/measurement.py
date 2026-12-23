@@ -1636,7 +1636,7 @@ async def get_measurements_daily(
                     max=payload["max"],
                     first=payload["first"],
                     last=payload["last"],
-                    total=payload["sum"],
+                    total=payload["total"],
                     sd=stats["sd"],
                     sd_sample=stats.get("sd_sample"),
                     min_at=stats.get("min_at"),

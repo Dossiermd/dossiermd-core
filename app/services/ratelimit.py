@@ -2198,27 +2198,19 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
 
     # The shared committed drain can execute parsing from these producers too.
     # Keep its admission separate from their unchanged sealed historical debt.
-    for handler, helper, case in (
-        ("app.api.members.create_member", None, "member-create"),
-        ("app.api.members.update_member", None, "member-update"),
-        ("app.api.members.create_member_report_link", None, "report-link"),
-        (
-            "app.api.members.upload_member_photo",
-            "app.services.file_scan.commit_and_purge",
-            "photo-put",
-        ),
-        ("app.api.members.get_member_photo", None, "photo-get"),
-        (
-            "app.api.members.delete_member_photo",
-            "app.services.file_scan.commit_and_purge",
-            "photo-delete",
-        ),
-        ("app.api.documents.download_document", None, "document-get"),
-        ("app.api.records.create_record", None, "record-create"),
-        ("app.api.records.update_record", None, "record-update"),
-        ("app.api.documents.download_collection", None, "collection"),
-        ("app.api.data.download_archive", None, "archive"),
-        ("app.api.data.request_export", None, "export"),
+    for handler, case in (
+        ("app.api.members.create_member", "member-create"),
+        ("app.api.members.update_member", "member-update"),
+        ("app.api.members.create_member_report_link", "report-link"),
+        ("app.api.members.upload_member_photo", "photo-put"),
+        ("app.api.members.get_member_photo", "photo-get"),
+        ("app.api.members.delete_member_photo", "photo-delete"),
+        ("app.api.documents.download_document", "document-get"),
+        ("app.api.records.create_record", "record-create"),
+        ("app.api.records.update_record", "record-update"),
+        ("app.api.documents.download_collection", "collection"),
+        ("app.api.data.download_archive", "archive"),
+        ("app.api.data.request_export", "export"),
     ):
         definition = definitions["parser.admission"]
         definitions["parser.admission"] = replace(
@@ -2231,7 +2223,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                     phase="post-proof",
                     call_chain=(
                         handler,
-                        *((helper,) if helper else ()),
                         "app.tasks.commit_and_run_followups",
                         "app.tasks.run_committed_followups",
                         "app.services.ai_queue.process_next_ai_job",

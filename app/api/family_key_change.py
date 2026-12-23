@@ -189,8 +189,7 @@ async def request_family_key_change(
             if row is None:
                 row = FamilyKeyChange(family_id=family_id)
                 session.add(row)
-            elif row.status in ("pending", "running") or row.stale_refs is not None:
-                # Also while the last change's old files are still being deleted.
+            elif row.status in ("pending", "running"):
                 raise HTTPException(status.HTTP_409_CONFLICT, _IN_PROGRESS)
             row.attempt_id = req.attempt_id
             row.requested_by = current.user_id

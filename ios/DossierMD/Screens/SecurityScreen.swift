@@ -988,6 +988,7 @@ private struct ZeroKnowledgeCustodyCard: View {
     @State private var strictConfirmPassword = ""
     @State private var strictConfirmSecretKey = ""
     @State private var previewSecretKey: String?
+    @State private var copiedSecretKey = false
     @State private var currentSecretKey = ""
     @State private var confirmPassword = ""
     @State private var errorMsg: String?
@@ -1137,6 +1138,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         Button {
                             errorMsg = nil
                             previewSecretKey = TnoCrypto.generateClientSecretKey()
+                            copiedSecretKey = false
                         } label: {
                             Text(vk.has_secret_key ? "Rotate 31-char Secret Key" : "Add 31-char Secret Key")
                                 .frame(maxWidth: .infinity)
@@ -1146,7 +1148,20 @@ private struct ZeroKnowledgeCustodyCard: View {
                     }
                     if let sk = previewSecretKey {
                         MutedText("Save this 31-character Secret Key offline before activating:")
-                        Text(sk).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        Text(sk).font(.system(.caption, design: .monospaced))
+                        // ↔ Android ui/Screens.kt: the key is not selectable, so this protected Copy is its only copy path.
+                        Button(copiedSecretKey ? "Secret Key copied" : "Copy Secret Key") {
+                            copyShareText(sk, sensitive: true)
+                            copiedSecretKey = true
+                        }
+                        .buttonStyle(.bordered)
+                        // The copy is gone after a minute, so the button must stop saying it was copied.
+                        .task(id: copiedSecretKey) {
+                            guard copiedSecretKey, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+                            copiedSecretKey = false
+                        }
+                        // The key is gone after activation, so the copy's one-minute life must be said first.
+                        MutedText("The copy lasts one minute and stays on this device. Paste it somewhere safe before activating.")
                         if vk.has_secret_key {
                             TextField("Current 31-char Secret Key", text: $currentSecretKey)
                                 .textFieldStyle(.roundedBorder)

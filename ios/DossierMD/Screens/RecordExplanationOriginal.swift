@@ -103,7 +103,7 @@ struct RecordExplanationOriginal: View {
                 // Original through the authorization notice, so it is not re-asked in a loop.
                 if explanationCancelled(error) { if stamp?.family == nil || stamp?.family == family { localRetry += 1 }; return }
                 // Only DossierMD's own answer denies; anything else could not ask it.
-                if explanationAnswered(error) { onDenied() } else { showUnchecked() }
+                if explanationDenied(error) { onDenied() } else { showUnchecked() }
             }
         }
     }

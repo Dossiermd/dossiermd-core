@@ -32,6 +32,7 @@ from fastapi import File as FileParam
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.journal import journal_conflict
 from app.api.measurement import _reject_measurement_canonical_fields
 from app.audit.log import record_audit
 from app.config import get_settings
@@ -79,6 +80,7 @@ from app.security.envelope import validate_journal_ciphertext
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.tno_metadata import is_tno_v3_family
 from app.services.ai_egress import _is_external_host, ai_service_client
+from app.services.day_revision import same_revision
 from app.services.dose_schedule import effective_schedule
 from app.services.episode import create_episode
 from app.services.exercise import create_workout_session
@@ -90,7 +92,12 @@ from app.services.feature_flags import (
 )
 from app.services.food_estimate import resolve_fragments, split_food_description
 from app.services.idempotency import Replayed, form_endpoint, reserve
-from app.services.journal import list_journal_entries, require_journal_access, upsert_journal_entry
+from app.services.journal import (
+    journal_day_revision,
+    list_journal_entries,
+    require_journal_access,
+    upsert_journal_entry,
+)
 from app.services.measurement import (
     MeasurementValue,
     create_dose,
@@ -652,10 +659,12 @@ async def _apply_one(
     req: VoiceApplyRequest,
     current: CurrentUser,
     now: datetime.datetime,
+    journal_days: dict[tuple[uuid.UUID, datetime.date], datetime.datetime | None],
 ) -> VoiceApplyOut:
     """Write ONE confirmed action (no commit, no publish — the caller owns the transaction).
     Everything is re-validated here: the client can't smuggle a foreign member/supplement or
-    an unbounded value past this."""
+    an unbounded value past this. The caller holds the family crypto lock. ``journal_days`` keeps
+    each journal day's revision from before this request, for a second note on the same day."""
     await require_target_policy(
         session, PolicyActor(current.user.id), family_id, "voice", PolicyAction("execute", "voice")
     )
@@ -812,6 +821,10 @@ async def _apply_one(
             session, family_id, member.id, current.principal, start=day, end=day, limit=1
         )
         payload = dict(existing[0][1]) if existing else {}
+        revision = await journal_day_revision(session, family_id, member.id, day)
+        before = journal_days.setdefault((member.id, day), revision)
+        if enc_text is not None and not same_revision(before, req.journal_expected_updated_at):
+            raise journal_conflict()
         sealed_now = payload.get("encrypted_text")
         # Spoken prose cannot be appended to sealed prose (the server cannot read it), and a
         # zero-knowledge family's claimed journal takes sealed prose only.
@@ -846,6 +859,7 @@ async def _apply_one(
             entry_date=day,
             payload=merged,
             principal=current.principal,
+            expected_updated_at=revision,
         )
         await record_audit(
             session,
@@ -1027,7 +1041,7 @@ async def apply_voice_intent(
             created_id=reservation.resource_id,
             created_ids=[reservation.resource_id] if req.kind != "journal" else [],
         )
-    out = await _apply_one(session, family_id, req, current, _now())
+    out = await _apply_one(session, family_id, req, current, _now(), {})
     if reservation is not None:
         reservation.resource_id = out.created_id or uuid.uuid4()
     await session.commit()
@@ -1093,7 +1107,10 @@ async def apply_voice_batch(
     if isinstance(reservation, Replayed):
         return VoiceApplyBatchOut(results=[], idempotent_replay=True)
     now = _now()
-    results = [await _apply_one(session, family_id, a, current, now) for a in req.actions]
+    journal_days: dict[tuple[uuid.UUID, datetime.date], datetime.datetime | None] = {}
+    results = [
+        await _apply_one(session, family_id, a, current, now, journal_days) for a in req.actions
+    ]
     if reservation is not None:
         reservation.resource_id = (
             next((r.created_id for r in results if r.created_id), None) or uuid.uuid4()

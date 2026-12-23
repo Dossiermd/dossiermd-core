@@ -168,6 +168,19 @@ they reach it. Each row records its own `storage_backend` and `storage_ref`, so 
 under an older backend keep working after a change. With `DM_BLOB_COMPRESSION` on (the default),
 large blobs are compressed before encryption, because ciphertext does not compress.
 
+Deleting or replacing a document, a photo, a route or a forwarded email also queues its file in
+the `blob_deletes` table, in the same transaction
+([`blob_mutation.py`](gh:app/services/blob_mutation.py)). The worker deletes queued files every
+minute, so a slow blob store does not hold up the family's other changes. If the store cannot be
+reached, or the worker stops, the file stays queued and is tried again, at least once an hour,
+until it is gone. Each failure is logged with the file's reference (`could not delete the stored
+file`), as an error once the file has waited for a day. Each call to an S3 store gives up after 30
+seconds without an answer, and is tried at most three times.
+
+A new file goes through the same queue. It is queued for deletion before it is written, and saving
+its row takes it off the queue. If the save fails, or the server stops halfway, the worker deletes
+the file about an hour later.
+
 Finished export files use the same backends and are ciphertext too. A portable archive or
 backup built as a background job, and an uploaded archive waiting to be imported, are encrypted
 under the family's key like a document, and decrypted only for the download or the import. The

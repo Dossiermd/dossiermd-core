@@ -5,7 +5,7 @@ An owner's device makes the new keys and seals them for every member who holds t
 one transaction, holding both sets of keys only in memory. Until it commits nothing has changed,
 so whatever goes wrong leaves the family on its old keys and the owner starts again.
 
-    pending --claim--> running --one commit--> done --clean-up--> done, no stale_refs
+    pending --claim--> running --one commit--> done
        \\------------------\\--------------> failed (``error`` is one of ERRORS)
 
 Nothing is retried by itself except waiting for a backup capture to finish: the new recovery
@@ -36,10 +36,7 @@ from app.security.locks import acquire_family_crypto_lock, backup_capture_lock
 from app.security.opaque import b64u_decode, b64u_encode
 from app.security.rotation import (
     KeyChangeRefused,
-    delete_blob_refs,
     rotate_tno_family_keys,
-    take_new_blob_refs,
-    take_stale_blob_refs,
 )
 from app.security.vault_grant import VaultKeyBundle
 from app.security.worker_ticket import (
@@ -171,7 +168,7 @@ async def run_key_change(
     redis: Any | None,
 ) -> None:
     """Claim a pending attempt and carry it out. Every failure but a running backup ends it."""
-    # A capture lists the files this deletes afterwards, so the lock covers the clean-up too.
+    # A capture that is running still lists the files this replaces.
     async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
         if not held:
             raise KeyChangeBusy()
@@ -202,7 +199,7 @@ async def run_key_change(
         if error is None:
             if reindex_ticket is not None:
                 await _queue_reindex(redis, family_id, reindex_ticket)
-            await _clean_up(family_id, attempt_id)
+            await _purge_holds(family_id, attempt_id, "done")
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
 
@@ -248,59 +245,34 @@ async def _change(
     try:
         with with_vault_bundle(await take(old_ticket, KEY_CHANGE_OLD)):
             async with db.SessionLocal() as session:
-                written: list[str] = []
-                try:
-                    await acquire_family_crypto_lock(
-                        session, family_id, blocking=True, for_key_change=True
+                await acquire_family_crypto_lock(
+                    session, family_id, blocking=True, for_key_change=True
+                )
+                row = await session.scalar(
+                    select(FamilyKeyChange).where(
+                        FamilyKeyChange.family_id == family_id,
+                        FamilyKeyChange.attempt_id == attempt_id,
+                        FamilyKeyChange.status == "running",
                     )
-                    row = await session.scalar(
-                        select(FamilyKeyChange).where(
-                            FamilyKeyChange.family_id == family_id,
-                            FamilyKeyChange.attempt_id == attempt_id,
-                            FamilyKeyChange.status == "running",
-                        )
-                    )
-                    if row is None or row.payload is None:
-                        raise KeyChangeRefused("failed", "the attempt has ended")
-                    actor_id = await _require_same_owner(session, row)
-                    await rotate_tno_family_keys(
-                        session,
-                        family_id,
-                        new_keys=new_keys,
-                        actor_id=actor_id,
-                        **_unpack_payload(row.payload),
-                    )
-                    written = take_new_blob_refs(session)
-                    others = await _notify(session, family_id, attempt_id)
-                    row.status, row.status_at, row.payload = "done", _now(), None
-                    # With the change itself: a crash after this commit still leaves the list.
-                    row.stale_refs = take_stale_blob_refs(session)
-                    await session.commit()
-                except BaseException:
-                    await session.rollback()
-                    await _discard_files(family_id, attempt_id, written)
-                    raise
+                )
+                if row is None or row.payload is None:
+                    raise KeyChangeRefused("failed", "the attempt has ended")
+                actor_id = await _require_same_owner(session, row)
+                await rotate_tno_family_keys(
+                    session,
+                    family_id,
+                    new_keys=new_keys,
+                    actor_id=actor_id,
+                    **_unpack_payload(row.payload),
+                )
+                others = await _notify(session, family_id, attempt_id)
+                row.status, row.status_at, row.payload = "done", _now(), None
+                # A 72-hour hold started before the change carries the old keys.
+                row.holds_to_purge = True
+                await session.commit()
         return others, await _reindex_ticket(new_keys) if redis is not None else None
     finally:
         new_keys.zeroize()
-
-
-async def _discard_files(family_id: uuid.UUID, attempt_id: uuid.UUID, written: list[str]) -> None:
-    """Delete the files of a change that did not commit. A commit whose answer was lost may still
-    have worked, so its row decides, read under the lock the commit released. Any doubt keeps
-    the files."""
-    if not written:
-        return
-    try:
-        async with db.SessionLocal() as session:
-            await acquire_family_crypto_lock(session, family_id, blocking=True, for_key_change=True)
-            row = await session.get(FamilyKeyChange, family_id)
-        if row is not None and row.attempt_id == attempt_id and row.status == "running":
-            await delete_blob_refs(written)
-    except Exception as exc:  # noqa: BLE001 — unused ciphertext is harmless, a lost file is not
-        logger.warning(
-            "key change left unused files family=%s error=%s", family_id, type(exc).__name__
-        )
 
 
 async def _reindex_ticket(new_keys: VaultKeyBundle) -> str | None:
@@ -399,37 +371,29 @@ def _failed(which: Any, family_id: uuid.UUID, error: str) -> Any:
     )
 
 
-async def _clean_up(family_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
-    """Delete what the old keys still open outside the database. Repeatable: the sweep runs it
-    again until it has worked. The caller holds the backup lock."""
+async def _purge_holds(family_id: uuid.UUID, attempt_id: uuid.UUID, status: str) -> None:
+    """Purge the recovery holds that carry the old keys. Repeatable: the sweep runs it again until
+    it has worked. ``attempt_id`` and ``status`` are the row's before the purge: if they have
+    moved on, another change may have committed since, and its holds are still to go."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
-    async with db.SessionLocal() as session:
-        refs = await session.scalar(
-            select(FamilyKeyChange.stale_refs).where(
-                FamilyKeyChange.family_id == family_id,
-                FamilyKeyChange.attempt_id == attempt_id,
-                FamilyKeyChange.status == "done",
+    try:
+        await get_recovery_hsm_client().purge_family_holds(family_id)
+        async with db.SessionLocal() as session:
+            await session.execute(
+                update(FamilyKeyChange)
+                .where(
+                    FamilyKeyChange.family_id == family_id,
+                    FamilyKeyChange.attempt_id == attempt_id,
+                    FamilyKeyChange.status == status,
+                )
+                .values(holds_to_purge=False)
             )
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
+        logger.warning(
+            "key change hold purge deferred family=%s error=%s", family_id, type(exc).__name__
         )
-        if refs is None:
-            return
-        await session.commit()
-        try:
-            left = await delete_blob_refs(refs)
-            # A 72-hour hold started before the change carries the old keys.
-            await get_recovery_hsm_client().purge_family_holds(family_id)
-        except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
-            logger.warning(
-                "key change clean-up deferred family=%s error=%s", family_id, type(exc).__name__
-            )
-            return
-        await session.execute(
-            update(FamilyKeyChange)
-            .where(FamilyKeyChange.family_id == family_id, FamilyKeyChange.attempt_id == attempt_id)
-            .values(stale_refs=left or None)
-        )
-        await session.commit()
 
 
 async def _clear_tickets(redis: Any | None, attempt_id: uuid.UUID) -> None:
@@ -438,8 +402,8 @@ async def _clear_tickets(redis: Any | None, attempt_id: uuid.UUID) -> None:
 
 
 async def sweep_key_changes() -> int:
-    """End what a stopped process left behind, and finish clean-ups. Returns how many rows it
-    looked at."""
+    """End what a stopped process left behind, and purge recovery holds that are still there.
+    Returns how many attempts it looked at."""
     now = _now()
     expired = now - datetime.timedelta(seconds=VAULT_TICKET_TTL_SECONDS)
     async with db.SessionLocal() as session:
@@ -453,16 +417,21 @@ async def sweep_key_changes() -> int:
                         (FamilyKeyChange.status == "running")
                         & (FamilyKeyChange.status_at < now - _STARTED_GRACE)
                     )
-                    | ((FamilyKeyChange.status == "done") & FamilyKeyChange.stale_refs.is_not(None))
+                )
+            )
+        ).all()
+        holds = (
+            await session.execute(
+                select(
+                    FamilyKeyChange.family_id, FamilyKeyChange.attempt_id, FamilyKeyChange.status
+                ).where(
+                    FamilyKeyChange.holds_to_purge.is_(True),
+                    # A running change sets the mark again when it commits.
+                    FamilyKeyChange.status != "running",
                 )
             )
         ).all()
     for family_id, attempt_id, status in rows:
-        if status == "done":
-            async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
-                if held:
-                    await _clean_up(family_id, attempt_id)
-            continue
         async with db.SessionLocal() as session:
             # The job holds the family lock until its commit, so a free lock on a running
             # attempt means nobody is working on it.
@@ -472,4 +441,7 @@ async def sweep_key_changes() -> int:
                     _failed(FamilyKeyChange.attempt_id == attempt_id, family_id, error)
                 )
                 await session.commit()
+    # Last: a recovery service that is down must not keep a stopped attempt's family waiting.
+    for family_id, attempt_id, status in holds:
+        await _purge_holds(family_id, attempt_id, status)
     return len(rows)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Android Kotlin sources against three whole-class defects that broke CI.
+"""Guard Android Kotlin sources against four whole-class defects.
 
 1. **Package must match directory.** A stray `package com.example.dossiermd.ui`
    left in `…/com/dossiermd/ui/DicomDecoder.kt` (a rename leftover) compiled fine on
@@ -23,8 +23,15 @@
    exists (the `DebugRouteEntry` no-op stub), so a predicate keyed on `/src/main/` would
    have left a hole in the one tree that is release-only by definition.
 
+4. **No default lambda that uses another parameter, and no `return@key`.** For
+   `fun X(a: A, onDone: () -> Unit = { use(a) })`, and for `return@key` in a Compose
+   `key {}` block, the Kotlin compiler has written a class with a method named
+   `<anonymous>`. It compiles, then crashes the screen the first time it opens. Make the
+   parameter nullable and apply the default in the body. `ClassLoadingTest` (Android unit
+   tests) loads every compiled class, so it catches the same crash from any other shape.
+
 This is the cheap, no-Gradle guard (runs in the fast lane + pre-commit) that catches all
-three before the ~7-minute Android build does. Run with no args to scan the whole tree,
+four before the ~7-minute Android build does. Run with no args to scan the whole tree,
 or pass specific files (pre-commit passes staged .kt files).
 
 Usage:
@@ -63,6 +70,17 @@ _LOG_CALL_RES = (
 _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 
+# Check 4. Comments and literals in one pass, so a `//` inside a string is not a comment.
+_NON_CODE_RE = re.compile(
+    r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'
+    r"'(?:\\.|[^'\\\n])+'|//[^\n]*|/\*[\s\S]*?\*/"
+)
+_TEMPLATE_RE = re.compile(r"\$(?:\w+|\{[^}]*\})")
+_PARAMETERS_RE = re.compile(r"\bfun\b[^({=]*\(|\bclass\s+\w+[^({=]*\(|\bconstructor\s*\(")
+_PARAMETER_RE = re.compile(r"(\w+)\s*:")
+_LAMBDA_DEFAULT_RE = re.compile(r"(?<![=!<>])=\s*(?:\w+@\s*)?\{")
+_RETURN_KEY_RE = re.compile(r"\breturn@key\b")
+
 
 def _strip_comments(text: str) -> str:
     """Blank out comments, preserving newlines so reported line numbers stay true.
@@ -75,6 +93,68 @@ def _strip_comments(text: str) -> str:
         return re.sub(r"[^\n]", " ", m.group(0))
 
     return _LINE_COMMENT_RE.sub(blank, _BLOCK_COMMENT_RE.sub(blank, text))
+
+
+def _code_only(text: str) -> str:
+    """Blank comments and literals, keeping offsets and what a string template refers to."""
+
+    def blank(m: re.Match[str]) -> str:
+        out = list(re.sub(r"[^\n]", " ", m.group(0)))
+        if m.group(0).startswith('"'):
+            for t in _TEMPLATE_RE.finditer(m.group(0)):
+                out[t.start() : t.end()] = re.sub(r"[${}]", " ", t.group(0))
+        return "".join(out)
+
+    return _NON_CODE_RE.sub(blank, text)
+
+
+def _parameters(code: str, start: int) -> list[tuple[int, str]]:
+    """Split the parameter list that opens just before `start` into (offset, source) pairs."""
+    params: list[tuple[int, str]] = []
+    depth = 0
+    begin = start
+    for i in range(start, len(code)):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                params.append((begin, code[begin:i]))
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            params.append((begin, code[begin:i]))
+            begin = i + 1
+    return params
+
+
+def _check_first_load(path: Path, text: str) -> list[str]:
+    """Check 4: shapes compiled into a class that cannot be loaded. See the module docstring."""
+    if _UNSHIPPED_TREE_RE.search(path.as_posix()):
+        return []
+    code = _code_only(text)
+    hits = [(m.start(), "return@key") for m in _RETURN_KEY_RE.finditer(code)]
+    for signature in _PARAMETERS_RE.finditer(code):
+        params = _parameters(code, signature.end())
+        named = [m.group(1) for _, p in params if (m := _PARAMETER_RE.search(p))]
+        for offset, param in params:
+            default = _LAMBDA_DEFAULT_RE.search(param)
+            if not default:
+                continue
+            for name in named:
+                # `x.name` is a member and `name =` labels an argument: neither is the parameter.
+                if re.search(rf"(?<![.\w]){name}\b(?!\s*=(?!=))", param[default.end() :]):
+                    hits.append((offset + default.start(), f"default lambda uses `{name}`"))
+    return (
+        [
+            f"has a shape that can crash when the class first loads "
+            f"({', '.join(f'line {code.count(chr(10), 0, at) + 1}: {what}' for at, what in hits)})"
+            f" — make the parameter nullable and apply the default in the body, and use "
+            f"an if/else instead of `return@key`"
+        ]
+        if hits
+        else []
+    )
 
 
 def _expected_package(path: Path) -> str | None:
@@ -114,6 +194,7 @@ def _check_file(path: Path) -> list[str]:
             )
 
     problems.extend(_check_logging(path, text))
+    problems.extend(_check_first_load(path, text))
     return problems
 
 

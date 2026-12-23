@@ -102,11 +102,19 @@ describe("realtime fan-out (the other family's open views must refresh)", () => 
   });
 
   it("a resource with no fan-out entry refreshes just its own key and never throws", async () => {
-    expect(realtimeQueryKeys("members", "f1")).toEqual([["members", "f1"]]);
-    const qc = seeded(["members", "f1"], ["family-history", "f1"]);
-    await expect(refreshRealtimeResources(qc, "f1", ["members", "shares"])).resolves.toBeUndefined();
-    expect(invalidated(qc, ["members", "f1"])).toBe(true);
+    expect(realtimeQueryKeys("journal", "f1")).toEqual([["journal", "f1"]]);
+    const qc = seeded(["journal", "f1"], ["family-history", "f1"]);
+    await expect(refreshRealtimeResources(qc, "f1", ["journal", "shares"])).resolves.toBeUndefined();
+    expect(invalidated(qc, ["journal", "f1"])).toBe(true);
     expect(invalidated(qc, ["family-history", "f1"])).toBe(true);
+  });
+
+  it("a corrected birth date refreshes the measurement summary, which depends on age", async () => {
+    const qc = seeded(["members", "f1"], ["measurements", "f1", "m1", "summary"], ["measurements", "f2"]);
+    await refreshRealtimeResources(qc, "f1", ["members"]);
+    expect(invalidated(qc, ["members", "f1"])).toBe(true);
+    expect(invalidated(qc, ["measurements", "f1", "m1", "summary"])).toBe(true);
+    expect(invalidated(qc, ["measurements", "f2"])).toBe(false);
   });
 
   it("treats a resource named like an Object.prototype member as having no fan-out", () => {

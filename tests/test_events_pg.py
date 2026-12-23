@@ -29,7 +29,7 @@ from app import db
 from app.api import events as events_api
 from app.models import AuthSession, Membership, SseTicket
 from app.models.family import Role
-from app.realtime import get_subscriber, publish_change
+from app.realtime import close_subscriber, get_subscriber, publish_change
 from app.services import sse_tickets
 from tests.pg_races import is_account_row_lock
 from tests.test_auth_session_end import _register
@@ -127,7 +127,7 @@ class OpenStream:
     async def next_data(self) -> str:
         while True:
             chunk = await self.body()
-            if not chunk.startswith(":") or self.finished:
+            if not chunk.startswith((":", "event: ping")) or self.finished:
                 return chunk
 
     async def close(self) -> None:
@@ -205,6 +205,7 @@ def event_case(pg_client, pg_race, monkeypatch):
                 uuid.UUID(me["units"][0]["id"]),
             )
         finally:
+            await close_subscriber()
             await redis.aclose()
 
     return make
@@ -415,6 +416,30 @@ async def test_idle_stream_holds_no_sql_connection_and_cleans_up(event_case):
             await stream.close()
         assert pool.checkedout() == baseline
         assert not get_subscriber(c.redis)._queues
+
+
+async def test_a_lost_redis_connection_ends_the_open_stream(event_case):
+    """Hints published while the subscriber is away are gone, so the stream ends once Redis has
+    the subscriber back, and the client's next stream delivers again."""
+    async with event_case() as c:
+        stream = c.open(await c.mint())
+        after = None
+        try:
+            assert await stream.first_comment() == ": connected\n\n"
+            await _subscribed(c.redis)
+            assert await c.redis.execute_command("CLIENT", "KILL", "TYPE", "pubsub") == 1
+            assert await stream.next_data() == ""
+            assert stream.finished
+            after = c.open(await c.mint())
+            assert await after.first_comment() == ": connected\n\n"
+            await _subscribed(c.redis)
+            await publish_change(c.redis, c.family_id, "records")
+            frame = await after.next_data()
+            assert json.loads(frame.removeprefix("data: "))["resource"] == "records"
+        finally:
+            await stream.close()
+            if after is not None:
+                await after.close()
 
 
 @pytest.mark.parametrize("revoke", ["session", "device", "account"])

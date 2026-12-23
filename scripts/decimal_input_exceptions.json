@@ -2465,13 +2465,6 @@
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementSparklines.allTiles.tiles.d",
-    "expression": "Double ( measuredMillis ( m . measured_at ) )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in MeasurementSparklines.allTiles.tiles.d; no editable string input."
-  },
-  {
-    "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
     "symbol": "composeColor",
     "expression": "Double ( ( argb > > 16 ) & 0 xFF )",
     "count": 1,
@@ -3640,6 +3633,13 @@
     "reason": "E10: Typed numeric arithmetic/cast in hypnogramClock.comps; no editable string input."
   },
   {
+    "path": "ios/DossierMD/UI/DayTotals.swift",
+    "symbol": "measuredDay",
+    "expression": "Double ( measuredMillis ( m . measured_at ) )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in measuredDay; no editable string input."
+  },
+  {
     "path": "ios/DossierMD/UI/MeasurementChart.swift",
     "symbol": "millisDate.c",
     "expression": "Double ( t )",
@@ -3673,13 +3673,6 @@
     "expression": "Double ( values . count - mid )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in trendInsightValues.newer; no editable string input."
-  },
-  {
-    "path": "ios/DossierMD/UI/MeasurementChart.swift",
-    "symbol": "MeasurementChart.prepared.day",
-    "expression": "Double ( t )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in MeasurementChart.prepared.day; no editable string input."
   },
   {
     "path": "ios/DossierMD/UI/MeasurementChart.swift",

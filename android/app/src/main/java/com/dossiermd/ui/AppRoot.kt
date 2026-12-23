@@ -2037,8 +2037,7 @@ private fun MainShellContent(
                     // route opened Medications · Everyone even for a supplement.
                     onOpenRegimen = { ActivePerson.memberId = it; nav.navigate("medications/$it") },
                     onOpenSupplements = { ActivePerson.memberId = it; nav.navigate("supplements/$it") },
-                    onOpenTreatments = { ActivePerson.memberId = it; nav.navigate(Dest.Treatments.route) },
-                    onOpenCalendar = { ActivePerson.memberId = it; nav.navigate("calendar/$it") })
+                    onOpenTreatments = { ActivePerson.memberId = it; nav.navigate(Dest.Treatments.route) })
             }
             appComposable(Dest.Assistant.route) {
                 AssistantScreen(

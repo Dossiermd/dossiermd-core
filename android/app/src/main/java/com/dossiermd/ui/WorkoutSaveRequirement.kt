@@ -1,6 +1,6 @@
 package com.dossiermd.ui
 
-/** Twin: iOS UI/WorkoutSaveRequirement.swift. Duration-only activities need no strength sets. */
+/** Twin: iOS UI/WorkoutSaveRequirement.swift ↔ web lib/workouts.ts. Duration-only activities need no strength sets. */
 internal fun workoutSaveRequirement(
     activity: String,
     durationSeconds: Int?,
