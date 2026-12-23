@@ -40,11 +40,9 @@ capacity (`ocr_burst`, used by `documents.vision_read`), an `ErasureParticipant`
 effects, the two-family bridge sweep and its table names, the login sweep, and handlers for outbox
 side-effect kinds), retention rules merged into `RETENTION_RULES` (a rule may carry `clock_expr`),
 tables left out of the encrypted backup and the portable archive, openers for mailed-link
-capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404)
-and the handlers it mounts under /capabilities (`capability_adapters`, bound to the anonymous global
-gate in `ratelimit._capability_bindings`), and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: limiter definitions
-merged at the end of `ratelimit.limiter_registry` (`limiters`), the security-monitoring database
-decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
+capabilities (`capability_openers`: purpose to opener; a purpose with none answers the uniform 404),
+and whole-database restore policies merged into `recovery/registry.py` `TABLE_POLICIES`. Also: the
+security-monitoring database decoy (`Decoys`: the collector, the flusher, the engine tick and the `db.decoy_credential` detector
 ask `extensions.decoys()`; none means no decoy row and no decoy match. Its `table` is the only place
 the decoy table is named: the DB sensors watch it and the regional backup's `pg_dump` leaves its
 rows out, and the core names no decoy table, model or migration) and agent triage
@@ -63,13 +61,17 @@ by name. The stand-in `tests/fixtures/sample_extension/` uses every extension po
 configuration name it in `DM_EXTENSIONS`; run the suite with `DM_EXTENSIONS=` (empty) for the core
 alone. The source-scanning gates (`test_audit_callsites.py`, `test_form_write_inventory.py`,
 `test_security_foundation_workflow.py`, `test_export_recent_auth.py`, `test_mcp_realm_guard.py`)
-read every extension's sources as well as `app/`. An extension route's reviewed policy is
-generated into the extension (`Extension.operation_policies`; the generator writes each row beside
-its handler), and its limiters come from `Extension.limiters`, so no file under `app/` names an
-extension package. Each extension also keeps its own review, sealed baseline, debt ledger and
-snapshot in `route_policy_review/` beside its `route_policy.py`; the generator merges them, and the
-core's files describe only core routes. Run the check with `DM_EXTENSIONS` empty and with the
-hosted extension: both must pass.
+read every extension's sources as well as `app/`. The reviewed route policy lives once, in
+`tests/snapshots/route-policy-review.json`: the types and checks are in `scripts/route_policy.py`,
+the tests load the review through `scripts/generate_route_policy.py`, and none of it ships in the
+server. `route-policy.json` beside it is the generated inventory: how each route is registered
+(order, middleware, dependencies, direct calls, cost evidence). An extension keeps the review,
+sealed baseline, debt ledger and inventory of its own routes in `route_policy_review/` in its
+package, so no file under `app/` names an extension package and the core's files describe only core
+routes. The reviewed limiters are in `scripts/limiter_policy.py`; an extension's own are in its
+`limiter_policy` module (`limiters(settings)`, and `CAPABILITY_ADAPTERS` for the handlers it mounts
+under /capabilities). Run the check with
+`DM_EXTENSIONS` empty and with the hosted extension: both must pass.
 
 **The public demo is in the hosted extension.** The core reaches it through four extension points:
 `demo_enabled()` (the demo-family key check in `app/security/boundary.py`), `demo_user_resolver()`
@@ -1588,6 +1590,16 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
+**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+`app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
+tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
+first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
+reading left out of calculations, so the picker, the latest figures, the person card's list and the body
+composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
+`tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
+name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
+compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
 keeps both extremes of each bucket and throws the middle away, so CV taken from a 90-day CGM
@@ -1678,9 +1690,10 @@ stay; the snapshot is an overview. **Web reads a dense person's tiles without de
 headline, since a bucket has no reading identity, timestamp or systolic/diastolic pair. A daily total's
 headline comes from the one-day policy summary's `daily_totals.total` (the account day, never a UTC bucket):
 it reads "—" until that lands and says the total is unavailable if it fails, while a raw tile keeps its own
-sum only when no summary answers. An unbuilt, rebuilding or truncated cache, mixed units (including a custom
-series on two scales, which `/measurements/daily` splits into ordinary rows), a failed read, or a
-window holding at most `RAW_PROMOTE_MAX_READINGS` keeps the raw 90-day read. A dense tile's line is therefore
+sum only when no summary answers. A window holding at most
+`RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
+rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
+buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
 one daily mean per day. Android and iOS still read raw (tracked as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
@@ -3513,7 +3526,8 @@ Two complementary mechanisms, each the right tool for its case:
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
-  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
+  a Secret Key change take the same `change_id` (ADR-0079); recovery codes are never sent twice.
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.

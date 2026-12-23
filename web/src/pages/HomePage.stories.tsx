@@ -38,7 +38,7 @@ function seedSweep(
 function seedMine(qc: QueryClient) {
   qc.setQueryData(["records", "fam_demo", "mem_self", "allergy"], []);
   qc.setQueryData(["audit", "fam_demo", 6], []);
-  qc.setQueryData(["measurements", "fam_demo", "mem_self"], []);
+  qc.setQueryData(["measurements", "fam_demo", "mem_self"], { complete: true, readings: [] });
   qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
 }
 

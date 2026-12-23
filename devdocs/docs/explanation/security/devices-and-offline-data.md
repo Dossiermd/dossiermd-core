@@ -190,9 +190,10 @@ the queue replays. If someone else signs in, it is wiped. If the marker cannot b
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
 
-A password change whose answer was lost is not a refusal. Until the app has learned what became
-of the change, a refused refresh deletes nothing
-([ADR-0074](/adr/0074-recover-a-lost-password-change)).
+A password, two-factor or Secret Key change whose answer was lost is not a refusal. Until the app
+has learned what became of the change, a refused refresh deletes nothing
+([ADR-0074](/adr/0074-recover-a-lost-password-change),
+[ADR-0079](/adr/0079-recover-every-lost-credential-change)).
 
 After every successful live read of `/me`, the app also checks that the vault's family is still
 one of the person's memberships. If it is not, because the person left or the family was erased

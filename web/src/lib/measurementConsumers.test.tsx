@@ -21,7 +21,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();vi.useRealTimers();});
 it("home_signals_and_daily_totals_ignore_excluded_values", async () => {
   vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
   const rows=[row(5),row(90.091,{id:"mg",unit:"mg/dL",canonical_value:5}),row(999,{id:"excluded",measured_at:"2026-10-17T09:00:00Z",unit:"cups",canonical_status:"unconvertible",canonical_value:null})];
-  vi.spyOn(api,"listMeasurements").mockResolvedValue(rows);
+  vi.spyOn(api,"getMeasurementIndex").mockResolvedValue({complete:true,readings:rows});
   vi.spyOn(api,"listMetricRanges").mockResolvedValue([]);
   mount(<MeasurementSparklines familyId="f" memberId="p" />);
   expect(await screen.findByText(/Latest unavailable/)).toBeTruthy();
@@ -68,7 +68,7 @@ it("all-excluded readiness data cannot create a score", async () => {
 it("an empty cumulative sparkline window cannot print NaN or zero activity", async () => {
   vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
   localStorage.setItem("mm_sparkline_days","14");
-  vi.spyOn(api,"listMeasurements").mockResolvedValue([row(300,{metric_type:"steps",unit:"steps",canonical_unit:"steps",measured_at:"2026-09-16T08:00:00Z"})]);
+  vi.spyOn(api,"getMeasurementIndex").mockResolvedValue({complete:true,readings:[row(300,{metric_type:"steps",unit:"steps",canonical_unit:"steps",measured_at:"2026-09-16T08:00:00Z"})]});
   vi.spyOn(api,"listMetricRanges").mockResolvedValue([]);
   mount(<MeasurementSparklines familyId="f" memberId="p" />);
   expect(await screen.findByText("Latest total unavailable in this window")).toBeTruthy();
