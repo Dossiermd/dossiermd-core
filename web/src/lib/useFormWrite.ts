@@ -370,7 +370,8 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const s = scope.current;
       if (!handleCurrent() || s.busy) return;
       if (!isCapability(s.owner) && s.owner.epoch !== sessionEpoch()) { forgetAll(); return; }
-      if (data.current.snapshot && data.current.phase !== "editing") return;
+      // After a correctable refusal the form sends what it shows now, under the same key.
+      if (data.current.snapshot && data.current.phase !== "editing" && !s.correctable) return;
       if (captured && !sameOwner(s.owner, captured.owner)) return;
       const clock = latest.current.clock ?? realClock;
       const previous = data.current.snapshot;

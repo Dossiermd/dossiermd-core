@@ -58,7 +58,7 @@ class CaptureOrderingTest {
         }
         vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
         vault.setActiveScope("user-1", "family-1")
-        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()
         repo = DossierMDRepository(api, TokenStore(ctx, apiBase = { server.url("/").toString() }), HealthConnectManager(ctx), vault = vault)
         runBlocking { repo.tokens.save(TokenPair("access", "refresh")) }
@@ -76,7 +76,7 @@ class CaptureOrderingTest {
         val tokens = repo.tokens
         val before = requireNotNull(tokens.refreshOwner())
         val service = Retrofit.Builder().baseUrl(server.url("/"))
-            .client(Network.build(tokens, server.url("/").toString()).api).addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .client(Network.build(tokens, server.url("/").toString()).api).addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         repo = DossierMDRepository(service, tokens, HealthConnectManager(RuntimeEnvironment.getApplication()), vault = vault)
         val attempted = java.util.concurrent.CountDownLatch(1)
         val requests = CopyOnWriteArrayList<String>()

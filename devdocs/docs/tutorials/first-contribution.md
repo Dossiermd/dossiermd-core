@@ -101,9 +101,9 @@ The three files are:
 
 | File | Used by |
 | --- | --- |
-| [shared/src/help/content/care-admin.tsx](gh:shared/src/help/content/care-admin.tsx#L29-L32) | the web app and the marketing site, through `@dossiermd/shared` |
-| [android/…/ui/help/HelpContent.kt](gh:android/app/src/main/java/com/dossiermd/ui/help/HelpContent.kt#L1964-L1967) | the Android app |
-| [ios/DossierMD/Help/HelpContentB.swift](gh:ios/DossierMD/Help/HelpContentB.swift#L259-L262) | the iOS app |
+| [shared/src/help/content/care-admin.tsx](gh:shared/src/help/content/care-admin.tsx#articles) | the web app and the marketing site, through `@dossiermd/shared` |
+| [android/…/ui/help/HelpContent.kt](gh:android/app/src/main/java/com/dossiermd/ui/help/HelpContent.kt#careAdmin) | the Android app |
+| [ios/DossierMD/Help/HelpContentB.swift](gh:ios/DossierMD/Help/HelpContentB.swift#careAdmin) | the iOS app |
 
 A help article on the phones is a list of blocks (`Block.Para`, `Block.Steps`, `Block.Callout`
 and so on), and long strings are split over several lines with `+`. On the web it is JSX. The

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Android Kotlin sources against five whole-class defects.
+"""Guard Android Kotlin sources against six whole-class defects.
 
 1. **Package must match directory.** A stray `package com.example.dossiermd.ui`
    left in `…/com/dossiermd/ui/DicomDecoder.kt` (a rename leftover) compiled fine on
@@ -35,8 +35,12 @@
    same-named wrappers in that file hide it while the app is locked; an original would
    leave a health record readable over the lock screen.
 
+6. **No bare `Gson()` in a shipped tree.** Plain Gson puts null in a non-null Kotlin property
+   and skips declared defaults. Use `AppGson` (data/AppGson.kt). Tests may use their own Gson to
+   write JSON, but their Retrofit reads through `AppGson` too, or they test another decoder.
+
 This is the cheap, no-Gradle guard (runs in the fast lane + pre-commit) that catches all
-five before the ~7-minute Android build does. Run with no args to scan the whole tree,
+six before the ~7-minute Android build does. Run with no args to scan the whole tree,
 or pass specific files (pre-commit passes staged .kt files).
 
 Usage:
@@ -100,6 +104,10 @@ _WINDOW_STAR_RE = re.compile(
     r"^import androidx\.compose\.(?:material3|ui\.window)\.\*", re.MULTILINE
 )
 _WINDOW_USE_RE = re.compile(rf"(?<![\w.])({_WRAPPED})\s*[({{]")
+
+# Check 6. Retrofit's converter makes a plain Gson of its own when it is given none.
+_BARE_CONVERTER_RE = re.compile(r"\bGsonConverterFactory\s*\.\s*create\(\s*\)")
+_BARE_GSON_RE = re.compile(rf"\bGson\(\)|{_BARE_CONVERTER_RE.pattern}")
 
 
 def _strip_comments(text: str) -> str:
@@ -216,7 +224,17 @@ def _check_file(path: Path) -> list[str]:
     problems.extend(_check_logging(path, text))
     problems.extend(_check_first_load(path, text))
     problems.extend(_check_windows(path, text))
+    problems.extend(_check_gson(path, text))
     return problems
+
+
+def _check_gson(path: Path, text: str) -> list[str]:
+    """Check 6: one Gson for the whole app. See the module docstring."""
+    unshipped = _UNSHIPPED_TREE_RE.search(path.as_posix())
+    pattern = _BARE_CONVERTER_RE if unshipped else _BARE_GSON_RE
+    code = _code_only(text)
+    lines = [str(code.count("\n", 0, m.start()) + 1) for m in pattern.finditer(code)]
+    return [f"bare Gson at line {', '.join(lines)}: use AppGson (data/AppGson.kt)"] if lines else []
 
 
 def _check_windows(path: Path, text: str) -> list[str]:

@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.RetryClock
 import com.dossiermd.data.QuickLogOutcome
@@ -143,14 +144,20 @@ internal class FormWriteState(
     val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {
         com.google.gson.JsonParser.parseString(it.bodyJson).asJsonObject["exclude_from_processing"]?.asBoolean == true
     }
-    val canRetry get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
+    /** The attempt is kept and can be sent again, whether or not its fields are locked. For a write with
+     *  nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal. */
+    val canReplay get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
+    /** Whether a form offers Retry, which resends the attempt as it was sent: only while the fields are
+     *  locked to it. After a refusal that unlocked them, the form's own button sends what they show now,
+     *  under the same key. TWIN: web FormWriteError / iOS CreateSubmit.canRetry. */
+    val canRetry get() = canReplay && editsLocked
     fun saveAttempt(): String? = snapshot?.takeIf { it.upload == null }?.let {
-        com.google.gson.Gson().toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,
+        AppGson.toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,
             lastWall, startedMono, initialAge, failureRevision))
     }
 
     fun restoreAttempt(encoded: String) {
-        val saved = com.google.gson.Gson().fromJson(encoded, SavedWriteAttempt::class.java)
+        val saved = AppGson.fromJson(encoded, SavedWriteAttempt::class.java)
         if (!isCurrent(saved.snapshot.owner)) return
         snapshot = saved.snapshot
         // Disposal cannot prove a send/enqueue stopped. Keep its bytes frozen until reconciled.
@@ -263,7 +270,7 @@ internal class FormWriteState(
         val prior = snapshot
         val owner = WriteOwner(repo.tokens.formEpoch.value,
             repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint)
-        val attempt = WriteSnapshot(owner, com.google.gson.Gson().toJson(body),
+        val attempt = WriteSnapshot(owner, AppGson.toJson(body),
             prior?.key ?: newCreateKey(), prior?.capturedAtEpochMs ?: retryClock.wallMs())
         var receipt: R? = null
         runKeyed(attempt, write = { frozen ->
@@ -275,11 +282,11 @@ internal class FormWriteState(
         }, onSuccess = { receipt?.let(onSuccess) }, deadlineMs = deadlineMs)
     }
 
-    fun retry() { if (canRetry) dispatchKeyed() }
+    fun retry() { if (canReplay) dispatchKeyed() }
 
     /** Sends a correctable attempt again under its own key, with [bodyJson] in place of its body. */
     fun resend(bodyJson: String) {
-        val attempt = snapshot?.takeIf { canRetry && correctable } ?: return
+        val attempt = snapshot?.takeIf { canReplay && correctable } ?: return
         snapshot = attempt.copy(bodyJson = bodyJson)
         dispatchKeyed()
     }
@@ -465,7 +472,7 @@ internal fun FormWriteState.snapshotFor(
     val prior = snapshot
     return WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
         repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint),
-        com.google.gson.Gson().toJson(body), prior?.key ?: newCreateKey(),
+        AppGson.toJson(body), prior?.key ?: newCreateKey(),
         prior?.capturedAtEpochMs ?: RetryClock.SYSTEM.wallMs())
 }
 
@@ -483,17 +490,20 @@ internal fun editAttemptKey(pending: EditAttempt?, body: String, mint: () -> Str
     if (pending != null && pending.body == body) pending else EditAttempt(mint(), body)
 
 /** The frozen body as its typed DTO, for wrappers that take one; the queue still sends [bodyJson]. */
-internal inline fun <reified T> WriteSnapshot.decoded(): T = com.google.gson.Gson().fromJson(bodyJson, T::class.java)
+internal inline fun <reified T> WriteSnapshot.decoded(): T = AppGson.fromJson(bodyJson, T::class.java)
 
-/** FormActionMessage's two recovery actions for a retained attempt (null when not offered). */
+/** FormActionMessage's recovery actions for a retained attempt (null when not offered);
+ *  [replayAction] is [retryAction] for a write with nothing to correct. */
 internal val FormWriteState?.retryAction: (() -> Unit)?
     get() = this?.takeIf { it.canRetry }?.let { write -> { write.retry() } }
+internal val FormWriteState?.replayAction: (() -> Unit)?
+    get() = this?.takeIf { it.canReplay }?.let { write -> { write.retry() } }
 internal val FormWriteState?.startNewAction: (() -> Unit)?
     get() = this?.takeIf { it.phase == WritePhase.PARKED }?.let { write -> { write.startNewAfterReview() } }
 
 /** Gson can populate absent non-null DTO fields with null. A marker is never a form receipt. */
 internal fun validateFormReceipt(result: Any) {
-    val json = com.google.gson.Gson().toJsonTree(result).asJsonObject
+    val json = AppGson.toJsonTree(result).asJsonObject
     val required = when (result) {
         is com.dossiermd.data.MemberDto -> listOf("id", "display_name")
         is com.dossiermd.data.RelationshipOut -> listOf("id", "from_member_id", "to_member_id", "relation_type")

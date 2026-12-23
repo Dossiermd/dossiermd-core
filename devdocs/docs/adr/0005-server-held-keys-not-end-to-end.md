@@ -113,7 +113,7 @@ can and cannot read.
 
 ## Where it lives
 
-- [`app/security/boundary.py`](gh:app/security/boundary.py#L1345): `open_family_cipher`, where
+- [`app/security/boundary.py`](gh:app/security/boundary.py#open_family_cipher): `open_family_cipher`, where
   the server unwraps a family key
 - [`app/security/kms.py`](gh:app/security/kms.py): the key-management backends that hold the
   master key

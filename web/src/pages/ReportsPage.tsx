@@ -1211,7 +1211,7 @@ function ScheduleDialog({
           ) : unknownOutcome ? (
             // A reopened dialog: the session-held attempt, replayed by Schedule with its key.
             <FormWriteError id={errorId} onRetry={schedule} recoveryHint={SCHEDULE_CREATE_RETRY_NOTE}
-              write={{ phase: "failed", error: UNCONFIRMED_WRITE_MESSAGE, busy, canRetry: false, failureRevision: 0 }}
+              write={{ phase: "failed", error: UNCONFIRMED_WRITE_MESSAGE, busy, canRetry: false, editsLocked: true, failureRevision: 0 }}
               onStartNewAfterReview={startOver} />
           ) : createError && <p id={errorId} role="alert" className="text-sm text-destructive">{createError}</p>}
           {unknownOutcome && !busy && <p className="text-xs text-muted-foreground">{SCHEDULE_CREATE_RELOAD_NOTE}</p>}

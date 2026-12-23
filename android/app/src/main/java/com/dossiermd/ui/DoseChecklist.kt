@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeCreate
@@ -86,7 +87,7 @@ internal class DoseLogState(
     /** One dose as ticked: the body is frozen here, once, and is the exact request ever sent. */
     private data class ProvisionalDose(val regimen: SupplementOut, val captured: String, val bodyJson: String, val capturedAtMs: Long)
     private fun provisionalDose(regimen: SupplementOut, captured: String, body: SupplementIntakeCreate?) =
-        ProvisionalDose(regimen, captured, com.google.gson.Gson().toJson(body ?: SupplementIntakeCreate(taken_at = captured)), retryClock.wallMs())
+        ProvisionalDose(regimen, captured, AppGson.toJson(body ?: SupplementIntakeCreate(taken_at = captured)), retryClock.wallMs())
 
     /** A committed dose kept for recovery: its own keyed attempt (Retry resends exactly it). */
     internal class HeldDose(val regimen: SupplementOut, val attempt: FormWriteState) {
@@ -235,7 +236,7 @@ internal class DoseLogState(
 
     /** Retry of a held dose: the same frozen key and bytes, through the same keyed runner. */
     internal fun retryHeld(dose: HeldDose) {
-        if (!dose.attempt.canRetry) return
+        if (!dose.attempt.canReplay) return
         dose.outcome = null; dose.failure = null
         inflightIds = inflightIds + dose.regimen.id
         commitScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -278,7 +279,7 @@ internal class DoseLogState(
             Column(modifier) {
                 Text(dose.regimen.name, style = MaterialTheme.typography.labelLarge)
                 FormActionMessage(dose.attempt.error,
-                    onRetry = if (dose.attempt.canRetry) { { retryHeld(dose) } } else null,
+                    onRetry = if (dose.attempt.canReplay) { { retryHeld(dose) } } else null,
                     retryEnabled = !dose.attempt.busy, failureRevision = dose.attempt.failureRevision,
                     onStartNewAfterReview = if (dose.attempt.phase == WritePhase.PARKED) { { releaseHeld(dose) } } else null)
             }

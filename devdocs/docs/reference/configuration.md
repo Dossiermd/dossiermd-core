@@ -7,7 +7,7 @@ description: "Every DM_* setting read by the API, the worker and the sidecars, w
 
 # Configuration settings
 
-This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#L112)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
+This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#Settings)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
 
 ## How settings are read
 
@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1236-L1626) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#validate_for_production) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1211-L1241) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#validate_startup_secrets) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 
@@ -97,7 +97,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS` | int | `300` | Operator access-token lifetime. **Startup check:** positive, at most 300. |
 | `DM_ADMIN_SESSION_IDLE_TTL_SECONDS` | int | `1800` | Operator session idle limit. **Startup check:** positive, at most 1800, not above the absolute limit. |
 | `DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS` | int | `28800` (8 hours) | Operator session absolute limit. **Startup check:** positive, at most 28800. |
-| `DM_SESSION_MODE` | `prepare` \| `enforce` | `prepare` | Whether sign-in uses server-side session records. The web app and the operator console always sign in through the browser cookie transport, which answers `503 session_not_enabled` unless this is `enforce`, so a browser cannot sign in under `prepare`. `.env.example` and the Compose fallback set `enforce`, and production and staging refuse to start with `prepare`. Under `enforce`, a browser that tries the native token transport to sign in gets `426 client_upgrade_required`. `enforce` is a one-way floor: once the database holds a server-side session, or `DM_LEGACY_ISSUANCE_CUTOFF` is set, the API refuses to start in `prepare`. See [Authentication, sessions and account recovery](../explanation/security/authentication-and-sessions.md). |
+| `DM_SESSION_MODE` | `prepare` \| `enforce` | `prepare` | Whether sign-in uses server-side session records. The web app and the operator console always sign in through the browser cookie transport, which answers `503 session_not_enabled` unless this is `enforce`, so a browser cannot sign in under `prepare`. `.env.example` and the Compose fallback set `enforce`, and production and staging refuse to start with `prepare`. Under `enforce`, a browser that tries the native token transport to sign in gets `426 client_upgrade_required`. `enforce` is a one-way floor: once the database holds a server-side session, the API refuses to start in `prepare`. See [Authentication, sessions and account recovery](../explanation/security/authentication-and-sessions.md). |
 | `DM_AUTH_DEPLOYMENT_EPOCH` | UUID | `00000000-0000-0000-0000-000000000001` | A stable identifier of this installation, bound into session tokens and other signed records. **Startup check:** set explicitly to a real UUID; keep it the same across upgrades. |
 | `DM_AUTH_REGION` | string | `development` | A namespace for this installation, bound into sessions. **Startup check:** set explicitly; lowercase letters, digits and hyphens, up to 32 characters, not `development`. |
 | `DM_AUTH_USER_ISSUER` | string | `http://localhost:7400` | Token issuer for the patient realm. **Startup check:** an exact HTTPS URL with no credentials, query, fragment or wildcard. |
@@ -116,16 +116,6 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_WEBAUTHN_ORIGINS` | comma-separated | `http://localhost:7401,http://localhost:7400` | Origins allowed in patient passkey ceremonies. Android app origins use the form `android:apk-key-hash:<hash>`. **Startup check (production):** public HTTPS origins only. |
 | `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
 | `DM_SUPERUSER_EMAILS` | comma-separated | empty | Legacy. A login with one of these emails gets the patient `is_superuser` flag once a code has verified its address, even with `DM_EMAIL_VERIFICATION=false`. The operator console does not use it. |
-
-### Upgrading sessions from older releases
-
-These three settings open a bounded window in which refresh tokens issued by a release before server-side sessions can be exchanged for a session. Leave them empty on a new installation.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `DM_LEGACY_ISSUANCE_CUTOFF` | datetime with timezone | empty | Legacy refresh tokens issued at or after this time are refused. |
-| `DM_LEGACY_REFRESH_UNTIL` | datetime with timezone | empty | End of the exchange window. Requires the cutoff, and must fall after it by at most 30 days. |
-| `DM_LEGACY_REGIONAL_KEYS_ATTESTED` | bool | `false` | The operator's confirmation that the signing configuration is the one that issued the legacy tokens. The window opens only when this is `true`. |
 
 ## Key management
 

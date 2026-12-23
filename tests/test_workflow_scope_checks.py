@@ -381,7 +381,12 @@ def test_ci_runs_every_lane_on_ready_pull_requests_and_skips_drafts() -> None:
 
 def test_a_job_whose_check_reads_the_extension_tree_loads_it_first() -> None:
     """Without the step these scripts pass over an extension's files and still succeed."""
-    checks = ("check_android_dtos.py", "check_decimal_inputs.py", "check_patient_formatting.py")
+    checks = (
+        "check_android_dtos.py",
+        "check_android_routes.py",
+        "check_decimal_inputs.py",
+        "check_patient_formatting.py",
+    )
     found = set()
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in yaml.safe_load(path.read_text())["jobs"].items():

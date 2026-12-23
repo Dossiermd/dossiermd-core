@@ -2031,7 +2031,7 @@ class TokenStore(
         lockedSession(caller[kotlinx.coroutines.Job]) {
             caller.ensureActive()
             if (sessionGeneration != generation || formatRevision != revision) false else {
-                editPrefs { it[accountDisplay] = com.google.gson.Gson().toJson(snapshot); it.remove(accountTimeZone) }
+                editPrefs { it[accountDisplay] = AppGson.toJson(snapshot); it.remove(accountTimeZone) }
                 true
             }
         }
@@ -2042,7 +2042,7 @@ class TokenStore(
     }
     suspend fun accountDisplaySnapshot(userId: String): AccountDisplaySnapshot? =
         context.dataStore.data.first()[accountDisplay]?.let { value ->
-            runCatching { com.google.gson.Gson().fromJson(value, AccountDisplaySnapshot::class.java) }.getOrNull()
+            runCatching { AppGson.fromJson(value, AccountDisplaySnapshot::class.java) }.getOrNull()
         }?.takeIf { it.userId == userId }
 
     /** Ids of notifications already surfaced as device notifications (dedupe). */

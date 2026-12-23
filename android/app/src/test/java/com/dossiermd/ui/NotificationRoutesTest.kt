@@ -99,20 +99,20 @@ class NotificationRoutesTest {
         assertEquals(RESET_HOLD_NOTICE, notificationSubtitle(n))
 
         val recovery = heldNotice(com.dossiermd.data.Me(id = "u", email = "a@example.test", display_name = "A",
-            reset_hold_kind = "recovery", reset_hold_release_at = "2026-11-09T14:00:00Z"))
+            reset_hold_kind = "recovery", reset_hold_release_at = "2026-11-09T14:00:00Z", units = emptyList()))
         assertEquals("recovery", recovery.kind)
         assertEquals(RECOVERY_HOLD_TITLE, notificationTitle(n, recovery))
         assertTrue(notificationSubtitle(n, recovery).startsWith("A 72-hour account recovery was requested. On "))
         assertFalse(notificationSubtitle(n, recovery).contains("Alex"))
 
         val ready = heldNotice(com.dossiermd.data.Me(id = "u", email = "a@example.test", display_name = "A",
-            reset_hold_kind = "recovery_ready"))
+            reset_hold_kind = "recovery_ready", units = emptyList()))
         assertEquals(RECOVERY_HOLD_TITLE, notificationTitle(n, ready))
         assertEquals(RecoveryEscrowCopy.banner_recovery_ready, notificationSubtitle(n, ready))
 
         // An older server: a release time alone is a reset hold.
         val reset = heldNotice(com.dossiermd.data.Me(id = "u", email = "a@example.test", display_name = "A",
-            reset_hold_release_at = "2026-11-09T14:00:00Z"))
+            reset_hold_release_at = "2026-11-09T14:00:00Z", units = emptyList()))
         assertEquals("reset", reset.kind)
         assertEquals(RESET_HOLD_TITLE, notificationTitle(n, reset))
         assertTrue(notificationSubtitle(n, reset).startsWith("A password reset is waiting. It takes effect on "))

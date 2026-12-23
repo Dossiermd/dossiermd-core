@@ -254,7 +254,7 @@ emulator. For a physical device, set `mm.apiBaseUrl` in the git-ignored
 `android/local.properties`, for example `mm.apiBaseUrl=http://192.168.1.20:7400/`, and rebuild.
 The `-Pmm.apiBaseUrl=…` Gradle property and the `DM_ANDROID_API_BASE_URL` environment variable
 also work; the order of precedence is in
-[android/app/build.gradle.kts](gh:android/app/build.gradle.kts#L38-L49).
+[android/app/build.gradle.kts](gh:android/app/build.gradle.kts#apiBaseUrl).
 
 ## Set up iOS
 

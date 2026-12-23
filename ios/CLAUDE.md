@@ -5,8 +5,8 @@ SwiftUI patient app, a 1:1 port of the Android app. **`ios/PORTING.md` is bindin
 `APP_STORE_COMPLIANCE.md`); buildable via XcodeGen on a Mac (`project.yml`). The root
 CLAUDE.md's binding rules (cross-platform parity, the twins list, the a11y /
 axis-label / date-input conventions) apply here. The patient-UI feature map is
-`web/CLAUDE.md`'s "Web UI" section; domain architecture is `app/CLAUDE.md` — read the
-relevant "Architecture:" section before feature work.
+`web/CLAUDE.md`'s "Web UI" section; domain architecture is in `app/guide/`
+(index in `app/CLAUDE.md`) — read the subject's guide before feature work.
 Offline vault: the offline-vault design is binding (overview: `devdocs/docs/explanation/security/devices-and-offline-data.md`, ADR-0031) — quick-log writes go through the
 repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
@@ -165,7 +165,7 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   `TokenStore.beginCredentialChange` before the call: a `revoked` refusal from a request still in
   flight under the old token is held (the request fails as unreachable) until the new pair is
   published. `endCredentialChange` applies it only if nothing was published and no
-  change is unsettled. `sendPasswordChange` seals a change ID first (`beginPasswordChange`); after a
+  change is unsettled. `sendPasswordChange` seals a change ID first (`beginChange`, through `sendChange`); after a
   lost answer the next refresh carries it, also after a restart, and brings the session the change
   issued or rules the change out (`PasswordNotChanged`). Twin: Android, `PasswordChangeLostAnswerTests`.
 - **Copy.** `MainViewModel.sessionExpiredKeepsEntries` ↔ Android `SESSION_EXPIRED_KEEPS_ENTRIES` and

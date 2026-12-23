@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import com.dossiermd.DossierMDApp
 import com.dossiermd.MainActivity
 import com.dossiermd.R
+import com.dossiermd.data.AppGson
 import com.dossiermd.notify.CHANNEL_STATUS
 import com.dossiermd.notify.ensureNotificationChannel
 import com.dossiermd.notify.pollForSession
@@ -211,7 +212,7 @@ private suspend fun drainOwnedQueue(
             val unreachable = replayUnreachable(response)
             val confirmedId = if (!unreachable && response.isSuccessful) runCatching {
                 // TWIN: iOS ApiService.replayQuickLogReceipt; the optional replay flag is strict too.
-                com.google.gson.Gson().fromJson(response.body()?.string(), com.dossiermd.data.CreateReceipt::class.java)?.verifiedId()
+                AppGson.fromJson(response.body()?.string(), com.dossiermd.data.CreateReceipt::class.java)?.verifiedId()
             }.getOrNull() else null
             val failureBody = if (!unreachable && status in 400..499) response.errorBody()?.string() else null
             // Records being restored / a busy gate is an exact JSON 503 for EVERY entry.

@@ -95,12 +95,12 @@ tables.
 
 ## Where it lives
 
-- [`app/backup/archive.py`](gh:app/backup/archive.py#L136-L137): `ARCHIVE_FORMAT_V2` and
+- [`app/backup/archive.py`](gh:app/backup/archive.py#ARCHIVE_FORMAT_V2): `ARCHIVE_FORMAT_V2` and
   `ARCHIVE_FORMAT_V3`, build and restore
-- [`app/backup/archive.py`](gh:app/backup/archive.py#L283): `BACKUP_EXCLUDED_TABLES`
+- [`app/backup/archive.py`](gh:app/backup/archive.py#BACKUP_EXCLUDED_TABLES): `BACKUP_EXCLUDED_TABLES`
 - [`app/backup/validation.py`](gh:app/backup/validation.py): validation before restore
 - [`app/cli.py`](gh:app/cli.py): `backup --out` and `restore --in … --recovery-code`
-- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#L1091): the round
+- [`tests/test_scaling_backup.py`](gh:tests/test_scaling_backup.py#test_backup_v2_zip_round_trip): the round
   trip and the coverage test
 - [`tests/test_backup_compatibility.py`](gh:tests/test_backup_compatibility.py): compatibility
   across format versions

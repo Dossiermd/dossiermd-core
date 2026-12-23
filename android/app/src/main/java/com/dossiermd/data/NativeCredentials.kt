@@ -149,7 +149,7 @@ private fun JsonObject.optionalString(key: String): String? {
 private fun jsonObject(value: String): JsonObject = try {
     credentialSize(value, CREDENTIAL_ITEM_MAX_BYTES)
     JsonReader(StringReader(value)).use { input ->
-        val json = Gson().getAdapter(JsonElement::class.java).read(input)
+        val json = AppGson.getAdapter(JsonElement::class.java).read(input)
         if (!json.isJsonObject || input.peek() != JsonToken.END_DOCUMENT) unavailable()
         json.asJsonObject
     }
@@ -182,7 +182,7 @@ data class CredentialRecord(
 
     fun encode(includeAccess: Boolean): String {
         validate(api_base)
-        val json = Gson().toJsonTree(this).asJsonObject
+        val json = AppGson.toJsonTree(this).asJsonObject
         if (!includeAccess) json.remove("access_token")
         return json.toString().also { credentialSize(it, CREDENTIAL_ITEM_MAX_BYTES) }
     }
@@ -241,7 +241,7 @@ data class StoredCredentials(
 
     fun encode(): String {
         validate()
-        return Gson().toJson(this).also { credentialSize(it, CREDENTIAL_ITEM_MAX_BYTES) }
+        return AppGson.toJson(this).also { credentialSize(it, CREDENTIAL_ITEM_MAX_BYTES) }
     }
 
     companion object {

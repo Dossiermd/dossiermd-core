@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.episodeHistory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -193,7 +194,7 @@ internal fun StandTestPanel(
         }
         receipt?.text(captures)?.let { MutedText(it) }
         captures.filter { it.familyId == fid && it.kind == "stand_test" && it.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
+            runCatching { AppGson.fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
         }.forEach { RefusedCaptureReceipt(repo, it, "Stand test refused", "stand test") }
         queued.forEach { q ->
             HubQueuedRow(
@@ -542,7 +543,7 @@ internal fun TriggersPanel(
             }
             // The one-tap button has no page to carry its outcome, so it is said here — never
             // silence, and never only a system toast.
-            FormActionMessage(episodeWrite.error, onRetry = if (episodeWrite.canRetry) ({ episodeWrite.retry() }) else null,
+            FormActionMessage(episodeWrite.error, onRetry = episodeWrite.replayAction,
                 failureRevision = episodeWrite.failureRevision,
                 onStartNewAfterReview = if (episodeWrite.phase == WritePhase.PARKED) ({ episodeWrite.startNewAfterReview() }) else null)
             episodeReceipt?.text(captures)?.let { MutedText(it) }

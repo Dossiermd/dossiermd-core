@@ -19,8 +19,8 @@ import XCTest
         RecoveryURLProtocol.route("/members", .init(body: #"""
         [{"id":"member-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","sex":"male","birth_date":"2024-03-01","journal_visibility":"private"}]
         """#))
-        for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/sleep", "/assessments",
-                     "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
+        for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/measurements/summary", "/sleep",
+                     "/assessments", "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
             RecoveryURLProtocol.route(path, empty)
         }
         RecoveryURLProtocol.route("/cycle-preference", .init(body: #"{"member_id":"member-1"}"#))

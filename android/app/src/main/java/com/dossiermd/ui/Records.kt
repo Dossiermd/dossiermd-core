@@ -23,9 +23,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.RecordCreate
 import com.dossiermd.data.RecordOut
-import com.google.gson.Gson
 import com.google.gson.JsonNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -235,7 +235,7 @@ private val CODING_KEYS = listOf("code_system", "code", "code_display")
  *  serializeNulls must never be enabled globally. CHOICE_REQUIRED is not submittable. */
 fun recordUpdateBody(record: RecordCreate, coding: RecordCoding): RequestBody {
     require(coding != RecordCoding.CHOICE_REQUIRED) { "A renamed coded record needs a coding choice" }
-    val json = Gson().toJsonTree(record.copy(details = withoutOnsetKeys(record.details))).asJsonObject
+    val json = AppGson.toJsonTree(record.copy(details = withoutOnsetKeys(record.details))).asJsonObject
     for (key in CODING_KEYS) json.remove(key)
     // A set precision sends both onset keys (a deliberate clear is null + "unknown"); without
     // one the PATCH omits both, so an unrelated edit never touches the stored onset.

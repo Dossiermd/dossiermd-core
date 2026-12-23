@@ -1,6 +1,6 @@
 package com.dossiermd.data.offline
 
-import com.google.gson.Gson
+import com.dossiermd.data.AppGson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import java.io.File
@@ -154,7 +154,7 @@ class OfflineQueue(
         private val REQUIRED_FIELDS = listOf("idempotencyKey", "kind", "familyId", "pathSuffix", "bodyJson")
     }
 
-    private val gson = Gson()
+    private val gson = AppGson
     private val lock = Any()
     internal val sendMutex = kotlinx.coroutines.sync.Mutex()
     private var valid = true

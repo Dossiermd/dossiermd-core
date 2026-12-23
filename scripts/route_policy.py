@@ -107,7 +107,7 @@ class PayloadBound:
 @dataclass(frozen=True)
 class SessionAdapterPolicy:
     realm: Literal["user", "admin"]
-    operation: Literal["issue", "replace", "refresh", "context", "logout", "legacy-exchange"]
+    operation: Literal["issue", "replace", "refresh", "context", "logout"]
 
 
 @dataclass(frozen=True)
@@ -699,7 +699,6 @@ def session_adapter_violations(observed, policies) -> tuple[PolicyViolation, ...
             ("/logout", "logout"),
         )
     }
-    special[OperationKey("POST", "/auth/legacy-exchange")] = "legacy-exchange"
     violations = []
     for row in observed:
         policy = policies.get(row.key)
@@ -710,10 +709,8 @@ def session_adapter_violations(observed, policies) -> tuple[PolicyViolation, ...
         valid = (
             adapter is not None
             and adapter.realm == realm
-            and not (realm == "admin" and adapter.operation == "legacy-exchange")
             and not (row.credential_response and adapter.operation in ("context", "logout"))
-            and adapter.operation
-            in ("issue", "replace", "refresh", "context", "logout", "legacy-exchange")
+            and adapter.operation in ("issue", "replace", "refresh", "context", "logout")
         )
         if not valid or row.key in special and adapter.operation != special[row.key]:
             violations.append(

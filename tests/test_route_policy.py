@@ -1612,7 +1612,6 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/admin/auth/browser-context"),
         ("POST", "/admin/auth/logout"),
         ("POST", "/auth/browser-context"),
-        ("POST", "/auth/legacy-exchange"),
     }
     # Browser transport, bulk proof and recovery acknowledgement add reviewed operations
     # without expanding sealed inputs.

@@ -3,12 +3,17 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { FormWriteHandle } from "@/lib/useFormWrite";
 
-type WritePresentation = Pick<FormWriteHandle<unknown, unknown>, "phase" | "error" | "busy" | "canRetry" | "failureRevision">;
+type WritePresentation = Pick<FormWriteHandle<unknown, unknown>, "phase" | "error" | "busy" | "canRetry" | "editsLocked" | "failureRevision">;
 
 /** One associated announcer per failure transition; callers associate the form with id.
+ * Retry resends the attempt as it was sent, so it is offered only while the fields are locked to
+ * that attempt. After a refusal that unlocked them, the form's own button sends what they show now,
+ * under the same key. `nothingToCorrect`: a write with no fields to change (a one-tap entry, a chosen file).
+ * TWIN: Android FormWriteState.canRetry/canReplay ↔ iOS CreateSubmit.canRetry/canReplay.
  * Reviewed reset mirrors Android FormActionMessage / iOS FormActionMessage. */
-export function FormWriteError({ id, write, onRetry, onStartNewAfterReview, recoveryHint }: {
+export function FormWriteError({ id, write, onRetry, onStartNewAfterReview, recoveryHint, nothingToCorrect }: {
   id: string;
+  nothingToCorrect?: boolean;
   recoveryHint?: string;
   write: WritePresentation;
   onRetry: () => void | Promise<void>;
@@ -26,7 +31,7 @@ export function FormWriteError({ id, write, onRetry, onStartNewAfterReview, reco
     <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
       <p id={id} key={write.failureRevision} role="alert" className="text-destructive">{write.error}</p>
       <p className="text-muted-foreground">{recoveryHint ?? "Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."}</p>
-      {write.canRetry && <Button type="button" variant="outline" size="sm" aria-describedby={id} disabled={write.busy} onClick={() => { void onRetry(); }}>Retry</Button>}
+      {write.canRetry && (write.editsLocked || nothingToCorrect) && <Button type="button" variant="outline" size="sm" aria-describedby={id} disabled={write.busy} onClick={() => { void onRetry(); }}>Retry</Button>}
       {canStartNew && <Button type="button" variant="outline" size="sm" aria-describedby={id} onClick={() => setReviewOpen(true)}>Start a new entry</Button>}
       <ConfirmDialog open={reviewOpen && canStartNew} onOpenChange={setReviewOpen}
         title="Start a new entry?"

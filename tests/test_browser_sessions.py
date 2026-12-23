@@ -444,19 +444,6 @@ def test_browser_models_forbid_refresh_and_non_strict_epochs():
         BrowserRefreshRequest(request_id=request_id(1), refresh_token="forbidden")
 
 
-@pytest.mark.parametrize(
-    "cutoff,until",
-    [
-        (NOW, NOW),
-        (NOW, NOW + timedelta(days=30, seconds=1)),
-        (NOW.replace(tzinfo=None), NOW + timedelta(days=1)),
-    ],
-)
-def test_legacy_window_configuration_is_aware_and_bounded(cutoff, until):
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, legacy_issuance_cutoff=cutoff, legacy_refresh_until=until)
-
-
 @pytest.mark.parametrize("realm", ["user", "admin"])
 def test_context_cookie_ttl_and_deletion_attributes(browser_settings, realm):
     req = request_with(browser_headers(realm))

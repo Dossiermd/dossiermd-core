@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -16,7 +17,7 @@ afterEach(cleanup);
 
 it("uses the public recovery hint with the sole alert and Retry", () => {
   const recoveryHint = "Your answers stay here while this page is open. If you leave, ask the sender to check pending submissions.";
-  const write = { phase: "unknown" as const, error: "We couldn't confirm whether this was saved. Your details are still here.", busy: false, canRetry: true, failureRevision: 1 };
+  const write = { phase: "unknown" as const, error: "We couldn't confirm whether this was saved. Your details are still here.", busy: false, canRetry: true, editsLocked: true, failureRevision: 1 };
   const { rerender } = render(<FormWriteError id="public-error" write={write} onRetry={vi.fn()} recoveryHint={recoveryHint} />);
   expect(screen.getByText(recoveryHint)).toBeDefined();
   expect(screen.queryByText(/saved history/)).toBeNull();
@@ -78,14 +79,44 @@ it("keeps field-error associations and announces each failure transition once", 
   expect(screen.getByLabelText("Value").getAttribute("aria-describedby")).toBe("value-error write-error");
   rerender(<Form />);
   expect(screen.getByRole("alert")).toBe(first);
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+  expect(send).toHaveBeenCalledTimes(2);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).not.toBe(first);
 });
 
+it("never offers to resend the old body once a refusal unlocked the fields", async () => {
+  const send = vi.fn().mockRejectedValueOnce({ status: 422 }).mockResolvedValue({ outcome: "confirmed", result: null });
+  function Form() {
+    const [value, setValue] = useState("first");
+    const write = useFormWrite({ owner: { epoch: 1, userId: "u", familyId: "f", subjectId: "m", endpoint: "measurements" }, send });
+    return <><input aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+      <button type="button" onClick={() => void write.submit({ value })}>Save</button>
+      <FormWriteError id="write-error" write={write} onRetry={write.retry} /></>;
+  }
+  render(<Form />);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "corrected" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+  expect(send.mock.calls[1][0].body).toEqual({ value: "corrected" });
+  expect(send.mock.calls[1][0].key).toBe(send.mock.calls[0][0].key);
+});
+
+it("keeps Retry for a refused write that has nothing to correct", () => {
+  const onRetry = vi.fn();
+  const write = { phase: "failed" as const, error: "Too many requests.", busy: false, canRetry: true, editsLocked: false, failureRevision: 1 };
+  const { rerender } = render(<FormWriteError id="write-error" write={write} onRetry={onRetry} />);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  rerender(<FormWriteError id="write-error" nothingToCorrect write={write} onRetry={onRetry} />);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+});
+
 it("shows queued status and suppresses Retry for parked attempts", () => {
   const onRetry = vi.fn();
-  const write = { phase: "parked" as const, error: "Check your saved history.", busy: false, canRetry: false, failureRevision: 1 };
+  const write = { phase: "parked" as const, error: "Check your saved history.", busy: false, canRetry: false, editsLocked: true, failureRevision: 1 };
   const { rerender } = render(<FormWriteError id="write-error" write={write} onRetry={onRetry} />);
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   rerender(<FormWriteError id="write-error" write={{ ...write, phase: "queued", error: null }} onRetry={onRetry} />);
@@ -119,14 +150,14 @@ it.each([404, 409])("confirms history review before resetting a spent %s attempt
 });
 
 it("does not offer a fresh attempt for an unknown outcome", () => {
-  render(<FormWriteError id="write-error" write={{ phase: "unknown", error: "Unknown", busy: false, canRetry: true, failureRevision: 1 }}
+  render(<FormWriteError id="write-error" write={{ phase: "unknown", error: "Unknown", busy: false, canRetry: true, editsLocked: true, failureRevision: 1 }}
     onRetry={vi.fn()} onStartNewAfterReview={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Start a new entry" })).toBeNull();
 });
 
 
 it("closes review confirmation when the attempt or owner is cleared", () => {
-  const write = { phase: "parked" as const, error: "Check your saved history.", busy: false, canRetry: false, failureRevision: 1 };
+  const write = { phase: "parked" as const, error: "Check your saved history.", busy: false, canRetry: false, editsLocked: true, failureRevision: 1 };
   const restart = vi.fn();
   const view = render(<FormWriteError id="review-error" write={write} onRetry={vi.fn()} onStartNewAfterReview={restart} />);
   fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));

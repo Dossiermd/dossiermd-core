@@ -41,7 +41,6 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "AssessmentCreate.answers.<key>": _TOK,
     "BreakGlassGrantCreate.sections[]": _TOK,
     "BreakGlassGrantUpdate.sections[]": _TOK,
-    "BrowserLegacyExchangeRequest.legacy_refresh_token": _AUTH,
     "ChangeEmailRequest.current_password": _AUTH,
     "ChangeEmailRequest.passkey_assertion.<key>": _AUTH,
     "ChangePasswordRequest.current_password": _AUTH,

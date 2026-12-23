@@ -248,7 +248,7 @@ class JournalConflictTest {
         assertEquals(0, compose.countOf(JournalConflictCopy.USE_SAVED))
     }
 
-    @Test fun aDictatedNoteIsSealedOntoTheNewerEntryByRetry() {
+    @Test fun aDictatedNoteIsSealedOntoTheNewerEntryWhenConfirmedAgain() {
         members("private")
         val now = LocalDate.now(displayZone()).toString() // the card dates a note by the real clock
         stored = entry("Version one.", "r1", now)
@@ -268,8 +268,9 @@ class JournalConflictTest {
         compose.onNodeWithText("Parse").performClick()
         compose.awaitText("91% sure")
         compose.onNodeWithTag("voice-confirm-save").performClick()
-        compose.awaitText(VOICE_JOURNAL_DAY_CHANGED); compose.awaitText("Retry")
-        compose.onNodeWithText("Retry").performClick()
+        compose.awaitText(VOICE_JOURNAL_DAY_CHANGED)
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+        compose.onNodeWithTag("voice-confirm-save").performClick()
         until { sent.size == 2 }
         assertEquals(listOf("r1", "r2"), revisions.toList())
         assertEquals("the refused batch spent no receipt", sent[0], sent[1])

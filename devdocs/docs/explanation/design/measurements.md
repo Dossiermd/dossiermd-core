@@ -49,7 +49,7 @@ flowchart TB
 ## How a reading is stored
 
 A reading is a row in the `measurements` table, defined by
-[`Measurement`](gh:app/models/measurement.py#L110) in `app/models/measurement.py`. Its columns fall into
+[`Measurement`](gh:app/models/measurement.py#Measurement) in `app/models/measurement.py`. Its columns fall into
 the two [data tiers](../security/data-tiers.md) that matter here.
 
 **Tier 0, in plain text**, is the series identity: which family and person, `metric_type`,
@@ -83,7 +83,7 @@ Arithmetic uses the canonical value, so a series logged partly in pounds and par
 still has one correct mean.
 
 The rules live in one versioned **unit registry**, `MEASUREMENT_REGISTRY` in
-[`app/services/measurement_units.py`](gh:app/services/measurement_units.py#L250-L287). For each
+[`app/services/measurement_units.py`](gh:app/services/measurement_units.py#MEASUREMENT_REGISTRY). For each
 known metric it gives the canonical unit (kilograms, centimetres, mmHg, mmol/L, °C and so on),
 the accepted units and spellings, an exact scale and offset for each conversion (temperature is
 affine, not only scaled), and plausibility bounds. `prepare_measurement_value` applies it on every
@@ -109,7 +109,7 @@ of the conversion logic are listed in the
 High-rate device data would mean one encrypted row, and one decryption, per reading for ever.
 **Compaction** packs it. A nightly job, `compact_measurements`, takes device and health-app
 readings older than a watermark and packs each series-day into one immutable
-[`MeasurementChunk`](gh:app/models/measurement.py#L275): one chunk per person, metric, custom name,
+[`MeasurementChunk`](gh:app/models/measurement.py#MeasurementChunk): one chunk per person, metric, custom name,
 unit, source, originating app and UTC day. The chunk is a delta-encoded, zstd-compressed sample document
 ([`app/services/measurement_codec.py`](gh:app/services/measurement_codec.py)), encrypted under the
 family key and bound to its own id through associated data. The packed rows are then deleted. This
@@ -128,7 +128,7 @@ Compaction is **off by default**. An operator sets `DM_MEASUREMENT_COMPACTION` t
 A chunk's plain-text columns hold only its identity, its time window and a reading count. They
 never hold a minimum, maximum, average or sum: those are health data even in aggregate.
 
-Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#L1925),
+Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#read_series),
 which merges rows and unpacked chunks into one ascending series. If a row and a packed sample
 share an exact timestamp, the row wins. Unpacked readings carry synthetic ids made from the
 chunk id and sample index, so editing or deleting one still works: the server rewrites the chunk.
@@ -148,7 +148,7 @@ leaves that family's readings as ordinary rows
 
 A 90-day chart of glucose-monitor data read raw would decrypt about 26,000 readings. Instead,
 wide charts read **rollup buckets** from `measurement_daily_rollups`
-([`MeasurementDailyRollup`](gh:app/models/measurement.py#L181)). There are two grains in one table:
+([`MeasurementDailyRollup`](gh:app/models/measurement.py#MeasurementDailyRollup)). There are two grains in one table:
 
 | Grain | One row per |
 | --- | --- |
@@ -188,7 +188,7 @@ buckets are dropped and the response says so). The decision is
 
 Each chart decides where its points come from by the span of its visible window. The thresholds
 are constants shared by every client, in
-[`web/src/lib/rollup.ts`](gh:web/src/lib/rollup.ts#L33-L77) and its Android and iOS twins, and by
+[`web/src/lib/rollup.ts`](gh:web/src/lib/rollup.ts#RAW_MAX_DAYS) and its Android and iOS twins, and by
 the server's hub resolver.
 
 | Constant | Value | Meaning |
@@ -228,7 +228,7 @@ cannot compute from buckets, and relabel what they can.
 The same rule applies to sampled data. `GET /families/{id}/measurements` takes `max_points`, which
 thins a long series for plotting. It keeps both the lowest and the highest whole reading in each
 slice, and for blood pressure the lowest and highest diastolic too, so no spike is lost (`_minmax_decimate` in
-[`app/services/measurement.py`](gh:app/services/measurement.py#L3530)). It replaced a common
+[`app/services/measurement.py`](gh:app/services/measurement.py#_minmax_decimate)). It replaced a common
 visual downsampling algorithm that, measured on realistic noisy series, could drop the global
 maximum. But a thinned payload is still not the data. Keeping the extremes and discarding the
 middle inflates the spread: on one 90-day glucose series, the coefficient of variation computed

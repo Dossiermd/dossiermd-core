@@ -17,7 +17,7 @@ The two words mean the same thing. User-facing text says "family".
 
 ## A family is the tenant, the key and the household
 
-A [`Family`](gh:app/models/family.py#L88) is three things at once, and we deliberately do not
+A [`Family`](gh:app/models/family.py#Family) is three things at once, and we deliberately do not
 split them:
 
 1. the **tenant**, the boundary for data and access;
@@ -38,7 +38,7 @@ an owner membership, a person record for the new user, the family's keys and a o
 A person tracking only themselves and a six-person household run the same code; the solo case is
 `n = 1`.
 
-[`create_unit`](gh:app/services/units.py#L330) in `app/services/units.py` is the only path that
+[`create_unit`](gh:app/services/units.py#create_unit) in `app/services/units.py` is the only path that
 creates a family. Registration and `POST /units` both go through it. Keeping one path means
 every family gets the same guarantees: a key, a recovery phrase, an owner and a default sharing
 policy.
@@ -88,13 +88,13 @@ erDiagram
 
 | Entity | Code | What it is |
 | --- | --- | --- |
-| Family | [`app/models/family.py`](gh:app/models/family.py#L88) | The tenant and encryption boundary. |
+| Family | [`app/models/family.py`](gh:app/models/family.py#Family) | The tenant and encryption boundary. |
 | Family key | [`app/models/family_key.py`](gh:app/models/family_key.py) | The family's keys. A zero-standing-key family stores its public keys and a copy of its data keys wrapped by the recovery phrase; each login's own wrapped copy is in `family_member_keys`. A legacy family stores its data key wrapped by the master key, plus a copy wrapped by the recovery phrase. |
 | User | [`app/models/user.py`](gh:app/models/user.py) | A login: email, sign-in record (no password hash for an account that signs in with OPAQUE), account preferences. Holds account settings, not health records. |
-| Membership | [`app/models/family.py`](gh:app/models/family.py#L161) | Links a login to a family with a role. |
-| Family member | [`app/models/family.py`](gh:app/models/family.py#L187) | A **person** whose health is tracked. May or may not have a login. |
+| Membership | [`app/models/family.py`](gh:app/models/family.py#Membership) | Links a login to a family with a role. |
+| Family member | [`app/models/family.py`](gh:app/models/family.py#FamilyMember) | A **person** whose health is tracked. May or may not have a login. |
 | Relationship | [`app/models/relationship.py`](gh:app/models/relationship.py) | A parent, sibling or partner edge between two people in one family. |
-| Invitation | [`app/models/family.py`](gh:app/models/family.py#L316) | An offer to join a family, optionally claiming a managed person, or a graduation offer to leave with a login of one's own. |
+| Invitation | [`app/models/family.py`](gh:app/models/family.py#Invitation) | An offer to join a family, optionally claiming a managed person, or a graduation offer to leave with a login of one's own. |
 
 ## People and logins are different things
 
@@ -141,7 +141,7 @@ households at once. In exchange the model stays simple: your account is your fam
 ## Roles
 
 Each membership has a role, and the roles form a strict ranking: owner > admin > member > viewer.
-The ranking is in [`app/deps.py`](gh:app/deps.py#L136-L142). Three dependencies in the same file
+The ranking is in [`app/deps.py`](gh:app/deps.py#_ROLE_RANK). Three dependencies in the same file
 apply it to endpoints: `require_family_access` (any role, for reads), `require_family_member`
 (member and above, for writes) and `require_family_admin` (owner or admin).
 
@@ -155,7 +155,7 @@ apply it to endpoints: `require_family_access` (any role, for reads), `require_f
 Erasing the whole family is owner-only.
 
 The rule for who may change a membership is one function,
-[`can_manage_membership`](gh:app/services/units.py#L53-L56): an owner can manage anyone, and an
+[`can_manage_membership`](gh:app/services/units.py#can_manage_membership): an owner can manage anyone, and an
 admin can manage only members and viewers. Only an owner can grant ownership, and a family must
 keep at least one owner.
 
@@ -229,7 +229,7 @@ The details of sharing, invitations and links are in
 ## The family tree
 
 Relationships between people in one family are `MemberRelationship` edges. There are three
-types, in [`RelationType`](gh:app/models/relationship.py#L25-L36): `parent` (directed),
+types, in [`RelationType`](gh:app/models/relationship.py#RelationType): `parent` (directed),
 `sibling` and `partner` (both symmetric). A child edge is never stored; it is the inverse of a
 parent edge. Two flags refine an edge:
 
@@ -256,7 +256,7 @@ link, and says how to record a half-sibling instead (`splits_full_siblings`). Th
 The tree answers two different questions, and they use different edges.
 
 **Degree of relatedness** decides hereditary reach: which relatives a condition is relevant to.
-[`compute_tree`](gh:app/services/tree.py#L632) walks only genetic edges (biological parent and
+[`compute_tree`](gh:app/services/tree.py#compute_tree) walks only genetic edges (biological parent and
 sibling). It is a breadth-first search over states of (person, still ascending). From a person
 you may step up to a parent only while ascending, sideways to a full sibling, and down to a child,
 which ends ascending. That rule stops a path from going down to a shared child and back up to
@@ -300,7 +300,7 @@ People leave families: a teenager grows up, a couple separates, someone closes t
 The model supports this without ever letting a login hold two families at once.
 
 **Move-out** gives a person their own copy and their own family.
-[`move_out_member`](gh:app/services/moveout.py#L313) builds a portable archive of that person's
+[`move_out_member`](gh:app/services/moveout.py#move_out_member) builds a portable archive of that person's
 slice of the data, creates a fresh personal family for them with `create_unit`, imports the
 slice re-encrypted under the new family's key, and only then detaches the login from the old
 family. It is one transaction, so a failure part-way cannot leave the login in two families.

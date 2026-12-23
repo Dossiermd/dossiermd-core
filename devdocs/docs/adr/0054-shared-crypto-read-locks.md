@@ -25,7 +25,7 @@ advisory transaction lock (`dm_family_crypto:<family id>`), so at most one runs 
 time.
 
 In October 2026 each decrypting handle returned by
-[`open_family_cipher`](gh:app/security/boundary.py#L1345) became a lease tied to its transaction
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher) became a lease tied to its transaction
 and to that lock, so that no write could race a rotation. The function's default was
 `for_write=True`, which takes the lock exclusively and holds it until commit. Most read paths
 used the default; a read lease opened with `for_write=False` took no lock at all. A shared-mode
@@ -59,7 +59,7 @@ Read leases take the shared mode of the family crypto lock, and writers keep the
 mode of the same key.
 
 - `open_family_cipher(..., for_write=False)` calls
-  [`acquire_family_crypto_read_lock`](gh:app/security/locks.py#L236-L259), which takes
+  [`acquire_family_crypto_read_lock`](gh:app/security/locks.py#acquire_family_crypto_read_lock), which takes
   `pg_advisory_xact_lock_shared` on the writer's key. Pure-read routes pass `for_write=False`.
 - Writers, key rotation, rewrap, compaction, restore and family cuts take the exclusive lock as
   before, so reader/writer exclusion is unchanged. The only new behaviour is that readers no

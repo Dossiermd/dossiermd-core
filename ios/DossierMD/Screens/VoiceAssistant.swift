@@ -123,10 +123,7 @@ struct VoiceAssistant: View {
                         .foregroundStyle(Color.brandDestructive)
                 }
                 FormActionMessage(error: submit.error,
-                    onRetry: submit.canRetry ? {
-                        // A journal day that changed is read and sealed again: the refused note replaces an old version.
-                        if submit.lastFailure is LocalWriteRefusal { confirm() } else if let snapshot = submit.snapshot { dispatch(snapshot) }
-                    } : nil,
+                    onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
                     retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                     onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
                 primaryAction
@@ -459,7 +456,8 @@ struct VoiceAssistant: View {
                 do {
                     out = try await repo.api.voiceIntentApplyBatch(snapshot.owner.familyId, snapshot.key, bodyJson: snapshot.bodyJson)
                 } catch where isJournalConflict(error) {
-                    // The whole batch was refused and no receipt was spent.
+                    // The whole batch was refused and no receipt was spent. Confirming again reads the day
+                    // and seals the note onto what is saved now.
                     throw LocalWriteRefusal(message: VOICE_JOURNAL_DAY_CHANGED)
                 }
                 guard formWriteCurrent(snapshot, repo: repo) else { throw CancellationError() }

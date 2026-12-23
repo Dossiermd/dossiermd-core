@@ -122,7 +122,6 @@ _INVENTORY_REASONS = {
         "current_password",
         "token",
         "refresh_token",
-        "legacy_refresh_token",
         "totp_code",
         "challenge",
         "handle",

@@ -2,6 +2,8 @@ import { themes as prismThemes } from "prism-react-renderer";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 import type * as OpenApiPlugin from "docusaurus-plugin-openapi-docs";
+import { findCite } from "./scripts/source-symbols.mjs";
+import { EXITS, OPERATOR, citeKey } from "./src/components/playground/tiers/matrix";
 import sourceLinks from "./src/remark/sourceLinks.mjs";
 import verifiedStamp from "./src/remark/verifiedStamp.mjs";
 import { adrSidebarItems } from "./src/sidebar/adrSidebarItems";
@@ -50,6 +52,13 @@ const config: Config = {
       },
     ],
   ],
+
+  customFields: {
+    // The line each Tier lab citation points at, looked up in the code at build time.
+    citeLines: Object.fromEntries(
+      [...EXITS, OPERATOR].flatMap(({ cites }) => cites.map((cite) => [citeKey(cite), findCite(cite)])),
+    ),
+  },
 
   plugins: [
     // Reads the decision records for the map on docs/adr/index.md.
@@ -138,7 +147,7 @@ const config: Config = {
           editUrl: "https://github.com/Dossiermd/dossiermd-core/edit/main/devdocs/",
           showLastUpdateTime: true,
           // No author: it would put contributors' names on every page (STYLE.md).
-          // `gh:path#L12` links point into the repository (src/remark/sourceLinks.mjs).
+          // `gh:path#definition` links point into the repository (src/remark/sourceLinks.mjs).
           remarkPlugins: [sourceLinks, verifiedStamp],
         },
         blog: false,

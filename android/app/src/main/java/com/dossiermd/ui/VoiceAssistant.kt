@@ -438,7 +438,8 @@ private fun VoiceAssistantContent(
                     try {
                         repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody())
                     } catch (refused: retrofit2.HttpException) {
-                        // The whole batch was refused and no receipt was spent.
+                        // The whole batch was refused and no receipt was spent. Confirming again reads the day
+                        // and seals the note onto what is saved now.
                         if (isJournalConflict(refused)) throw LocalWriteRefusal(VOICE_JOURNAL_DAY_CHANGED)
                         throw refused
                     }
@@ -572,8 +573,7 @@ private fun VoiceAssistantContent(
         onDismissRequest = requestClose,
         confirmButton = {
             FormActionMessage(write.error, networkFormBlockReason(OfflineState.offline),
-                // A journal day that changed is read and sealed again: the refused note replaces an old version.
-                onRetry = if (write.canRetry) ({ if (write.lastFailure is LocalWriteRefusal) confirm() else write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+                onRetry = write.retryAction, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
             val done = saved
             when {
                 done != null -> Button(onClick = { close() }) { Text("Done") }

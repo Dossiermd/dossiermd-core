@@ -5,12 +5,12 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.OpaqueRegisterFinishIn
 import com.dossiermd.data.OpaqueRegisterStartOut
 import com.dossiermd.data.StrictTnoIn
 import com.dossiermd.data.VaultKeysOut
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.InputStreamReader
 import java.net.URI
@@ -138,7 +138,7 @@ object VaultCustody {
     private var clockSkewSec: Long = 0L
     @Volatile
     private var zeroKnowledgeAccount = false
-    private val gson = Gson()
+    private val gson = AppGson
     private val rng = SecureRandom()
 
     private val RECOVERY_WORDS = arrayOf(

@@ -74,7 +74,7 @@ class PeopleOfflineActionGateTest {
     @Test fun pendingTreePersonRemainsVisibleButRetryRequiresConnection() {
         val base = "families/$FAMILY_ID"
         val api = FakeApi().on("$base/members", """[{"id":"robert","display_name":"Robert Ellison","is_self":true}]""")
-            .on("$base/tree", """{"nodes":[],"edges":[]}""")
+            .on("$base/tree", """{"root_member_id":"mem-1","nodes":[],"edges":[]}""")
             .on("$base/tree/connected", """{"units":[],"nodes":[],"edges":[]}""")
             .onMethod("$base/members", "POST", "{}", statusCode = 503)
         try {
