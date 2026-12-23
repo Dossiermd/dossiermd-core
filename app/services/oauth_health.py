@@ -1393,7 +1393,7 @@ def map_polar_body_temperature(body: object) -> list[ImportedSample]:
 
 
 def _polar_skin_temperature_row(row: dict[str, Any]) -> list[ImportedSample]:
-    at = _row_instant(_day_stamp(row["sleep_date"]))
+    at = _polar_at(row["sleep_date"])
     return [
         _polar_sample(MetricType.other, row[key], "°C", at, custom)
         for key, custom in [

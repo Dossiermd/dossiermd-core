@@ -2055,7 +2055,7 @@ def test_polar_six_series_preserve_identity_time_and_units():
         ("skin_temperature", 33.5, "°C"),
         ("temperature_deviation", -0.3, "°C"),
     ]
-    assert skin[0].measured_at == day_stamp(datetime.date(2026, 10, 2))
+    assert skin[0].measured_at == datetime.datetime(2026, 10, 2, tzinfo=datetime.UTC)
 
 
 def test_polar_body_temperature_official_naive_utc_example():
