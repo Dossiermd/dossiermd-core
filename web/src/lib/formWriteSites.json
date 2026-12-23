@@ -334,7 +334,9 @@
     "android:android/app/src/main/java/com/dossiermd/ui/InsuranceScreen.kt:PoliciesTab:addRenewalReminder:1": {"editor": "addRenewalReminder", "presentation": "PoliciesTab"},
     "android:android/app/src/main/java/com/dossiermd/ui/InsuranceScreen.kt:addRenewalReminder:createEvent:1": {"presentation": "PoliciesTab"},
     "android:android/app/src/main/java/com/dossiermd/ui/IntakeWizard.kt:IntakeWizardBody:submitIntake:1": {},
-    "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:JournalScreen:saveJournalEntry:1": {},
+    "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:JournalScreen:save:1": {"editor": "JournalScreen.save", "presentation": "JournalScreen", "case": "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:save:saveJournalEntry:1"},
+    "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:JournalScreen:save:2": {"editor": "JournalScreen.save", "presentation": "JournalScreen", "case": "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:save:saveJournalEntry:1"},
+    "android:android/app/src/main/java/com/dossiermd/ui/JournalScreen.kt:save:saveJournalEntry:1": {"editor": "JournalScreen.save", "presentation": "JournalScreen"},
     "android:android/app/src/main/java/com/dossiermd/ui/MainViewModel.kt:doseLogFor:logSupplementIntake:1": {"presentation": "decl:android:android/app/src/main/java/com/dossiermd/ui/DoseChecklist.kt:DoseLogState"},
     "android:android/app/src/main/java/com/dossiermd/ui/MeasurementDaySheet.kt:MeasurementDaySheet:logMeasurement:1": {},
     "android:android/app/src/main/java/com/dossiermd/ui/MeasurementsScreen.kt:MeasurementsContent:createAnnotation:1": {},
@@ -694,6 +696,7 @@
   "headless": {
     "Keep mine on a refused capture: recaptureReviewed replaces that capture with a corrected one under its own key; no form.": {
       "android:android/app/src/main/java/com/dossiermd/ui/JournalDraft.kt:RefusedJournalCapture:saveJournalEntry:1": null,
+      "ios:ios/DossierMD/Screens/JournalScreen.swift:RefusedJournalCapture:keepMine:2": "keepMine",
       "ios:ios/DossierMD/Screens/JournalScreen.swift:keepMine:saveJournalEntry:2": null
     },
     "The repository's capture and replay path: no form. A captured entry keeps one key until the server answers.": {

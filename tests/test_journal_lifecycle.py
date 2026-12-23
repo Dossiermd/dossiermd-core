@@ -159,7 +159,9 @@ async def _assert_closed(client, token, unit_id, member_id, entry_id) -> None:
     )
     assert put.status_code == 403, put.text
     deleted = await client.delete(
-        f"/families/{unit_id}/journal-entries/{entry_id}", headers=_auth(token)
+        f"/families/{unit_id}/journal-entries/{entry_id}",
+        params={"expected_updated_at": "2026-01-01T00:00:00Z"},
+        headers=_auth(token),
     )
     assert deleted.status_code == 403, deleted.text
     patched = await _set_visibility(client, token, unit_id, member_id, "family")

@@ -298,6 +298,8 @@ struct JournalEntryOut: Codable, Hashable, Identifiable {
     @DefaultEmptyList var record_ids: [String] = []
     // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
     var updated_at: String? = nil
+    // Why the saved entry can't be opened: "damaged" (it never will) or "locked" (its key is missing).
+    var unreadable: String? = nil
 }
 
 struct JournalEntryUpsert: Codable, Hashable {
@@ -310,6 +312,8 @@ struct JournalEntryUpsert: Codable, Hashable {
     @DefaultEmptyList var record_ids: [String] = []
     // The revision this save replaces; nil = no entry was saved. A stale one is refused (409).
     var expected_updated_at: String? = nil
+    // The person agreed to replace a damaged entry.
+    var replace_unreadable: Bool? = nil
 }
 
 // --- lifestyle: social history + weight goals -------------------------------------

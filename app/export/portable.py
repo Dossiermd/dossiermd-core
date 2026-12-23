@@ -1623,10 +1623,6 @@ async def _collect(
                 snapshot = await capture(d.id, "document")
                 # `capture` re-read the row and put back the stored (redacted) names.
                 hydrate_document_names_with_cipher(cipher, d)
-                if d.filename_ciphertext:
-                    from dataclasses import replace as _dc_replace
-
-                    snapshot = _dc_replace(snapshot, filename=d.filename)
                 metadata = snapshot
                 served = await decrypt_file_snapshot(session, snapshot, principal)
                 rel = z.write_path(

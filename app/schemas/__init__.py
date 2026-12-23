@@ -5172,6 +5172,9 @@ class JournalEntryUpsert(BaseModel):
     # absent) means no entry was saved: the write may create the day but never replace one. A
     # mismatch is 409 `journal_entry_conflict`, so a stale save can't erase newer text.
     expected_updated_at: datetime.datetime | None = None
+    # The person agreed to replace a saved entry that can't be opened (`unreadable: "damaged"`).
+    # Without it, and always for a locked entry, such a write is 409 `journal_entry_unreadable`.
+    replace_unreadable: bool = False
 
 
 class JournalEntryOut(BaseModel):
@@ -5186,6 +5189,10 @@ class JournalEntryOut(BaseModel):
     record_ids: list[uuid.UUID] = []
     # The revision a save sends back as `expected_updated_at`. Null only when unknown (an archive).
     updated_at: datetime.datetime | None
+    # Set when a saved entry is there but can't be opened; every content field is then empty.
+    # `damaged`: it never will be, so it may be replaced on purpose. `locked`: its key isn't
+    # available here, so it must not be replaced.
+    unreadable: Literal["damaged", "locked"] | None = None
 
 
 class JournalVisibilityUpdate(BaseModel):

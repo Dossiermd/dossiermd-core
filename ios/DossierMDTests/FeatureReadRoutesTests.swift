@@ -866,7 +866,9 @@ import XCTest
         RecoveryURLProtocol.route("/family-history", .init(status: 403, contentType: "text/html", body: "<html>Sign in</html>"))
         await mount(shell, owner) { s in AnyView(FamilyHistoryScreen(repo: shell.fixture.repository, session: s)) }
         try await shell.assertText("Your hereditary risk")
-        try await shell.assertText("Try again")
+        // The failed read feeds two sections, and each says so with its own Try again.
+        try await shell.assertText(emergencySectionError("the hereditary conditions in this family"))
+        try await shell.assertText(LIST_READ_ERROR)
         XCTAssertFalse(shell.containsText("Access to this family history was rejected. Try again before showing protected family records."))
     }
     func testStandaloneFamilyHistoryRespectsFiveStates() async throws {

@@ -1872,6 +1872,15 @@ final class TnoCryptoTwinTests: XCTestCase {
         } catch is JournalDayUnread {
             // expected
         }
+
+        // A damaged entry: trying again can't help, so the message doesn't say so.
+        let damaged = try JSONDecoder().decode(JournalEntryOut.self, from: Data(#"{"id":"\#(entryId)","member_id":"m","entry_date":"\#(day)","text":"","tags":[],"record_ids":[],"unreadable":"damaged"}"#.utf8))
+        do {
+            _ = try await sealDictatedNotes([note("felt tired")], sealAuthors: [uid], entryDays: [day], familyId: fid, occurredAtIso: at) { _, _ in damaged }
+            XCTFail("a note was sealed over a damaged entry")
+        } catch let refused as LocalWriteRefusal {
+            XCTAssertEqual(refused.message, JournalUnreadableCopy.REFUSED)
+        }
     }
 
     /// Sign-up sends the consent the person gave against the policy that was on screen —

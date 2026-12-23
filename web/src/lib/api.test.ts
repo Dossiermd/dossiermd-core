@@ -1,3 +1,4 @@
+import { JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import {setUserMeasurementPrefs, setUserTimeZone, userMeasurementPrefs} from "@/lib/utils";
 import { RESUME_KEY } from "@/lib/onboardingResume";
 import { establishSession as saveTokens, browserReply, storedSession, testBrowserSession } from "@/lib/browserSession.apiTestSupport";
@@ -2662,6 +2663,15 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
         .rejects.toMatchObject({ status: 428, nothingSent: true, message: "Unlock your vault before saving private diary notes." });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect((fetchMock.mock.calls[0][1] as RequestInit).method ?? "GET").toBe("GET");
+    });
+
+    it("is refused, with nothing sent, when the day's saved entry can't be opened", async () => {
+      await setupUnlockedFamily();
+      await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
+      fetchMock.mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", author_user_id: userId, mood: null, tags: [], record_ids: [], updated_at: "r1", unreadable: "damaged" }]));
+      await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-5", seal))
+        .rejects.toMatchObject({ nothingSent: true, message: JOURNAL_UNREADABLE_COPY.refused });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("is refused for a session the OPAQUE flow opened when the journal key is unavailable, even with no other sign of custody", async () => {

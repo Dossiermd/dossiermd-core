@@ -21847,6 +21847,21 @@
             "title": "Text",
             "type": "string"
           },
+          "unreadable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "locked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable"
+          },
           "updated_at": {
             "anyOf": [
               {
@@ -21927,6 +21942,11 @@
             },
             "title": "Record Ids",
             "type": "array"
+          },
+          "replace_unreadable": {
+            "default": false,
+            "title": "Replace Unreadable",
+            "type": "boolean"
           },
           "tags": {
             "items": {
@@ -71725,6 +71745,7 @@
     },
     "/families/{family_id}/cycle-logs/{entry_id}": {
       "delete": {
+        "description": "Delete the day, and only the version named by ``expected_updated_at`` (else 409\n``cycle_day_conflict``).",
         "operationId": "delete_cycle_families__family_id__cycle_logs__entry_id__delete",
         "parameters": [
           {
@@ -71744,6 +71765,18 @@
             "schema": {
               "format": "uuid",
               "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `updated_at` of the day the person saw when they chose to delete it.",
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": true,
+            "schema": {
+              "description": "The `updated_at` of the day the person saw when they chose to delete it.",
+              "format": "date-time",
+              "title": "Expected Updated At",
               "type": "string"
             }
           },
@@ -80294,6 +80327,7 @@
     },
     "/families/{family_id}/journal-entries/{entry_id}": {
       "delete": {
+        "description": "Delete the entry, and only the version named by ``expected_updated_at`` (else 409\n``journal_entry_conflict``).",
         "operationId": "delete_entry_families__family_id__journal_entries__entry_id__delete",
         "parameters": [
           {
@@ -80313,6 +80347,18 @@
             "schema": {
               "format": "uuid",
               "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `updated_at` of the entry the person saw when they chose to delete it.",
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": true,
+            "schema": {
+              "description": "The `updated_at` of the entry the person saw when they chose to delete it.",
+              "format": "date-time",
+              "title": "Expected Updated At",
               "type": "string"
             }
           },

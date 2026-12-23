@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, ApiError, NetworkError, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { measurementServerRefusal } from "@/lib/measurementBounds";
-import { isJournalConflict } from "@/lib/journal";
+import { isJournalConflict, JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import { LocalWriteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
@@ -298,6 +298,8 @@ export function VoiceAssistantDialog({
       } catch (err) {
         // The whole batch was refused and no receipt was spent. Each send reads the day and seals
         // the note onto it again, so confirming again adds it to what is saved now.
+        if ((err as { detail?: { code?: unknown } | null }).detail?.code === "journal_entry_unreadable")
+          throw new LocalWriteRefusal(JOURNAL_UNREADABLE_COPY.refused);
         if (isJournalConflict(err)) throw new LocalWriteRefusal("The journal entry changed on another device. Nothing was saved.");
         throw err;
       }
