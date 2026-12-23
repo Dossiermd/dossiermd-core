@@ -688,7 +688,7 @@ def owner_ceremony(owner: OwnerAttempt) -> dict[str, Any]:
 async def resume_owner(redis: Any, record: dict[str, Any], *, account_key: str) -> OwnerAttempt:
     """The second step of a sign-in whose first step claimed the grant. The one-use ceremony
     that holds ``record`` is already spent, so an attempt is resumed at most once, and never
-    past the grant's own expiry."""
+    past the grant's own expiry. Waiting cannot help a refused one: it reads as expired."""
     reservation = AuthReservation(
         record["id"],
         account_key,
@@ -697,9 +697,9 @@ async def resume_owner(redis: Any, record: dict[str, Any], *, account_key: str) 
         credential_epoch=record["credential_epoch"],
         authority_expires_at=record["expires_at"],
     )
-    admission.require_auth_admission(
-        await admission._reserve_auth(redis, reservation, continuation=False)
-    )
+    decision = await admission._reserve_auth(redis, reservation, continuation=False)
+    if decision.reservation is None:
+        raise unavailable()
     return _owner(record, reservation)
 
 

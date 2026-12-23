@@ -113,6 +113,27 @@ class SigninCodeFlowTest {
         Assert.assertNull(vm.twofaChallenge)
     }
 
+    @Test fun acceptedCodeSurvivesTheServerKeyPromptAndARefusedOneSaysWhy() {
+        api.onOpaqueSignIn("pw", "{}")
+        com.dossiermd.security.VaultCustody.resetPinsForTest() // a phone that never saw this server
+        api.onMethodResponse("auth/opaque/login/start", "POST") {
+            okhttp3.mockwebserver.MockResponse().setResponseCode(400).setHeader("Content-Type", "application/json")
+                .setBody("""{"detail":"This sign-in proof is invalid or has expired."}""")
+        }
+        val vm = loggedOutModel()
+        vm.authRetries.recordRetry("password", parseAuthRetry("120", null, System.currentTimeMillis() / 1_000.0))
+        vm.signinCode.bind("person@example.test", "primary")
+        vm.signinCode.accept(requireNotNull(vm.signinCode.begin()), com.dossiermd.data.AttemptGrantOut("grant", 300))
+        vm.login("person@example.test", "pw")
+        compose.waitForSessionCondition { vm.pendingServerPinCheck != null && !vm.loggingIn }
+        Assert.assertTrue(api.requests.none { it == "POST auth/opaque/login/start" })
+        vm.confirmPendingServerPin()
+        compose.waitForSessionCondition { vm.loginError != null && !vm.loggingIn }
+        val start = JsonParser.parseString(api.requestBodies.single { it.second == "auth/opaque/login/start" }.third).asJsonObject
+        Assert.assertEquals("grant", start["attempt_grant"].asString)
+        Assert.assertEquals("This sign-in proof is invalid or has expired.", vm.loginError)
+    }
+
     @Test fun resetUsesPriorCodeOnlyInExplicitResetBody() {
         api.on("auth/request-reset", "null")
         val vm = loggedOutModel()

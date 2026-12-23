@@ -193,11 +193,12 @@ async def test_saturated_guesses_do_not_block_owner_password(
     assert account_key not in memory_auth_policy.failures
 
 
-async def test_owner_wrong_password_spends_exactly_one_attempt(client, mail):
+async def test_owner_wrong_password_spends_exactly_one_attempt(client, mail, memory_auth_policy):
     await _register(client, EMAIL)
     proof = await exchanged(client, (await issued(client, mail))[0])
     wrong = await client.post("/auth/login", json={"email": EMAIL, "password": "wrong", **proof})
     assert wrong.status_code == 401
+    assert memory_auth_policy.failures[admission.auth_account_key(EMAIL)]["count"] == 1
     retry = await client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD, **proof})
     assert retry.status_code == 400
 
@@ -541,7 +542,10 @@ async def test_a_sign_in_start_needs_both_halves_of_a_grant_of_its_own_address(c
     assert signed.status_code == 200, signed.text
 
 
-async def test_an_admitted_sign_in_ends_when_the_password_changes_between_its_steps(client, mail):
+@pytest.mark.parametrize("ends", ["credential change", "grant expiry"])
+async def test_an_admitted_sign_in_ends_with_its_authority_between_its_steps(
+    client, mail, memory_auth_policy, ends
+):
     await tno.register(client, email=EMAIL, password=PASSWORD)
     proof = await exchanged(client, (await issued(client, mail))[0])
     state = tno.proof_start(PASSWORD, EMAIL)
@@ -550,10 +554,13 @@ async def test_an_admitted_sign_in_ends_when_the_password_changes_between_its_st
         json={"email": EMAIL, "ke1": b64u_encode(state.ke1), **proof},
     )
     assert started.status_code == 200, started.text
-    async with db.SessionLocal() as session:
-        user = await session.scalar(select(User).where(User.email == EMAIL))
-        user.token_version += 1
-        await session.commit()
+    if ends == "grant expiry":
+        memory_auth_policy.advance(301)
+    else:
+        async with db.SessionLocal() as session:
+            user = await session.scalar(select(User).where(User.email == EMAIL))
+            user.token_version += 1
+            await session.commit()
     finished = await client.post(
         "/auth/opaque/login/finish",
         json={
@@ -561,8 +568,9 @@ async def test_an_admitted_sign_in_ends_when_the_password_changes_between_its_st
             "ke3": tno.proof_finish(state, started.json()["ke2"]),
         },
     )
-    assert finished.status_code in (400, 401), finished.text
-    assert "access_token" not in finished.text
+    # Never a wait: the exchange is spent, so only a new code helps.
+    assert finished.status_code == 400, finished.text
+    assert finished.json()["detail"] == "This sign-in proof is invalid or has expired."
 
 
 @pytest.mark.foundation_redis

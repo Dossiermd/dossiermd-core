@@ -1209,7 +1209,11 @@ async def opaque_login_finish(
                 user_id=account_id,
                 subject=None if account_id else email,
             )
-            finished = await auth_finish(redis, reservation, outcome="failed")
+            # The start charged this attempt; a mailed code's admission is a ``login`` one, which
+            # would count it again.
+            finished = await auth_finish(
+                redis, reservation, outcome="failed" if owner is None else "cancelled"
+            )
             reservation_finished = True
             await auth_api._record_auth_signal(
                 session, AuditAction.login_failed, account_id, email=email
