@@ -233,8 +233,11 @@ async def proof_headers(
             def __getattr__(self, name):
                 return getattr(self.base, name)
 
+            def _kept_here(self, key):
+                return key.startswith("recent-auth:v1:") or not hasattr(self.base, "set")
+
             async def set(self, key, value, **kwargs):
-                if not key.startswith("recent-auth:v1:"):
+                if not self._kept_here(key):
                     return await self.base.set(key, value, **kwargs)
                 if kwargs.get("nx") and await self.get(key) is not None:
                     return False
@@ -242,13 +245,13 @@ async def proof_headers(
                 return True
 
             async def get(self, key):
-                if not key.startswith("recent-auth:v1:"):
+                if not self._kept_here(key):
                     return await self.base.get(key)
                 value, deadline = values.get(key, (None, 0))
                 return value if time.monotonic() < deadline else None
 
             async def delete(self, key):
-                if not key.startswith("recent-auth:v1:"):
+                if not self._kept_here(key):
                     return await self.base.delete(key)
                 values.pop(key, None)
 

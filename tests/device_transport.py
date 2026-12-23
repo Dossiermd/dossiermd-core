@@ -17,6 +17,7 @@ import functools
 import hashlib
 import inspect
 import json
+import os
 import re
 import time
 import uuid
@@ -25,7 +26,12 @@ from typing import Any
 
 import httpx
 
-from app.security.envelope import unwrap_key_from_xwing
+from app.models.family_key import FamilyKey
+from app.security.envelope import (
+    decrypt_journal_prose,
+    encrypt_journal_prose,
+    unwrap_key_from_xwing,
+)
 from app.security.opaque import b64u_encode, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
 from app.security.vault_grant import VaultKeyBundle
@@ -63,6 +69,7 @@ class Device:
     user_id: uuid.UUID
     xwing_seed: bytes
     ed_seed: bytes
+    vk_journal: bytes = field(default_factory=lambda: os.urandom(32))
     families: dict[uuid.UUID, tuple[int, bytes]] = field(default_factory=dict)
 
     def bundle(self, family_id: uuid.UUID) -> VaultKeyBundle:
@@ -152,6 +159,35 @@ def hold_keys_in_tests() -> None:
             setattr(module, name, without_keys(getattr(module, name)))
 
 
+async def provision_family_key(
+    session: Any,
+    family_id: uuid.UUID,
+    *,
+    recovery_holder_user_id: uuid.UUID | None = None,
+    prepared: Any = None,
+) -> tuple[FamilyKey, str]:
+    """Give a family a test wrote straight to the database its keys, held by a device of this
+    test. Returns the key row and the recovery phrase."""
+    from app.security.locks import acquire_family_crypto_lock
+    from app.security.rotation import build_tno_family_key
+
+    owner_id = recovery_holder_user_id or uuid.uuid4()
+    key, _, bundle, phrase = await build_tno_family_key(
+        family_id,
+        owner_user_id=owner_id,
+        owner_pub_kem=None,
+        recovery_phrase=prepared.phrase if prepared is not None else None,
+    )
+    key.recovery_holder_user_id = recovery_holder_user_id
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    session.add(key)
+    device = Device(f"{owner_id}@example.com", "", owner_id, os.urandom(32), os.urandom(32))
+    vk = (bundle.dk_standard, bundle.priv_vault_seed, bundle.dk_private)
+    device.hold(family_id, 1, bytes(b"".join((*vk, bundle.priv_vault_private_seed))))
+    bundle.zeroize()
+    return key, phrase
+
+
 def _kept(answer: httpx.Response) -> dict[str, str]:
     """An answer's headers, for one rewritten in the older shape."""
     return {k: v for k, v in answer.headers.items() if k != "content-length"}
@@ -171,7 +207,52 @@ class DeviceTransport(httpx.ASGITransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         answer = await self._as_a_ceremony(request)
-        return answer if answer is not None else await self._send_sealed(request)
+        if answer is None:
+            answer = await self._send_sealed(request)
+        device = self.tokens.get(self._bearer(request))
+        if device is not None and request.url.path.endswith("/journal-entries"):
+            return await self._journal(request, answer, device)
+        return answer
+
+    async def _journal(
+        self, request: httpx.Request, answer: httpx.Response, device: Device
+    ) -> httpx.Response:
+        """A diary's words are sealed on its author's device, which also opens them again."""
+        await answer.aread()
+        if answer.status_code == 422 and "client-encrypted" in answer.text:
+            body = json.loads(request.content)
+            sealed = encrypt_journal_prose(
+                device.vk_journal,
+                body["text"].strip(),
+                author_user_id=device.user_id,
+                entry_date_iso=body["entry_date"],
+            )
+            headers = {
+                k: v
+                for k, v in request.headers.items()
+                if k not in ("content-length", "x-vault-grant")
+            }
+            answer = await self._send_sealed(
+                httpx.Request(
+                    request.method,
+                    request.url,
+                    headers=headers,
+                    json={**body, "text": "", "encrypted_text": sealed},
+                )
+            )
+            await answer.aread()
+        if answer.status_code != 200:
+            return answer
+        rows = answer.json()
+        for row in rows if isinstance(rows, list) else [rows]:
+            if row.get("encrypted_text") and row["author_user_id"] == str(device.user_id):
+                row["text"] = decrypt_journal_prose(
+                    device.vk_journal,
+                    row.pop("encrypted_text"),
+                    author_user_id=device.user_id,
+                    entry_date_iso=row["entry_date"],
+                )
+        return httpx.Response(200, json=rows, headers=_kept(answer), request=request)
 
     async def _as_a_ceremony(self, request: httpx.Request) -> httpx.Response | None:
         """Run the ceremony an older password call stands for; None for any other request."""

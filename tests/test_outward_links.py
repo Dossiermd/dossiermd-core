@@ -765,8 +765,8 @@ async def _mirror_with_sealed_copy(dev: Device, reading_id: str):  # type: ignor
     from app.models.family import Family, FamilyMember, Membership, Role
     from app.models.measurement import Measurement
     from app.security import recovery
-    from app.security.boundary import provision_family_key
     from app.security.locks import acquire_family_crypto_lock
+    from tests.device_transport import provision_family_key
 
     uid = uuid.UUID(str(dev.reg["user_id"]))
     async with db.SessionLocal() as session:
