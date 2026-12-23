@@ -116,8 +116,8 @@ _FOLD_FAILURES: dict[uuid.UUID, int] = {}
 _FOLD_FAILURES_MAX_ENTRIES = 10_000
 #: Rows of one transaction share its start time; the slack is for databases that stamp each row.
 _SAME_ARRIVAL = datetime.timedelta(minutes=1)
-#: A fold holds the family's lock: after this long on failed store calls it leaves the remaining
-#: offloaded emails, and their batches, for a later one.
+#: A fold holds the family's lock: after this long on failed calls to one store it stops asking
+#: that store, and leaves the emails that need it, and their batches, for a later fold.
 _FOLD_STORE_WAIT_S = 10.0
 #: Pending one-way batches a family may hold before a keyless writer is refused with 428
 #: ``vault_pending_batches`` (unlock to fold them). Each open loads every capsule (~1.1 KB),
@@ -1708,16 +1708,19 @@ async def _fold_vault_batches_with_cipher(
             )
         ).scalars()
     )
-    waited = 0.0  # on store calls that failed: a dead store costs its timeouts on every try
+    # Seconds lost on failed calls, per store: a dead one costs its timeouts on every try.
+    waited: dict[str, float] = {}
+    active_backend = get_settings().blob_backend
     for msg in offloaded_msgs:
         raw_blob = None
         error: Exception = LookupError("the stored email is missing or its store is down")
-        started = time.monotonic()
-        if waited <= _FOLD_STORE_WAIT_S:
+        if waited.get(msg.raw_storage_backend, 0.0) <= _FOLD_STORE_WAIT_S:
+            started = time.monotonic()
             try:
                 raw_blob = await load_raw_ciphertext(session, msg)
             except Exception as exc:  # noqa: BLE001 — an unreadable file must not lose its batch
-                waited += time.monotonic() - started
+                lost = time.monotonic() - started
+                waited[msg.raw_storage_backend] = waited.get(msg.raw_storage_backend, 0.0) + lost
                 error = exc
         if raw_blob is None:
             # Only the file names its batch. An email and its batch are stored in one
@@ -1738,11 +1741,14 @@ async def _fold_vault_batches_with_cipher(
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
             sealed = cipher.encrypt(plain, context=ctx, private=priv)
+            if waited.get(active_backend, 0.0) > _FOLD_STORE_WAIT_S:
+                raise OSError("the active file store is down")
             started = time.monotonic()
             try:
                 await put_raw(session, msg, sealed)
             except Exception:
-                waited += time.monotonic() - started
+                lost = time.monotonic() - started
+                waited[active_backend] = waited.get(active_backend, 0.0) + lost
                 raise
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold

@@ -316,3 +316,35 @@ async def test_an_email_that_cannot_be_decrypted_does_not_hold_back_the_next(
     good_id = emails[1 - damaged][0]
     assert await _open_and_read(uid, fid, dk_std, vault_kp, good_id) == b"mail"
     assert await _batch_count(fid) == 1  # only the damaged email's
+
+
+@pytest.mark.parametrize("old", [0, 1])
+async def test_a_dead_old_store_does_not_hold_back_emails_kept_elsewhere(
+    client, monkeypatch, tmp_path, old
+):
+    """The store wait is counted per store. Either email may come first."""
+    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-dead-old@example.com"
+    )
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    monkeypatch.setattr(_boundary, "_FOLD_STORE_WAIT_S", 0.0)
+    _boundary._FOLD_FAILURES.clear()
+    monkeypatch.setattr(get_settings(), "blob_fs_root", str(tmp_path))
+    monkeypatch.setattr(get_settings(), "blob_backend", "fs")
+    emails = [await _forwarded_email(uid, fid), await _forwarded_email(uid, fid, tag="b")]
+    async with _db.SessionLocal() as s:
+        (await s.get(InboundMessage, emails[old][0])).raw_storage_backend = "s3"
+        await s.commit()
+
+    class DeadStore:
+        async def get(self, ref):
+            raise OSError("store down")
+
+    real = storage.blob_store_for
+    monkeypatch.setattr(storage, "blob_store_for", lambda b: DeadStore() if b == "s3" else real(b))
+
+    healthy_id, healthy_ref = emails[1 - old]
+    assert await _open_and_read(uid, fid, dk_std, vault_kp, healthy_id) == b"mail"
+    async with _db.SessionLocal() as s:
+        # Folded: written again under a new name.
+        assert (await s.get(InboundMessage, healthy_id)).raw_storage_ref != healthy_ref
