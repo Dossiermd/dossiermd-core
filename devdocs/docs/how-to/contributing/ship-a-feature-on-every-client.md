@@ -113,7 +113,7 @@ See [ADR-0015](/adr/0015-operator-feature-flags) and [ADR-0034](/adr/0034-new-fe
       [app/backup/archive.py](gh:app/backup/archive.py)) or into `BACKUP_EXCLUDED_TABLES` with a
       reason.
 - [ ] Every new family-scoped table goes into the portable archive (`ARCHIVE_TABLES` in
-      [app/export/portable.py](gh:app/export/portable.py#L2554), which maps each table to its
+      [app/export/portable.py](gh:app/export/portable.py#L2558), which maps each table to its
       `_DATA_KEYS` file) or into `ARCHIVE_EXCLUDED_TABLES` with a reason.
 - [ ] The drift tests pass. They walk every model with a `family_id` column and fail on a table
       that is in neither list:
