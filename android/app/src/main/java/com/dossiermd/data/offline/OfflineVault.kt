@@ -7,6 +7,9 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 import org.json.JSONObject
 
+/** "Sign in again" could not keep a workout or route; the session is still open, with it in place. */
+class UnsentWorkNotKeptException(cause: Throwable) : java.io.IOException("Unsent work could not be kept", cause)
+
 /** Dataset names the vault snapshots — one encrypted file each.
  *  Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
  *  name is part of each blob's AAD, so renaming one orphans (safely) its old file. */
@@ -538,8 +541,9 @@ class OfflineVault(
 
     /** What this phone holds unsaved outside the vault: dataset to JSON, null when there is none. The
      *  sign-out that follows a hold wipes those stores, so they are kept here with the unsent queue.
+     *  Given what is kept already, which only a later version of the same work may replace.
      *  Runs under this monitor: it must take no other lock. */
-    @Volatile var unsentWork: (() -> Map<String, Result<String?>>)? = null
+    @Volatile var unsentWork: ((kept: (String) -> String?) -> Map<String, Result<String?>>)? = null
 
     /** Something unsaved could not be kept by the last hold: the sign-in form must not say it was. */
     @Volatile var unsentWorkLost = false
@@ -548,7 +552,7 @@ class OfflineVault(
     /** The datasets kept, and why the others could not be. */
     private fun keepUnsentWork(userId: String): Pair<List<String>, List<Throwable>> {
         val kept = mutableListOf<String>()
-        val errors = unsentWork?.invoke().orEmpty().mapNotNull { (dataset, work) ->
+        val errors = unsentWork?.invoke { read(userId, VaultDatasets.UNSENT_WORK, it)?.first }.orEmpty().mapNotNull { (dataset, work) ->
             runCatching { work.getOrThrow()?.let { write(userId, VaultDatasets.UNSENT_WORK, dataset, it); kept += dataset } }
                 .exceptionOrNull()
         }
@@ -557,12 +561,12 @@ class OfflineVault(
     }
 
     /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
-     *  was, and no copy stays here to come back once that work is saved. Work whose key is gone can
-     *  never be opened, so waiting for it would only cost the person the queue as well. */
-    private fun keepingUnsentWork(userId: String, end: () -> Unit) {
+     *  was, and no copy stays here to come back once that work is saved. [leaveUnkept] goes on without
+     *  what cannot be kept: the person was told, and it may never be readable again. */
+    private fun keepingUnsentWork(userId: String, leaveUnkept: Boolean, end: () -> Unit) {
         val (kept, errors) = keepUnsentWork(userId)
         try {
-            errors.firstOrNull { it !is javax.crypto.AEADBadTagException }?.let { throw java.io.IOException("Unsent work could not be kept", it) }
+            if (!leaveUnkept) errors.firstOrNull()?.let { throw UnsentWorkNotKeptException(it) }
             end()
         } catch (error: Exception) {
             unsentWorkLost = false
@@ -621,7 +625,7 @@ class OfflineVault(
 
     // TWIN: iOS retainForReauthentication. Manual recovery must never use destructive hold().
     @Synchronized
-    fun retainForReauthentication(expected: ScopeStamp): Boolean {
+    fun retainForReauthentication(expected: ScopeStamp, leaveUnkept: Boolean = false): Boolean {
         if (expected != scopeStamp()) return false
         fun marker(name: String): Pair<String, String>? {
             val bytes = try { java.nio.file.Files.readAllBytes(File(baseDir, name).toPath()) }
@@ -637,7 +641,7 @@ class OfflineVault(
         val held = marker(HELD)
         if (active != expected.scope) return false
         if (active == null) {
-            if (held != null) { keepingUnsentWork(held.first) {}; return true }
+            if (held != null) { keepingUnsentWork(held.first, leaveUnkept) {}; return true }
             // Absence is checked; orphaned encrypted data is not an empty vault.
             val children = try { java.nio.file.Files.newDirectoryStream(baseDir.toPath()).use { it.toList() } }
             catch (_: java.nio.file.NoSuchFileException) { emptyList() }
@@ -649,7 +653,7 @@ class OfflineVault(
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
-        keepingUnsentWork(active.first) {
+        keepingUnsentWork(active.first, leaveUnkept) {
             beforeRetentionActiveRemoval()
             java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
             if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")

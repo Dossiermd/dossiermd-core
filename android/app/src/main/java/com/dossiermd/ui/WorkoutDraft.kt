@@ -211,6 +211,10 @@ object WorkoutDraftStore {
     fun fromJson(json: String?): WorkoutDraftData? =
         json?.let { runCatching { gson.fromJson(it, WorkoutDraftData::class.java) }.getOrNull() }
 
+    /** Two versions of one workout: the editor gives each workout its own [WorkoutDraftData.submissionKey]. */
+    fun sameWorkout(a: String, b: String): Boolean =
+        a == b || fromJson(a)?.submissionKey.let { it != null && it == fromJson(b)?.submissionKey }
+
     suspend fun save(context: Context, json: String) {
         context.editWorkoutStore { it[DRAFT_KEY] = json }
     }
@@ -255,6 +259,9 @@ object PendingTrackStore {
     fun toJson(t: PendingTrackData): String = gson.toJson(t)
 
     fun fromJson(json: String): PendingTrackData = gson.fromJson(json, PendingTrackData::class.java)
+
+    /** Two versions of one recording: a checkpoint and what followed it. */
+    fun sameRoute(a: String, b: String): Boolean = a == b || fromJson(a).startMs == fromJson(b).startMs
 
     /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
     @Volatile internal var key: () -> SecretKey = TrackKey::get

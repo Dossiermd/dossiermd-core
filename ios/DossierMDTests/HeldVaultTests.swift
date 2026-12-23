@@ -138,7 +138,7 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(WorkoutDraftStore.load(), draft)
     }
 
-    /// A draft left behind by a sign-in that could not give it back comes with the next session read,
+    /// A draft left behind by a sign-in that could not give it back comes back when the app next starts,
     /// and never replaces a newer one.
     func testADraftLeftInTheVaultIsGivenBackLaterButNeverOverANewerOne() throws {
         let draft = try leaveADraft()
@@ -151,6 +151,7 @@ final class HeldVaultTests: XCTestCase {
         var newer = draft
         newer.title = "Pull day"
         try WorkoutDraftStore.save(XCTUnwrap(WorkoutDraftStore.toJson(newer)), generation: LocalPHI.generation)
+        fixture.repository.unsentWorkReturnedTo = nil // the app was started again
         XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .none)
         XCTAssertEqual(WorkoutDraftStore.load(), newer)
     }
@@ -175,6 +176,19 @@ final class HeldVaultTests: XCTestCase {
 
         XCTAssertNotNil(fixture.vault.activeScope())
         XCTAssertEqual(WorkoutDraftStore.load(), draft)
+    }
+
+    /// TWIN: Android anotherWorkoutAlreadyKeptIsNotReplaced.
+    func testAnotherWorkoutAlreadyKeptIsNotReplaced() throws {
+        _ = try leaveADraft()
+        WorkoutDraftStore.keep(at: keptDraft)
+        let older = try Data(contentsOf: keptDraft)
+        _ = try leaveADraft()
+
+        fixture.repository.endExpiredSession()
+
+        XCTAssertEqual(try Data(contentsOf: keptDraft), older)
+        XCTAssertFalse(fixture.repository.holdsOfflineDataForSignIn())
     }
 
     /// TWIN: Android signingInAgainAfterAStopKeepsTheWork.

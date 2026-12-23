@@ -630,8 +630,7 @@ class MainViewModel(
             repo.tokens.sessionRejections.collect { refusal ->
                 // TokenStore already cleared this rejected session and its local data.
                 // Check generation after suspending reads; never clear credentials a second time.
-                if ((repo.tokens.credentialState() is com.dossiermd.data.CredentialLoadState.Absent ||
-                        repo.tokens.removalPending()) &&
+                if (repo.tokens.credentialState() is com.dossiermd.data.CredentialLoadState.Absent &&
                     repo.tokens.isCurrentRejection()) {
                     finishLoggedOutState(rejectionAlreadyCleared = true)
                     // The cleanup held this user's offline data rather than wiping it: say so —
@@ -735,6 +734,7 @@ class MainViewModel(
     var refreshSignInRequired by mutableStateOf(false)
         private set
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private fun showRefreshSignIn() {
         // TWIN: iOS showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -743,6 +743,7 @@ class MainViewModel(
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: iOS showRefreshSignIn; copy fixture
         auth = AuthState.Loading
         locked = false
@@ -755,14 +756,16 @@ class MainViewModel(
         val generation = repo.tokens.sessionOwnerGeneration()
         viewModelScope.launch {
             try {
-                if (repo.beginReauthentication()) {
+                if (repo.beginReauthentication(leaveUnkept = warnedOfUnkeptWork)) {
                     finishLoggedOutState(expectedEndedGeneration = generation + 1)
                     if (auth is AuthState.LoggedOut) loginError = "Sign in again to continue."
                 } else if (repo.tokens.sessionOwnerGeneration() == generation) {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
+            catch (_: com.dossiermd.data.offline.UnsentWorkNotKeptException) {
+                if (repo.tokens.sessionOwnerGeneration() == generation) { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
+            } catch (_: Exception) {
                 if (repo.tokens.sessionOwnerGeneration() == generation) restoreError = "Couldn't keep your saved entries. Try again."
             } finally { reauthenticating = false }
         }

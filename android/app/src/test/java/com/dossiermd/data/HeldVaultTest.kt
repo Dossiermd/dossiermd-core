@@ -2,6 +2,7 @@ package com.dossiermd.data
 
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.UnsentWorkNotKeptException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.ui.AuthState
 import com.dossiermd.ui.PendingTrackData
@@ -193,7 +194,7 @@ class HeldVaultTest {
         assertEquals(route, runBlocking { PendingTrackStore.load(app) })
     }
 
-    /** Giving the route back failed once: it is still there, and the next session read brings it back. */
+    /** Giving the route back failed once: it is still there, and the next start of the app brings it back. */
     @Test fun aRouteThatCouldNotBeGivenBackIsTriedAgain() {
         leaveWorkUnsaved()
         runBlocking { repo.endExpiredSession() }
@@ -203,6 +204,9 @@ class HeldVaultTest {
         assertNull(runBlocking { PendingTrackStore.load(app) })
 
         PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
+        assertNull("given back while a screen may hold work of its own", runBlocking { PendingTrackStore.load(app) })
+        repo.unsentWorkReturnedTo = null // the app was started again
         assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
 
         assertEquals(route, runBlocking { PendingTrackStore.load(app) })
@@ -241,15 +245,28 @@ class HeldVaultTest {
         assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
     }
 
-    /** A route whose key is gone can never be opened: it must not stand between the person and their queue. */
+    /** A route whose key is gone can never be opened: once the person was told, they go on without it. */
     @Test fun aRouteWhoseKeyIsGoneDoesNotStopSigningInAgain() {
         leaveWorkUnsaved()
         PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 9 }, "AES") }
 
-        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.exceptionOrNull() is UnsentWorkNotKeptException)
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp(), leaveUnkept = true))
 
         assertEquals("user-1", vault.heldUser())
         assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+    }
+
+    /** An older workout is still waiting to go back: the one typed since must not replace it. */
+    @Test fun anotherWorkoutAlreadyKeptIsNotReplaced() {
+        leaveWorkUnsaved()
+        val older = WorkoutDraftStore.toJson(draft.copy(title = "Pull day"))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, older)
+
+        runBlocking { repo.endExpiredSession() }
+
+        assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
     }
 
     /** The kept work is the person's: opening another family first does not hide it. */
@@ -292,7 +309,7 @@ class HeldVaultTest {
         repo.tokens.beforeCredentialRemoval = { throw java.io.IOException("fixture") }
         refreshRefusedAs("revoked")
 
-        assertTrue(repo.tokens.removalPending())
+        assertEquals(CredentialLoadState.Absent, runBlocking { repo.tokens.credentialState() })
         assertTrue(repo.tokens.isCurrentRejection())
         runBlocking { kotlinx.coroutines.withTimeout(5_000) { repo.tokens.sessionRejections.first() } }
         repo.tokens.beforeCredentialRemoval = {}

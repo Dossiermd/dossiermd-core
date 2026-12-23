@@ -238,6 +238,7 @@ final class MainViewModel: ObservableObject {
     /// open instead. Nothing has been signed out — the app shows this with a Retry.
     @Published private(set) var refreshSignInRequired = false
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private func showRefreshSignIn() {
         // TWIN: Android showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -246,6 +247,7 @@ final class MainViewModel: ObservableObject {
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: Android showRefreshSignIn; shared copy fixture
         auth = .Loading
         locked = false
@@ -259,11 +261,13 @@ final class MainViewModel: ObservableObject {
         Task {
             defer { reauthenticating = false }
             do {
-                if try await repo.beginReauthentication() {
+                if try await repo.beginReauthentication(leaveUnkept: warnedOfUnkeptWork) {
                     if await finishLoggedOutState(expectedEndedGeneration: generation + 1) { loginError = "Sign in again to continue." }
                 } else if repo.tokens.displayGeneration() == generation {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
+            } catch is UnsentWorkNotKeptError {
+                if repo.tokens.displayGeneration() == generation { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
             } catch {
                 if repo.tokens.displayGeneration() == generation { restoreError = "Couldn't keep your saved entries. Try again." }
             }
@@ -494,7 +498,7 @@ final class MainViewModel: ObservableObject {
         repo.tokens.setSessionRejectionHandler { [weak self] refusal in
             Task { @MainActor [weak self] in
                 // TokenStore already cleared the rejected session; do not clear a newer one.
-                if let self, self.repo.tokens.credentialState() == .absent || self.repo.tokens.removalPending(),
+                if let self, self.repo.tokens.credentialState() == .absent,
                    self.repo.tokens.isCurrentRejection() {
                     guard await self.finishLoggedOutState(currentRejection: true) else { return }
                     // The repository's cleanup held this user's entries; say they are kept —

@@ -251,11 +251,11 @@ class NextLoginTest {
 
             if (failedSave) assertTrue(runCatching { store.save(TokenPair("next-access", "next-refresh")) }.isFailure)
             else assertTrue(runCatching { store.clearLogin(store.save(TokenPair("next-access", "next-refresh"))) }.isFailure)
-            assertTrue(store.credentialState() is CredentialLoadState.Unavailable)
-            assertTrue(store.loadCredentials() is CredentialLoadState.Unavailable)
+            assertTrue(store.credentialState() is CredentialLoadState.Absent)
+            assertTrue(store.loadCredentials() is CredentialLoadState.Absent)
             assertFalse(store.hasSession())
             val restarted = TokenStore(app).also { it.beforeCredentialRemoval = { throw IOException("fixture") } }
-            assertTrue("a restart opened it", restarted.loadCredentials() is CredentialLoadState.Unavailable)
+            assertTrue("a restart opened it", restarted.loadCredentials() is CredentialLoadState.Absent)
 
             store.beforeCredentialRemoval = {}
             assertTrue(store.credentialState() is CredentialLoadState.Absent)
@@ -302,6 +302,8 @@ class NextLoginTest {
         store.save(TokenPair("next-access", "next-refresh"))
         note.writeText(left)
 
+        assertTrue("the load at start failed", TokenStore(app).hasSession())
+        note.writeText(left)
         assertTrue(TokenStore(app).loadCredentials() is CredentialLoadState.Present)
         assertFalse(note.exists())
     }

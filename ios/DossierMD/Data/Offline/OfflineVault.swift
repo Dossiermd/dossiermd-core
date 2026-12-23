@@ -23,6 +23,10 @@ enum SavedFile: Equatable {
     case cannotOpen(damaged: Bool)
 }
 
+/// "Sign in again" could not keep a workout; the session is still open, with it in place.
+/// TWIN: Android `UnsentWorkNotKeptException`.
+struct UnsentWorkNotKeptError: Error {}
+
 /// Dataset names the vault snapshots — one encrypted file each.
 /// Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
 /// name is part of each blob's AAD, so renaming one orphans (safely) its old file.
@@ -402,10 +406,11 @@ final class OfflineVault: @unchecked Sendable {
     }
 
     /// ``keepUnsentWork``, then `end`. When either fails the session stays open with its work where it
-    /// was. TWIN: Android `keepingUnsentWork`.
-    private func keepingUnsentWork(_ userId: String, _ end: () throws -> Void) throws {
+    /// was. `leaveUnkept` goes on without a draft that cannot be kept: the person was told.
+    /// TWIN: Android `keepingUnsentWork`.
+    private func keepingUnsentWork(_ userId: String, _ leaveUnkept: Bool, _ end: () throws -> Void) throws {
         let kept = unsentWorkFile(userId)
-        guard keepUnsentWork?(kept) ?? true else { throw CredentialStorageError() }
+        guard keepUnsentWork?(kept) ?? true || leaveUnkept else { throw UnsentWorkNotKeptError() }
         unsentWorkLost = false
         do { try end() } catch {
             returnUnsentWork?(kept)
@@ -460,7 +465,7 @@ final class OfflineVault: @unchecked Sendable {
     var beforeRetentionActiveRemoval: () throws -> Void = {}
 
     // TWIN: Android retainForReauthentication. hold() retains its existing destructive policy.
-    func retainForReauthentication(expected: ScopeStamp) throws -> Bool {
+    func retainForReauthentication(expected: ScopeStamp, leaveUnkept: Bool = false) throws -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard expected == scopeStamp() else { return false }
         func marker(_ name: String) throws -> [String: String]? {
@@ -478,7 +483,7 @@ final class OfflineVault: @unchecked Sendable {
         guard active?["user"] == expected.user, active?["family"] == expected.family else { return false }
         guard let active else {
             if let user = held?["user"] {
-                try keepingUnsentWork(user) {}
+                try keepingUnsentWork(user, leaveUnkept) {}
                 return true
             }
             let children: [URL]
@@ -495,7 +500,7 @@ final class OfflineVault: @unchecked Sendable {
         let bytes = try JSONSerialization.data(withJSONObject: active)
         guard atomicWrite(baseDir.appendingPathComponent(Self.HELD), bytes) else { throw CredentialStorageError() }
         guard let user = active["user"] else { throw CredentialStorageError() }
-        try keepingUnsentWork(user) {
+        try keepingUnsentWork(user, leaveUnkept) {
             try beforeRetentionActiveRemoval()
             do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
             catch { throw CredentialStorageError() }

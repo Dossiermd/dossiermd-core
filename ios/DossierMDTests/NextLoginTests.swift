@@ -171,10 +171,10 @@ final class NextLoginTests: XCTestCase {
                 stuck = true
                 XCTAssertTrue(store.clearLogin(login))
             }
-            XCTAssertEqual(store.credentialState(), .unavailable)
-            XCTAssertEqual(store.loadCredentials(), .unavailable)
+            XCTAssertEqual(store.credentialState(), .absent)
+            XCTAssertEqual(store.loadCredentials(), .absent)
             XCTAssertFalse(store.hasSession())
-            XCTAssertEqual(TokenStore(credentialRemover: { _ in false }).loadCredentials(), .unavailable, "a restart opened it")
+            XCTAssertEqual(TokenStore(credentialRemover: { _ in false }).loadCredentials(), .absent, "a restart opened it")
 
             stuck = false
             XCTAssertEqual(store.credentialState(), .absent)

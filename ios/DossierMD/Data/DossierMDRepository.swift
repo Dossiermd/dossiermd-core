@@ -1072,6 +1072,7 @@ final class DossierMDRepository: @unchecked Sendable {
             flags = legacy.map(legacyOfflineFeatureFlags)
         }
         guard me.id == scope.user, v.scopeStamp() == stamp, flagRequestCurrent(flagsRequest) else { return nil }
+        restoreUnsentWork(v, scope.user, tokens.loginGeneration())
         let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
         guard accepted, tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { return nil }
         // The banner: "not connected — showing saved data from <t>".
@@ -1152,7 +1153,7 @@ final class DossierMDRepository: @unchecked Sendable {
         return await refreshAccess() == .ok
     }
 
-    func beginReauthentication() async throws -> Bool {
+    func beginReauthentication(leaveUnkept: Bool = false) async throws -> Bool {
         guard let owner = tokens.refreshOwner(), let reservation = try tokens.reserveReauthentication(owner) else { return false }
         defer { tokens.releaseEnding(reservation) }
         let publication = withSweepState { vaultPublication }
@@ -1161,7 +1162,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if let vault {
             let stamp = vault.scopeStamp()
             _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
-                retained = try vault.retainForReauthentication(expected: stamp)
+                retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
                 if retained { retainedStamp = vault.scopeStamp() }
             }
         }
@@ -1893,11 +1894,22 @@ final class DossierMDRepository: @unchecked Sendable {
             released = v.release(userId)
             if released { withSweepState { claimedHold = userId } }
         }
-        // Whether or not anything was held: a draft that could not be given back is tried again.
-        if let kept = v.unsentWork(of: userId) {
-            try? tokens.withLogin(login) { WorkoutDraftStore.restore(from: kept) }
-        }
+        // Whether or not anything was held: a draft that could not be given back is tried again at the next start.
+        restoreUnsentWork(v, userId, login)
         return released ? .resumed : .none
+    }
+
+    /// The login ``restoreUnsentWork(_:_:_:)`` ran for: once per app start or sign-in, before a screen
+    /// can hold a workout of its own. Twin: Android `unsentWorkReturnedTo`.
+    var unsentWorkReturnedTo: Int?
+
+    private func restoreUnsentWork(_ v: OfflineVault, _ userId: String, _ login: Int) {
+        guard let kept = v.unsentWork(of: userId) else { return }
+        let first = withSweepState { () -> Bool in
+            defer { unsentWorkReturnedTo = login }
+            return unsentWorkReturnedTo != login
+        }
+        if first { try? tokens.withLogin(login) { WorkoutDraftStore.restore(from: kept) } }
     }
 
     /// Asks the replay worker to send a held queue its owner just claimed. A property so a test can

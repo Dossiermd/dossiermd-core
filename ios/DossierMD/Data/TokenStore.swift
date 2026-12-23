@@ -954,13 +954,13 @@ final class TokenStore: @unchecked Sendable {
                 }
                 if raw == nil { return loadCredentials() }
                 let live = try currentRecord()
-                if credentialsUnavailable { return .unavailable }
+                if credentialsUnavailable { return failedLoad() }
                 if let live { return live.access_token == nil ? .refreshOnly(ownerOf(live)) : .present(ownerOf(live)) }
                 return loadCredentials()
             } catch {
                 noteCredentialFailure(error)
                 credentialsUnavailable = true
-                return .unavailable
+                return failedLoad()
             }
         }
     }
@@ -999,7 +999,7 @@ final class TokenStore: @unchecked Sendable {
             } catch {
                 noteCredentialFailure(error)
                 credentialsLoaded = true; credentialsUnavailable = true
-                return .unavailable
+                return failedLoad()
             }
         }
     }
@@ -1331,8 +1331,13 @@ final class TokenStore: @unchecked Sendable {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// An ended session is still waiting to be removed from storage: nobody is signed in.
-    func removalPending() -> Bool { mutation { condemned != nil } }
+    /// The store failed. When what it holds is an ended session still to be removed, nobody is
+    /// signed in. TWIN: Android failedLoad.
+    private func failedLoad() -> CredentialLoadState {
+        guard let ended = condemned, let stored = try? readableFingerprint() ?? ended,
+              ended == Self.anyCredential || stored == ended else { return .unavailable }
+        return .absent
+    }
 
     private func finishRemoval() throws {
         guard let ended = condemned else { return }

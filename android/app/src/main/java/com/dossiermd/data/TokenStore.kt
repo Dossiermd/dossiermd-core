@@ -157,7 +157,7 @@ class TokenStore(
                 if (refusal == null) ending()
                 bumpGeneration()
                 // Ended even when its credential is still to be removed: the person must reach the sign-in form.
-                try { clearValue() } catch (error: Exception) { if (!removalPending()) throw error }
+                try { clearValue() } catch (error: Exception) { if (condemned == null) throw error }
                 onReservedSessionFinalized()
                 if (refusal != null) {
                     rejectedGeneration = sessionGeneration
@@ -822,6 +822,9 @@ class TokenStore(
             field = value.takeUnless { stored }
         }
 
+    /** Tests only: a removal that fails. Above the constructor's own load, which calls it. */
+    internal var beforeCredentialRemoval: () -> Unit = {}
+
     init {
         val left = runBlocking(Dispatchers.IO) { loadFlags(); clearLeftNotices() }
         coldStartReminderIdentity = if (left) null else reminderIdentity()
@@ -933,7 +936,7 @@ class TokenStore(
             if (raw == null) return@lockedSession loadCredentialsValue()
             val live = currentRecord()
             when {
-                credentialsUnavailable -> CredentialLoadState.Unavailable
+                credentialsUnavailable -> failedLoad()
                 live != null -> ownerOf(live).let {
                     if (live.access_token == null) CredentialLoadState.RefreshOnly(it) else CredentialLoadState.Present(it)
                 }
@@ -942,7 +945,7 @@ class TokenStore(
         } catch (error: Exception) {
             noteCredentialFailure(error)
             credentialsUnavailable = true
-            CredentialLoadState.Unavailable
+            failedLoad()
         }
     }
 
@@ -977,7 +980,7 @@ class TokenStore(
         } catch (error: Exception) {
             noteCredentialFailure(error)
             credentialsLoaded = true; credentialsUnavailable = true
-            CredentialLoadState.Unavailable
+            failedLoad()
         }
     }
 
@@ -1289,19 +1292,22 @@ class TokenStore(
         credentialsUnavailable = false
     }
 
-    /** Tests only: a removal that fails. */
-    internal var beforeCredentialRemoval: () -> Unit = {}
-
-    /** An ended session is still waiting to be removed from storage: nobody is signed in. */
-    internal fun removalPending(): Boolean = condemned != null
+    /** The store failed. When what it holds is an ended session still to be removed, nobody is signed in. */
+    private suspend fun failedLoad(): CredentialLoadState {
+        val ended = condemned ?: return CredentialLoadState.Unavailable
+        val stored = runCatching { context.dataStore.data.first()[credentialKey] }.getOrElse { return CredentialLoadState.Unavailable }
+        return if (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended) CredentialLoadState.Absent
+        else CredentialLoadState.Unavailable
+    }
 
     private suspend fun finishRemoval() {
         val ended = condemned ?: return
         beforeCredentialRemoval()
-        // Decided inside the edit: a sign-in may have been stored since.
+        // Decided inside the edit: a sign-in may have been stored, and the note settled, since.
         editPrefs {
             val stored = it[credentialKey]
-            if (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended) wipeLoginPrefs(it)
+            if (condemned == ended && (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended))
+                wipeLoginPrefs(it)
         }
         if (condemned == ended) condemned = null
     }

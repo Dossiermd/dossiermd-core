@@ -112,6 +112,25 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
     }
 
+    // TWIN: MainViewModelOfflineUnlockTest.signingInAgainWarnsBeforeItLeavesWorkBehind.
+    @MainActor func testSigningInAgainWarnsBeforeItLeavesAWorkoutBehind() async throws {
+        fixture = VMFixture.make()
+        fixture.seedVault()
+        try fixture.tokens.save(NativeRefreshFixtures.legacyPair())
+        _ = try await fixture.tokens.markRefreshSuperseded(XCTUnwrap(fixture.tokens.refreshOwner()))
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        try await waitUntil { self.vm.refreshSignInRequired }
+        fixture.vault.keepUnsentWork = { _ in false }
+
+        vm.reauthenticate()
+        try await waitUntil { self.vm.restoreError == UNSENT_WORK_NOT_KEPT }
+        XCTAssertNotNil(fixture.tokens.refreshToken())
+
+        vm.reauthenticate()
+        try await waitUntil { if case .LoggedOut = self.vm.auth { return true }; return false }
+        XCTAssertEqual(fixture.vault.heldUser(), "user-1")
+    }
+
     // TWIN: MainViewModelOfflineUnlockTest.failedReauthenticationKeepsRecoveryAndQueue.
     @MainActor func testFailedReauthenticationKeepsRecoveryAndQueue() async throws {
         fixture = VMFixture.make()

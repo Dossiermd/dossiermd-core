@@ -417,7 +417,7 @@ class DossierMDRepository(
         vault?.onSummariesRetired = { _, familyId ->
             CoroutineScope(Dispatchers.IO).launch { owner.get()?.retireWidgetPolicyStatus(familyId) }
         }
-        vault?.unsentWork = { owner.get()?.let { repo -> kotlinx.coroutines.runBlocking { repo.unsentWork() } }.orEmpty() }
+        vault?.unsentWork = { kept -> owner.get()?.let { repo -> kotlinx.coroutines.runBlocking { repo.unsentWork(kept) } }.orEmpty() }
         refreshClients?.let { tokens.configureRefresh(it.refreshService, it.baseUrl) }
         tokens.onReservedSessionFinalized = {
             owner.get()?.appContext?.let { context ->
@@ -1474,6 +1474,7 @@ class DossierMDRepository(
             readOfflineFlags(v, uid, fid, "feature_flags")?.let(::legacyOfflineFeatureFlags)
         }
         if (me.id != uid || v.scopeStamp() != stamp || flagsRequest != flagGeneration.get()) return@withContext null
+        restoreUnsentWork(v, uid, tokens.loginGeneration())
         val accepted = withContext(Dispatchers.Main.immediate) {
             tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
         }
@@ -1579,7 +1580,7 @@ class DossierMDRepository(
         else -> !tokens.requiresRefreshSignIn()
     }
 
-    suspend fun beginReauthentication(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun beginReauthentication(leaveUnkept: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
         try {
@@ -1589,7 +1590,7 @@ class DossierMDRepository(
             var retainedStamp = stamp
             if (vault != null && stamp != null) {
                 vault.withReservedScope(stamp, { reservation.active }) {
-                    retained = vault.retainForReauthentication(stamp)
+                    retained = vault.retainForReauthentication(stamp, leaveUnkept)
                     if (retained) retainedStamp = vault.scopeStamp()
                 }
             }
@@ -2155,29 +2156,37 @@ class DossierMDRepository(
                 if (ok) synchronized(vaultSweepLock) { claimedHold = userId }
             }
         }
-        // Whether or not anything was held: a copy that could not be given back is tried again.
+        // Whether or not anything was held: a copy that could not be given back is tried again at the next start.
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { restoreUnsentWork(v, userId, login) }
         return if (released) HeldVault.RESUMED else HeldVault.NONE
     }
 
     /** The workout being typed in and the recorded route, for the vault to hold. */
-    private suspend fun unsentWork(): Map<String, Result<String?>> {
+    private suspend fun unsentWork(kept: (String) -> String?): Map<String, Result<String?>> {
         val context = tokens.appContext
+        suspend fun work(same: (String, String) -> Boolean, dataset: String, current: suspend () -> String?) = dataset to runCatching {
+            current()?.also { now -> check(kept(dataset)?.let { same(now, it) } != false) { "other work is kept already" } }
+        }
         return mapOf(
-            VaultDatasets.WORKOUT_DRAFT to runCatching { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
-            VaultDatasets.PENDING_TRACK to runCatching { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
+            work(WorkoutDraftStore::sameWorkout, VaultDatasets.WORKOUT_DRAFT) { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
         )
     }
+
+    /** The login [restoreUnsentWork] ran for: once per app start or sign-in, before a screen can hold
+     *  a workout or recording of its own. */
+    @Volatile internal var unsentWorkReturnedTo: Int? = null
 
     /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]
      *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. A later
      *  version of the same workout means it was back already. */
     private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) {
         val context = tokens.appContext
-        if (v.activeScope()?.first != userId) return
+        if (v.activeScope()?.first != userId || unsentWorkReturnedTo == login) return
+        unsentWorkReturnedTo = login
         val family = VaultDatasets.UNSENT_WORK
         suspend fun restore(dataset: String, current: suspend () -> String?,
-                            same: (String, String) -> Boolean = { a, b -> a == b }, save: suspend (String) -> Unit) {
+                            same: (String, String) -> Boolean, save: suspend (String) -> Unit) {
             val kept = v.read(userId, family, dataset)?.first ?: return
             try {
                 val back = tokens.whileLogin(login) {
@@ -2187,15 +2196,13 @@ class DossierMDRepository(
                 }
                 if (back) v.remove(userId, family, dataset)
             } catch (ended: LoginEndedException) { throw ended
-            } catch (_: Exception) { } // kept: tried again at the next session read
+            } catch (_: Exception) { } // kept: tried again when the app next starts
         }
         restore(VaultDatasets.WORKOUT_DRAFT,
             { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
-            same = { a, b ->
-                a == b || WorkoutDraftStore.fromJson(a)?.submissionKey.let { it != null && it == WorkoutDraftStore.fromJson(b)?.submissionKey }
-            }) { WorkoutDraftStore.save(context, it) }
+            WorkoutDraftStore::sameWorkout) { WorkoutDraftStore.save(context, it) }
         restore(VaultDatasets.PENDING_TRACK,
-            { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }) {
+            { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }, PendingTrackStore::sameRoute) {
             PendingTrackStore.save(context, PendingTrackStore.fromJson(it))
         }
     }
