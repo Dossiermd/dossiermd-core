@@ -18,9 +18,9 @@ internal fun ClassBookingDialog(
     onSaved: () -> Unit,
     onPartialChange: () -> Unit,
     open: Boolean = true,
-) = key(repo, fid, repo.tokens.formEpoch.value) {
+) = key(repo, fid, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
-    val generation = repo.tokens.formEpoch.value
+    val generation = formEpoch(repo)
     var attempts by remember { mutableStateOf<List<Pair<WriteSnapshot, FormWriteState>>>(emptyList()) }
     var acknowledged by remember { mutableStateOf(setOf<String>()) }
     var draftRevision by remember { mutableIntStateOf(0) }

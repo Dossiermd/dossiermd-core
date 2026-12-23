@@ -1964,7 +1964,7 @@ fun ChangePasswordDialog(
     var signInAgain by remember { mutableStateOf(false) }
     val latestSignInAgain by rememberUpdatedState(onSignInAgain)
     val dismissOwner: () -> Unit = { if (!signInAgain) { owner.clear(); onDismiss() } }
-    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var current by rememberUntilLock { "" }
@@ -2089,7 +2089,7 @@ internal fun EmailCodeField(
     onBack: (() -> Unit)? = null,
     onIssued: () -> Unit = {},
 ) {
-    val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, email))
+    val retries = rememberAuthRetryState(listOf(formEpoch(repo), email))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var code by rememberUntilLock(email) { "" }
@@ -2214,7 +2214,7 @@ fun ChangeEmailDialog(
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
-    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
@@ -2505,7 +2505,7 @@ private fun recoveryStepOf(answer: com.dossiermd.data.TwoFAEnableResponse?): Rec
 @Composable
 internal fun TwoFactorSettings(repo: DossierMDRepository) {
     val owner = rememberSigninCodeState(repo)
-    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
+    val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

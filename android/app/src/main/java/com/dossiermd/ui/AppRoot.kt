@@ -1166,7 +1166,7 @@ internal fun MainShell(
     homeToday: () -> LocalDate = { LocalDate.now(displayZone()) },
 ) {
     ProvideFocusHandoff(owner = listOf(vm.repo, state.session.me.id, state.session.activeFamilyId,
-        vm.repo.tokens.formEpoch.value)) {
+        formEpoch(vm.repo))) {
         MainShellContent(vm, state, foregroundServices, initialDestination, homeToday)
     }
 }

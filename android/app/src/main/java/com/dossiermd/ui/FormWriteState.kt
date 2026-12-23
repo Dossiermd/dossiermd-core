@@ -431,7 +431,7 @@ internal fun rememberCreateFormWrite(
     memory: CreateFormMemory? = null,
 ): FormWriteState {
     if (memory != null) return memory.write(scopeKey.toString(), failureMessage)
-    val generation = repo.tokens.formEpoch.value
+    val generation = formEpoch(repo)
     val scope = rememberCoroutineScope()
     val currentFamily by rememberUpdatedState(familyId)
     val held = remember(repo, familyId, generation) { mutableMapOf<Any, FormWriteState>() }

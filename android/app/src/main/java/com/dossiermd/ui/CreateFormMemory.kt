@@ -112,7 +112,7 @@ internal class CreateFormMemory(parentScope: CoroutineScope, private var onClear
  */
 @Composable
 internal fun rememberCreateFormMemory(repo: DossierMDRepository, familyId: String, owner: Any): CreateFormMemory {
-    val generation = repo.tokens.formEpoch.value
+    val generation = formEpoch(repo)
     // Only random, non-secret lookup ids enter saved-instance state: one per owner this launcher
     // has shown in this session and family. Which owner each id is for stays in memory.
     var ids by rememberSaveable(repo, familyId, generation) { mutableStateOf(listOf<String>()) }

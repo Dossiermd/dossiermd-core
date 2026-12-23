@@ -75,7 +75,7 @@ internal fun ReissueRecoveryDialog(
     val twofa by load(enrolled) { if (enrolled) repo.api.twofaStatus() else null }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = twofa?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
-    val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, familyId))
+    val retries = rememberAuthRetryState(listOf(formEpoch(repo), familyId))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var password by rememberUntilLock { "" }

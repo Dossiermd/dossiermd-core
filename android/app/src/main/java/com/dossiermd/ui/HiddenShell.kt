@@ -96,6 +96,14 @@ internal fun sessionGeneration(repo: DossierMDRepository): Long? {
     return remember(repo, boundary) { repo.tokens.refreshOwner()?.generation }
 }
 
+/** The login's [com.dossiermd.data.TokenStore.formEpoch] as a key for typed text and unsent forms:
+ *  an app lock and the unlock leave it alone. */
+@Composable
+internal fun formEpoch(repo: DossierMDRepository): Long {
+    val epoch by repo.tokens.formEpoch.collectAsState()
+    return epoch
+}
+
 /** State for a typed password or code: it empties when the app locks. Everything else waits for the
  *  unlock, also a result that is shown once: it may be the only copy of a new recovery phrase. */
 @Composable

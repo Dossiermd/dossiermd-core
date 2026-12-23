@@ -103,7 +103,7 @@ fun AddMeasurementDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val owner = WriteOwner(repo?.tokens?.formEpoch?.value, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
+    val owner = WriteOwner(repo?.let { formEpoch(it) }, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
     // Scope saved-instance slots too: restored rememberSaveable inputs are not compared.
     key(userId, owner.epoch, familyId, editing?.id) {
     val liveOwner by rememberUpdatedState(owner)

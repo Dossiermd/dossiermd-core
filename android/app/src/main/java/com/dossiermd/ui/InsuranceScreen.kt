@@ -617,7 +617,7 @@ private fun PoliciesTab(
     // A one-tap create keys on its tap target — the policy — and takes a fresh key once its
     // reminder lands: a tap retried after a lost answer replays instead of adding a second one.
     val reminderWrites = remember(repo, fid) { mutableMapOf<String, FormWriteState>() }
-    val generation = repo.tokens.formEpoch.value
+    val generation = formEpoch(repo)
     androidx.compose.runtime.DisposableEffect(repo, fid, generation) {
         onDispose { reminderWrites.values.forEach { it.invalidate() } }
     }

@@ -9095,9 +9095,10 @@ class EmailInSettingsTest {
         api.on("me/inbound-address", off)
         kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("next-fake-access", "next-fake-refresh")) }
         compose.runOnIdle { answer.complete(Unit) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Add") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        // The next login's card replaces this one at once, before the account itself is published.
+        compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         assertNull(org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        compose.onNodeWithText("old@example.test").assertExists()
+        compose.onNodeWithText("old@example.test").assertDoesNotExist()
         compose.runOnIdle { session.value = session.value.copy(me = session.value.me.copy(id = "next-user")) }
         compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         compose.onNodeWithText("old@example.test").assertDoesNotExist()

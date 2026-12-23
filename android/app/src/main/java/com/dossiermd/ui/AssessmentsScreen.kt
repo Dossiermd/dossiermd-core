@@ -1133,7 +1133,7 @@ fun AssessmentsPersonSection(
     fid: String,
     memberId: String,
     editable: Boolean,
-) = androidx.compose.runtime.key(repo, fid, memberId, repo.tokens.formEpoch.value) {
+) = androidx.compose.runtime.key(repo, fid, memberId, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     var showTake by remember { mutableStateOf(false) }
