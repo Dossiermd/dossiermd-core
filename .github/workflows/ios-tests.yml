@@ -26,7 +26,7 @@ jobs:
   unit-tests:
     name: iOS (unit tests + coverage)
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,6 +95,24 @@ jobs:
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
+      # What the report below holds the run to: every test here must have a result.
+      - name: List the tests in the bundle
+        working-directory: ios
+        timeout-minutes: 15
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild test-without-building \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 120 \
+            -derivedDataPath DerivedData \
+            -only-testing:DossierMDTests \
+            -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+            -test-enumeration-output-path "$PWD/bundle-tests.json" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+
       - name: Unit tests + coverage
         working-directory: ios
         # A hung test must fail by itself, leaving time for the summary and the upload below.
@@ -120,6 +138,44 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee unit-tests.log | tail -60
 
+      # When a test crashes or runs out of time, Xcode replaces that simulator's test process and can
+      # drop the classes it had already queued there, without a word. Those get one run of their own,
+      # merged into the results. A test that failed is not run again.
+      - name: Run the tests that were left out
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        timeout-minutes: 45
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -o pipefail
+          if [ ! -d UnitTests.xcresult ]; then exit 0; fi
+          xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
+          python3 -I ../scripts/ios_test_report.py --left-out unit-test-results.json bundle-tests.json > left-out.txt
+          if [ ! -s left-out.txt ]; then echo "Every test ran."; exit 0; fi
+          echo "Left out:"; cat left-out.txt
+          only=()
+          while read -r test; do only+=("-only-testing:$test"); done < left-out.txt
+          # A failing test is reported by the next step, from the merged results.
+          xcodebuild test-without-building \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 120 \
+            -derivedDataPath DerivedData \
+            "${only[@]}" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 900 \
+            -enableCodeCoverage YES \
+            -resultBundlePath LeftOut.xcresult \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee left-out.log | tail -60 || true
+          xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult
+          rm -rf UnitTests.xcresult LeftOut.xcresult
+          mv Merged.xcresult UnitTests.xcresult
+
       - name: Check the test counts and summarise
         if: ${{ !cancelled() }}
         working-directory: ios
@@ -132,10 +188,11 @@ jobs:
           xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
           xcrun xccov view --report --only-targets UnitTests.xcresult > coverage.txt || true
           # New failures are named apart from the ones listed in known-test-failures.txt; any failure
-          # still fails this step, and a listed test that now passes must come off the list.
+          # still fails this step, and so does a test that never ran. A listed test that now passes
+          # must come off the list.
           status=0
           python3 -I ../scripts/ios_test_report.py unit-test-summary.json unit-test-results.json \
-            known-test-failures.txt > unit-test-report.md || status=$?
+            known-test-failures.txt bundle-tests.json > unit-test-report.md || status=$?
           {
             cat unit-test-report.md
             if [ -s coverage.txt ]; then printf '\n```\n'; cat coverage.txt; printf '```\n'; fi
@@ -150,10 +207,10 @@ jobs:
           {
             echo "### Swift compile errors (deduplicated; full log in the run artifact)"
             echo '```'
-            cat build.log unit-tests.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -200
+            cat build.log unit-tests.log left-out.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -200
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          cat build.log unit-tests.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -100
+          cat build.log unit-tests.log left-out.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -100
 
       - name: Upload the build log, test results and coverage
         if: ${{ always() }}
@@ -163,6 +220,8 @@ jobs:
           path: |
             ios/build.log
             ios/unit-tests.log
+            ios/left-out.log
+            ios/bundle-tests.json
             ios/available-simulators.json
             ios/unit-test-summary.json
             ios/unit-test-results.json
