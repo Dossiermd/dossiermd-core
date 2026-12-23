@@ -734,7 +734,8 @@ fun ComposeContentTestRule.awaitText(text: String) {
     } catch (timeout: ComposeTimeoutException) {
         // Say what the screen showed instead: a bare "condition not satisfied" cannot tell a stale
         // string from a screen that never got there.
-        throw ComposeTimeoutException("Never saw \"$text\". On screen: ${visibleTexts()} || Requests: ${FakeApi.recentRequests()}")
+        val waiting = PendingAdd.target?.let { " || Quick add not taken: $it" }.orEmpty()
+        throw ComposeTimeoutException("Never saw \"$text\". On screen: ${visibleTexts()} || Requests: ${FakeApi.recentRequests()}$waiting")
     }
 }
 
