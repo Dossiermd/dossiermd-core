@@ -6670,6 +6670,7 @@
         "app.schemas.TriggerAnalysisOut",
         "app.security.boundary.open_family_cipher",
         "app.services.condition_pack_catalog.get_pack",
+        "app.services.hubs.zones.user_zone",
         "app.services.triggers.compute_triggers"
       ],
       "endpoint": "app.api.triggers.trigger_analysis",
