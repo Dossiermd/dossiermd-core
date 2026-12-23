@@ -54,7 +54,9 @@ This replaces the "v1 still restores" part of ADR-0022. The rest of that record 
 
 - A v1 backup, or an archive from a build before the first public release, can no longer be loaded.
   The archive can still be read: it is a ZIP of plain files with its own viewer.
-- Files written by version 0.2.0 and later are not affected.
+- Files written by version 0.2.0 already use these formats, so this record refuses none of them. It
+  does not promise that a 0.2.0 encrypted backup restores: one that holds measurements carries
+  columns that [ADR-0077](/adr/0077-canonical-values-are-derived-on-read) removed, and is refused.
 - Optional fields stay optional: a current file that lacks a newer column still loads.
 - **Files that people keep need a reader.** The next change to either format must decide, in its own
   record, how files from earlier public releases are read. Dropping one without that is no longer an
