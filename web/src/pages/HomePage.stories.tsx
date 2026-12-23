@@ -171,6 +171,7 @@ export const DayOne: Story = {
         seedSweep(qc);
         seedMine(qc);
         qc.setQueryData(["records", "fam_demo", "dashboard-probe"], []);
+        qc.setQueryData(["supplements", "fam_demo", "onboarding-probe"], []);
         qc.setQueryData(["measurements", "fam_demo", "dashboard-probe"], []);
         qc.setQueryData(["documents", "fam_demo", { ungrouped: true }], []);
         qc.setQueryData(["collections", "fam_demo"], []);

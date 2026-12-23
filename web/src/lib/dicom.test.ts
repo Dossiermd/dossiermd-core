@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import fixture from "../../../tests/fixtures/dicom_jpeg_v1.json";
 import { jpegFrameSize, renderDicomToPng } from "./dicom";
 
 const encoder = new TextEncoder();
@@ -165,6 +166,14 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
       const frame = [0xff, 0xc0, 0, 17, 8, 0, 2, 0, 2, 3, ...ids.flatMap((id) => [id, 0x11, 0])];
       const jpeg = Uint8Array.from([0xff, 0xd8, ...header, ...frame, 0xff, 0xd9]);
       expect(await renderDicomToPng(jpegDicom(2, 2, jpeg, { photometric: "RGB " }))).toBeNull();
+    }
+  });
+
+  it("refuses the real files the phones refuse, and draws the ones they draw", async () => {
+    for (const { name, dicom: file, pixels } of fixture.cases) {
+      if (name === "two images, one fragment each") continue; // the advanced viewer's, as below
+      const image = await renderDicomToPng(Uint8Array.from(atob(file), (c) => c.charCodeAt(0)).buffer);
+      expect(image !== null, name).toBe(pixels !== null);
     }
   });
 

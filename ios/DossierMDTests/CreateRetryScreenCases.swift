@@ -49,6 +49,18 @@ import SwiftUI
             view: { onboarding($0) }),
     ] }
 
+    /// The record step's Medication type: a real medication, sent by the medication step's own form. Not in
+    /// `specs`, which holds one case per registered sender, and that sender has its own.
+    static var onboardingRecordMedication: Spec {
+        Spec(ids: ["ios/onboarding-record-medication"],
+            group: "people", endpoint: "/supplements", response: supplement,
+            followingPatches: ["/me": Context.me],
+            prepare: [.tap("Next"), .tap("Skip step"), .tap("Medication")],
+            fill: [.text("Medication", "Fixture medicine")], submit: "Add medication",
+            successLabel: "Log a measurement",
+            view: { onboarding($0) })
+    }
+
     private struct ViewModelHost: View {
         @ObservedObject var vm: MainViewModel
         let content: () -> AnyView

@@ -38,6 +38,7 @@ import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
 import { useDoIntent } from "@/lib/intent";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useUnitRole } from "@/lib/roles";
 import type { TimeRangeSel } from "@/lib/timeRange";
@@ -183,14 +184,6 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     queryFn: () => api.getCyclePreference(familyId!, activeMember),
     enabled: !intimacyOnly && !!familyId && !!activeMember,
   });
-  // "Keep private" seeds from the unit's default_private setting, the same way a new
-  // supplement or document does — so a unit that defaults to private gets private cycle days.
-  const usageQ = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId!),
-    enabled: !intimacyOnly && !!familyId,
-  });
-  const defaultPrivate = usageQ.data?.default_private ?? false;
   const isPregnant = (pregnanciesQ.data ?? []).some((p) => p.active);
   const logs = useMemo(() => logsQ.data ?? [], [logsQ.data]);
   const logByDay = useMemo(() => new Map(logs.map((l) => [l.logged_on, l])), [logs]);
@@ -310,7 +303,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     lh_test: LHTest | null;
     cervical_mucus: CervicalMucus | null;
     sexual_activity: SexualActivity | null;
-    exclude_from_processing: boolean;
+    /** null: a new day whose privacy nobody chose, which follows the family's default. */
+    exclude_from_processing: boolean | null;
     /** The saved day's revision this form was filled from (null: none was saved). It rides the
      * draft, so a background refetch of a newer day never lends its revision to older edits. */
     revision: string | null;
@@ -328,7 +322,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     lh_test: (current?.lh_test as LHTest | null) ?? null,
     cervical_mucus: (current?.cervical_mucus as CervicalMucus | null) ?? null,
     sexual_activity: (current?.sexual_activity as SexualActivity | null) ?? null,
-    exclude_from_processing: current?.exclude_from_processing ?? defaultPrivate,
+    exclude_from_processing: current?.exclude_from_processing ?? null,
     revision: current?.updated_at ?? null,
   };
   function setForm(patch: Partial<typeof form>) {
@@ -341,6 +335,11 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   }
   // The day-logger is a focused modal (design's "Log today"). Opening it for a day selects it.
   const [logOpen, setLogOpen] = useState(false);
+  // "Keep private" on a new day follows the unit's default_private setting, the same way a new
+  // supplement or document does — so a unit that defaults to private gets private cycle days.
+  const familyDefault = useKeepPrivateDefault(familyId ?? "", logOpen && !intimacyOnly);
+  const keepPrivate = form.exclude_from_processing ?? familyDefault.defaultPrivate;
+  const privacyReady = form.exclude_from_processing !== null || familyDefault.privacyReady;
   const [intimacyOpen, setIntimacyOpen] = useState(false);
   const intimacyMember = members.data?.find((m) => m.id === activeMember);
   const openLogger = (iso?: string) => {
@@ -392,7 +391,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   function submitSave() {
     // Pin what is shown to what is sent: a background read of the committed day must not
     // re-prefill the locked fields away from the frozen whole-day body.
-    setDraft({ ...form });
+    setDraft({ ...form, exclude_from_processing: keepPrivate });
     const capturedBody = (() => {
       return {
         member_id: activeMember,
@@ -408,7 +407,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         lh_test: form.lh_test,
         cervical_mucus: form.cervical_mucus,
         sexual_activity: form.sexual_activity,
-        exclude_from_processing: form.exclude_from_processing,
+        exclude_from_processing: keepPrivate,
         expected_updated_at: form.revision,
       };
     })();
@@ -840,7 +839,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                 <input
                   type="checkbox"
                   className="mt-0.5 size-4 shrink-0 accent-primary"
-                  checked={form.exclude_from_processing}
+                  checked={keepPrivate}
+                  disabled={!privacyReady}
                   onChange={(e) => setForm({ exclude_from_processing: e.target.checked })}
                 />
                 <span className="min-w-0">
@@ -870,7 +870,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               {(canEdit || user?.is_demo) && (
               <div className="sticky bottom-0 -mx-6 space-y-2 border-t bg-card px-6 py-3">
                 <WriteGate block className="space-y-2">
-                  <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy}>
+                  <Button className="w-full" onClick={() => { if (!invalidBbt) submitSave(); }} disabled={invalidBbt || save.busy || !privacyReady}>
                     {save.busy && <Spinner className="size-4 text-primary-foreground" />}
                     {current ? "Update entry" : "Save entry"}
                   </Button>

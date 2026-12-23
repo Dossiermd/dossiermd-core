@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -17,15 +18,16 @@ import java.nio.ByteOrder
  *   - **Uncompressed grayscale** (MONOCHROME1/2, 8- or 16-bit): apply rescale +
  *     window/level (auto min/max when absent) to map to 0..255, inverting for
  *     MONOCHROME1. Uncompressed RGB (3 samples, 8-bit) is rendered directly.
- *   - **Encapsulated baseline/extended JPEG** (1.2.840.10008.1.2.4.50/.51): pull the
- *     first JPEG fragment and decode it with [BitmapFactory] (browser-native path).
+ *   - **Encapsulated baseline/extended JPEG** (1.2.840.10008.1.2.4.50/.51): join the image's
+ *     fragments and decode them with [BitmapFactory] (browser-native path). A JPEG it would draw
+ *     wrongly (12-bit, MONOCHROME1, RGB that doesn't say so) is refused.
  *
  * Everything else (JPEG 2000/JPEG-LS/RLE, big-endian, unsupported sample layouts)
  * returns null so the caller falls back to download — exactly like `renderDicomToPng`.
  * Filenames are filtered with [isViewableSlice] (mirrors `isViewableImageSlice`).
  * TWIN: web `lib/dicom.ts` ↔ iOS `UI/DicomDecoder.swift`; keep the 8192-pixel
- * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks and the encapsulated-JPEG
- * frame-header size match ([jpegFrameSize]) identical.
+ * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks, the encapsulated-JPEG
+ * frame-header size match ([jpegFrameSize]) and the refused JPEGs identical.
  */
 object DicomDecoder {
     private const val MAX_DICOM_DIMENSION = 8192
@@ -180,7 +182,9 @@ object DicomDecoder {
             val low = wc - ww / 2.0
             val invert = h.photometric == "MONOCHROME1"
             for (i in 0 until n) {
-                var g = (((raw[i] - low) / ww) * 255.0).toInt()
+                val shade = ((raw[i] - low) / ww) * 255.0
+                if (shade.isNaN()) return null
+                var g = shade.toInt()
                 if (g < 0) g = 0 else if (g > 255) g = 255
                 if (invert) g = 255 - g
                 pixels[i] = (0xff shl 24) or (g shl 16) or (g shl 8) or g
@@ -203,45 +207,69 @@ object DicomDecoder {
     }
 
     /**
-     * The requested frame's JPEG fragment, only when the JPEG's own frame header declares exactly
+     * The requested frame's JPEG, only when the JPEG's own frame header declares exactly
      * the DICOM's (already capped) Rows × Columns. The embedded JPEG states its own size, so
      * without this a small header could carry a decompression bomb past the pixel cap.
      */
     private fun encapsulatedJpegFrame(bytes: ByteArray, h: Header, frame: Int): ByteArray? {
-        // Encapsulated pixel data: a Basic Offset Table item, then one item per fragment.
-        // For single-frame images each frame is one fragment; we pull the requested
-        // fragment (frame index, skipping the offset table).
-        var pos = h.pixelDataOffset
-        val end = bytes.size
-        // First item is the Basic Offset Table (tag FFFE,E000) — skip its data.
-        if (!readItemTag(bytes, pos) || pos + 8 > end) return null
-        val botLen = readUInt32(bytes, pos + 4)
-        if (botLen < 0 || botLen > end - pos - 8) return null
-        pos += 8 + botLen
-        var fragmentIndex = 0
-        while (pos + 8 <= end) {
-            if (!readItemTag(bytes, pos)) break
+        val fragments = frameFragments(bytes, h, frame) ?: return null
+        val jpeg = ByteArrayOutputStream().apply { fragments.forEach { write(bytes, it.first, it.last + 1 - it.first) } }.toByteArray()
+        val header = jpegFrameSize(jpeg) ?: return null
+        if (header.rows != h.rows || header.cols != h.cols) return null
+        // The platform decoder draws only 8-bit JPEG, would show MONOCHROME1 as a negative, and
+        // guesses the colours when the JPEG doesn't state them, wrongly for RGB.
+        if (header.bits != 8 || h.photometric == "MONOCHROME1" || (h.photometric == "RGB" && !header.statesColours)) return null
+        return jpeg
+    }
+
+    /** The frame's fragments: all of them for a single image, one each when the counts match, else
+     *  by the Basic Offset Table. Null when nothing says which fragments are the frame's. */
+    private fun frameFragments(bytes: ByteArray, h: Header, frame: Int): List<IntRange>? {
+        val items = pixelItems(bytes, h.pixelDataOffset) ?: return null
+        val fragments = items.drop(1)
+        if (h.numberOfFrames == 1) return fragments
+        if (fragments.size == h.numberOfFrames) return listOf(fragments[frame])
+        // Each offset counts from the first fragment's item to the first item of that frame.
+        val table = items.firstOrNull()?.step(4)?.map { readUInt32(bytes, it) }
+        if (table?.size != h.numberOfFrames || fragments.isEmpty()) return null
+        val starts = fragments.map { it.first - fragments[0].first }
+        val from = starts.indexOf(table[frame])
+        val to = if (frame + 1 < table.size) starts.indexOf(table[frame + 1]) else fragments.size
+        return if (from in 0 until to) fragments.subList(from, to) else null
+    }
+
+    /** Where each item lies: the Basic Offset Table, one item per fragment, then the delimiter.
+     *  Null when the list is damaged or cut off, which would show part of an image. */
+    private fun pixelItems(bytes: ByteArray, offset: Int): List<IntRange>? {
+        val items = mutableListOf<IntRange>()
+        var pos = offset
+        while (pos + 8 <= bytes.size) {
+            if (readUInt16(bytes, pos) == 0xFFFE && readUInt16(bytes, pos + 2) == 0xE0DD) return items
             val len = readUInt32(bytes, pos + 4)
-            val dataStart = pos + 8
-            if (len < 0 || len > end - dataStart) break
-            if (fragmentIndex == frame) {
-                val jpeg = bytes.copyOfRange(dataStart, dataStart + len)
-                return jpeg.takeIf { jpegFrameSize(it) == (h.rows to h.cols) }
-            }
-            fragmentIndex++
-            pos = dataStart + len
+            val start = pos + 8
+            if (!readItemTag(bytes, pos) || len < 0 || len > bytes.size - start) return null
+            items += start until start + len
+            pos = start + len
         }
         return null
     }
 
+    /** What a JPEG's frame header says; [statesColours] as on web. */
+    internal data class JpegFrame(val rows: Int, val cols: Int, val bits: Int, val statesColours: Boolean)
+
     /**
-     * (rows, columns) from a JPEG's first frame header (SOFn), walking marker segments by their
-     * lengths from SOI the way libjpeg does; null when no frame header precedes the scan, or the
-     * stream is malformed or cut short. TWIN: web `jpegFrameSize` (`lib/dicom.ts`) ↔ iOS
-     * `DicomDecoder.jpegFrameSize`.
+     * Rows, columns and bits per sample from a JPEG's first frame header (SOFn), walking marker
+     * segments by their lengths from SOI the way libjpeg does; null when no frame header precedes
+     * the scan, or the stream is malformed or cut short. Also whether the header says how colours
+     * are stored: YCbCr (a JFIF segment, or an Adobe one with a transform) or RGB (an Adobe one
+     * without, or components named R, G and B), and never both, which decoders draw wrongly.
+     * TWIN: web `jpegFrameSize` (`lib/dicom.ts`) ↔ iOS `DicomDecoder.jpegFrameSize`.
      */
-    internal fun jpegFrameSize(jpeg: ByteArray): Pair<Int, Int>? {
+    internal fun jpegFrameSize(jpeg: ByteArray): JpegFrame? {
         fun at(i: Int) = jpeg[i].toInt() and 0xff
+        fun text(from: Int, count: Int) = String(jpeg, from, count, Charsets.ISO_8859_1)
+        var ycc = false
+        var rgb = false
         if (jpeg.size < 4 || at(0) != 0xFF || at(1) != 0xD8) return null
         var pos = 2
         while (pos < jpeg.size) {
@@ -256,7 +284,17 @@ object DicomDecoder {
             if (length < 2 || pos + length > jpeg.size) return null
             if (marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
                 if (length < 8) return null
-                return ((at(pos + 3) shl 8) or at(pos + 4)) to ((at(pos + 5) shl 8) or at(pos + 6))
+                if (length >= 17 && text(pos + 8, 1) + text(pos + 11, 1) + text(pos + 14, 1) == "RGB") rgb = true
+                return JpegFrame(
+                    rows = (at(pos + 3) shl 8) or at(pos + 4),
+                    cols = (at(pos + 5) shl 8) or at(pos + 6),
+                    bits = at(pos + 2),
+                    statesColours = ycc != rgb,
+                )
+            }
+            if (marker == 0xE0 && length >= 16 && text(pos + 2, 5) == "JFIF\u0000") ycc = true
+            if (marker == 0xEE && length >= 14 && text(pos + 2, 5) == "Adobe") {
+                if (at(pos + 13) != 0) ycc = true else rgb = true
             }
             pos += length
         }
@@ -441,5 +479,5 @@ object DicomDecoder {
 
     /** A DICOM DecimalString (DS) — may be multi-valued ("a\b"); take the first. */
     private fun readDecimal(b: ByteArray, off: Int, len: Int): Double? =
-        readString(b, off, len).split('\\').firstOrNull()?.trim()?.toDoubleOrNull()
+        readString(b, off, len).split('\\').firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 }
