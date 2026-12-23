@@ -283,14 +283,13 @@ private struct DataPortabilityCard: View {
         }
 
         MutedText(DataPortabilityCopy.offline)
-        Button {
-            // Built from viewer/unlock/; it holds no personal data.
-            guard let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") else { return }
-            presentShareSheet([page], over: activeScene())
-        } label: {
-            Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
+        // Built from viewer/unlock/; it holds no personal data.
+        if let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") {
+            ShareLink(item: page) {
+                Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
-        .buttonStyle(.bordered)
         SectionCard("Encrypted backup") {
             MutedText(
                 DataPortabilityCopy.recovery
