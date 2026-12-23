@@ -78,8 +78,9 @@ internal data class StoredJournalDraft(
     /** The author's journal key is here and does not fit: it was replaced (a password reset makes a
      *  new one), and the old one is gone for good. */
     fun neverOpens(userId: String, day: String): Boolean = encrypted_text != null &&
-        TnoCrypto.isJournalProse(encrypted_text) && open(userId, day) == null &&
-        VaultCustody.hasJournalKey(userId) // asked last: a lock during the attempt is not damage
+        TnoCrypto.isJournalProse(encrypted_text) &&
+        // Asked before and after: a key that comes or goes during the attempt is not damage.
+        VaultCustody.hasJournalKey(userId) && open(userId, day) == null && VaultCustody.hasJournalKey(userId)
 
     companion object {
         /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
@@ -108,8 +109,9 @@ internal data class OpenedJournalDrafts(val newest: RestoredJournalDraft?, val u
  *  here may open later, so it is not damaged. TWIN: iOS `openJournalDrafts`. */
 internal fun openJournalDrafts(stored: StoredJournalDrafts, userId: String): OpenedJournalDrafts {
     val opened = stored.kept.map { (day, draft) -> Triple(day, draft.open(userId, day), draft.base) }
-    val sealed = stored.kept.filter { (day, draft) -> draft.open(userId, day) == null }
-        .map { (day, draft) -> UnreadableJournalDraft(day, damaged = draft.neverOpens(userId, day)) }
+    // Split on that one attempt: a key that arrives meanwhile must not drop a day from both lists.
+    val sealed = stored.kept.zip(opened).filter { (_, tried) -> tried.second == null }
+        .map { (kept, _) -> UnreadableJournalDraft(kept.first, damaged = kept.second.neverOpens(userId, kept.first)) }
     val newest = opened.firstOrNull { it.second?.isEmpty == false }
     return OpenedJournalDrafts(
         newest?.let { RestoredJournalDraft(it.first, it.second!!, it.third) },
