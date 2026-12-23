@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
@@ -28,6 +29,7 @@ class ExtensionTest : ConsolePageHarness() {
     private var refuse = false
     private var kind = "block"
     private val suggestion get() = SuggestedAction(
+        id = "s",
         kind = kind,
         duration = "24h",
         approve = { approvals++; if (refuse) throw PhoneException("It was already decided.") },
@@ -105,6 +107,21 @@ class ExtensionTest : ConsolePageHarness() {
         block()
         awaitText("The action went through, but it wasn't marked approved. It was already decided.")
         compose.onNodeWithText("Review suggested action").assertDoesNotExist()
+    }
+
+    @Test fun anApprovedSuggestionStaysDoneWhenItsAlertIsClosedAndReopened() {
+        openTab()
+        block()
+        awaitText("Approved.")
+        console.answers["GET admin/secops/alerts/a"] = alert("resolved")
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        awaitText("Reopen")
+        compose.onNodeWithText("Approved.").performScrollTo().assertIsDisplayed()
+        console.answers["GET admin/secops/alerts/a"] = alert()
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        awaitText("Block this network")
+        compose.onNodeWithText("Approved.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Duration: 24 hours").assertDoesNotExist()
     }
 
     @Test fun theSameActionTakenOnItsOwnApprovesNothing() {

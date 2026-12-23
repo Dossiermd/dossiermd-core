@@ -1,7 +1,12 @@
 package com.dossiermd.operator
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * What an extension of the console adds to this app (ADR-0063). The build compiles exactly one
@@ -34,6 +39,7 @@ class ExtraSecurityTab(
  * admin/src/pages/security/EntityPanel.tsx.
  */
 class SuggestedAction(
+    val id: String,
     /** `block`, `secure` or `revoke`. */
     val kind: String,
     /** Block only: where the duration starts. */
@@ -48,9 +54,29 @@ class SuggestedAction(
     val notApproved: String,
     /** Added to the note that the suggestion can't be taken from this alert. */
     val unavailable: String,
-    /** Called once the decision was sent, or refused. */
+    /** Called once the decision was sent, or refused, and the operator has read what the action did. */
     val onDecided: () -> Unit,
 )
+
+/** A suggestion on screen. [outcome] is set once its action ran: it is never offered again, as that would act twice. */
+internal class Suggestion(val action: SuggestedAction) {
+    var outcome by mutableStateOf<String?>(null)
+        private set
+
+    /** The action stands whatever the approval answers, so a refusal is said and never tried again. */
+    suspend fun approve() {
+        outcome = try {
+            action.approve()
+            "Approved."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            "The action went through, but the console's answer to the approval was lost, so it may not be recorded."
+        } catch (e: Exception) {
+            "The action went through, but ${action.notApproved} ${errorMessage(e, "The console gave no reason.")}"
+        }
+    }
+}
 
 /** The build's own extension, or a test's. */
 internal val LocalExtension = staticCompositionLocalOf { EXTENSION }

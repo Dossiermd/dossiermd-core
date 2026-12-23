@@ -140,9 +140,12 @@ private val ACTION_TITLE = mapOf(
 /** TWIN: admin/src/pages/security/AlertDrawer.tsx. */
 @Composable
 internal fun AlertDetail(page: PageScope, id: String, suggested: SuggestedAction? = null) {
-    val names = rememberLoad { page.api.assignees() }
-    val load = rememberLoad { page.api.alert(id) }
-    Loaded(load, "Couldn't load this alert.") { AlertDetail(page, it, names.data.orEmpty(), suggested, load::reload) }
+    key(id, suggested?.id) {
+        val suggestion = remember { suggested?.let(::Suggestion) }
+        val names = rememberLoad { page.api.assignees() }
+        val load = rememberLoad { page.api.alert(id) }
+        Loaded(load, "Couldn't load this alert.") { AlertDetail(page, it, names.data.orEmpty(), suggestion, load::reload) }
+    }
 }
 
 @Composable
@@ -150,7 +153,7 @@ private fun AlertDetail(
     page: PageScope,
     alert: SecopsAlertDetailOut,
     names: List<OperatorAssigneeOut>,
-    suggested: SuggestedAction?,
+    suggested: Suggestion?,
     onChanged: () -> Unit,
 ) {
     var action by remember { mutableStateOf<String?>(null) }
@@ -208,7 +211,7 @@ private fun AlertDetail(
         } else {
             "This alert is no longer open, so the suggested action can't be taken here."
         }
-        Text("$why ${suggested.unavailable}")
+        Text(suggested.outcome ?: "$why ${suggested.action.unavailable}")
     }
     when {
         !hasPanel -> MutedText("This alert has no account or network to open.")

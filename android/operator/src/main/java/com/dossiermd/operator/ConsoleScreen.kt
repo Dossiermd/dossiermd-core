@@ -80,6 +80,7 @@ private val PAGES = listOf(
 
 internal fun menu(extension: OperatorExtension) = extension.pages.fold(PAGES) { pages, extra ->
     val at = pages.indexOfFirst { it.route == extra.after } + 1
+    require(at > 0) { "No page ${extra.after} for ${extra.page.route} to follow" }
     pages.take(at) + extra.page + pages.drop(at)
 }
 

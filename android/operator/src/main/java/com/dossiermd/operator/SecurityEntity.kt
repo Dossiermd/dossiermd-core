@@ -18,7 +18,6 @@ import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import java.util.UUID
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
 private sealed interface Answer {
@@ -42,26 +41,24 @@ internal fun EntityPanel(
     page: PageScope,
     entity: SecopsEntityOut,
     alertId: String?,
-    suggested: SuggestedAction? = null,
+    suggested: Suggestion? = null,
     onChanged: () -> Unit,
 ) {
-    val meant = suggested?.let { answerTo(it, entity) }
+    val meant = suggested?.takeIf { it.outcome == null }?.let { answerTo(it.action, entity) }
     // The suggestion's own form opens at once. The buttons below open the same forms on their own.
     var answer by remember { mutableStateOf(meant) }
     var viaSuggestion by remember { mutableStateOf(meant != null) }
-    // The action ran for the suggestion, so it isn't offered here again: that would act twice.
-    var acted by remember { mutableStateOf(false) }
-    var decision by remember { mutableStateOf<String?>(null) }
     if (suggested != null) {
-        SectionCard(suggested.label) {
-            suggested.notice()
+        SectionCard(suggested.action.label) {
+            suggested.action.notice()
+            val outcome = suggested.outcome
             when {
-                meant == null && !acted -> Text(suggested.mismatch)
-                !acted -> OutlinedButton(onClick = { answer = meant; viaSuggestion = true }, enabled = !page.busy) {
+                outcome != null -> Text(outcome)
+                meant == null -> Text(suggested.action.mismatch)
+                else -> OutlinedButton(onClick = { answer = meant; viaSuggestion = true }, enabled = !page.busy) {
                     Text("Review suggested action")
                 }
             }
-            decision?.let { Text(it) }
         }
     }
     val respond = { chosen: Answer -> answer = chosen; viaSuggestion = false }
@@ -78,31 +75,18 @@ internal fun EntityPanel(
 
     val close = { answer = null }
     val proposal = suggested?.takeIf { viaSuggestion }
-    // The action stands whatever this answers, so a refusal is shown and never tried again.
-    val onActed: suspend () -> Unit = {
-        proposal?.let {
-            acted = true
-            decision = try {
-                it.approve()
-                "Approved."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "The action went through, but ${it.notApproved} ${errorMessage(e)}"
-            }
-            it.onDecided()
-        }
-    }
+    val onActed: suspend () -> Unit = { proposal?.approve() }
+    val onDone: () -> Unit = { onChanged(); proposal?.action?.onDecided?.invoke() }
     // An alert is evidence only for what it names: the console refuses it on anything else.
     when (val chosen = answer) {
         is Answer.Secure ->
-            SecureAccountDialog(page, chosen.userId, alertId.takeIf { entity.entity_type == "account" }, close, onActed, onChanged)
+            SecureAccountDialog(page, chosen.userId, alertId.takeIf { entity.entity_type == "account" }, close, onActed, onDone)
         is Answer.Revoke -> {
             val named = entity.entity_type == "account" || chosen.tokenId == entity.token_id
-            RevokeTokenDialog(page, chosen.tokenId, alertId.takeIf { named }, close, onActed, onChanged)
+            RevokeTokenDialog(page, chosen.tokenId, alertId.takeIf { named }, close, onActed, onDone)
         }
         is Answer.Block -> BlockDialog(
-            page, chosen.level, chosen.networkKey, alertId, proposal?.duration ?: "1h", close, onActed, onChanged,
+            page, chosen.level, chosen.networkKey, alertId, proposal?.action?.duration ?: "1h", close, onActed, onDone,
         )
         null -> Unit
     }
@@ -299,9 +283,9 @@ private fun BlockDialog(
                 val done = page.stepUp.confirm("security_response", target, "block this network") { page.api.createBlock(body, it) }
                     ?: return@act
                 page.say("Blocked until ${stamp(done.expires_at)}.")
-                onDismiss()
                 onActed()
                 onDone()
+                onDismiss()
             }
         },
     ) {
@@ -344,10 +328,11 @@ private fun RevokeTokenDialog(
         onConfirm = {
             error = null
             page.act("Couldn't revoke the token.", { error = it }) {
-                result = page.stepUp.confirm("security_response", tokenId, "revoke this token") {
+                val done = page.stepUp.confirm("security_response", tokenId, "revoke this token") {
                     page.api.revokeToken(SecopsRevokeTokenRequest(tokenId, alertId, tokenId), it)
                 } ?: return@act
                 onActed()
+                result = done
             }
         },
     ) { Text("Apps using this token stop working. The person's other tokens and their sign-in stay as they are.") }
@@ -405,10 +390,11 @@ private fun SecureAccountDialog(
         onConfirm = {
             error = null
             page.act("Couldn't secure the account.", { error = it }) {
-                result = page.stepUp.confirm("security_response", userId, "secure this account") {
+                val done = page.stepUp.confirm("security_response", userId, "secure this account") {
                     page.api.secureAccount(SecopsSecureAccountRequest(userId, alertId, userId), it)
                 } ?: return@act
                 onActed()
+                result = done
             }
         },
     ) {

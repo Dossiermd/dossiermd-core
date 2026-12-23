@@ -81,7 +81,7 @@ internal fun SecurityPage(page: PageScope) {
         val lookUp = { asking = true }
         val extra = extras.indexOfFirst { it.label == tab }
         key(tab) {
-            if (extra >= 0) extras[extra].content(page, counts[extra]::reload) else PageBody {
+            if (extra >= 0) extras[extra].content(page) { counts.forEach { it.reload() } } else PageBody {
                 when (tab) {
                     "Overview" -> Overview(page, show)
                     "Alerts" -> Alerts(page, filters, show, lookUp)
