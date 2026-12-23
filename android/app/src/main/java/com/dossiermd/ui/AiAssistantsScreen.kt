@@ -348,14 +348,16 @@ internal fun McpAccessChoice(
     }
 }
 
-/** A labelled value that wraps (never scrolls sideways) with a Copy button named after it. */
+/** A labelled value that wraps (never scrolls sideways) with a Copy button named after it. A sensitive
+ *  value is not selectable: a long-press copy would not carry the sensitive mark. */
 @Composable
 private fun CopyValueRow(label: String, value: String, sensitive: Boolean) {
     val context = LocalContext.current
     var copied by remember(value) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
-        SelectionContainer { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        val text = @Composable { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        if (sensitive) text() else SelectionContainer { text() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 onClick = { copyShareText(context, label, value, sensitive = sensitive); copied = true },

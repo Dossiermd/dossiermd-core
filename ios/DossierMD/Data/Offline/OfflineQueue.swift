@@ -78,6 +78,9 @@ final class OfflineQueue {
         var failureBody: String? = nil
         var notificationId: String? = nil
         var sourceDocumentId: String? = nil // encrypted local review routing; never sent to the API
+        // The journal entry a sealed body is bound to: without it the capture could not be opened
+        // again once that entry is deleted elsewhere. Local only, never sent to the API.
+        var sealedEntryId: String? = nil
 
         /// Whether this row is still in the drain and WILL be sent — the queue's own definition,
         /// so a reader never has to infer it from [failureStatus]. Twin of Android `willReplay`.
@@ -514,5 +517,6 @@ extension OfflineQueue.PendingWrite {
         failureBody = try container.decodeIfPresent(String.self, forKey: .failureBody)
         notificationId = try container.decodeIfPresent(String.self, forKey: .notificationId)
         sourceDocumentId = try container.decodeIfPresent(String.self, forKey: .sourceDocumentId)
+        sealedEntryId = try container.decodeIfPresent(String.self, forKey: .sealedEntryId)
     }
 }

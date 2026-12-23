@@ -1,6 +1,6 @@
 import Foundation
 
-/// Twin: Android ui/WorkoutSaveRequirement.kt. Duration-only activities need no strength sets.
+/// Twin: Android ui/WorkoutSaveRequirement.kt ↔ web lib/workouts.ts. Duration-only activities need no strength sets.
 func workoutSaveRequirement(activity: String, durationSeconds: Int?, setCounts: [Int], routine: Bool = false) -> String? {
     if !setCounts.isEmpty {
         return setCounts.allSatisfy { $0 > 0 } ? nil : "Add at least one set to each exercise."

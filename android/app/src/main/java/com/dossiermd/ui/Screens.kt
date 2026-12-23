@@ -2814,6 +2814,11 @@ internal fun ZeroKnowledgeCustodyCard(
         previewSecretKey?.let { sk ->
             MutedText("Save this 31-character Secret Key offline before activating:")
             Text(sk, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            // ↔ iOS SecurityScreen: the key is not selectable, so this protected Copy is its only copy path.
+            var copied by remember(sk) { mutableStateOf(false) }
+            TextButton(onClick = { copyShareText(appContext, "Secret Key", sk, sensitive = true); copied = true }) {
+                Text(if (copied) "Secret Key copied" else "Copy Secret Key")
+            }
             if (vk.has_secret_key) {
                 OutlinedTextField(
                     value = currentSecretKey,

@@ -44,7 +44,7 @@ fun FamilyHistoryScreen(
     onOpenPerson: (String) -> Unit = {},
     onOpenTree: () -> Unit = {},
     subjectMemberId: String? = null,
-    onOpenRelative: (relativeId: String, subjectId: String?) -> Unit = { relative, _ -> onOpenPerson(relative) },
+    onOpenRelative: ((relativeId: String, subjectId: String?) -> Unit)? = null,
 ) {
     val editable = canEdit(session)
     key(
@@ -61,7 +61,7 @@ fun FamilyHistoryScreen(
             session,
             editable,
             subjectMemberId,
-            onOpenRelative,
+            onOpenRelative ?: { relative, _ -> onOpenPerson(relative) },
             onOpenTree,
         )
     }

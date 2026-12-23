@@ -10,10 +10,11 @@ import { useAuth } from "@/providers/AuthProvider";
 const RECONNECT_INITIAL_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 
-/** Three server heartbeats (`app/api/events.py` `_HEARTBEAT_SECONDS = 20`). Only a stream that
- *  stayed up this long proved the server healthy enough to start the ladder again. Twin of
- *  Android `RealtimeClient.STREAM_READ_TIMEOUT_MS` / iOS `RealtimeClient.streamReadTimeout`. */
-const STREAM_HEALTHY_MS = 60_000;
+/** Three server heartbeats (`app/api/events.py` `_HEARTBEAT_SECONDS = 20`, a `ping` event). A
+ *  stream silent for this long is dead: a half-open connection raises no error by itself. And only
+ *  a stream that kept delivering this long proved the server healthy enough to start the ladder again.
+ *  Twin of Android `RealtimeClient.STREAM_READ_TIMEOUT_MS` / iOS `RealtimeClient.streamReadTimeout`. */
+const STREAM_LIVENESS_MS = 60_000;
 
 /**
  * The wait before reconnect attempt number [failures] (0-based): capped exponential backoff with
@@ -49,11 +50,13 @@ function isRefusal(e: unknown): boolean {
  * dropped stream back: on error we close it and reconnect ourselves, with a capped, jittered
  * backoff, both after a drop and after a mint that failed. That used to stop for good on the first
  * failed mint (a proxy 502 during a server restart), leaving the app with no live updates until a
- * reload. We also reconnect at once when the browser comes back online or the tab becomes visible,
- * and after any gap we resync every view (lib/realtime.ts `resyncAll`, which skips the
- * side-effecting reads) and the account, since the events published meanwhile never arrived. Only
- * a mint that returns null — no session, or DossierMD rejected it — or a refusal stops it, and for
- * good: until the stream's account or families change, nothing asks again.
+ * reload. A stream that falls silent (no event, not even the server's ping, for
+ * `STREAM_LIVENESS_MS`) is treated as dropped too. We also reconnect at once when the browser comes
+ * back online or the tab becomes visible, and after any gap we resync every view (lib/realtime.ts
+ * `resyncAll`, which skips the side-effecting reads) and the account, since the events published
+ * meanwhile never arrived. Only a mint that returns null — no session, or DossierMD rejected it —
+ * or a refusal stops it, and for good: until the stream's account or families change, nothing asks
+ * again.
  *
  * Leaving the page (`pagehide`) suspends it: the stream closes, a waiting reconnect is cancelled
  * and a ticket mint in flight is aborted, so nothing is left to answer a page the browser keeps in
@@ -99,11 +102,32 @@ export function RealtimeBridge() {
     // The ticket mint in flight, aborted when the page is left, the session ends or we unmount.
     let mintAbort: AbortController | null = null;
     let retry: number | undefined;
+    // Fires when the open stream has been silent for too long.
+    let silence: number | undefined;
     // Consecutive failed attempts — the backoff step.
     let failures = 0;
     // A server-requested floor: no reconnect before it, not
     // even when the browser comes back online or the tab is shown.
     let notBefore = 0;
+
+    const closeStream = () => {
+      setRealtimeStreamLive(false);
+      clearTimeout(silence);
+      es?.close();
+      es = null;
+    };
+
+    const catchUp = () => {
+      if (!missedEvents.current) return;
+      missedEvents.current = false;
+      // Events published while no stream was open are gone (pub/sub has no replay), so a
+      // missed disconnect or revoke would otherwise stay on screen.
+      void resyncAll(qc);
+      // The account is not in the query cache (AuthProvider holds /me), so a `profile` event
+      // missed meanwhile — a timezone, unit or hidden-page change on another device — needs
+      // its own re-fetch, the same one the event runs.
+      void refreshRef.current();
+    };
 
     const schedule = (floorSeconds = 0) => {
       if (!current()) return;
@@ -154,24 +178,36 @@ export function RealtimeBridge() {
       if (!current()) return;
       const stream = new EventSource(url);
       es = stream;
-      let openedAt: number | undefined;
-      stream.onopen = () => {
-        if (!current()) return;
-        openedAt = Date.now();
-        setRealtimeStreamLive(true);
-        if (missedEvents.current) {
-          missedEvents.current = false;
-          // Events published while no stream was open are gone (pub/sub has no replay), so a
-          // missed disconnect or revoke would otherwise stay on screen.
-          void resyncAll(qc);
-          // The account is not in the query cache (AuthProvider holds /me), so a `profile` event
-          // missed meanwhile — a timezone, unit or hidden-page change on another device — needs
-          // its own re-fetch, the same one the event runs.
-          void refreshRef.current();
-        }
+      // When the stream first and last delivered something (a message or a ping).
+      let firstAt: number | undefined;
+      let lastAt = 0;
+      const dropped = () => {
+        if (!current() || es !== stream) return;
+        closeStream();
+        // A server that accepts and hangs up at once must keep backing off, not be re-dialled
+        // every second — each reconnect resyncs every open view.
+        if (firstAt !== undefined && lastAt - firstAt >= STREAM_LIVENESS_MS) failures = 0;
+        schedule();
       };
+      const watchSilence = () => {
+        clearTimeout(silence);
+        silence = window.setTimeout(dropped, STREAM_LIVENESS_MS);
+      };
+      // The server pings as soon as a stream opens. We refetch then, not on `onopen`: behind a
+      // proxy that buffers the stream every attempt opens, and each would reload every view.
+      const delivered = () => {
+        if (!current() || es !== stream) return;
+        watchSilence();
+        lastAt = Date.now();
+        firstAt ??= lastAt;
+        setRealtimeStreamLive(true);
+        catchUp();
+      };
+      watchSilence(); // from the start: a connection that never answers is just as dead
+      stream.addEventListener("ping", delivered);
       stream.onmessage = (e) => {
         if (!current()) return;
+        delivered();
         try {
           const ev = JSON.parse(e.data) as { resource?: string; family_id?: string };
           if (ev.resource === "profile") {
@@ -205,21 +241,10 @@ export function RealtimeBridge() {
         if (!current() || es !== stream) return;
         const floor = recoveryFrameDelaySeconds((e as MessageEvent).data);
         if (floor === null) return;
-        setRealtimeStreamLive(false);
-        stream.close();
-        es = null;
+        closeStream();
         schedule(floor);
       });
-      stream.onerror = () => {
-        if (!current()) return;
-        setRealtimeStreamLive(false);
-        stream.close();
-        es = null;
-        // A server that accepts and hangs up at once must keep backing off, not be re-dialled
-        // every second — each reconnect resyncs every open view.
-        if (openedAt !== undefined && Date.now() - openedAt >= STREAM_HEALTHY_MS) failures = 0;
-        schedule();
-      };
+      stream.onerror = dropped;
     };
 
     // The browser says the network is back, or the tab is shown again (background tabs throttle
@@ -232,7 +257,8 @@ export function RealtimeBridge() {
     document.addEventListener("visibilitychange", onVisible);
 
     const stopAtBoundary = () => {
-      stopped = true; es?.close(); es = null; setRealtimeStreamLive(false);
+      stopped = true;
+      closeStream();
       if (retry !== undefined) clearTimeout(retry);
       mintAbort?.abort();
     };
@@ -244,9 +270,7 @@ export function RealtimeBridge() {
       suspended = true;
       // Whatever is published while the page is away never arrives.
       missedEvents.current = true;
-      setRealtimeStreamLive(false);
-      es?.close();
-      es = null;
+      closeStream();
       if (retry !== undefined) clearTimeout(retry);
       retry = undefined;
       mintAbort?.abort();
@@ -276,10 +300,9 @@ export function RealtimeBridge() {
       window.removeEventListener("pageshow", onPageShow);
       stopped = true;
       mintAbort?.abort();
-      setRealtimeStreamLive(false);
       // Only a stream that existed leaves a gap (StrictMode's mount/unmount/mount never opens one).
       if (es) missedEvents.current = true;
-      es?.close();
+      closeStream();
       if (retry !== undefined) clearTimeout(retry);
       window.removeEventListener("online", reconnectNow);
       document.removeEventListener("visibilitychange", onVisible);
