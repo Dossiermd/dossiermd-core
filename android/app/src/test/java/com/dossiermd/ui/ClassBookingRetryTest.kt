@@ -79,7 +79,7 @@ class ClassBookingRetryTest {
     @After fun cleanup() { server.shutdown(); ActivePerson.memberId = null }
     private fun mountExercise() {
         val context = RuntimeEnvironment.getApplication()
-        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val repo = DossierMDRepository(api, TokenStore(context), HealthConnectManager(context))
         compose.renderScreen { ExerciseScreen(repo, testSession(), view = "classes") }
         compose.awaitText("Book a class")

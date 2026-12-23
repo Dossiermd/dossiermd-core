@@ -1436,7 +1436,7 @@ data class DoseLogOut(
     val member_id: String,
     val taken_at: String,
     val kind: String,
-    val source: String = "manual",
+    val source: String = "",
     val name: String,
     val amount: Double? = null,
     val unit: String? = null,
@@ -2938,7 +2938,7 @@ data class SleepEntryOut(
     val id: String,
     val member_id: String,
     val night_of: String, // YYYY-MM-DD (morning you woke)
-    val source: String = "manual",
+    val source: String = "",
     val sleep_start: String? = null,
     val sleep_end: String? = null,
     val duration_min: Double? = null,

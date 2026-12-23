@@ -62,7 +62,8 @@ class EntryFeedStateTest {
         assertTrue(result.entries.all { it.queued && it.id.startsWith("queued:") && it.route.isEmpty() })
         assertEquals("member", result.entries.first().memberId)
         assertTrue(result.entries.first().title.contains("71.2"))
-        assertEquals("Source not recorded", result.entries[1].provenance)
+        // The create body declares "manual", which is what the server records for it too.
+        assertEquals("Manual", result.entries[1].provenance)
     }
 
     @Test fun `projection respects active family and disabled or personally hidden domains`() {

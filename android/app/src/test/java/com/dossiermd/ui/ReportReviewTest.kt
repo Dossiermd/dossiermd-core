@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.HubOut
 import com.dossiermd.data.HubWindow
@@ -207,7 +208,7 @@ class ReportReviewTest {
         }.build()
         try {
             val raw = Retrofit.Builder().baseUrl(server.url("/")).client(client)
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val service = OfflineFallbackApi(raw, vault, io)
             fun conflict(code: String) = MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json")
                 .setBody("""{"detail":{"code":"$code","message":"server copy"}}""")

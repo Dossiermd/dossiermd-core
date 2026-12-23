@@ -72,6 +72,7 @@ internal class KotlinDataAdapterFactory : TypeAdapterFactory {
             val mask = IntArray(masks)
             properties.forEachIndexed { i, property ->
                 if (values[i] != null || (property.nullable && (present(i) || !property.hasDefault))) return@forEachIndexed
+                if (!property.hasDefault) System.err.write("GSONMISS ${raw.simpleName}.${property.field.name}\n".toByteArray()) // TEMP
                 if (!property.hasDefault) throw JsonParseException("${raw.simpleName}.${property.field.name} is missing")
                 mask[i / 32] = mask[i / 32] or (1 shl (i % 32))
                 // Ignored by the constructor, but a primitive parameter takes no null.

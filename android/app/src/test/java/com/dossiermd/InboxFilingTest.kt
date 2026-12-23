@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.ui.clickRegimenAdd
 import com.dossiermd.ui.settleFakeApi
@@ -293,13 +294,13 @@ class InboxFilingTest {
         emptyList(), emptyMap(), records = records)
 
     /** The request through `ApiService.fileInboxItem`'s DECLARED @Body type and the app's converter
-     *  (Network.kt: `GsonConverterFactory.create()`), as QuickDoseRowsTest does for the PATCH: the
+     *  (Network.kt: `GsonConverterFactory.create(AppGson)`), as QuickDoseRowsTest does for the PATCH: the
      *  tree in memory proves nothing, because a default writer drops a JsonNull member. */
     private fun sent(req: InboxFileRequest): String {
         val bodyType = ApiService::class.java.methods.first { it.name == "fileInboxItem" }.genericParameterTypes[2]
         val retrofit = Retrofit.Builder()
             .baseUrl("http://localhost/")
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
         val body = retrofit.requestBodyConverter<Any>(bodyType, emptyArray(), emptyArray()).convert(req)!!
         return Buffer().also { body.writeTo(it) }.readUtf8()

@@ -36,7 +36,8 @@
    leave a health record readable over the lock screen.
 
 6. **No bare `Gson()` in a shipped tree.** Plain Gson puts null in a non-null Kotlin property
-   and skips declared defaults. Use `AppGson` (data/AppGson.kt).
+   and skips declared defaults. Use `AppGson` (data/AppGson.kt). Tests may use their own Gson to
+   write JSON, but their Retrofit reads through `AppGson` too, or they test another decoder.
 
 This is the cheap, no-Gradle guard (runs in the fast lane + pre-commit) that catches all
 six before the ~7-minute Android build does. Run with no args to scan the whole tree,
@@ -105,7 +106,8 @@ _WINDOW_STAR_RE = re.compile(
 _WINDOW_USE_RE = re.compile(rf"(?<![\w.])({_WRAPPED})\s*[({{]")
 
 # Check 6. Retrofit's converter makes a plain Gson of its own when it is given none.
-_BARE_GSON_RE = re.compile(r"\bGson\(\)|\bGsonConverterFactory\s*\.\s*create\(\s*\)")
+_BARE_CONVERTER_RE = re.compile(r"\bGsonConverterFactory\s*\.\s*create\(\s*\)")
+_BARE_GSON_RE = re.compile(rf"\bGson\(\)|{_BARE_CONVERTER_RE.pattern}")
 
 
 def _strip_comments(text: str) -> str:
@@ -228,10 +230,10 @@ def _check_file(path: Path) -> list[str]:
 
 def _check_gson(path: Path, text: str) -> list[str]:
     """Check 6: one Gson for the whole app. See the module docstring."""
-    if _UNSHIPPED_TREE_RE.search(path.as_posix()):
-        return []
+    unshipped = _UNSHIPPED_TREE_RE.search(path.as_posix())
+    pattern = _BARE_CONVERTER_RE if unshipped else _BARE_GSON_RE
     code = _code_only(text)
-    lines = [str(code.count("\n", 0, m.start()) + 1) for m in _BARE_GSON_RE.finditer(code)]
+    lines = [str(code.count("\n", 0, m.start()) + 1) for m in pattern.finditer(code)]
     return [f"bare Gson at line {', '.join(lines)}: use AppGson (data/AppGson.kt)"] if lines else []
 
 

@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.HubShareResult
 import com.dossiermd.data.Me
@@ -45,7 +46,7 @@ class HubPrivacyTest {
         }.build()
         try {
             val raw = Retrofit.Builder().baseUrl(server.url("/")).client(client)
-                .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+                .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
             val api = OfflineFallbackApi(raw, vault, scope)
             for ((status, code) in listOf(409 to "private_source", 409 to "hub_private_condition", 409 to "other_conflict", 404 to "unavailable", 422 to "invalid")) {
                 server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json")

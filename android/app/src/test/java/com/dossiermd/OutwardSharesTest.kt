@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.EmergencyReleaseOut
 import com.dossiermd.data.OutwardShares
@@ -64,7 +65,7 @@ class OutwardSharesTest {
         server = MockWebServer().also { it.start() }
         api = Retrofit.Builder().baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(5, TimeUnit.SECONDS).build())
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     }
 
     @After

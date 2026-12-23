@@ -15,7 +15,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 class CreateReplayMatrixTest {
     private val server = MockWebServer()
     private val api = Retrofit.Builder().baseUrl(server.url("/"))
-        .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     private val frozen = """{ "member_id":"m", "notes":"café 🌱", "value2":null }"""
     private val key = "w2b-frozen-create"
     @After fun stop() = server.shutdown()

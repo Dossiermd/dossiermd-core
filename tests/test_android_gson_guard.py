@@ -25,7 +25,6 @@ def _run(tmp_path: Path, tree: str, code: str) -> subprocess.CompletedProcess[st
     [
         "private val gson = Gson()",
         "val x = com.google.gson.Gson().fromJson(json, X::class.java)",
-        "val c = GsonConverterFactory.create()",
     ],
 )
 def test_a_bare_gson_is_refused_in_shipped_code_only(tmp_path: Path, code: str) -> None:
@@ -33,6 +32,13 @@ def test_a_bare_gson_is_refused_in_shipped_code_only(tmp_path: Path, code: str) 
     assert refused.returncode == 1
     assert "AppGson" in refused.stderr
     assert _run(tmp_path / "test", "test", code).returncode == 0
+
+
+@pytest.mark.parametrize("tree", ["main", "test"])
+def test_a_converter_with_its_own_gson_is_refused_in_tests_too(tmp_path: Path, tree: str) -> None:
+    refused = _run(tmp_path, tree, "val c = GsonConverterFactory.create()")
+    assert refused.returncode == 1
+    assert "AppGson" in refused.stderr
 
 
 def test_the_shared_gson_and_a_comment_pass(tmp_path: Path) -> None:

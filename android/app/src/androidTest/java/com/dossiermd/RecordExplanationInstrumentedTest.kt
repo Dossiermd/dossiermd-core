@@ -161,7 +161,7 @@ class RecordExplanationInstrumentedTest {
         }
         val api = Retrofit.Builder().baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(if (heldOriginalCheck) 5 else 1, TimeUnit.SECONDS).build())
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val vault = if (saved || reconnectSaved || cacheLive) {
             cacheDir = File(context.cacheDir, "explanation-test-${java.util.UUID.randomUUID()}")
             OfflineVault(cacheDir!!) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }.also { it.setActiveScope("user", family) }
