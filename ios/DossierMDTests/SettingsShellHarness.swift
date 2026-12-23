@@ -85,6 +85,10 @@ struct LiveSettingsShell: View {
         do {
             try await openSession(vm)
             guard case .LoggedIn(let session) = vm.auth else { throw SettingsQueueError.retired }
+            // The sign-in names the vault's scope in the background. Landing after a test has mounted
+            // its screen, that withdraws any explanation the screen shows.
+            for _ in 0..<500 where fixture.vault.activeScope() == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertNotNil(fixture.vault.activeScope(), "The sign-in never named the vault's scope")
             ActivePerson.shared.bindScope(PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId))
             ActivePerson.shared.memberId = "member-1"
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 844))
