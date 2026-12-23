@@ -68,18 +68,15 @@ internal fun FoundEntity(page: PageScope, entity: SecopsEntityOut) {
 @Composable
 private fun Account(page: PageScope, entity: SecopsEntityOut, account: SecopsAccountPanelOut, alertId: String?, respond: (Answer) -> Unit) {
     var email by remember(account.user_id) { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
     SectionCard("Account") {
         Fact("Status", if (account.is_active) "Active" else "Inactive")
         Fact("Two-factor", if (account.totp_enabled) "On" else "Off")
         Fact("Email", email ?: "Hidden")
-        WriteError(error)
         if (alertId != null && email == null) {
             OutlinedButton(
                 enabled = !page.busy,
                 onClick = {
-                    error = null
-                    page.act("Couldn't read the email.", { error = it }) {
+                    page.act("Couldn't read the email.") {
                         val shown = page.api.entity(entity.entity_type, entity.entity_key, alertId, revealEmail = true)
                         email = shown.account?.email ?: "Unavailable"
                     }

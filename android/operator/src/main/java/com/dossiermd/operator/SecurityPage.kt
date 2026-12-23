@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.CenteredLoader
 import com.dossiermd.ui.MutedText
 import com.dossiermd.ui.SectionCard
-import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -280,14 +279,11 @@ private fun Detection(page: PageScope) {
     val rules = rememberLoad { page.api.rules() }
     val sensors = rememberLoad { page.api.sensors() }
     var muting by remember { mutableStateOf<SecopsRuleOut?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
 
-    WriteError(error)
     Loaded(rules, "Couldn't load the rules.") { answer ->
         ListCard("Rules", answer.items, "No rules reported.") { rule ->
             Rule(page, rule, onMute = { muting = rule }) { mute ->
-                error = null
-                page.act("Couldn't end the mute.", { error = it; rules.reload() }) {
+                page.act("Couldn't end the mute.", { page.say(it); rules.reload() }) {
                     val what = "end the mute on ${rule.title}: ${muteScope(mute)}"
                     page.stepUp.confirm("security_response", mute.id, what) { page.api.endMute(mute.id, it) } ?: return@act
                     page.say("Mute ended.")
@@ -373,9 +369,7 @@ internal fun muteScope(mute: SecopsMuteOut): String {
 @Composable
 private fun Response(page: PageScope, onLookUp: () -> Unit) {
     val view = rememberLoad { page.api.blocks() }
-    var error by remember { mutableStateOf<String?>(null) }
     OutlinedButton(onClick = onLookUp) { Text("Look up account or network") }
-    WriteError(error)
     Loaded(view, "Couldn't load the active blocks.") { answer ->
         ListCard("Active blocks", answer.items, "No active blocks.") { block ->
             Item(
@@ -391,8 +385,7 @@ private fun Response(page: PageScope, onLookUp: () -> Unit) {
                     enabled = !page.busy,
                     modifier = Modifier.semantics { contentDescription = "Lift block on ${block.label}" },
                     onClick = {
-                        error = null
-                        page.act("Couldn't lift the block.", { error = it; view.reload() }) {
+                        page.act("Couldn't lift the block.", { page.say(it); view.reload() }) {
                             page.stepUp.confirm("security_response", block.id, "lift this block") {
                                 page.api.liftBlock(block.id, it)
                             } ?: return@act

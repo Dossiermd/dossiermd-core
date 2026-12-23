@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,12 +95,12 @@ class PageScope(
     fun say(text: String) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text)
+            snackbar.showSnackbar(text, withDismissAction = true, duration = SnackbarDuration.Long)
         }
     }
 
     /** Runs a change. It outlives the page, so its result is said even after the operator moves on.
-     *  [refused] shows what went wrong; [fallback] is for an answer that gives no reason. */
+     *  [refused] is for a form that stays open and shows what went wrong itself; [fallback] is for an answer that gives no reason. */
     fun act(fallback: String, refused: (String) -> Unit = ::say, change: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -134,12 +135,13 @@ class Load<T> {
     fun reload() { round++ }
 }
 
-/** Asks at once and at each [Load.reload] or Refresh. Another [key] is another question, so it starts empty. */
+/** Asks at once and at each [Load.reload] or Refresh. Another [key] is another question, so it starts empty.
+ *  Refresh leaves out a read that is not [refreshed], because the console records each one. */
 @Composable
-internal fun <T> rememberLoad(key: Any? = null, request: suspend () -> T): Load<T> {
+internal fun <T> rememberLoad(key: Any? = null, refreshed: Boolean = true, request: suspend () -> T): Load<T> {
     val load = remember(key) { Load<T>() }
     val latest by rememberUpdatedState(request)
-    LaunchedEffect(load, load.round, LocalRefresh.current) {
+    LaunchedEffect(load, load.round, if (refreshed) LocalRefresh.current else 0) {
         load.loading = true
         try {
             load.data = latest()
@@ -275,7 +277,13 @@ internal fun ActionDialog(
 ) = FormDialog(
     onDismissRequest = { if (!page.busy) onDismiss() },
     title = { Text(title) },
-    text = { DialogColumn { content(); WriteError(error) } },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DialogColumn(Modifier.weight(1f, fill = false), content)
+            // Outside the part that scrolls, so a refusal is never out of sight.
+            WriteError(error)
+        }
+    },
     confirmButton = {
         Button(
             onClick = onConfirm,
@@ -291,13 +299,13 @@ internal fun ActionDialog(
 internal fun ResultDialog(title: String, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) = FormDialog(
     onDismissRequest = onDone,
     title = { Text(title) },
-    text = { DialogColumn(content) },
+    text = { DialogColumn(content = content) },
     confirmButton = { Button(onClick = onDone) { Text("Done") } },
 )
 
 @Composable
-private fun DialogColumn(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.verticalScroll(rememberScrollState()),
+private fun DialogColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     content = content,
 )

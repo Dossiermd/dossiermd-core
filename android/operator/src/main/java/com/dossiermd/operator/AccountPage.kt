@@ -59,7 +59,7 @@ private fun PasswordCard(page: PageScope) = SectionCard("Password") {
             error = "The new passwords don't match.".takeIf { next != again }
             if (error == null) {
                 val body = AdminPasswordChangeRequest(current, next)
-                page.act("Couldn't change the password.", { error = it }) {
+                page.act("Couldn't change the password.") {
                     page.stepUp.confirm("own_password", page.account.id, "change your password") { receipt ->
                         try {
                             page.api.changePassword(body, receipt)

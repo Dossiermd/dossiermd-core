@@ -76,7 +76,9 @@ internal fun ConsoleScreen(open: OperatorState.Open, model: OperatorModel, promp
     var route by remember { mutableStateOf(HOME) }
     val current = pages.first { it.route == route }
     var refreshes by remember { mutableIntStateOf(0) }
-    val goTo = { next: String -> route = next; refreshes++ }
+    var visits by remember { mutableIntStateOf(0) }
+    // The menu always opens a page from its start.
+    val goTo = { next: String -> route = next; visits++; refreshes++ }
     var unpairing by remember { mutableStateOf(false) }
 
     BackHandler(enabled = route != HOME) { goTo(HOME) }
@@ -137,11 +139,12 @@ internal fun ConsoleScreen(open: OperatorState.Open, model: OperatorModel, promp
             CompositionLocalProvider(LocalRefresh provides refreshes) {
                 Column(Modifier.padding(inner)) {
                     HealthBanner(rememberLoad { page.api.securityHealth() })
-                    key(route) { current.content(page) }
+                    key(visits) { current.content(page) }
                 }
             }
         }
-        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+        // Composed only while the menu is open, so it answers Back before the page behind it.
+        if (drawer.isOpen) BackHandler { scope.launch { drawer.close() } }
     }
     StepUpDialog(page.stepUp)
     if (unpairing) UnpairDialog(model) { unpairing = false }

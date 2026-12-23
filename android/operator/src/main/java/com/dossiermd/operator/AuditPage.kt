@@ -14,7 +14,6 @@ import com.dossiermd.ui.MutedText
 import com.dossiermd.ui.SectionCard
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.DossierTextField
-import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 
 private const val PAGE = 100
@@ -73,19 +72,16 @@ private fun Retention(page: PageScope, current: AuditRetentionOut, onChanged: ()
     var days by remember(current) { mutableStateOf("${current.days}") }
     var security by remember(current) { mutableStateOf("${current.security_days}") }
     var pruning by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val typed = listOf(routine, days, security)
     DossierTextField(routine, "Routine actions (days)", { routine = it }, keyboardType = KeyboardType.Number)
     DossierTextField(days, "Standard actions (days)", { days = it }, keyboardType = KeyboardType.Number)
     DossierTextField(security, "Security actions (days)", { security = it }, keyboardType = KeyboardType.Number)
     MutedText(FLOORS_NOTE)
-    WriteError(error)
     Button(
         enabled = !page.busy && typed.all(WHOLE_NUMBER::matches) && typed != listOf(current.routine_days, current.days, current.security_days).map(Int::toString),
         onClick = {
-            error = null
             val body = AuditRetentionUpdate(routine.toInt(), days.toInt(), security.toInt(), current.exempt_security)
-            page.act("Update failed.", { error = it }) {
+            page.act("Update failed.") {
                 page.stepUp.confirm("retention_change", "instance", "change audit retention") {
                     page.api.setAuditRetention(body, it)
                 } ?: return@act
@@ -104,8 +100,7 @@ private fun Retention(page: PageScope, current: AuditRetentionOut, onChanged: ()
             destructive = true,
             onConfirm = {
                 pruning = false
-                error = null
-                page.act("Prune failed.", { error = it }) {
+                page.act("Prune failed.") {
                     val done = page.stepUp.confirm("audit_prune", "instance", "prune the audit log", page.api::pruneAudit)
                         ?: return@act
                     page.say("Pruned ${done.deleted} audit rows")

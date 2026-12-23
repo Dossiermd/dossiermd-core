@@ -14,10 +14,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.theme.DossierMDTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,6 +32,8 @@ import org.robolectric.shadows.ShadowLooper
 
 private const val AT = "2026-12-23T10:00:00Z"
 private const val USER = "11111111-1111-4111-8111-111111111111"
+private const val BLOCKS = """{"items":[{"id":"b","level":"network","label":"net-12","enforced":true,"created_at":"$AT",
+    "expires_at":"$AT"}],"history":[]}"""
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
@@ -152,6 +156,60 @@ class SecurityPageTest {
             console.sent["admin/secops/respond/secure-account"].toString(),
         )
     }
+
+    @Test fun refreshReadsAnAlertAgainButNotTheRecordedAccountView() {
+        openConsole()
+        openAlert()
+        awaitText("Secure this account")
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        await { console.count("admin/secops/alerts/a") == 2 }
+        compose.waitForIdle()
+        assertEquals(1, console.count("admin/secops/entities/account/$USER"))
+        goTo("Security")
+        awaitText("Look up account or network")
+        assertEquals(1, console.count("admin/secops/entities/account/$USER"))
+    }
+
+    @Test fun backClosesTheMenuBeforeTheAlertBehindIt() {
+        openConsole()
+        openAlert()
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Check the account.").assertExists()
+        Espresso.pressBack()
+        awaitText("Look up account or network")
+    }
+
+    @Test fun aRefusedChangeShowsTheAlertAsItIsNow() {
+        openConsole()
+        openAlert()
+        tap("Close alert")
+        tap("Disposition: Choose a disposition")
+        compose.onNodeWithText("False positive").performClick()
+        // Another operator records a ticket while this form is open.
+        console.answers["GET admin/secops/alerts/a"] = detail.replace("\"state\"", "\"external_ref\":\"SEC-12\",\"state\"")
+        compose.onAllNodesWithText("Close alert").onLast().performClick()
+        awaitText("Couldn't change the alert. (404)")
+        await { compose.onAllNodes(hasText("SEC-12") and hasSetTextAction()).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodesWithText("Close alert").onLast().assertIsEnabled()
+    }
+
+    @Test fun aFailureIsSaidAfterTheOperatorMovesOn() {
+        openConsole("GET admin/audit" to "[]", "GET admin/secops/blocks" to BLOCKS)
+        goTo("Security")
+        awaitText("Response")
+        compose.onNodeWithText("Response").performScrollTo().performClick()
+        awaitText("Lift")
+        finger = FingerprintPrompt { signature, _, _ -> gate.await(); signature }
+        tap("Lift")
+        goTo("Audit log")
+        gate.complete(Unit)
+        awaitText("Couldn't lift the block. (404)")
+    }
+
+    private val gate = CompletableDeferred<Unit>()
 
     @Test fun aCancelledFingerprintSendsNothing() {
         openConsole()

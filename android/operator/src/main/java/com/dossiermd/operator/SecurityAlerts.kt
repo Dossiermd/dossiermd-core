@@ -199,7 +199,7 @@ private fun AlertDetail(page: PageScope, alert: SecopsAlertDetailOut, names: Lis
     when {
         !hasPanel -> MutedText("This alert has no account or network to open.")
         reachable -> {
-            val entity = rememberLoad { page.api.entity(alert.entity_type, alert.entity_key, alert.id) }
+            val entity = rememberLoad(refreshed = false) { page.api.entity(alert.entity_type, alert.entity_key, alert.id) }
             Loaded(entity, "Couldn't load this entity.") { EntityPanel(page, it, alert.id, entity::reload) }
         }
         else -> MutedText(
@@ -261,12 +261,17 @@ private fun TransitionDialog(
     val breachRequired = closing && alert.severity == "critical" && alert.category in setOf("exfil", "database")
 
     val assignable = if (assigning) rememberLoad { page.api.assignees() } else null
-    var assignee by remember { mutableStateOf(alert.assignee_admin_id.orEmpty()) }
+    // What the operator chose. Until then, and once a choice can't be assigned any more, the alert's own.
+    var chosenAssignee by remember { mutableStateOf<String?>(null) }
+    val assignee = chosenAssignee?.takeIf { id -> id.isEmpty() || assignable?.data?.any { it.id == id } == true }
+        ?: alert.assignee_admin_id.orEmpty()
     var disposition by remember { mutableStateOf("") }
-    var breach by remember { mutableStateOf(alert.breach_assessment.orEmpty()) }
+    var chosenBreach by remember { mutableStateOf<String?>(null) }
+    val breach = chosenBreach ?: alert.breach_assessment.orEmpty()
     var checks by remember { mutableStateOf(emptySet<String>()) }
     var actions by remember { mutableStateOf(emptySet<String>()) }
-    var ticket by remember { mutableStateOf(alert.external_ref.orEmpty()) }
+    var typedTicket by remember { mutableStateOf<String?>(null) }
+    val ticket = typedTicket ?: alert.external_ref.orEmpty()
     var error by remember { mutableStateOf<String?>(null) }
 
     val badTicket = ticket.isNotEmpty() && !TICKET.matches(ticket)
@@ -317,14 +322,14 @@ private fun TransitionDialog(
                 val options = listOf("" to "Unassigned") +
                     listOfNotNull(holder?.let { id -> id to (names.firstOrNull { it.id == id }?.display_name ?: "Current assignee") }) +
                     offered.map { it.id to it.display_name }
-                Choice("Assign to", options, assignee) { assignee = it }
+                Choice("Assign to", options, assignee) { chosenAssignee = it }
             }
         }
         if (closing) {
             val none = "" to if (highStakes) "Choose a disposition" else "None"
             Choice("Disposition", listOf(none) + DISPOSITION_LABEL.toList(), disposition) { disposition = it }
             val noBreach = listOf("" to if (breachRequired) "Choose an assessment" else "None").takeIf { alert.breach_assessment == null }
-            Choice("Breach assessment", noBreach.orEmpty() + BREACH_LABEL.toList(), breach) { breach = it }
+            Choice("Breach assessment", noBreach.orEmpty() + BREACH_LABEL.toList(), breach) { chosenBreach = it }
             if (breach == "suspected" || breach == "confirmed") {
                 WriteError(
                     alert.breach_deadline_at?.let { "The 72-hour deadline ends at ${stamp(it)}." }
@@ -338,7 +343,7 @@ private fun TransitionDialog(
             if (alert.checks_performed.size + alert.actions_taken.size > 0) {
                 MutedText("Recorded checks and actions stay on this alert.")
             }
-            DossierTextField(ticket, "Ticket reference", { ticket = it })
+            DossierTextField(ticket, "Ticket reference", { typedTicket = it })
             if (badTicket) WriteError("Use a ticket ID like SEC-1234.")
             if (clearedTicket) WriteError("A recorded ticket can be replaced, not removed.")
         }
