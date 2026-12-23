@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 
 import app.db as appdb
 from app.config import get_settings
-from app.models.family import Invitation, InvitationStatus, Membership, Role
+from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyMemberKey
 from app.models.user import User
 from app.schemas import CapabilityInvitationAcceptRequest, InvitationAcceptStartRequest
@@ -34,6 +34,7 @@ from tests.test_tno_account_support import (
     sent_code,
     wrap_family_key,
 )
+from tests.test_tno_v3_sealed_names import _vault
 
 pytestmark = pytest.mark.asyncio
 
@@ -627,3 +628,77 @@ async def test_a_busy_key_service_does_not_cost_the_invitation_its_code(client, 
     )
     done = await client.post("/auth/opaque/invitations/finish", headers=handle, json=body)
     assert done.status_code == 201, done.text
+
+
+async def _person(v, name: str) -> str:
+    return (await v.post(f"/families/{v.fid}/members", {"display_name": name}))["id"]
+
+
+async def _sign_up(client, mail, token: str, email: str, *, kind: str, name: str | None, key=None):
+    """Open the invitation and create the login it asks for, as the accept page does."""
+    handle = await handle_headers(client, "invite", token)
+    preview = await client.post("/capabilities/invite/preview", json={}, headers=handle)
+    assert preview.status_code == 200, preview.text
+    secret = ceremony_secret()
+    started, blind = await _start(
+        client, handle, password=INVITEE_PASSWORD, secret=secret, kind=kind, name=name
+    )
+    assert started.status_code == 202, started.text
+    await mail.flush()
+    body, _ = _finish_body(
+        started.json(),
+        blind,
+        email=email,
+        password=INVITEE_PASSWORD,
+        secret=secret,
+        code=sent_code(mail, email),
+    )
+    headers = {**handle, "X-Graduation-Key": key} if key is not None else handle
+    finished = await client.post("/auth/opaque/invitations/finish", headers=headers, json=body)
+    return preview.json(), finished
+
+
+async def test_an_invitation_for_a_person_lets_a_new_login_claim_them(client, mail):
+    """The person's name is sealed under the family's keys, which the invited device does not
+    hold. The page asks for a name instead, and the join must not need to read it."""
+    v = await _vault(client, "claim-new-owner@example.com")
+    person, email = await _person(v, "Sam Carter"), "claim-new-sam@example.com"
+    invitation = await v.post(
+        f"/units/{v.fid}/invitations", {"email": email, "role": "member", "member_id": person}
+    )
+
+    preview, finished = await _sign_up(
+        client, mail, invitation["token"], email, kind="join", name="Sam"
+    )
+    assert preview["valid"] is True and preview["invited_name"] is None
+    assert finished.status_code == 201, finished.text
+    async with appdb.SessionLocal() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        member = await db.get(FamilyMember, uuid.UUID(person))
+        assert user.display_name == "Sam" and member.user_id == user.id
+    people = await v.get(f"/families/{v.fid}/members")
+    assert [m["display_name"] for m in people if m["id"] == person] == ["Sam Carter"]
+
+
+@pytest.mark.parametrize("keyed", [True, False])
+async def test_a_graduate_takes_their_record_with_the_key_in_the_link(client, mail, keyed):
+    v = await _vault(client, "grad-key-owner@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-key-kid@example.com"
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite", {"email": email}
+    )
+    token, key = invitation["token"].split("&gk=", 1)
+
+    preview, finished = await _sign_up(
+        client, mail, token, email, kind="graduation", name=None, key=key if keyed else "wrong"
+    )
+    assert preview["kind"] == "graduation" and preview["invited_name"] is None
+    if not keyed:
+        assert (finished.status_code, finished.json()["detail"]) == (400, "invalid graduation key")
+        assert await _users(email) == 0
+        return
+    assert finished.status_code == 201, finished.text
+    signed_in, _ = await login(client, email=email, password=INVITEE_PASSWORD)
+    me = (await client.get("/me", headers=bearer(signed_in.json()))).json()
+    assert me["display_name"] == "Grown Kid"
+    assert [u["role"] for u in me["units"]] == ["owner"] and me["units"][0]["id"] != str(v.fid)

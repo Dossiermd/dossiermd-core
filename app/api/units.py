@@ -150,7 +150,11 @@ from app.services.invitations import (
     retire_previous_link,
 )
 from app.services.journal import PERSON_RESERVED, journal_claim_blocked
-from app.services.members import get_member, require_person_departure_authority
+from app.services.members import (
+    get_member,
+    readable_name,
+    require_person_departure_authority,
+)
 from app.services.moveout import (
     MoveOutError,
     dispatch_move_out_scans,
@@ -977,8 +981,8 @@ async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> I
     family = await session.get(Family, inv.family_id)
     invited_name: str | None = None
     if inv.member_id is not None:
-        member = await get_member(session, inv.family_id, inv.member_id)
-        invited_name = member.display_name
+        member = await get_member(session, inv.family_id, inv.member_id, named=False)
+        invited_name = readable_name(member)
     return InvitationLookup(
         valid=True,
         role=inv.role if inv.kind != "graduation" else None,
