@@ -176,10 +176,12 @@ private fun isBulkProofOrPreparation(request: Request): Boolean {
     val path = request.url.encodedPath
     return path.endsWith("/auth/step-up") || path.endsWith("/auth/step-up/passkey/begin") ||
         path.endsWith("/auth/2fa/recovery/acknowledge") ||
-        Regex("/families/[^/]+/exports$").containsMatchIn(path)
+        // A second copy finds the proof spent, and that refusal would drop the only new recovery
+        // phrase while the first copy still changes the keys.
+        Regex("/families/[^/]+/(exports|key-change)$").containsMatchIn(path)
 }
 
-/** Proofs, preparations and recovery acknowledgements must not replay after a lost answer. */
+/** Proofs, preparations, key changes and recovery acknowledgements must not replay after a lost answer. */
 internal class StepUpNoReplayInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()

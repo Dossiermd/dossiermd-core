@@ -793,12 +793,12 @@ class DossierMDRepository(
                 passkey_handle = factor.passkey?.handle,
                 passkey_assertion = factor.passkey?.assertion,
             )
-            if (tokens.loginGeneration() != login) throw kotlinx.coroutines.CancellationException("Session changed")
+            tokens.whileLogin(login) { FamilyKeyChange.publish(mine) }
         } catch (error: Throwable) {
+            FamilyKeyChange.advance(mine, null) // cancelled just after it was published
             com.dossiermd.security.VaultCustody.wipeBundle(made.bundle)
             throw error
         }
-        FamilyKeyChange.publish(mine)
         // On the repository's scope: leaving the screen must not lose the phrase of a change the
         // server may already be making.
         vaultScope.async {
