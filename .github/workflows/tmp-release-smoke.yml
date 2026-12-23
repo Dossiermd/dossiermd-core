@@ -1,0 +1,65 @@
+name: TEMP release smoke
+on:
+  push:
+    branches: [claude/project-thread-pq3da8]
+permissions:
+  contents: read
+jobs:
+  apk:
+    if: contains(github.event.head_commit.message, '[apk]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease :wear:assembleRelease
+          mkdir -p /tmp/apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk wear/build/outputs/apk/release/wear-release-unsigned.apk /tmp/apk/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-apk
+          path: /tmp/apk
+          retention-days: 1
+  smoke:
+    needs: apk
+    if: ${{ !cancelled() && needs.apk.result != 'failure' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: dossiermd
+          POSTGRES_PASSWORD: dossiermd
+          POSTGRES_DB: dossiermd
+        ports: ["5432:5432"]
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-apk" --jq '.artifacts[0].id')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/apk.zip && mkdir -p /tmp/apk && unzip /tmp/apk.zip -d /tmp/apk
+      - run: bash .github/smoke/run.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-smoke
+          path: /tmp/out
+          retention-days: 3
