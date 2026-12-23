@@ -40,17 +40,20 @@ struct Vaccine: Hashable {
     /// (tracked as an issue). The twin tests assert behaviour, never these numbers. Keep them
     /// identical across the Android/web twins.
     let maxMonths: Int?
+    /// Never started late: once dose 1 is overdue, `nextDose` names none of the series.
+    let noLateStart: Bool
     let doses: [VaccineDose]
 
     init(
         _ code: String, _ name: String, _ category: String, recurring: Bool = false,
-        maxMonths: Int? = nil, doses: [VaccineDose]
+        maxMonths: Int? = nil, noLateStart: Bool = false, doses: [VaccineDose]
     ) {
         self.code = code
         self.name = name
         self.category = category
         self.recurring = recurring
         self.maxMonths = maxMonths
+        self.noLateStart = noLateStart
         self.doses = doses
     }
 }
@@ -68,6 +71,7 @@ let VACCINES: [Vaccine] = [
     Vaccine(
         "rv", "Rotavirus", "childhood",
         maxMonths: 8, // never started after 15 weeks; the series is never given past 8 months
+        noLateStart: true,
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months"),
@@ -307,21 +311,34 @@ func doseStatusLabel(_ s: ScheduleDose) -> String {
     return STATUS_LABEL[undated ? .DATE_UNKNOWN : s.status] ?? ""
 }
 
+/// False when age alone can't date a dose: a repeating vaccine, or one counted from the dose before
+/// ("+6 months later"). TWIN: web/Android.
+private func datedByAge(_ s: ScheduleDose) -> Bool {
+    !s.vaccine.recurring && !s.dose.label.hasPrefix("+")
+}
+
 /// The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
 /// shorter month. Nil unless the dose is upcoming, due or overdue: an adult's "No record" is not
-/// a missed dose, so it never gets a date. Nil too when age alone can't date it: a repeating
-/// vaccine, or a dose counted from the one before ("+6 months later"). TWIN: web/Android `doseDueOn`.
+/// a missed dose, so it never gets a date. Nil too when age alone can't date it
+/// (`datedByAge`). TWIN: web/Android `doseDueOn`.
 func doseDueOn(_ s: ScheduleDose, _ birthDate: String?) -> String? {
-    guard [.UPCOMING, .DUE, .OVERDUE].contains(s.status), !s.vaccine.recurring, !s.dose.label.hasPrefix("+"),
+    guard [.UPCOMING, .DUE, .OVERDUE].contains(s.status), datedByAge(s),
           let birthDate, let born = LocalDate.parse(birthDate) else { return nil }
     return born.plusMonths(s.dose.months).description
 }
 
 /// The one dose to have next: the earliest overdue one, else the earliest due or upcoming one
-/// (catalog order on a tie). TWIN: web/Android `nextDose`.
+/// (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+/// the order is only a guess. TWIN: web/Android `nextDose`.
 func nextDose(_ schedule: [ScheduleDose]) -> ScheduleDose? {
-    let overdue = schedule.filter { $0.status == .OVERDUE }
-    let open = overdue.isEmpty ? schedule.filter { $0.status == .DUE || $0.status == .UPCOMING } : overdue
+    let tooLate = schedule
+        .filter { $0.vaccine.noLateStart && $0.dose.dose == 1 && $0.status == .OVERDUE }
+        .map(\.vaccine.code)
+    let left = schedule.filter { !tooLate.contains($0.vaccine.code) }
+    let overdue = left.filter { $0.status == .OVERDUE }
+    let now = overdue.isEmpty ? left.filter { $0.status == .DUE || $0.status == .UPCOMING } : overdue
+    let dated = now.filter(datedByAge)
+    let open = dated.isEmpty ? now : dated
     return open.min { $0.dose.months < $1.dose.months }
 }
 

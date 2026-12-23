@@ -40,6 +40,8 @@ export interface Vaccine {
    * Android/iOS twins.
    */
   maxMonths?: number;
+  /** Never started late: once dose 1 is overdue, `nextDose` names none of the series. */
+  noLateStart?: boolean;
   doses: VaccineDose[];
 }
 
@@ -63,6 +65,7 @@ export const VACCINES: Vaccine[] = [
     name: "Rotavirus",
     category: "childhood",
     maxMonths: 8, // never started after 15 weeks; the series is never given past 8 months
+    noLateStart: true,
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months" },
@@ -348,16 +351,21 @@ export function doseStatusLabel(s: ScheduleDose): string {
   return s.status === "given" && !s.givenOn ? STATUS_LABEL.date_unknown : STATUS_LABEL[s.status];
 }
 
+/** False when age alone can't date a dose: a repeating vaccine, or one counted from the dose before
+ *  ("+6 months later"). TWIN: Android/iOS. */
+function datedByAge(s: ScheduleDose): boolean {
+  return !s.vaccine.recurring && !s.dose.label.startsWith("+");
+}
+
 /**
  * The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
  * shorter month (civil-date arithmetic, no timezone). Null unless the dose is upcoming, due or
  * overdue: an adult's "No record" is not a missed dose, so it never gets a date. Null too when age
- * alone can't date it: a repeating vaccine, or a dose counted from the one before ("+6 months
- * later"). TWIN: Android/iOS.
+ * alone can't date it (`datedByAge`). TWIN: Android/iOS.
  */
 export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined): string | null {
   if (!birthDate || !["upcoming", "due", "overdue"].includes(s.status)) return null;
-  if (s.vaccine.recurring || s.dose.label.startsWith("+")) return null;
+  if (!datedByAge(s)) return null;
   const born = new Date(`${birthDate}T00:00:00Z`);
   // The last day of the due month, pulled back to the birth day when the month has one.
   const due = new Date(Date.UTC(born.getUTCFullYear(), born.getUTCMonth() + s.dose.months + 1, 0));
@@ -366,10 +374,17 @@ export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined)
 }
 
 /** The one dose to have next: the earliest overdue one, else the earliest due or upcoming one
- *  (catalog order on a tie). TWIN: Android/iOS `nextDose`. */
+ *  (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+ *  the order is only a guess. TWIN: Android/iOS `nextDose`. */
 export function nextDose(schedule: ScheduleDose[]): ScheduleDose | null {
-  const overdue = schedule.filter((s) => s.status === "overdue");
-  const open = overdue.length ? overdue : schedule.filter((s) => s.status === "due" || s.status === "upcoming");
+  const tooLate = schedule
+    .filter((s) => s.vaccine.noLateStart && s.dose.dose === 1 && s.status === "overdue")
+    .map((s) => s.vaccine.code);
+  const left = schedule.filter((s) => !tooLate.includes(s.vaccine.code));
+  const overdue = left.filter((s) => s.status === "overdue");
+  const now = overdue.length ? overdue : left.filter((s) => s.status === "due" || s.status === "upcoming");
+  const dated = now.filter(datedByAge);
+  const open = dated.length ? dated : now;
   return open.length ? open.reduce((a, b) => (b.dose.months < a.dose.months ? b : a)) : null;
 }
 
