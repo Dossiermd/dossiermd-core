@@ -169,7 +169,7 @@ it("keeps an unresolved measurement and its focus through Cancel / Keep editing,
   expect(within(dialog).getByLabelText("Value")).toHaveProperty("value", "83.2");
   expect(returned).not.toHaveBeenCalled(); expect(state.create).toHaveBeenCalledTimes(1);
   await user().click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await user().click(await screen.findByRole("button", { name: "Leave" }));
+  await user().click(await screen.findByRole("button", { name: "Leave form" }));
   await waitFor(() => expect(document.activeElement).toBe(launcher));
   expect(returned).toHaveBeenCalledTimes(1); expect(state.create).toHaveBeenCalledTimes(1);
 });

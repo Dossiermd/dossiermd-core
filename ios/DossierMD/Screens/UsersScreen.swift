@@ -197,10 +197,7 @@ private struct InviteDialog: View {
         .sharingAuthHost(sharing, repo: repo, familyId: familyId)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(busy || unresolved)
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: onDismiss)
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .formPresentation(isPresented)
     }
 }
