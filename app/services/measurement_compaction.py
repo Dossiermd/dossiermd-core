@@ -31,6 +31,9 @@ Safety properties (each has a regression test):
   become rows the next run coalesces into the chunk (exact-timestamp dedup,
   row wins — the same rule the read merge and rollup maintenance apply).
 
+The worker holds no key for a ``tno_v3`` family, so ``pack_on_read`` packs that family's days
+inside a keyed request instead, a second's work at a time.
+
 Shadow mode (``DM_MEASUREMENT_COMPACTION=shadow``) runs the full pipeline — claim,
 pack, encrypt, verify — then rolls every group back, logging Tier-0 stats only
 (never values, never custom_metric free text: DB-Tier-0 does not imply log-safe).
@@ -41,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field, replace
 
@@ -49,12 +53,14 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.orm import undefer
 
+import app.db as db
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import RestoreGuardedSession
 from app.models.audit import AuditAction
+from app.models.family_key import FamilyKey
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-from app.security.boundary import open_family_cipher
+from app.security.boundary import CUSTODY_TNO_V3, may_write_on_read, open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
@@ -80,6 +86,14 @@ COMPACT_SOURCES = (ObservationSource.device, ObservationSource.health_app)
 # coalesce into — tiny chunks are negative-value, and the floor caps the nightly
 # work an adversarial high-cardinality custom_metric spray could manufacture.
 MIN_READINGS_PER_CHUNK = 24
+
+# ``pack_on_read``: no group starts after this many seconds, the next read that goes on waits this
+# long, and one look for groups covers about this many readings.
+_ON_READ_SECONDS = 1.0
+_ON_READ_PAUSE = datetime.timedelta(minutes=1)
+_ON_READ_WINDOW = 20_000
+# Per family: when this process looks again, and from which day.
+_ON_READ_NEXT: dict[uuid.UUID, tuple[datetime.datetime, datetime.date]] = {}
 
 
 class FamilyBusy(Exception):
@@ -123,6 +137,10 @@ def _cutoffs(now: datetime.datetime) -> tuple[datetime.datetime, datetime.dateti
     return watermark, settle
 
 
+def _midnight(day: datetime.date) -> datetime.datetime:
+    return datetime.datetime.combine(day, datetime.time.min, tzinfo=datetime.UTC)
+
+
 def _candidate_filter(stmt, watermark: datetime.datetime, settle: datetime.datetime):
     """The FULL candidate predicate — used by
     discovery AND re-applied verbatim inside every claim select."""
@@ -159,9 +177,21 @@ async def families_with_compaction_work(
     session: AsyncSession, now: datetime.datetime
 ) -> list[uuid.UUID]:
     """Tier-0 pre-filter (the ``families_with_reminder_work`` pattern): only families
-    holding candidate rows are visited, so an idle family's DEK is never unwrapped."""
+    holding candidate rows are visited, so an idle family's DEK is never unwrapped. A
+    ``tno_v3`` family is left out: no job holds its key (see ``pack_on_read``)."""
     watermark, settle = _cutoffs(now)
-    stmt = _candidate_filter(select(Measurement.family_id).distinct(), watermark, settle)
+    stmt = _candidate_filter(
+        select(Measurement.family_id)
+        .where(
+            ~exists().where(
+                FamilyKey.family_id == Measurement.family_id,
+                FamilyKey.custody_mode == CUSTODY_TNO_V3,
+            )
+        )
+        .distinct(),
+        watermark,
+        settle,
+    )
     fids = set((await session.execute(stmt)).scalars())
     if not fids:
         return []
@@ -195,13 +225,21 @@ async def _candidate_groups(
     family_id: uuid.UUID,
     watermark: datetime.datetime,
     settle: datetime.datetime,
-    max_groups: int,
+    max_groups: int | None,
+    *,
+    since: datetime.date | None = None,
+    until: datetime.date | None = None,
+    stats: CompactionStats | None = None,
 ) -> list[_Group]:
     """Discover (chunk key, day) groups from Tier-0 columns, oldest days first (the
     historical backfill drains oldest-first across nights). Discovery bucketing uses
     Python-side UTC-day normalisation of each candidate's timestamp — never SQL
     ``date()``, whose bucketing is dialect/TZ-dependent; the per-group claim select
-    re-bounds the exact UTC day, so discovery only has to find keys, not be exact."""
+    re-bounds the exact UTC day, so discovery only has to find keys, not be exact.
+    ``since`` and ``until`` bound the days, the second one excluded.
+
+    A group too small to pack is left out here: its rows stay, so at the front of every run
+    they would use up ``max_groups`` and the newer days would never be packed."""
     stmt = _candidate_filter(
         select(
             Measurement.member_id,
@@ -216,6 +254,10 @@ async def _candidate_groups(
         watermark,
         settle,
     )
+    if since is not None:
+        stmt = stmt.where(Measurement.measured_at >= _midnight(since))
+    if until is not None:
+        stmt = stmt.where(Measurement.measured_at < _midnight(until))
     seen: dict[_Group, int] = {}
     for (
         member_id,
@@ -238,7 +280,33 @@ async def _candidate_groups(
             day=_rollup_day(measured_at),
         )
         seen[g] = seen.get(g, 0) + 1
-    ordered = sorted(seen, key=lambda g: (g.day, str(g.member_id), g.metric_type.value))
+    small = {g for g, count in seen.items() if count < MIN_READINGS_PER_CHUNK}
+    if small:
+        days = [g.day for g in small]
+        small -= {
+            _Group(*key)
+            for key in await session.execute(
+                select(
+                    MeasurementChunk.member_id,
+                    MeasurementChunk.metric_type,
+                    MeasurementChunk.custom_metric,
+                    MeasurementChunk.unit,
+                    MeasurementChunk.source,
+                    MeasurementChunk.source_id,
+                    MeasurementChunk.source_app,
+                    MeasurementChunk.day,
+                ).where(
+                    MeasurementChunk.family_id == family_id,
+                    MeasurementChunk.day >= min(days),
+                    MeasurementChunk.day <= max(days),
+                )
+            )
+        }
+        if stats is not None:
+            stats.skipped_small += len(small)
+    ordered = sorted(
+        seen.keys() - small, key=lambda g: (g.day, str(g.member_id), g.metric_type.value)
+    )
     return ordered[:max_groups]
 
 
@@ -406,6 +474,42 @@ async def _compact_group(
             return True
 
 
+async def _pack_groups(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    groups: list[_Group],
+    *,
+    mode: str,
+    watermark: datetime.datetime,
+    settle: datetime.datetime,
+    stats: CompactionStats,
+    deadline: float | None = None,
+) -> datetime.date | None:
+    """Pack ``groups``, one transaction each. The day to go on from when ``deadline`` (on the
+    monotonic clock) passed first, else None."""
+    for done, group in enumerate(groups, start=1):
+        try:
+            built = await _compact_group(
+                session,
+                family_id=family_id,
+                group=group,
+                watermark=watermark,
+                settle=settle,
+                stats=stats,
+            )
+        except MeasurementDataUnreadable:
+            # Damaged data stays as stored and costs only its own day.
+            log.error("compaction: unreadable data in family %s, one day left as is", family_id)
+            built = False
+        if built and mode == "on":
+            await session.commit()
+        else:
+            await session.rollback()
+        if deadline is not None and done < len(groups) and time.monotonic() >= deadline:
+            return groups[done].day
+    return None
+
+
 async def compact_family(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -422,7 +526,12 @@ async def compact_family(
     if not await chunks_available(session):
         return stats
     groups = await _candidate_groups(
-        session, family_id, watermark, settle, settings.measurement_compact_max_groups
+        session,
+        family_id,
+        watermark,
+        settle,
+        settings.measurement_compact_max_groups,
+        stats=stats,
     )
     if not groups:
         return stats
@@ -430,28 +539,21 @@ async def compact_family(
     # Candidate discovery is read-only; every group obtains its own current lease.
     await session.commit()
     try:
-        for group in groups:
-            try:
-                built = await _compact_group(
-                    session,
-                    family_id=family_id,
-                    group=group,
-                    watermark=watermark,
-                    settle=settle,
-                    stats=stats,
-                )
-            except MeasurementDataUnreadable:
-                # Damaged data stays as stored and costs only its own day.
-                log.error("compaction: unreadable data in family %s, one day left as is", family_id)
-                built = False
-            if built and mode == "on":
-                await session.commit()
-            else:
-                await session.rollback()
+        await _pack_groups(
+            session, family_id, groups, mode=mode, watermark=watermark, settle=settle, stats=stats
+        )
     except FamilyBusy:
         await session.rollback()
         log.info("compaction: family %s busy (rotation or concurrent run) — skipped", family_id)
 
+    await _record_run(session, family_id, mode, stats)
+    return stats
+
+
+async def _record_run(
+    session: AsyncSession, family_id: uuid.UUID, mode: str, stats: CompactionStats
+) -> None:
+    """The run's audit row, in its own transaction, and its log line."""
     await record_audit(
         session,
         actor_type=COMPACTION_PRINCIPAL.actor_type,
@@ -481,4 +583,98 @@ async def compact_family(
         stats.packed_bytes,
         stats.per_metric,
     )
-    return stats
+
+
+async def _on_read_window_end(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    since: datetime.date,
+    watermark: datetime.datetime,
+    settle: datetime.datetime,
+) -> datetime.date | None:
+    """The day after a window of about ``_ON_READ_WINDOW`` readings, or None at the last one."""
+    nth = await session.scalar(
+        _candidate_filter(
+            select(Measurement.measured_at).where(
+                Measurement.family_id == family_id, Measurement.measured_at >= _midnight(since)
+            ),
+            watermark,
+            settle,
+        )
+        .order_by(Measurement.measured_at)
+        .offset(_ON_READ_WINDOW)
+        .limit(1)
+    )
+    return None if nth is None else _rollup_day(nth) + datetime.timedelta(days=1)
+
+
+async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: Principal) -> bool:
+    """Pack some of a ``tno_v3`` family's old days with the keys of this request. Whether it did.
+
+    The nightly job holds no key for such a family. A chart read therefore packs for about
+    ``_ON_READ_SECONDS``, oldest days first, and a later read goes on from there. Once a process
+    has been through every day it looks again after midnight UTC, when one more day is old enough.
+    Only for a login that may write to the family, as for folding on a read, and the read goes on
+    whatever happens here.
+
+    Ends the caller's transaction, so its connection is free: call it before the request takes any
+    lock or opens a cipher. The work runs in a session of its own."""
+    if get_settings().measurement_compaction != "on":
+        return False
+    now = datetime.datetime.now(tz=datetime.UTC)
+    look_at, since = _ON_READ_NEXT.get(family_id, (now, datetime.date.min))
+    if now < look_at:
+        return False
+    custody = await session.scalar(
+        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
+    )
+    if custody != CUSTODY_TNO_V3 or not await may_write_on_read(session, family_id, principal):
+        return False
+    if not await chunks_available(session) or family_id in await demo_family_ids(session):
+        return False
+    await session.commit()
+
+    # Set before the work, so that no other request of this process starts the same.
+    _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
+    tomorrow = _midnight(now.date() + datetime.timedelta(days=1))
+    deadline = time.monotonic() + _ON_READ_SECONDS
+    watermark, settle = _cutoffs(now)
+    stats = CompactionStats()
+    async with db.SessionLocal() as own:
+        try:
+            while True:
+                until = await _on_read_window_end(own, family_id, since, watermark, settle)
+                groups = await _candidate_groups(
+                    own, family_id, watermark, settle, None, since=since, until=until, stats=stats
+                )
+                await own.commit()
+                stopped = await _pack_groups(
+                    own,
+                    family_id,
+                    groups,
+                    mode="on",
+                    watermark=watermark,
+                    settle=settle,
+                    stats=stats,
+                    deadline=deadline,
+                )
+                if stopped is None and until is None:
+                    _ON_READ_NEXT[family_id] = (tomorrow, datetime.date.min)
+                    break
+                since = stopped or until or since
+                _ON_READ_NEXT[family_id] = (now + _ON_READ_PAUSE, since)
+                if time.monotonic() >= deadline:
+                    break
+        except FamilyBusy:
+            await own.rollback()
+        except Exception as exc:  # noqa: BLE001 -- the read itself must not fail on packing
+            await own.rollback()
+            _ON_READ_NEXT[family_id] = (tomorrow, datetime.date.min)
+            log.warning(
+                "old readings not packed on a read family=%s error=%s",
+                family_id,
+                type(exc).__name__,
+            )
+        if stats.chunks_written:
+            await _record_run(own, family_id, "on", stats)
+    return stats.chunks_written > 0

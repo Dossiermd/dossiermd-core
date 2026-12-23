@@ -316,7 +316,7 @@ Beyond these bounds a family falls back to a slower, truncated per-query scan.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_MEASUREMENT_COMPACTION` | `off` \| `shadow` \| `on` | `off` | Nightly packing of old device and health-app readings into encrypted day chunks. `on` packs them and deletes the packed rows. `shadow` runs the whole pipeline but commits only audit entries. `.env.example` sets `on`. |
+| `DM_MEASUREMENT_COMPACTION` | `off` \| `shadow` \| `on` | `off` | Nightly packing of old device and health-app readings into encrypted day chunks. `on` packs them and deletes the packed rows. `shadow` runs the whole pipeline but commits only audit entries. For a zero-standing-key family `on` packs during chart reads instead of at night. `.env.example` sets `on`. |
 | `DM_MEASUREMENT_COMPACT_AFTER_DAYS` | int | `30` | Only readings older than this many days are packed. At least 7. |
 | `DM_MEASUREMENT_COMPACT_MAX_GROUPS` | int | `500` | Most series-days packed per family per run. |
 | `DM_MEASUREMENT_EXPLODE_CAP` | int | `500000` | Most readings expanded from chunks for one request. |

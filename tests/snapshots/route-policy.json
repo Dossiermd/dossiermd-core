@@ -5008,14 +5008,16 @@
     {
       "cost_evidence": [
         "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.list_daily_rollups > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.rebuild_sealed_rollups > app.services.measurement._rebuild_sealed_window > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement.rebuild_sealed_rollups > app.services.measurement._rebuild_sealed_window > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.measurement.get_measurements_daily > app.services.measurement_compaction.pack_on_read > app.services.measurement_compaction._pack_groups > app.services.measurement_compaction._compact_group > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.measurement.get_measurements_daily > app.deps.require_family_access",
         "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_family_access > app.db.get_session",
-        "app.api.measurement.get_measurements_daily > app.db.get_session"
+        "app.api.measurement.get_measurements_daily > app.db.get_session",
+        "app.api.measurement.get_measurements_daily > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.api.measurement.MeasurementDailyOut",
@@ -5023,11 +5025,13 @@
         "app.api.measurement.RollupCoverage",
         "app.api.measurement._daily_rows",
         "app.config.get_settings",
+        "app.realtime.publish_change",
         "app.services.measurement._rollup_payload_usable",
         "app.services.measurement.list_daily_rollups",
         "app.services.measurement.rebuild_sealed_rollups",
         "app.services.measurement.rollup_coverage",
         "app.services.measurement.rollup_stats",
+        "app.services.measurement_compaction.pack_on_read",
         "app.services.members.get_member"
       ],
       "endpoint": "app.api.measurement.get_measurements_daily",
