@@ -180,7 +180,9 @@ device. DossierMD stores a document exactly as it was uploaded, so the stored ph
 metadata. It is removed when the photo leaves to someone else: through a document link, inside a
 shared collection ZIP, and from the public API's document download
 ([`clean_image_for_egress`](gh:app/services/image_sanitize.py),
-[`clean_collection_images`](gh:app/services/share_link.py)).
+[`clean_collection_images`](gh:app/services/share_link.py)). The server cannot clean a copy that a
+device seals for a link, so the device downloads the file with `for_sharing=true` and seals the
+cleaned bytes ([`download_document`](gh:app/api/documents.py#download_document)).
 
 - The parser runner decodes the image, turns it upright from its EXIF orientation, and encodes it
   again in the same format at the same pixel size. EXIF (with GPS and maker notes), XMP, IPTC and
@@ -201,10 +203,12 @@ shared collection ZIP, and from the public API's document download
   rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
-  images over 20 MB or 52 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
+  images over 20 MB or 52 megapixels, images that are over 15 MB once cleaned, and files that
+  cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
-  (`image_metadata_unremovable`). If the runner is busy, both answer `503` with `Retry-After`. If
-  it cannot be reached or does not answer in time, a link answers `404` and the public API `503`.
+  (`image_metadata_unremovable`), and so does a device's download for sharing, so it seals nothing.
+  If the runner is busy, all of them answer `503` with `Retry-After`. If it cannot be reached or
+  does not answer in time, a link answers `404` and the other two `503`.
 - Files that are not images, such as PDFs, leave byte for byte.
 
 The person's own download, the portable archive and backups keep the original file, metadata

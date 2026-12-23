@@ -954,6 +954,14 @@ interface ApiService {
         @Path("documentId") documentId: String,
     ): ResponseBody
 
+    /** The bytes a share link may carry: a photo without its location and camera details. */
+    @Streaming
+    @GET("families/{familyId}/documents/{documentId}/content?for_sharing=true")
+    suspend fun documentContentForSharing(
+        @Path("familyId") familyId: String,
+        @Path("documentId") documentId: String,
+    ): ResponseBody
+
     // Keyed like [createMember]: a retried upload after a lost response would otherwise store (and
     // OCR) the same file twice. A header, never a form part.
     @Multipart

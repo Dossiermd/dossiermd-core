@@ -75,7 +75,9 @@ class LongDownloadReadTimeoutTest {
         val seen = ConcurrentHashMap<String, Int>()
         val client = api.newBuilder()
             .addNetworkInterceptor { chain ->
-                seen["${chain.request().method} ${chain.request().url.encodedPath}"] = chain.readTimeoutMillis()
+                val url = chain.request().url
+                val path = url.encodedPath + url.encodedQuery?.let { "?$it" }.orEmpty()
+                seen["${chain.request().method} $path"] = chain.readTimeoutMillis()
                 chain.proceed(chain.request())
             }
             .build()
@@ -93,6 +95,8 @@ class LongDownloadReadTimeoutTest {
             "GET" to "/api/families/f1/inbox/i1",
             "GET" to "/api/families/f1/inbox/i1/file",
             "POST" to "/api/families/f1/inbox/i1/parts/p1",
+            "GET" to "/api/families/f1/documents/d1/content",
+            "GET" to "/api/families/f1/documents/d1/content?for_sharing=true",
             "POST" to "/api/families/f1/food-estimate",
             "GET" to "/api/families/f1/food-estimate/status",
             "POST" to "/api/families/f1/record-explanations",
@@ -118,6 +122,8 @@ class LongDownloadReadTimeoutTest {
         assertEquals("ordinary Inbox reads stay bounded normally", 10_000, seen["GET /api/families/f1/inbox/i1"])
         assertEquals("a different filing verb stays ordinary", 10_000, seen["GET /api/families/f1/inbox/i1/file"])
         assertEquals("a different preview verb stays ordinary", 10_000, seen["POST /api/families/f1/inbox/i1/parts/p1"])
+        assertEquals("a file's own download streams at once", 10_000, seen["GET /api/families/f1/documents/d1/content"])
+        assertEquals("a photo waits for its location to be removed", long, seen["GET /api/families/f1/documents/d1/content?for_sharing=true"])
         assertEquals("a meal-photo estimate waits for a CPU vision model", long, seen["POST /api/families/f1/food-estimate"])
         assertEquals("the estimate status probe stays ordinary", 10_000, seen["GET /api/families/f1/food-estimate/status"])
         val explanations = "/api/families/f1/record-explanations"

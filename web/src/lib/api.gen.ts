@@ -41798,7 +41798,10 @@ export interface operations {
     };
     download_document_families__family_id__documents__document_id__content_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The bytes a sealed share link may carry: a photo without its location and camera details. The device asks for these before it seals a file for someone else. */
+                for_sharing?: boolean;
+            };
             header?: {
                 authorization?: string;
             };
@@ -41818,6 +41821,13 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description image_metadata_unremovable: with for_sharing, a photo whose location and camera details could not be removed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

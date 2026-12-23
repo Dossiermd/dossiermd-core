@@ -72,7 +72,7 @@ class ImageNotCleanable(Exception):
         return self.failure is not None and self.failure.code == ParserCode.parser_busy
 
 
-async def clean_image_for_egress(data: bytes, *, family_id: UUID) -> bytes:
+async def clean_image_for_egress(data: bytes, *, family_id: UUID, wait: bool = False) -> bytes:
     """The bytes a third party may receive: an image with no EXIF/GPS, XMP, IPTC, maker notes
     or comments, at full resolution and in its own format; anything that is not an image is
     returned untouched. Raises ``ImageNotCleanable`` rather than ever returning an image that
@@ -80,7 +80,8 @@ async def clean_image_for_egress(data: bytes, *, family_id: UUID) -> bytes:
 
     Runs the decoder in the family-bound sandbox (no secrets in the child) and re-checks the
     child's output structure here. Call it AFTER the reading transaction has committed: the
-    sandbox must never run under crypto or egress locks.
+    sandbox must never run under crypto or egress locks. ``wait`` queues for a busy sandbox
+    instead of refusing.
     """
     image_format = file_image_format(data[:SIGNATURE_BYTES])
     if image_format is None:
@@ -90,7 +91,7 @@ async def clean_image_for_egress(data: bytes, *, family_id: UUID) -> bytes:
     try:
         header = strip_header(family_id, image_format)
         async with parser_client.ParserClient.reserve(
-            parser_client.get_parser_client(), header, wait=False
+            parser_client.get_parser_client(), header, wait=wait
         ) as reservation:
             result = await parser_client.ClientReservation.execute(
                 reservation, (UploadPart(data, "application/octet-stream", "image.bin"),)

@@ -10955,6 +10955,7 @@
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.file_scan.scan_stored_file > app.services.file_scan.read_scan_snapshot > app.services.file_scan._load > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.propagation.propagate_record > app.services.sharing.share_record > app.services.sharing._encrypt_shared_record > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.tasks.run_record_share_refresh > app.services.sharing.refresh_record_shares > app.security.boundary.open_family_cipher",
+        "parser: app.api.documents.download_document > app.services.image_sanitize.clean_image_for_egress",
         "parser: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.documents.parse_document_isolated",
         "parser: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.extract_llm.second_read > app.services.parser_algorithms.second_read_candidates_isolated",
         "parser: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.parser_algorithms.extract_candidates_isolated",
@@ -10974,6 +10975,7 @@
         "app.services.file_safety.file_response_headers",
         "app.services.file_snapshot.capture_servable_file",
         "app.services.file_snapshot.decrypt_file_snapshot",
+        "app.services.image_sanitize.clean_image_for_egress",
         "app.tasks.commit_and_run_followups"
       ],
       "endpoint": "app.api.documents.download_document",
