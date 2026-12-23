@@ -747,7 +747,12 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay
-  drain still reads it as "awaits vault keys". One fetch and one re-send per request, never a loop.
+  drain still reads it as "awaits vault keys". One fetch per request, never a loop.
+- **The other vault 428s** (`vault_locked`, `vault_grant_stale`, `vault_private_key_required`,
+  `vault_pending_batches`): the interceptor sends the request again with what the code asks for. It
+  answers each code once per request and adds the scopes up (`VaultGrantScope`), because an archive
+  needs both the private key and the ingest seed. An export order, which never replays after a lost
+  answer, is sent again too: this 428 comes before anything is made.
 
 ## Offline queue: "cannot open" is never "empty"
 

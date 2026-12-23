@@ -306,8 +306,9 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   `update.offline.back`) INSTEAD of `OfflineBanner`. A new request path must call
   `refuseWhileViewingOffline` too.
 - **Family key epoch (428 `vault_key_epoch_mismatch`).** `isVaultKeyEpochMismatch` /
-  `VAULT_KEYS_CHANGED` live in `Data/ClientSignal.swift` (same fixture). `ApiService`'s one keyed
-  re-send (`resendWithVaultKeys`, and the stream path) handles the code through
+  `VAULT_KEYS_CHANGED` live in `Data/ClientSignal.swift` (same fixture). `ApiService`'s keyed
+  re-send (`resendWithVaultKeys`: each vault code answered once per request, the scopes added up,
+  export orders included) handles the code through
   `familyKeysRefreshed`: at most ONE `GET /auth/vault-keys`, taken through
   `VaultCustody.refreshFamilyBundle` (the unlock function `unlockFromVaultKeys` with `onlyFamily`:
   same pin, epoch, signature and AAD checks; only that family; never a lower key epoch), then ONE
