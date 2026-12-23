@@ -74,8 +74,10 @@ func cardBucketWindow(zone: TimeZone = displayZone(), now: Date = Date()) -> Mea
 /// A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
 /// added into one local day; only what the account's today already holds of tomorrow's joins it. TWIN: Android ui/TileSeries.kt.
 func cardBucketPoint(_ d: MeasurementDailyOut, cumulative: Bool, zone: TimeZone = displayZone(), now: Date = Date()) -> MeasurementOut? {
+    // An hour has begun, so it is never past the chart's edge.
+    if d.grain == "hour" { return bucketToPoint(d, cumulative: cumulative) }
     guard var point = bucketToPoint(d, cumulative: cumulative, within: cardBucketWindow(zone: zone, now: now)) else { return nil }
-    if cumulative, d.grain != "hour" {
+    if cumulative {
         // West of UTC the newest UTC day may be the account's tomorrow; what it holds belongs to today.
         let day = min(d.day, isoDate(now, in: zone))
         let own = measurementFetchBounds(TimeRangeSel(preset: "custom", start: day, end: day), zone: zone, now: now)
@@ -129,11 +131,11 @@ func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _
     let dates = utcDates(window)
     let key = measurementComputationKey(latest)
     // Without the readings, the buckets are drawn and named as buckets.
-    func readings() async throws -> [MeasurementOut]? {
+    func readings(maxPoints: Int? = rawPromoteMaxReadings) async throws -> [MeasurementOut]? {
         let rows = try await unlessRefused {
             try await api.measurements(familyId, memberId: latest.member_id, metricType: latest.metric_type,
                                        customMetric: latest.custom_metric, start: window.start, end: window.end,
-                                       maxPoints: rawPromoteMaxReadings, tz: window.tz)
+                                       maxPoints: maxPoints, tz: window.tz)
         }
         let own = (rows ?? []).filter { measurementComputationKey($0) == key }.sorted { $0.measured_at < $1.measured_at }
         return own.isEmpty ? nil : own
@@ -141,6 +143,9 @@ func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _
     let held = dates.start >= tileFetchWindow(now).start
     let few = held && shouldPromoteToRaw(days.filter { $0.day >= dates.start && $0.day <= dates.end })
     if few, let rows = try await readings() { return CardLine(readings: rows) }
+    // Where midnight is not on the hour (India), no bucket ends with the day: its total needs every reading.
+    let offTheHour = [window.startInstant, window.endExclusiveInstant].contains { Int($0.timeIntervalSince1970) % 3600 != 0 }
+    if cumulative, offTheHour, let rows = try await readings(maxPoints: nil) { return CardLine(readings: rows) }
     // Without the hours, the day buckets are drawn and named as days.
     var hours: [MeasurementDailyOut]? = nil
     if let hourWindow = held ? cardHourWindow(shown, cumulative: cumulative) : window {
@@ -148,6 +153,8 @@ func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _
         hours = read ?? nil
     }
     if !few, let hours, shouldPromoteToRaw(hours), let rows = try await readings() { return CardLine(readings: rows) }
+    // The card's own days say nothing about an older window.
+    if !held && hours == nil { throw URLError(.cannotLoadFromNetwork) }
     return CardLine(hours: hours)
 }
 

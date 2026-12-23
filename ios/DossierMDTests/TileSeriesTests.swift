@@ -220,9 +220,10 @@ final class TileSeriesTests: XCTestCase {
         XCTAssertEqual(rows, line.readings)
         XCTAssertNil(line.hours)
         XCTAssertEqual(1, AuthStubURLProtocol.requests.count)
-        // A window older than the card's days is counted by the hour first.
+        // A window older than the card's days is counted by the hour first; unread, those days never stand for it.
         let old = measurementFetchBounds(TimeRangeSel(preset: "custom", start: "2026-06-01", end: "2026-08-09"), zone: TimeZone(identifier: "UTC")!, now: now)
-        _ = try await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-08-09", count: 30)], old, cumulative: false, now: now)
+        let unread = try? await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-08-09", count: 30)], old, cumulative: false, now: now)
+        XCTAssertNil(unread)
         XCTAssertFalse(AuthStubURLProtocol.requests.dropFirst().contains { $0.url?.path.hasSuffix(rawPath) == true })
         // An unreadable reading is an answer, not a reason to draw the buckets.
         respond([rawPath: (409, #"{"detail":{"code":"measurement_data_unreadable"}}"#)])

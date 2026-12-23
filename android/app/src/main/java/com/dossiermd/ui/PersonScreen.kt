@@ -2196,7 +2196,7 @@ internal fun MeasurementsBody(
         cumulative = cumulative,
         grain = if (buckets == null) Grain.RAW else if (hours != null) Grain.HOUR else Grain.DAY,
         range = range.takeIf { !lineDays.isNullOrEmpty() },
-        bands = buckets?.mapNotNull { bucketToBand(it, cumulative, cardBucketWindow()) }.orEmpty(),
+        bands = if (cumulative) emptyList() else cardBucketWindow().let { win -> buckets?.mapNotNull { bucketToBand(it, within = win) }.orEmpty() },
         // A unitless custom metric had no Y-axis title at all (binding convention).
         // Twin: iOS PersonSections' chart, web MeasurementsCard.
         yLabel = selected?.let { seriesAxisTitle(it.substringBefore("\u001f"), unit) },

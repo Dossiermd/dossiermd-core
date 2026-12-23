@@ -93,8 +93,10 @@ internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: M
 /** A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
  *  added into one local day; only what the account's today already holds of tomorrow's joins it. TWIN: iOS UI/TileSeries.swift. */
 internal fun cardBucketPoint(d: MeasurementDailyOut, cumulative: Boolean, zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementOut? {
+    // An hour has begun, so it is never past the chart's edge.
+    if (d.grain == "hour") return bucketToPoint(d, cumulative)
     val point = bucketToPoint(d, cumulative, cardBucketWindow(zone, now))
-    if (!cumulative || d.grain == "hour") return point
+    if (!cumulative) return point
     // West of UTC the newest UTC day may be the account's tomorrow; what it holds belongs to today.
     val day = minOf(java.time.LocalDate.parse(d.day), now.atZone(zone).toLocalDate())
     return point?.copy(measured_at = day.atTime(12, 0).atZone(zone).toInstant().toString())
@@ -123,18 +125,23 @@ internal suspend fun DossierMDRepository.cardLine(
     val (start, end) = utcDates(window)
     val key = measurementComputationKey(latest)
     // Read-safe: without the readings, the buckets are drawn and named as buckets.
-    suspend fun readings() = boundedRead(TILE_BUCKETS_DEADLINE_MS) {
+    suspend fun readings(maxPoints: Int? = RAW_PROMOTE_MAX_READINGS) = boundedRead(TILE_BUCKETS_DEADLINE_MS) {
         rawApi.measurements(familyId, latest.member_id, latest.metric_type, customMetric = latest.custom_metric,
-            start = window.start, end = window.end, maxPoints = RAW_PROMOTE_MAX_READINGS, tz = window.tz)
+            start = window.start, end = window.end, maxPoints = maxPoints, tz = window.tz)
     }.onFailure(::throwRefusal).getOrNull()?.filter { measurementComputationKey(it) == key }?.sortedBy { it.measured_at }?.takeIf { it.isNotEmpty() }
     val held = start >= tileFetchWindow(now).first
     val few = held && shouldPromoteToRaw(days.filter { it.day in start..end })
     if (few) readings()?.let { return CardLine(readings = it) }
+    // Where midnight is not on the hour (India), no bucket ends with the day: its total needs every reading.
+    val offTheHour = listOf(window.startInstant, window.endExclusiveInstant).any { it.epochSecond % 3600 != 0L }
+    if (cumulative && offTheHour) readings(maxPoints = null)?.let { return CardLine(readings = it) }
     // Read-safe: without the hours, the day buckets are drawn and named as days.
     val hours = (if (held) cardHourWindow(shown, cumulative) else window)?.let { win ->
         boundedRead(TILE_BUCKETS_DEADLINE_MS) { hourBuckets(familyId, latest, win) }.onFailure(::throwRefusal).getOrNull()
     }
     if (!few && hours != null && shouldPromoteToRaw(hours)) readings()?.let { return CardLine(readings = it) }
+    // The card's own days say nothing about an older window.
+    if (!held && hours == null) throw java.io.IOException("This range could not be read.")
     return CardLine(hours = hours)
 }
 

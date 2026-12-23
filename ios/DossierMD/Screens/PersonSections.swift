@@ -1554,8 +1554,15 @@ private struct MeasurementsBody: View {
     /// The shown series' day buckets in its display unit, or nil when its readings draw the chart.
     private var buckets: [MeasurementDailyOut]? {
         if shownLine?.readings != nil { return nil }
+        // Once each: these regroup the whole list, and there can be 2,160 hours.
+        let (isOther, unit) = (self.isOther, self.unit)
         return (shownLine?.hours ?? lineDays(originals, days))?.sorted { ($0.day, $0.hour ?? -1) < ($1.day, $1.hour ?? -1) }
             .compactMap { d in isOther ? d : unit.map { measurementDailyForDisplay(d, $0) } ?? d }
+    }
+
+    private func bands(_ buckets: [MeasurementDailyOut]) -> [ChartBand] {
+        let window = cardBucketWindow()
+        return buckets.compactMap { bucketToBand($0, within: window) }
     }
 
     private var lineWindow: MeasurementWindow? {
@@ -1645,7 +1652,7 @@ private struct MeasurementsBody: View {
             // A unitless custom metric used to get no Y-axis title at all.
             yLabel: effSelected.map { seriesAxisTitle($0.components(separatedBy:"\u{001f}")[0], unit) },
             grain: buckets == nil ? .raw : shownLine?.hours != nil ? .hour : .day,
-            bands: (buckets ?? []).compactMap { bucketToBand($0, cumulative: cumulative, within: cardBucketWindow()) },
+            bands: cumulative ? [] : bands(buckets ?? []),
             // The person's own diastolic band (else the built-in), as web MeasurementsCard passes
             // it. Labelled init order: after `domain`, so after every argument passed here.
             ref2Low: eff.value2Low,

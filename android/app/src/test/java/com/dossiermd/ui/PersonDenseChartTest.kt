@@ -62,6 +62,18 @@ class PersonDenseChartTest {
         val line = api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now.minus(89, ChronoUnit.DAYS), "day", 288)), old, false)
         org.junit.Assert.assertEquals(6, line.hours?.size)
         assertTrue(api.requests.none { it == "GET families/$FAMILY_ID/measurements" })
+        // When it can't be read, the card's own days must not stand for it.
+        api.on("families/$FAMILY_ID/measurements/daily", "{}", 500)
+        assertTrue(runCatching { api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now, "day", 288)), old, false) }.isFailure)
+    }
+
+    @Test fun daysThatEndOffTheHourAreTotalledFromEveryReading() = kotlinx.coroutines.runBlocking {
+        val steps = canonicalReadingFixture(MeasurementOut("s", "m", "steps", "steps", now.toString(), 40.0, source = "device"))
+        api.on("families/$FAMILY_ID/measurements", com.google.gson.Gson().toJson(listOf(steps)))
+        val window = measurementFetchBounds(TimeRangeSel(preset = "14d"), java.time.ZoneId.of("Asia/Kolkata"), now)
+        val line = api.repository().cardLine(FAMILY_ID, steps, listOf(bucket(now, "day", 1440).copy(metric_type = "steps", unit = "steps")), window, true)
+        org.junit.Assert.assertEquals(listOf("s"), line.readings?.map { it.id })
+        assertTrue(api.requestUrls.none { it.contains("max_points") })
     }
 
     @Test fun anUnreadableReadingIsNotDrawnOver() {
