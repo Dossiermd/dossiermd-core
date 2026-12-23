@@ -501,12 +501,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return job;
   }
 
-  const login = async (email: string, password: string, _proof?: OwnerProof, secretKey?: string | null): Promise<string | { passkey: string } | null> => {
+  const login = async (email: string, password: string, proof?: OwnerProof, secretKey?: string | null): Promise<string | { passkey: string } | null> => {
     const cleanSk = secretKey?.trim() || null;
     const res = await api.opaqueLogin({
       email,
       password,
       ...(cleanSk ? { secretKey: cleanSk } : {}),
+      proof,
     });
     if ("totp_required" in res && res.totp_required && res.challenge) return res.challenge;
     if ("passkey_required" in res) return { passkey: res.challenge };
