@@ -27,8 +27,9 @@ struct SeriesStats {
 
 private func dailyTotals(_ series: [MeasurementOut]) -> [(String, Double)] {
     var byDay: [String: Double] = [:]
-    for m in series {
-        let d = localDayString(measuredMillis(m.measured_at))
+    let dayOf = { (m: MeasurementOut) in localDayString(measuredMillis(m.measured_at)) }
+    for m in countedInDayTotal(series, dayOf) {
+        let d = dayOf(m)
         byDay[d] = (byDay[d] ?? 0.0) + m.value
     }
     return byDay.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }
@@ -408,7 +409,8 @@ func partOfDayAverages(_ series: [MeasurementOut]) -> [Bucket] {
 func dayOfWeekAverages(_ series: [MeasurementOut], _ cumulative: Bool) -> [Bucket] {
     struct Day { var sum: Double; var n: Int; let dow: Int }
     var byDay: [String: Day] = [:]
-    for m in series {
+    let counted = cumulative ? countedInDayTotal(series) { localDayString(measuredMillis($0.measured_at)) } : series
+    for m in counted {
         let ms = measuredMillis(m.measured_at)
         let key = localDayString(ms)
         var e = byDay[key] ?? Day(sum: 0.0, n: 0, dow: localDowMon0(ms))
@@ -550,6 +552,8 @@ struct MetricAnalyticsPanel: View {
     /// instead of an adult category. Declared LAST so the memberwise init takes it last.
     /// TWIN: web `growthHref`, Android `onOpenGrowth`.
     var onOpenGrowth: (() -> Void)? = nil
+    /// `isKnownMinor`: no adult blood pressure category or "Below 130/80" share. TWIN: Android.
+    var minor = false
 
     var body: some View {
         // Tiered by what the reading count can honestly support (`analyticsTier`): nothing at all
@@ -600,7 +604,7 @@ struct MetricAnalyticsPanel: View {
                 if !bucketed {
                     MetricInsights(
                         metric: metric, series: series, stats: stats, unit: unit, low: low, high: high,
-                        sparse: sparse, ageYears: ageYears, onOpenGrowth: onOpenGrowth
+                        sparse: sparse, ageYears: ageYears, minor: minor, onOpenGrowth: onOpenGrowth
                     )
                 }
 
@@ -949,7 +953,7 @@ func pearson(_ xs: [Double], _ ys: [Double]) -> Double? {
 func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool) -> [String: Double] {
     let grouped = Dictionary(grouping: series) { String($0.measured_at.prefix(10)) }
     return grouped.mapValues { rows in
-        cumulative ? rows.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
+        cumulative ? countedInDayTotal(rows) { _ in "" }.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
     }
 }
 
@@ -1023,10 +1027,11 @@ private struct MetricInsights: View {
     let high: Double?
     let sparse: Bool
     let ageYears: Int?
+    let minor: Bool
     let onOpenGrowth: (() -> Void)?
 
     var body: some View {
-        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears)
+        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
         if !tiles.isEmpty {
             StatTiles(tiles: tiles)
         }
@@ -1053,7 +1058,9 @@ func metricInsightTiles(
     _ high: Double?,
     _ sparse: Bool,
     // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
-    _ ageYears: Int? = nil
+    _ ageYears: Int? = nil,
+    // The blood pressure stages are adults' too: a minor gets no "Category" or "Below 130/80".
+    _ minor: Bool = false
 ) -> [(String, String)] {
     let u = unit.map { " \($0)" } ?? ""
     switch metric {
@@ -1066,12 +1073,12 @@ func metricInsightTiles(
         var t: [(String, String)] = [
             ("Average BP", f.map { "\($0.meanSys)/\($0.meanDia)" } ?? "\(avgSys)/—"),
         ]
-        if bpMeanSufficient(series.count, series.filter({ $0.value2 != nil }).count) {
+        if !minor, bpMeanSufficient(series.count, series.filter({ $0.value2 != nil }).count) {
             t.append(("Category", bpCategory(avgSys, f?.meanDia ?? 0)))
         }
         // Below the stage-1 line (130/80) — "Normal" AND "Elevated", so it can't be called
         // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
-        if !sparse, let below = bpBelowStage1Pct(series) { t.append(("Below 130/80", "\(below)%")) }
+        if !minor, !sparse, let below = bpBelowStage1Pct(series) { t.append(("Below 130/80", "\(below)%")) }
         return t
     case "heart_rate":
         // No fixed-band share ("In 60–100 bpm"): a reading is judged only against a range the person

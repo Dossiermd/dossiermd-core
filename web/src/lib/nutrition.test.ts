@@ -21,7 +21,9 @@ import {
   emptyNutrients,
   ESTIMATED_SHARE_FLOOR,
   estimatedShare,
+  expendedDailyKcal,
   expendedEnergyKcal,
+  hydrationDailyMl,
   estimatedShareLine,
   foodSourceLabel,
   formatMass,
@@ -117,6 +119,20 @@ describe("hydrationMl / isHydration (reading a logged hydration measurement)", (
     expect(isHydration(hydrationReading({ custom_metric: " Hydration " }))).toBe(true);
     expect(isHydration(hydrationReading({ custom_metric: "steps" }))).toBe(false);
     expect(isHydration(hydrationReading({ metric_type: "weight", custom_metric: "hydration" }))).toBe(false);
+  });
+
+  it("adds up one source per day for water and calories burned", () => {
+    const burned = (over: Partial<Measurement>) => hydrationReading({ custom_metric: "calories_burned", unit: "kcal", ...over });
+    const phone = { source: "health_app" as const, source_app: null };
+    const cloud = { source: "device" as const, source_app: "Fitbit" };
+    expect(expendedDailyKcal([burned({ value: 2400, ...phone }), burned({ value: 2500, ...cloud })])).toBe(2500);
+    expect(hydrationDailyMl([
+      hydrationReading({ unit: "ml", value: 900, ...phone }), hydrationReading({ unit: "ml", value: 700, ...cloud }),
+      hydrationReading({ unit: "ml", value: 250, source: "manual", source_app: null }),
+    ])).toBe(950);
+    // A cloud reading in another unit supplies nothing, so it does not win the day.
+    expect(hydrationDailyMl([hydrationReading({ unit: "ml", value: 900, ...phone }), hydrationReading({ unit: "l", value: 1, ...cloud })])).toBe(900);
+    expect(hydrationDailyMl([hydrationReading({ unit: "l", value: 1 })])).toBeNull();
   });
 
   it("hydration_and_expended_energy_keep_custom_scales_separate", () => {

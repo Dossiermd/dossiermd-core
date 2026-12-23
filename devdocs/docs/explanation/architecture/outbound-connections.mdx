@@ -235,7 +235,7 @@ With Email in configured and `DM_INBOUND_IMAP_HOST`, its user and its password a
 - **Sends:** the mailbox user name and password.
 - **Default:** off.
 - **Off switch:** leave `DM_INBOUND_IMAP_HOST` empty.
-- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2139-L2147)
+- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2137-L2145)
 
 </Facts>
 
@@ -291,7 +291,7 @@ For a scanned document, the API can send page images, re-encoded by the parser r
 - **Sends:** page images of the document being read.
 - **Default:** off.
 - **Off switch:** leave `DM_AI_OCR_MODEL` and `DM_AI_OCR_BASE_URL` empty.
-- **Code:** [`vision_read`](gh:app/services/documents.py#L880), [`ai/main.py`](gh:ai/main.py)
+- **Code:** [`vision_read`](gh:app/services/documents.py#L952), [`ai/main.py`](gh:ai/main.py)
 
 </Facts>
 
@@ -319,7 +319,7 @@ With `DM_BLOB_BACKEND=s3`, the API and the worker keep document files, profile p
 - **Sends:** file ciphertext, including prepared export archives.
 - **Default:** off; files stay in PostgreSQL.
 - **Off switch:** `DM_BLOB_BACKEND=db` (or `fs`, for a local filesystem).
-- **Code:** [`S3BlobStore`](gh:app/services/blobstore.py#L205), [`app/services/export_jobs.py`](gh:app/services/export_jobs.py)
+- **Code:** [`S3BlobStore`](gh:app/services/blobstore.py#L211), [`app/services/export_jobs.py`](gh:app/services/export_jobs.py)
 
 </Facts>
 

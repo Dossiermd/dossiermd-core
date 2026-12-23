@@ -16,19 +16,19 @@ from starlette.requests import Request
 from app.api.members import _lock_member_for_photo, get_member_photo
 from app.config import get_settings
 from app.export.portable import build_portable_archive
+from app.models.blob_delete import BlobDelete
 from app.models.document import ScanStatus
 from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.user import User
-from app.services import file_scan, file_snapshot, photo
+from app.services import file_snapshot, photo
 from app.services.blobstore import FsBlobStore
 from app.services.file_scan import (
     ScanVerdict,
     apply_scan_verdict,
-    commit_and_purge,
     read_scan_snapshot,
 )
-from app.tasks import InlineDispatcher
+from app.tasks import InlineDispatcher, commit_and_run_followups
 from tests.file_safety_helpers import (
     ARCHIVE_CREATED_AT,
     CORPUS,
@@ -116,7 +116,7 @@ async def file_race(pg_race, monkeypatch, tmp_path):
                 monkeypatch.setattr(photo, "get_blob_store", lambda: store)
                 monkeypatch.setattr(storage, "get_blob_store", lambda: store)
                 # Reads open the store the row names, not the configured default.
-                for module in (photo, file_snapshot, file_scan):
+                for module in (photo, file_snapshot):
                     monkeypatch.setattr(module, "blob_store_for", lambda backend: store)
             monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-scanner")
             async with pg_race.observer() as session:
@@ -133,7 +133,7 @@ async def file_race(pg_race, monkeypatch, tmp_path):
                     ScanStatus.pending if first == "scan" else ScanStatus.clean
                 )
                 member.updated_at = PHOTO_A_VERSION
-                await commit_and_purge(session)
+                await commit_and_run_followups(session)
                 old_ref = member.photo_storage_ref
             checkpoint = pg_race.checkpoint("copied")
             checkpoint.start.set()
@@ -257,7 +257,7 @@ async def file_race(pg_race, monkeypatch, tmp_path):
                             principal=current.principal,
                         )
                         member.updated_at = PHOTO_B_VERSION
-                        await commit_and_purge(participant.session)
+                        await commit_and_run_followups(participant.session)
                         if first == "read":
                             await release_task
                     finally:
@@ -266,7 +266,9 @@ async def file_race(pg_race, monkeypatch, tmp_path):
                                 release_task.cancel()
                             await asyncio.gather(release_task, return_exceptions=True)
                     if old_ref:
-                        assert not store._resolve(old_ref).exists()
+                        assert await participant.session.scalar(
+                            select(BlobDelete.id).where(BlobDelete.ref == old_ref)
+                        )
                     replaced.set()
 
             try:

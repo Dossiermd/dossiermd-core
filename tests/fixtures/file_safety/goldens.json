@@ -259,5 +259,68 @@
     "expected_type": "application/x-cdax",
     "expected_suffix": "cdax",
     "expected_kind": "cda"
+  },
+  {
+    "id": "FS30_heic",
+    "filename": "IMG_0001.HEIC",
+    "declared_type": "image/heic",
+    "head_hex": "0000001c6674797068656963000000006d696631686569636d696166000002cf6d657461000000000000002168646c720000000000000000706963740000000000000000000000000000000058696c6f",
+    "expected_type": "image/heic",
+    "expected_suffix": "heic",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS31_heic_no_type",
+    "filename": "IMG_0001.heic",
+    "declared_type": null,
+    "head_hex": "0000001c6674797068656963000000006d696631686569636d696166000002cf6d657461000000000000002168646c720000000000000000706963740000000000000000000000000000000058696c6f",
+    "expected_type": "image/heic",
+    "expected_suffix": "heic",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS32_heif_compatible_brand",
+    "filename": "photo.heif",
+    "declared_type": "image/heif",
+    "head_hex": "00000018667479706d696631000000006d69616668656978",
+    "expected_type": "image/heic",
+    "expected_suffix": "heic",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS33_avif_named_heic",
+    "filename": "photo.heic",
+    "declared_type": "image/heic",
+    "head_hex": "000000186674797061766966000000006d6966316d696166",
+    "expected_type": "application/octet-stream",
+    "expected_suffix": "bin",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS34_heic_brand_outside_box",
+    "filename": "photo.heic",
+    "declared_type": "image/heic",
+    "head_hex": "00000014667479706d696631000000006d69616668656963",
+    "expected_type": "application/octet-stream",
+    "expected_suffix": "bin",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS35_heic_minor_version",
+    "filename": "photo.heic",
+    "declared_type": "image/heic",
+    "head_hex": "00000014667479706d696631686569636d696166",
+    "expected_type": "application/octet-stream",
+    "expected_suffix": "bin",
+    "expected_kind": "unsupported"
+  },
+  {
+    "id": "FS36_heic_named_jpg",
+    "filename": "photo.jpg",
+    "declared_type": "image/jpeg",
+    "head_hex": "0000001c6674797068656963000000006d696631686569636d696166000002cf6d657461000000000000002168646c720000000000000000706963740000000000000000000000000000000058696c6f",
+    "expected_type": "application/octet-stream",
+    "expected_suffix": "bin",
+    "expected_kind": "unsupported"
   }
 ]

@@ -17,16 +17,21 @@ const unchecked: Confirmations = {
   health_data_consent: false,
 };
 
+function useAccountPolicyQuery(enabled = true) {
+  return useQuery({
+    queryKey: ["account-policy"],
+    queryFn: api.accountPolicy,
+    enabled,
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
 /** False once the server says sign-up is by invitation only, so the self-service "Create an
  *  account" links hide. Open until the policy answers: the default, and a failed read must not
  *  hide the way in. Reads the same cached policy the sign-up form does. */
 export function useSignupOpen(): boolean {
-  const query = useQuery({
-    queryKey: ["account-policy"],
-    queryFn: api.accountPolicy,
-    retry: false,
-    staleTime: Infinity,
-  });
+  const query = useAccountPolicyQuery();
   return !query.data?.signup_closed_message;
 }
 
@@ -39,13 +44,7 @@ export function useAccountAcceptance(enabled = true) {
     policy: null,
     values: unchecked,
   });
-  const query = useQuery({
-    queryKey: ["account-policy"],
-    queryFn: api.accountPolicy,
-    enabled,
-    retry: false,
-    staleTime: Infinity,
-  });
+  const query = useAccountPolicyQuery(enabled);
   const policy = enabled && !query.isFetching && !query.isError ? query.data ?? null : null;
   const policyKey = policy ? JSON.stringify(policy) : null;
   const confirmations = policyKey !== null && ticked.policy === policyKey ? ticked.values : unchecked;
@@ -165,5 +164,35 @@ function PolicyLink({ href, children }: { href: string; children: string }) {
     >
       {children}
     </a>
+  );
+}
+
+/** The end of Settings: this server's own privacy policy and terms. A document the server
+ *  doesn't name has no row, and with neither (or a failed read) there is no group.
+ *  Twins: Android ui/SettingsScreen.kt `LegalLinks` ↔ iOS Screens/SettingsScreen.swift `LegalLinks`. */
+export function LegalLinks() {
+  const policy = useAccountPolicyQuery().data;
+  const links = [
+    { label: "Privacy policy", href: policy?.privacy_url ? safeAuthorizeUrl(policy.privacy_url) : null },
+    { label: "Terms", href: policy?.terms_url ? safeAuthorizeUrl(policy.terms_url) : null },
+  ].filter((link) => link.href);
+  if (links.length === 0) return null;
+  return (
+    <section aria-labelledby="legal-heading" className="mt-8">
+      <h2 id="legal-heading" className="mb-3 text-lg font-semibold">Legal</h2>
+      <div className="space-y-2">
+        {links.map(({ label, href }) => (
+          <a
+            key={label}
+            href={href!}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block rounded-md border border-border p-3 text-primary underline"
+          >
+            {label}
+          </a>
+        ))}
+      </div>
+    </section>
   );
 }

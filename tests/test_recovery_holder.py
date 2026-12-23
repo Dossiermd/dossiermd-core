@@ -513,7 +513,7 @@ async def test_rotate_cli_drains_holder_notices_and_explains_recovery(
     assert "still restores backups" in output.err
 
     # A terminal that closed during the rotation can't show the phrase, but the files under the
-    # old key are still deleted: nothing else knows where they are.
+    # old key are still deleted at once.
     cleaned = []
 
     async def cleaned_up(session):

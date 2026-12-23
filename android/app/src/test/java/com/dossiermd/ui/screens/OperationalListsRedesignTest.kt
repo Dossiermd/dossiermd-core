@@ -429,17 +429,14 @@ class OperationalListsRedesignTest {
     }
 
     @Test fun remindersLightSourceSchedulesNavigateToActualPerson() {
-        var regimen: String? = null; var treatment: String? = null; var calendar: String? = null
+        var regimen: String? = null; var treatment: String? = null
         val repo = api.repository()
         compose.renderScreen { RemindersScreen(repo, testSession(), onOpenRegimen = { regimen = it },
-            onOpenTreatments = { treatment = it }, onOpenCalendar = { calendar = it }) }
+            onOpenTreatments = { treatment = it }) }
         compose.awaitText("Metformin")
         compose.awaitText("Infusion course")
         compose.awaitText("Time to log a reading")
         compose.capture("reminders-list-redesign")
-        compose.onNodeWithText("Go to calendar to add an event").performClick()
-        compose.onNodeWithText("Go to medications to add an item").performClick()
-        Assert.assertEquals("mem-1", calendar); Assert.assertEquals("mem-1", regimen)
         compose.onNodeWithText("Metformin").performClick()
         compose.onNodeWithText("Infusion course").performScrollTo().performClick()
         Assert.assertEquals("mem-1", regimen); Assert.assertEquals("mem-1", treatment)
@@ -481,6 +478,9 @@ class OperationalListsRedesignTest {
         compose.renderScreen { RemindersScreen(repo, testSession(), { changed++ }, todayDate = java.time.LocalDate.of(2026, 9, 8)) }
         compose.awaitText("Metformin")
         compose.onNodeWithText("Add").performClick()
+        compose.awaitText("What is it for?")
+        compose.onNodeWithText("Measurement", substring = false).performClick()
+        compose.awaitText("What to record each time")
         compose.onNodeWithText("Add a reminder").assertExists()
         api.on("$base/events", "{}", 503)
         compose.onNodeWithText("Save").performClick()

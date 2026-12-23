@@ -35,6 +35,9 @@ _TYPES = {
     "webp": ("image/webp", "webp", "image"),
     "gif": ("image/gif", "gif", "image"),
     "bmp": ("image/bmp", "bmp", "image"),
+    # Named, but never inline: only Safari can draw it.
+    "heic": ("image/heic", "heic", "unsupported"),
+    "heif": ("image/heic", "heic", "unsupported"),
     "pdf": ("application/pdf", "pdf", "pdf"),
     "txt": ("text/plain", "txt", "text"),
     "csv": ("text/csv", "txt", "text"),
@@ -165,6 +168,19 @@ def _cda(head: bytes) -> bool:
     )
 
 
+def _heic(head: bytes) -> bool:
+    """An ISO file whose ``ftyp`` box names an HEVC still-image brand (AVIF names none)."""
+    if head[4:8] != b"ftyp":
+        return False
+    end = min(len(head), int.from_bytes(head[:4], "big"))
+    # The major brand, then (past the 4-byte minor version) the compatible brands.
+    return any(
+        head[i : i + 4] in (b"heic", b"heix", b"heim", b"heis")
+        for i in range(8, end - 3, 4)
+        if i != 12
+    )
+
+
 def _signature(suffix: str, kind: str, head: bytes) -> bool:
     if kind == "text":
         return _utf8(head)
@@ -174,6 +190,8 @@ def _signature(suffix: str, kind: str, head: bytes) -> bool:
         return _cda(head)
     if kind == "dicom":
         return _dicom(head)
+    if suffix == "heic":
+        return _heic(head)
     if suffix == "webp":
         return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
     if suffix == "gif":
@@ -203,6 +221,8 @@ def _metadata_type(filename: str | None, declared_type: str | None) -> tuple[str
     compatible = {"", "application/octet-stream", expected}
     if kind == "text":
         compatible.add("text/plain")  # Canonical storage type for every approved text suffix.
+    if canonical == "heic":
+        compatible.add("image/heif")
     if kind == "rtf":
         compatible.add("text/rtf")
     if kind == "cda":

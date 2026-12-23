@@ -19,7 +19,7 @@ import app.db as db
 from app.models.export_job import ExportJob
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services import export_jobs
+from app.services import blob_mutation, export_jobs
 from app.services.blobstore import BlobNotFound, FsBlobStore
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
 from tests.test_export_jobs import _allow_archive_import, _auth, _ctx, _seed_record
@@ -31,6 +31,7 @@ def _use_fs(monkeypatch, root) -> FsBlobStore:
     store = FsBlobStore(str(root))
     monkeypatch.setattr(export_jobs, "get_blob_store", lambda: store)
     monkeypatch.setattr(export_jobs, "blob_store_for", lambda backend, _f=lambda: store: _f())
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     return store
 
 
