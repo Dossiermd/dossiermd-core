@@ -91,8 +91,8 @@ recoverable.
 
 ## Where it lives
 
-- [`app/services/device_precedence.py`](gh:app/services/device_precedence.py): coverage rules, [`upload_is_cloud_covered`](gh:app/services/device_precedence.py#L215)
-- [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#L39-L81): `device_origins`, `cloud_covers`, `endpoint_kinds`
+- [`app/services/device_precedence.py`](gh:app/services/device_precedence.py): coverage rules, [`upload_is_cloud_covered`](gh:app/services/device_precedence.py#upload_is_cloud_covered)
+- [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#IntegrationDef): `device_origins`, `cloud_covers`, `endpoint_kinds`
 - [`app/api/measurement.py`](gh:app/api/measurement.py), [`app/api/sleep.py`](gh:app/api/sleep.py), [`app/api/exercise.py`](gh:app/api/exercise.py): the three upload routes that apply it
 - Android [`HealthConnectManager.kt`](gh:android/app/src/main/java/com/dossiermd/health/HealthConnectManager.kt), iOS [`HealthKitManager.swift`](gh:ios/DossierMD/Health/HealthKitManager.swift): `source_app` labels
 - [`tests/test_device_precedence.py`](gh:tests/test_device_precedence.py)

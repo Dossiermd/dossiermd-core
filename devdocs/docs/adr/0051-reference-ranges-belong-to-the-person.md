@@ -54,13 +54,13 @@ a range the person set or explicitly accepted.
 A reading is compared only with a range the person set or accepted. Everything the product
 proposes is a suggestion.
 
-- [`resolve_measurement_policy`](gh:app/services/measurement_policy.py#L215) puts only the
+- [`resolve_measurement_policy`](gh:app/services/measurement_policy.py#resolve_measurement_policy) puts only the
   person's own components in `resolved_range`. The condition and general bands move to a
   separate `suggested_range`, which never takes part in a verdict, a range share or a band.
 - Accepting a suggestion writes it as the person's `MetricRange`. A stored bound is the act of
   acceptance; there is no separate flag to drift. The editor offers **Use suggested range**
   (fill only the sides the person hasn't set) and **Remove my range**.
-- [`classify_component`](gh:app/services/measurement_policy.py#L353-L371) reports "within" only
+- [`classify_component`](gh:app/services/measurement_policy.py#classify_component) reports "within" only
   when both edges are the person's. With one edge set, only the outside direction is reported.
   A blood-pressure reading is "within" only when both pairs are complete.
 - The words are "Within your range", "Above your range" and "Below your range", never "Normal"

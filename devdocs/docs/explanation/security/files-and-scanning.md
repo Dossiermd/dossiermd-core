@@ -135,7 +135,7 @@ The details matter for what the window means:
 
 Some files are read as soon as they arrive and are never kept as downloadable uploads: measurement
 and health-data imports, route files, meal photos, and the zip of a portable-archive import. These
-get a quick scan only ([`scan_uploads_if_warm`](gh:app/api/uploads.py#L62-L78)). If the scanner
+get a quick scan only ([`scan_uploads_if_warm`](gh:app/api/uploads.py#scan_uploads_if_warm)). If the scanner
 accepts a connection within `DM_MALWARE_WARM_CONNECT_TIMEOUT` and finds a signature, the file is
 refused and the event is audited. If the scanner is slow or unreachable, or the scan hits a limit
 or does not finish, the file goes through unscanned.
@@ -233,11 +233,11 @@ A file's bytes are never altered, but how they are served is narrow.
   are checked byte by byte before they are decoded.
 - Downloads are named with the file's random UUID and an approved suffix. The original name is
   kept as a label and is not put in the `Content-Disposition` header
-  ([`file_response_headers`](gh:app/services/file_safety.py#L272-L279),
+  ([`file_response_headers`](gh:app/services/file_safety.py#file_response_headers),
   [`app/services/output_encoding.py`](gh:app/services/output_encoding.py)).
 - The measurement CSV prefixes an apostrophe to any text cell that starts with `=`, `+`, `-` or
   `@`, so a spreadsheet does not run it as a formula
-  ([`output_encoding.py`](gh:app/services/output_encoding.py#L265-L282)).
+  ([`output_encoding.py`](gh:app/services/output_encoding.py#csv_cell)).
 
 Meal photos are the one upload whose bytes are rewritten: they are decoded in the runner, stripped
 of EXIF (and with it any location), scaled to at most 1024 pixels and stored as a new JPEG. If the
