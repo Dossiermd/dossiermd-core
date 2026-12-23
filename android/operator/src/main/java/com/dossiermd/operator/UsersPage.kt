@@ -40,7 +40,8 @@ internal fun UsersPage(page: PageScope) = PageBody("Login accounts on this insta
     var erased by remember { mutableStateOf<AdminEraseOut?>(null) }
     val canErase = page.atLeast("super_admin")
     val users = rememberLoad(query) { page.api.users(query.ifEmpty { null }) }
-    val ownerless = remember { mutableIntStateOf(0) }
+    var changes by remember { mutableIntStateOf(0) }
+    val reload: () -> Unit = { users.reload(); changes += 1 }
 
     val search = { query = typed.trim() }
     DossierTextField(
@@ -48,7 +49,7 @@ internal fun UsersPage(page: PageScope) = PageBody("Login accounts on this insta
         imeAction = ImeAction.Search, keyboardActions = KeyboardActions(onSearch = { search() }),
     )
     OutlinedButton(onClick = search) { Text("Search") }
-    if (canErase) OwnerlessFamilies(page, ownerless.intValue)
+    if (canErase) OwnerlessFamilies(page, changes)
     Loaded(users, "Couldn't load users.") { all ->
         ListCard(null, all, "No users found") { user ->
             Item(
@@ -78,7 +79,7 @@ internal fun UsersPage(page: PageScope) = PageBody("Login accounts on this insta
                                     page.api.updateUser(user.id, AdminUserUpdate(active), it)
                                 } ?: return@act
                                 page.say(if (active) "Account reactivated" else "Account deactivated")
-                                users.reload()
+                                reload()
                             }
                         },
                     ) { Text(if (user.is_active) "Deactivate" else "Reactivate") }
@@ -95,11 +96,10 @@ internal fun UsersPage(page: PageScope) = PageBody("Login accounts on this insta
         }
     }
     erasing?.let { user ->
-        EraseDialog(page, user, { erasing = null }) {
+        EraseDialog(page, user, { erasing = null }, reload) {
             erasing = null
             erased = it
-            users.reload()
-            ownerless.intValue++
+            reload()
         }
     }
     erased?.let { done ->
@@ -113,7 +113,13 @@ internal fun UsersPage(page: PageScope) = PageBody("Login accounts on this insta
 }
 
 @Composable
-private fun EraseDialog(page: PageScope, user: AdminUserOut, onDismiss: () -> Unit, onDone: (AdminEraseOut) -> Unit) {
+private fun EraseDialog(
+    page: PageScope,
+    user: AdminUserOut,
+    onDismiss: () -> Unit,
+    onRefused: () -> Unit,
+    onDone: (AdminEraseOut) -> Unit,
+) {
     var reason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     ActionDialog(
@@ -122,7 +128,7 @@ private fun EraseDialog(page: PageScope, user: AdminUserOut, onDismiss: () -> Un
         onConfirm = {
             error = null
             val body = AdminEraseRequest(reason.trim())
-            page.act("Erasure failed.", { error = it }) {
+            page.act("Erasure failed.", { error = it; onRefused() }) {
                 // Erasure has its own confirmation, never a deactivation one.
                 val done = page.stepUp.confirm("patient_erase", user.id, "delete the account of ${user.email}") {
                     page.api.eraseUser(user.id, body, it)
@@ -144,9 +150,9 @@ private fun EraseDialog(page: PageScope, user: AdminUserOut, onDismiss: () -> Un
 /** Families whose logins have no owner among them, and the one way out: make a member the owner. Draws
  *  nothing while every family has one. TWIN: admin/src/components/OwnerlessFamilies.tsx. */
 @Composable
-private fun OwnerlessFamilies(page: PageScope, erased: Int) {
+private fun OwnerlessFamilies(page: PageScope, changes: Int) {
     var offset by remember { mutableIntStateOf(0) }
-    val load = rememberLoad(offset to erased) { page.api.ownerlessFamilies(FAMILIES, offset) }
+    val load = rememberLoad(offset to changes) { page.api.ownerlessFamilies(FAMILIES, offset) }
     WriteError(load.error?.let { "Couldn't check for families without an owner. $it" })
     val families = load.data ?: return
     if (families.isEmpty() && offset == 0) return

@@ -51,6 +51,9 @@ private class Targeting(defaultEnabled: Boolean, rules: FeatureFlagRules) {
     val allow = TypedTargets(rules.allow)
     val deny = TypedTargets(rules.deny)
     val rules get() = FeatureFlagRules(allow.targets, deny.targets)
+
+    fun changedDefault(from: Boolean) = defaultEnabled.takeIf { it != from }
+    fun changedRules(from: FeatureFlagRules) = rules.takeIf { it != from }
 }
 
 @Stable
@@ -165,20 +168,25 @@ private fun FlagDialog(page: PageScope, flag: FeatureFlagOut?, onDismiss: () -> 
         enabled = flag != null || key.isNotEmpty(),
         onConfirm = {
             error = null
-            val on = targeting.defaultEnabled
-            val rules = targeting.rules
+            val send: suspend () -> Any? = if (flag == null) {
+                val body = FeatureFlagCreate(key, description, targeting.defaultEnabled, targeting.rules)
+                ({ page.stepUp.confirm("destructive", "instance", "create the flag ${body.key}") { page.api.createFlag(body, it) } })
+            } else {
+                // Only what was changed here, so another operator's change since is not undone.
+                val body = FeatureFlagUpdate(
+                    description.takeIf { it != flag.description },
+                    targeting.changedDefault(flag.default_enabled),
+                    targeting.changedRules(flag.rules),
+                )
+                // Who gets the flag changes access for everyone; its description does not.
+                if (body.default_enabled == null && body.rules == null) {
+                    ({ page.api.updateFlag(flag.id, body, null) })
+                } else {
+                    ({ page.stepUp.confirm("destructive", flag.id, "change who gets ${flag.key}") { page.api.updateFlag(flag.id, body, it) } })
+                }
+            }
             page.act("Save failed.", { error = it }) {
-                when {
-                    flag == null -> page.stepUp.confirm("destructive", "instance", "create the flag $key") {
-                        page.api.createFlag(FeatureFlagCreate(key, description, on, rules), it)
-                    }
-                    // Who gets the flag changes access for everyone; its description does not.
-                    on != flag.default_enabled || rules != flag.rules ->
-                        page.stepUp.confirm("destructive", flag.id, "change who gets ${flag.key}") {
-                            page.api.updateFlag(flag.id, FeatureFlagUpdate(description, on, rules), it)
-                        }
-                    else -> page.api.updateFlag(flag.id, FeatureFlagUpdate(description), null)
-                } ?: return@act
+                send() ?: return@act
                 page.say(if (flag == null) "Created $key" else "Updated ${flag.key}")
                 onDone()
                 onDismiss()
@@ -253,12 +261,13 @@ internal fun integrationTags(integration: IntegrationAdminOut) = with(integratio
 @Composable
 private fun IntegrationDialog(page: PageScope, integration: IntegrationAdminOut, onDismiss: () -> Unit, onDone: () -> Unit) {
     val targeting = remember { Targeting(integration.default_enabled, integration.rules) }
+    // Only what was changed here, so another operator's change since is not undone.
+    val body = IntegrationAdminUpdate(targeting.changedDefault(integration.default_enabled), targeting.changedRules(integration.rules))
     var error by remember { mutableStateOf<String?>(null) }
     ActionDialog(
-        page, "Who gets ${integration.label}", "Save", onDismiss, error = error,
+        page, "Who gets ${integration.label}", "Save", onDismiss, error = error, enabled = body != IntegrationAdminUpdate(),
         onConfirm = {
             error = null
-            val body = IntegrationAdminUpdate(targeting.defaultEnabled, targeting.rules)
             page.act("Save failed.", { error = it }) {
                 page.stepUp.confirm("destructive", "instance", "change who gets ${integration.label}") {
                     page.api.updateIntegration(integration.key, body, it)

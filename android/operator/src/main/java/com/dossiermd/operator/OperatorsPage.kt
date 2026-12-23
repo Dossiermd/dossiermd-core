@@ -135,7 +135,12 @@ private fun OperatorDialog(page: PageScope, admin: AdminAccountOut?, onDismiss: 
                 val body = AdminAccountCreate(email.trim(), password, name, role)
                 ({ page.api.createAdmin(body, it) })
             } else {
-                val body = AdminAccountUpdate(name, role, password = password.ifEmpty { null })
+                val body = AdminAccountUpdate(
+                    // Only what was changed here, so another operator's change since is not undone.
+                    display_name = name.takeIf { it != admin.display_name },
+                    role = role.takeIf { it != admin.role },
+                    password = password.ifEmpty { null },
+                )
                 ({ page.api.updateAdmin(admin.id, body, it) })
             }
             val what = if (admin == null) "create the operator ${email.trim()}" else "change the operator ${admin.email}"

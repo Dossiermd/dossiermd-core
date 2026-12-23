@@ -111,10 +111,12 @@ class AdminPagesTest : ConsolePageHarness() {
             """["FR","DE"]""",
             console.sent["admin/feature-flags/f"]!!["rules"].asJsonObject["allow"].asJsonObject["countries"].toString(),
         )
+        assertEquals(setOf("rules"), console.sent["admin/feature-flags/f"]!!.keySet())
         console.confirmed = null
         tapNamed("Edit exercise")
+        compose.onNodeWithText("Description").performTextInput("All ")
         compose.onNodeWithText("Save").performClick()
-        await { console.sent["admin/feature-flags/f"].toString() == """{"description":"Workouts"}""" }
+        await { console.sent["admin/feature-flags/f"].toString() == """{"description":"All Workouts"}""" }
         assertNull(console.confirmed)
     }
 
@@ -122,9 +124,12 @@ class AdminPagesTest : ConsolePageHarness() {
         openPage("Integrations", "GET admin/integrations" to "[$withings]")
         awaitText("Withings")
         tapNamed("Edit targeting for Withings")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        tap("Default (all users)")
         compose.onNodeWithText("Save").performClick()
         awaitText("Save failed. (404)")
         assertEquals("""{"purpose":"destructive","target":"instance"}""", console.confirmed.toString())
+        assertEquals("""{"default_enabled":false}""", console.sent["admin/integrations/withings"].toString())
         compose.onNodeWithText("Who gets Withings").assertIsDisplayed()
     }
 
@@ -138,6 +143,26 @@ class AdminPagesTest : ConsolePageHarness() {
         compose.onAllNodesWithText("Remove").onLast().performClick()
         awaitText("Removed sam@example.com")
         assertEquals("""{"purpose":"operator_manage","target":"o"}""", console.confirmed.toString())
+    }
+
+    @Test fun editingAnOperatorSendsOnlyWhatChanged() {
+        openPage("Admins", "GET admin/admins" to "[$other]", "PATCH admin/admins/o" to other)
+        awaitText("sam@example.com")
+        tapNamed("Edit sam@example.com")
+        compose.onNodeWithText("Display name").performTextInput("Dr ")
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Updated sam@example.com")
+        assertEquals("""{"display_name":"Dr Sam"}""", console.sent["admin/admins/o"].toString())
+    }
+
+    @Test fun aLostAnswerIsNotCalledARefusal() {
+        openPage("Patient users", "POST admin/users/u/erase" to FakeConsole.LOST)
+        awaitText("Pat")
+        tapNamed("Erase account of pat@example.com")
+        compose.onNodeWithText("Reason").performTextInput("CASE-1")
+        compose.onAllNodesWithText("Erase account").onLast().performClick()
+        awaitText(UNCONFIRMED)
+        await { console.count("admin/users") == 2 }
     }
 
     @Test fun aNewOperatorNeedsAPasswordThatFits() {

@@ -119,6 +119,7 @@ class FakeConsole : Dispatcher() {
         rule(path, "receipt") { request.getHeader("X-Operator-Step-Up") == receipt }
         receipt = null
         val answer = answers["${request.method} $path"] ?: return MockResponse().setResponseCode(404)
+        if (answer == LOST) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         return if (answer.isEmpty()) MockResponse().setResponseCode(204) else json(answer)
     }
 
@@ -141,6 +142,7 @@ class FakeConsole : Dispatcher() {
     ).setResponseCode(status)
 
     companion object {
+        const val LOST = "lost"
         const val PASSWORD = "correct horse"
         val CODE = "A".repeat(43)
     }
