@@ -1,0 +1,55 @@
+{
+  "note": "Archives wrapped by app/export/archive_crypto.py with a pinned salt and nonce prefix. 'typed' is what the person enters; 'server_passphrase' is what the server read from the request header. Made-up data.",
+  "salt": "000102030405060708090a0b0c0d0e0f",
+  "nonce_prefix": "a1b2c3d4",
+  "zip": "UEsDBBQAAAAAAAAAIQDhquU3LQAAAC0AAAAKAAAAaW5kZXguaHRtbDwhZG9jdHlwZSBodG1sPjx0aXRsZT5NYWRlLXVwIGFyY2hpdmU8L3RpdGxlPlBLAQIUAxQAAAAAAAAAIQDhquU3LQAAAC0AAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAAFUAAAAAAA==",
+  "archives": [
+    {
+      "name": "ascii",
+      "typed": "correct horse battery",
+      "server_passphrase": "correct horse battery",
+      "wrapped": "RE1BUkMxAAAAAQIDBAUGBwgJCgsMDQ4PobLD1AAAALPOIKL1da+sqhDWRPoIDLPzSbtD6JrHyu0sdL5HC8SMxWQyNUNJjc6yamUPkZV8d94NivJkaAG/HZgE5SRApOIlnI2ik7N8yNv7VtHOGM266c9q4c/DzH61JEJ/3uuzUJr6ya87bLyQe4r16rUiT84yVn/KtbtOWV6Tk6u4EYfQVP8+BV/t8DfZawPzUdtWhBbYm+nZjQhncN+a6brwJDdxjJpuGe0jTFyQV94iBKsD+NmqTA=="
+    },
+    {
+      "name": "latin-1",
+      "typed": "caf\u00e9 du matin",
+      "server_passphrase": "caf\u00e9 du matin",
+      "wrapped": "RE1BUkMxAAAAAQIDBAUGBwgJCgsMDQ4PobLD1AAAALN+IsV2NuFbMTncY/kcdA6YRB1OM6kLKMnYv/KpYcX68+5SHV3fm2f6MaQIAuq+M9So2+PNkWLSat5bCtSpimabX47rPgMza//5MzpNBk0AgNwgzrE3/UOdO9QsRLlbdqmy7sDxcm5YnGfAPg0x5rMokZIgpyozw3M74/xm4XwgVlqXXRQuijfFgeuEv2N/aTuA91219v1J3gSOjQYLJOEtlinAHigYArpqciW/WLkoKE4JEA=="
+    },
+    {
+      "name": "outer spaces dropped by the header",
+      "typed": " correct horse battery\t",
+      "server_passphrase": "correct horse battery",
+      "wrapped": "RE1BUkMxAAAAAQIDBAUGBwgJCgsMDQ4PobLD1AAAALPOIKL1da+sqhDWRPoIDLPzSbtD6JrHyu0sdL5HC8SMxWQyNUNJjc6yamUPkZV8d94NivJkaAG/HZgE5SRApOIlnI2ik7N8yNv7VtHOGM266c9q4c/DzH61JEJ/3uuzUJr6ya87bLyQe4r16rUiT84yVn/KtbtOWV6Tk6u4EYfQVP8+BV/t8DfZawPzUdtWhBbYm+nZjQhncN+a6brwJDdxjJpuGe0jTFyQV94iBKsD+NmqTA=="
+    },
+    {
+      "name": "utf-8 header read as latin-1",
+      "typed": "p\u00e4ssw\u00f6rd \u20ac",
+      "server_passphrase": "p\u00c3\u00a4ssw\u00c3\u00b6rd \u00e2\u0082\u00ac",
+      "wrapped": "RE1BUkMxAAAAAQIDBAUGBwgJCgsMDQ4PobLD1AAAALP4hQXS7ztLxwpe32Rti1mX2hbhHlaEQfu5MIZU6WFn0nHf7y48K6z3yV1/P2V6wdRDOmE7oKb53UW5FExE3ie/FCP13+LA9Da0bEAbE7WVSiA7Qvg7hakvbu8dCxMC7sdsMukFVEvP+b2YYZipZD3Pp/IOsD/URWu13NzSaVZ9JlJnSTUEYizB5f1yUQ3zayhi+i6o25s36jFrgsJZrcjjXgCgcj4EjOA2z7W7m47xo03g6g=="
+    }
+  ],
+  "size_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "sizes": [
+    {
+      "plain_bytes": 0,
+      "wrapped_sha256": "9b111de7efe30c8018bddfdb7c92e95f6181f4e0584652334f46663e0dac8a11"
+    },
+    {
+      "plain_bytes": 1,
+      "wrapped_sha256": "e0cb483993e649664e37f97968196b82a7e222379e54e36457b50b163214b8b1"
+    },
+    {
+      "plain_bytes": 1048576,
+      "wrapped_sha256": "f740f7e1d6f7494608eaa8892a2b76ce785ad9de5544ce05d64e7feb303b7bbe"
+    },
+    {
+      "plain_bytes": 1048577,
+      "wrapped_sha256": "f47e85fb519d44e2e1c056de37e18bcec7a90b467e53b52b9932263834dedf10"
+    },
+    {
+      "plain_bytes": 2097152,
+      "wrapped_sha256": "b0b18e4dbd8869e9010ed5f26c5952f175a25d75993648c912bf33718b8dcd43"
+    }
+  ]
+}

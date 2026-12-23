@@ -917,6 +917,20 @@ describe("claimSelf / archive import (duplicate + force)", () => {
   });
 });
 
+describe("uploads and the family's privacy default", () => {
+  // Sending "false" for a caller that said nothing stored scan folders and setup-wizard files as
+  // shared in a family that is private by default.
+  it.each([[undefined, null], [true, "true"], [false, "false"]] as const)("exclude_from_processing %s is sent as %s", async (value, sent) => {
+    const file = new File(["x"], "a.pdf");
+    fetchMock.mockResolvedValueOnce(resp(201, []));
+    await api.uploadDocument("fam", { file, member_id: "m1", document_type: "letter", exclude_from_processing: value });
+    expect((lastCall()[1].body as FormData).get("exclude_from_processing")).toBe(sent);
+    fetchMock.mockResolvedValueOnce(resp(201, {}));
+    await api.uploadCollection("fam", { files: [file], member_id: "m1", name: "Scan", exclude_from_processing: value });
+    expect((lastCall()[1].body as FormData).get("exclude_from_processing")).toBe(sent);
+  });
+});
+
 describe("health-data import client (preview → commit → history)", () => {
   it("previewMeasurementImport posts multipart to the preview endpoint", async () => {
     fetchMock.mockResolvedValueOnce(resp(201, { run_id: "run-1", staged: 12 }));

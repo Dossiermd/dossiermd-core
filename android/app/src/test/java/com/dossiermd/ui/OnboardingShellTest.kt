@@ -286,4 +286,139 @@ class OnboardingWizardShellTest {
         compose.onNodeWithText("Skip step").performScrollTo().performClick()
         compose.awaitText(DISCARD_TITLE)
     }
+
+    // --- The record step's Medication type saves a real medication. TWIN: web GettingStartedWizard.test.tsx
+    // "record step, Medication" / iOS OnboardingWriteSitesTests.
+
+    private val metformin = """[{"id":"c1","name":"Metformin","kind":"medication","category":"other","form":"tablet","default_dose":500.0,"default_unit":"mg","unii":"9100L32L2N"}]"""
+
+    private fun openMedicationForm() {
+        host()
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Add medication")
+    }
+    private fun typeMedication(name: String) =
+        compose.onNode(hasSetTextAction() and hasText("Medication")).performScrollTo().performTextInput(name)
+    private fun posts(path: String) = api.requestBodies.filter { it.first == "POST" && it.second == "$base/$path" }.map { it.third }
+
+    @Test fun aMedicationPickedInTheRecordStepIsSavedAsARealMedicationWithoutAReminder() {
+        api.on("$base/supplement-catalog", metformin)
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Metformin"}""", statusCode = 201)
+        openMedicationForm()
+        typeMedication("metf")
+        compose.waitUntilShowing(10_000) { compose.onAllNodesWithText("500 mg", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("500 mg", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText("Log a measurement")
+
+        val body = com.google.gson.JsonParser.parseString(posts("supplements").single()).asJsonObject
+        assertEquals("medication", body["kind"].asString)
+        assertEquals("Metformin", body["name"].asString)
+        assertEquals(500.0, body["dose"].asDouble, 0.0)
+        assertEquals("9100L32L2N", body["unii_code"].asString)
+        assertFalse(body["schedule"].asJsonObject["remind"].asBoolean)
+        assertTrue("no medication record is created", posts("records").isEmpty())
+    }
+
+    @Test fun aTypedNameIsKeptAcrossTypesAndALostSaveResendsTheSameMedication() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Family tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        host()
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNodeWithText("What is it? (e.g. Asthma)").performTextInput("Family tonic")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        compose.awaitText("Family tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNodeWithText("Condition").assertIsNotEnabled()
+        compose.onNodeWithText("Skip step").assertIsNotEnabled()
+        compose.retryUnknownWrite()
+        compose.awaitText("Log a measurement")
+
+        assertEquals(2, posts("supplements").size)
+        assertEquals(1, posts("supplements").distinct().size)
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+        assertTrue(posts("records").isEmpty())
+    }
+
+    @Test fun aMedicationConfirmedAfterTheWizardWasReopenedMovesItOn() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Tonic"}""", statusCode = 201)
+            .loseResponses("$base/supplements")
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = mapOf("welcome" to "done"))
+            .let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        val open = androidx.compose.runtime.mutableStateOf(true)
+        compose.renderScreen {
+            GettingStartedCard(vm, session, open.value, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList())
+        }
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNode(hasText("Medication") and hasClickAction()).performScrollTo().performClick()
+        typeMedication("Tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.runOnIdle { open.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        compose.runOnIdle { open.value = true }
+        compose.awaitText("Tonic")
+        compose.retryUnknownWrite()
+        compose.awaitText("Log a measurement")
+        assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+    }
+
+    @Test fun changingTheTypeEndsARefusedMedicationAttempt() {
+        api.on("$base/supplement-catalog", "[]")
+            .onMethod("$base/supplements", "POST", """{"detail":"Check the name."}""", statusCode = 422)
+            .onMethod("$base/records", "POST", """{"id":"r1","member_id":"mem-1","record_type":"note","title":"Tonic"}""", statusCode = 201)
+        openMedicationForm()
+        typeMedication("Tonic")
+        compose.onNodeWithText("Add medication").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Note").performScrollTo().performClick()
+        compose.awaitText("What is it? (e.g. Asthma)")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.awaitText("Log a measurement")
+        assertEquals(1, posts("records").size)
+    }
+
+    @Test fun medicationIsNotOfferedWhileTheFeatureIsOff() {
+        host(flags = TEST_FEATURE_FLAGS + ("medications" to false))
+        repeat(2) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Record a condition or allergy")
+        compose.onNodeWithText("Medication").assertDoesNotExist()
+        compose.onNodeWithText("Allergy").assertExists()
+    }
+
+    /** First run (not a replay): the card decides for itself whether to open. */
+    private fun firstRun(medications: List<com.dossiermd.data.SupplementOut>?) {
+        val vm = testViewModel(api.repository())
+        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        compose.renderScreen {
+            GettingStartedCard(vm, session, false, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList(), medications)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun aSavedMedicationKeepsTheRecordStepDoneAfterAReload() {
+        firstRun(listOf(com.dossiermd.data.SupplementOut(id = "med-1", member_id = "mem-1", kind = "medication", name = "Metformin")))
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun theWizardWaitsForTheMedicationRead() {
+        firstRun(null)
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun anEmptySpaceStillOpensTheWizard() {
+        firstRun(emptyList())
+        compose.awaitText("Welcome to DossierMD")
+    }
 }

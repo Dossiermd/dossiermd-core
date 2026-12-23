@@ -798,7 +798,7 @@ final class UnlockTests: XCTestCase {
 
     /// The sign-out confirmations count EVERY row signing out would delete — a row the server
     /// refused included, since it is deleted just the same.
-    @MainActor func testQueuedEntryCountCountsEveryRowSigningOutWouldDelete() async throws {
+    @MainActor func testTheSignOutLineCountsEveryRowSigningOutWouldDelete() async throws {
         let queue = try await lockedWithAQueuedEntry()
         let refused = OfflineQueue.PendingWrite(
             idempotencyKey: UUID().uuidString, kind: "dose", familyId: "family-1",
@@ -806,8 +806,21 @@ final class UnlockTests: XCTestCase {
         )
         try await queue.enqueue(refused)
         try await queue.setFailure(refused.idempotencyKey, 422)
-        let counted = await vm.queuedEntryCount()
-        XCTAssertEqual(counted, 2)
+        let line = await vm.signOutQueueLine()
+        XCTAssertEqual(line, "2 entries saved on this device have not been sent yet. Signing out deletes them.")
+    }
+
+    /// A file that cannot be opened is not "nothing waiting": the same line for every sign-out confirm,
+    /// the change-email dialog and the lock screens.
+    @MainActor func testTheSignOutLineSaysWhenTheEntriesCannotBeOpened() async throws {
+        fixture = VMFixture.make()
+        fixture.seedVault()
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let folder = fixture.directory.appendingPathComponent("user-1")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data([2, 0]).write(to: folder.appendingPathComponent("queue.bin"))
+        let line = await vm.signOutQueueLine()
+        XCTAssertEqual(line, QUEUE_CANNOT_OPEN_SIGN_OUT)
     }
 
     /// An online unlock mints a fresh pair, and the fresh refresh token is re-sealed under the

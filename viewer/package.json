@@ -8,15 +8,17 @@
   "scripts": {
     "dev": "node scripts/build-fixture-shards.mjs && vite",
     "fixtures": "node scripts/build-fixture-shards.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run build:unlock",
+    "build:unlock": "node scripts/build-unlock.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/check-auth-firewall.mjs && vitest run",
     "e2e": "npm run build && npm run e2e:run",
     "e2e:run": "node scripts/assemble-fixture-archive.mjs && playwright test",
     "e2e:clinical": "playwright test -c playwright.clinical.config.ts",
-    "lint:css": "stylelint \"src/**/*.css\""
+    "lint:css": "stylelint \"{src,unlock}/**/*.css\""
   },
   "dependencies": {
+    "@noble/hashes": "^2.4.0",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",

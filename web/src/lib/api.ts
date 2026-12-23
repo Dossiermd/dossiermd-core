@@ -3820,7 +3820,8 @@ export const api = {
     fd.append("document_type", input.document_type);
     if (input.document_date) fd.append("document_date", input.document_date);
     if (input.display_name) fd.append("display_name", input.display_name);
-    fd.append("exclude_from_processing", String(input.exclude_from_processing ?? false));
+    // Omitted, the server applies the family's "Private by default".
+    if (input.exclude_from_processing !== undefined) fd.append("exclude_from_processing", String(input.exclude_from_processing));
     if (input.password) fd.append("password", input.password);
     // A .zip is unpacked server-side, so this returns one document per file.
     return request<DocumentMeta[]>(`/families/${seg(familyId)}/documents`, {
@@ -3878,7 +3879,8 @@ export const api = {
     fd.append("name", input.name);
     fd.append("document_type", input.document_type ?? "imaging");
     if (input.collection_date) fd.append("collection_date", input.collection_date);
-    fd.append("exclude_from_processing", String(input.exclude_from_processing ?? false));
+    // Omitted, the server applies the family's "Private by default".
+    if (input.exclude_from_processing !== undefined) fd.append("exclude_from_processing", String(input.exclude_from_processing));
     return request<DocumentCollectionDetail>(`/families/${seg(familyId)}/collections`, {
       method: "POST",
       body: fd,

@@ -342,8 +342,9 @@ struct VerifyEmailDialog: View {
 /// new address. Both old + new addresses are emailed by the server.
 struct ChangeEmailDialog: View {
     let repo: DossierMDRepository
-    /// Entries not yet sent: a change signs out, which deletes them, so the dialog warns first.
-    let queuedCount: Int
+    /// Entries not yet sent: a change signs out, which deletes them, so the dialog warns first
+    /// (`MainViewModel.signOutQueueLine`).
+    let unsentWarning: String?
     let onChanged: () -> Void
     let onDismiss: () -> Void
     var enabled: Bool = true
@@ -365,14 +366,14 @@ struct ChangeEmailDialog: View {
     @State private var factorCode = ""
 
     init(
-        repo: DossierMDRepository, queuedCount: Int, onChanged: @escaping () -> Void,
+        repo: DossierMDRepository, unsentWarning: String?, onChanged: @escaping () -> Void,
         onDismiss: @escaping () -> Void, pendingEmail: String? = nil, enabled: Bool = true,
         onIssued: @escaping () -> Void = {}, familyId: String? = nil, me: Me? = nil
     ) {
         self.repo = repo
         self.familyId = familyId
         self.me = me
-        self.queuedCount = queuedCount
+        self.unsentWarning = unsentWarning
         self.onChanged = onChanged
         self.onDismiss = onDismiss
         self.enabled = enabled
@@ -393,8 +394,8 @@ struct ChangeEmailDialog: View {
                             "new addresses are emailed to confirm."
                         )
                         if let pending {
-                            if let warning = signOutConfirmCopy(count: queuedCount) {
-                                ErrorText(warning)
+                            if let unsentWarning {
+                                ErrorText(unsentWarning)
                             }
                             EmailCodeField(
                                 repo: repo, email: pending, enabled: enabled, changingEmail: true,
@@ -410,8 +411,8 @@ struct ChangeEmailDialog: View {
                                 .textContentType(.oneTimeCode)
                             ReauthPasskeyNote(reauth: reauth)
                             SigninCodeEntry(repo: repo, state: ownerCode, disabled: busy)
-                            if let warning = signOutConfirmCopy(count: queuedCount) {
-                                ErrorText(warning)
+                            if let unsentWarning {
+                                ErrorText(unsentWarning)
                             }
                             AuthRetryNotice(state: retries, action: "email")
                             if !retries.showsRetry("email"), let error { ErrorText(error) }

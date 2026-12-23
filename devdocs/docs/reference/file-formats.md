@@ -16,7 +16,7 @@ DossierMD writes several kinds of file for a family's data. This page describes 
 | Encrypted backup | `dossiermd.backup.v2` | ZIP | Encrypted fields and files as ciphertext; operational fields in plain text | `python -m app.cli restore` and the family's recovery phrase |
 | Legacy backup | `dossiermd.backup.v1` | One JSON document | Encrypted fields and files as ciphertext; operational fields in plain text | The same restore command (read only; no longer written) |
 | Portable archive | `dossiermd.archive.v2`, schema version 6 | ZIP | Decrypted data, original files and the offline viewer | `python -m app.cli import-archive`, or the in-app import when enabled |
-| Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The in-app archive import, with the same passphrase |
+| Passphrase-wrapped archive | header `DMARC1` | Framed binary | A portable archive, encrypted under a passphrase | The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) or the in-app archive import, with the same passphrase |
 | Readable export | `dossiermd.export.v1` | One JSON document | Decrypted people, relationships, records and document metadata | `POST /families/{id}/import` |
 | FHIR export | none (a FHIR `Bundle`) | One JSON document | Decrypted people and mapped records | Other health tools |
 
@@ -211,7 +211,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 

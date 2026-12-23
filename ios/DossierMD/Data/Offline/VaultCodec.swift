@@ -25,6 +25,10 @@ enum VaultCodec {
         Data("offline:\(userId):\(familyId):\(dataset)".utf8)
     }
 
+    /// Whether a newer build framed [blob]: not damaged, so never offered for deletion
+    /// (`OfflineQueue.discardUnreadable`).
+    static func isNewer(_ blob: Data) -> Bool { (blob.first ?? 0) > VERSION }
+
     /// Seal [plaintext] under [key], bound to [aad]. Returns `version || nonce || ct`.
     static func seal(_ key: SymmetricKey, _ plaintext: Data, _ aad: Data) -> Data {
         // Fresh random 12-byte nonce per call (AES.GCM.Nonce() draws from the system CSPRNG).
