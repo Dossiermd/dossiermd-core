@@ -370,8 +370,8 @@ async def test_existing_connection_stays_listed_and_removable(client, monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("packed", "empty"),
-    [(True, False), (False, False), (True, True)],
-    ids=["packed-lookback", "routine", "empty-lookback"],
+    [(True, False), (False, False), (True, True), ("damaged", False)],
+    ids=["packed-lookback", "routine", "empty-lookback", "damaged-lookback"],
 )
 async def test_sync_dedups_packed_glucose_without_extra_unwrap(client, monkeypatch, packed, empty):
     import uuid
@@ -389,6 +389,11 @@ async def test_sync_dedups_packed_glucose_without_extra_unwrap(client, monkeypat
     await _seed_device_days(client, token, unit_id, self_id, days=[day])
     await _compact(unit_id)
     assert await _counts(unit_id) == (0, 1)
+    damaged = packed == "damaged"
+    if damaged:
+        from tests.test_unreadable_reading_saves import _damage_chunk
+
+        await _damage_chunk(unit_id)
     principal = Principal.worker("libreview-chunk-test")
     async with _db.SessionLocal() as s:
         integration = Integration(
@@ -445,8 +450,10 @@ async def test_sync_dedups_packed_glucose_without_extra_unwrap(client, monkeypat
                 AuditLog.actor_id == principal.actor_id,
             )
         )
-    assert created == (0 if empty else 1)
-    assert await _counts(unit_id) == (0 if empty else 1, 1)
+    # Beside a packed day that can't be read, both readings are saved.
+    new = 0 if empty else 2 if damaged else 1
+    assert created == new
+    assert await _counts(unit_id) == (new, 1)
     # Credentials are read before I/O and rechecked with the current key afterwards;
     # non-empty pulls also open ONE shared measurement boundary.
     assert unwraps == (2 if empty else 3)

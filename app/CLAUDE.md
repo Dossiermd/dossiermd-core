@@ -1558,7 +1558,9 @@ Device/health_app readings older than a watermark (`DM_MEASUREMENT_COMPACT_AFTER
 30 — beyond the connectors' 2-day incremental overlap; a full-lookback pull dedups against chunks
 too — LibreView via `open_chunk_reading_keys`, direct OAuth connectors via the source-scoped
 `connector_ingest.persist_pulled_samples`, `/measurements/batch` `overwrite` via
-`overwrite_chunk_readings` — so neither re-inserts a packed reading; a non-overwrite batch item
+`overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
+read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
+beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
 still doesn't dedup, against rows or chunks) are packed by a nightly cron
 (`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
@@ -2406,12 +2408,18 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+stored readings, a stored reading at that time that can't be read, a copy in another
 family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
 leaves out and counts malformed, future-dated and out-of-range points.
+**An unreadable stored row, by path:** an `overwrite` upload replaces the row it matches, readable or
+not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
+and the day can be read again. A sync leaves the row: a correction has to compare the old value and
+carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
+unreadable one is never matched and the upload is stored beside it. A file import leaves out, and
+reports, every file reading that unreadable stored data may already hold (`UnreadableStored`).
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
