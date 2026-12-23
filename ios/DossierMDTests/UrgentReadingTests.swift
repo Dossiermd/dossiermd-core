@@ -83,7 +83,10 @@ import XCTest
         OfflineState.shared.markOnline()
         fixture = VMFixture.make()
         try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
-        RecoveryURLProtocol.route("/members", .init(body: #"[{"id":"ana","display_name":"Ana"},{"id":"ben","display_name":"Ben","is_deceased":true}]"#))
+        RecoveryURLProtocol.route("/members", .init(body: #"""
+        [{"id":"ana","display_name":"Ana","journal_visibility":"private"},
+         {"id":"ben","display_name":"Ben","is_deceased":true,"journal_visibility":"private"}]
+        """#))
     }
 
     override func tearDown() async throws {
