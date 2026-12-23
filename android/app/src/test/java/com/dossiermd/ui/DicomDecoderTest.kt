@@ -75,7 +75,7 @@ class DicomDecoderTest {
             val bytes = Base64.getDecoder().decode(case["dicom"].asString)
             val image = DicomDecoder.decode(bytes)
             if (DicomDecoder.isPreviewable(bytes) != (image != null)) return@flatMap listOf("$name: isPreviewable disagrees")
-            if (case["pixels"].isJsonNull) return@flatMap if (image == null) emptyList() else listOf("$name: drawn ${rgb(image, 16, 28)}")
+            if (case["pixels"].isJsonNull) return@flatMap if (image == null) emptyList() else listOf("$name: drawn ${rgb(image, 8, 28)}")
             if (image == null) return@flatMap listOf("$name: refused")
             case["pixels"].asJsonArray.map { p -> p.asJsonArray.map { it.asInt } }.mapNotNull { p ->
                 val shown = rgb(image, p[0], p[1])

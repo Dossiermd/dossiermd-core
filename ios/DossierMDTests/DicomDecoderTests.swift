@@ -59,7 +59,7 @@ final class DicomDecoderTests: XCTestCase {
             let image = DicomDecoder.decode(item.dicom)
             XCTAssertEqual(DicomDecoder.isPreviewable(item.dicom), image != nil, item.name)
             guard let pixels = item.pixels else {
-                if let image { XCTFail("\(item.name): drawn \(try rgb(image, 16, 28))") }
+                if let image { XCTFail("\(item.name): drawn \(try rgb(image, 8, 28))") }
                 continue
             }
             guard let image else { XCTFail("\(item.name): refused"); continue }
