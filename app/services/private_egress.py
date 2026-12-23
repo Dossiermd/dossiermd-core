@@ -285,6 +285,8 @@ _OPERATIONAL_NOTICES = (
     "teen_handover",
     "intake_submitted",
     "break_glass",
+    "key_change",
+    "emergency_key_change",
     "moved_out",
     "connection_accepted",
     "link_confirmed",

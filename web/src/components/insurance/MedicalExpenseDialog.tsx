@@ -1,21 +1,16 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useRef, useState } from "react";
 import { DecimalInput } from "@/components/DecimalInput";
-import { FormWriteError } from "@/components/FormWriteError";
+import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { api } from "@/lib/api";
 import { EXPENSE_CATEGORIES, expenseCategoryLabel, type Claim, type Expense, type Policy } from "@/lib/insurance";
 import type { Schemas } from "@/lib/schema";
-import { useFormWrite } from "@/lib/useFormWrite";
 import { cn, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
-import { useAuth } from "@/providers/AuthProvider";
-import { DialogShell, MemberSelect, num } from "./InsuranceDialogShell";
+import { ENCRYPTED_NOTE, MemberSelect } from "./InsuranceDialogParts";
 
 /** What the dialog sends: a create, or an update when it edits an `existing` expense. */
 export type ExpenseBody = Schemas["MedicalExpenseCreate"] | Schemas["MedicalExpenseUpdate"];
@@ -62,7 +57,7 @@ export function MedicalExpenseDialog({
   claims,
   existing,
   draft,
-  open: controlledOpen,
+  open,
   onOpenChange,
   hideTrigger = false,
   onSubmitDraft,
@@ -85,183 +80,90 @@ export function MedicalExpenseDialog({
   onSubmitDraft?: (body: ExpenseBody) => void;
 }) {
   const collect = !!onSubmitDraft;
-  const [internalOpen, setInternalOpen] = useState(false);
-  const open = controlledOpen ?? internalOpen;
-  const setOpen = (o: boolean) => {
-    onOpenChange?.(o);
-    if (controlledOpen === undefined) setInternalOpen(o);
-  };
   // Today in the account's time zone, as on Android and iOS — never the UTC date.
-  const init = expenseFields(existing ?? draft, todayIso(), { policies, claims });
-  const [expenseDate, setExpenseDate] = useState(init.expenseDate);
-  const [category, setCategory] = useState(init.category);
-  const [amount, setAmount] = useState(init.amount);
-  const [currency, setCurrency] = useState(init.currency);
-  const [paidTo, setPaidTo] = useState(init.paidTo);
-  const [reimbursable, setReimbursable] = useState(init.reimbursable);
-  const [reimbursed, setReimbursed] = useState(init.reimbursed);
-  const [policyId, setPolicyId] = useState(init.policyId);
-  const [claimId, setClaimId] = useState(init.claimId);
-  const [memberId, setMemberId] = useState(init.memberId);
-  const [notes, setNotes] = useState(init.notes);
-  const qc = useQueryClient();
-
-  const seed = (src?: ExpenseSource) => {
-    const f = expenseFields(src, todayIso(), { policies, claims });
-    setExpenseDate(f.expenseDate);
-    setCategory(f.category);
-    setAmount(f.amount);
-    setCurrency(f.currency);
-    setPaidTo(f.paidTo);
-    setReimbursable(f.reimbursable);
-    setReimbursed(f.reimbursed);
-    setPolicyId(f.policyId);
-    setClaimId(f.claimId);
-    setMemberId(f.memberId);
-    setNotes(f.notes);
-  };
-
-  // A draft host can keep this mounted. Reseed only as it opens, so a new draft object on a host
-  // re-render never overwrites an edit in progress (AddEventDialog's rule).
-  const wasOpen = useRef(open);
-  useEffect(() => {
-    // An unresolved create keeps its fields (and its frozen attempt) when the form reopens.
-    if (open && !wasOpen.current && !(!existing && !collect && write.snapshot)) seed(existing ?? draft);
-    wasOpen.current = open;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing, draft]);
-
-  const close = () => {
-    // A save in flight, or a create left unresolved, is never dropped by a stray dismissal.
-    if (save.isPending || write.busy) return;
-    if (!existing && !collect && write.snapshot) {
-      setConfirmLeave(true);
-      return;
-    }
-    setOpen(false);
-    // Create path only — the page remounts an edit instance per open, and it keeps its prefill.
-    if (!existing) seed(draft);
-  };
-
-  // The body as the API takes it, less `member_id`: the page adds the chosen "Covers" person, a
-  // draft host owns the person itself.
-  const body = () => {
-    const clear = (s: string) => s.trim() || (existing ? "" : null);
-    return {
-      policy_id: policyId || null,
-      claim_id: claimId || null,
-      expense_date: expenseDate,
-      category,
-      reimbursable,
-      amount: num(amount)!,
-      currency: clear(currency),
-      paid_to: clear(paidTo),
-      reimbursed_amount: reimbursable ? num(reimbursed) : null,
-      notes: clear(notes),
-    };
-  };
-
-  const { user } = useAuth();
-  const epoch = sessionEpoch();
-  const errorId = useId();
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const saved = () => {
-    qc.invalidateQueries({ queryKey: ["medical-expenses", familyId] });
-    toast.success(existing ? "Expense updated" : "Expense added");
-    setOpen(false);
-    if (!existing) seed(draft);
-  };
-  // An edit is an idempotent update; a create is a form write (frozen body + key, retry-safe).
-  const save = useMutation({
-    mutationFn: () => api.updateMedicalExpense(familyId, existing!.id, { member_id: memberId || null, ...body() }),
-    onSuccess: saved,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save this expense. Your details are still here."),
-  });
-  const write = useFormWrite<
-    Parameters<typeof api.createMedicalExpense>[1],
-    Awaited<ReturnType<typeof api.createMedicalExpense>>
-  >({
-    owner: { epoch, userId: user?.id ?? "", familyId, subjectId: "", endpoint: "medical-expenses" },
+  const seed = (src?: ExpenseSource) => expenseFields(src, todayIso(), { policies, claims });
+  const [f, setF] = useState(() => seed(existing ?? draft));
+  const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
+  const amount = parseNumber(f.amount);
+  const dialog = useRecordDialog<Schemas["MedicalExpenseCreate"], Expense>({
+    familyId,
+    endpoint: "medical-expenses",
+    editing: !!existing,
+    open,
+    onOpenChange,
     send: async (snapshot) => ({
       outcome: "confirmed",
       result: await api.createMedicalExpense(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
     }),
-    failureMessage: (err) => (err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null),
-    onAcknowledged: saved,
+    update: (body) => api.updateMedicalExpense(familyId, existing!.id, body),
+    reset: () => setF(seed(draft)),
+    refresh: [["medical-expenses", familyId]],
+    messages: {
+      added: "Expense added",
+      updated: "Expense updated",
+      updateFailed: "Could not save this expense. Your details are still here.",
+    },
   });
 
+  // A draft host can keep this mounted. Reseed only as it opens, so a new draft object on a host
+  // re-render never overwrites an edit in progress (AddEventDialog's rule).
+  const wasOpen = useRef(dialog.open);
+  useEffect(() => {
+    // An unresolved create keeps its fields (and its frozen attempt) when the form reopens.
+    if (dialog.open && !wasOpen.current && !dialog.write.snapshot) setF(seed(existing ?? draft));
+    wasOpen.current = dialog.open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialog.open, existing, draft]);
+
+  const body = () => {
+    const text = (s: string) => s.trim() || (existing ? "" : null);
+    return {
+      policy_id: f.policyId || null,
+      claim_id: f.claimId || null,
+      expense_date: f.expenseDate,
+      category: f.category,
+      reimbursable: f.reimbursable,
+      amount: amount!,
+      currency: text(f.currency),
+      paid_to: text(f.paidTo),
+      reimbursed_amount: f.reimbursable ? parseNumber(f.reimbursed) : null,
+      notes: text(f.notes),
+    };
+  };
   const submit = () => {
     if (onSubmitDraft) {
+      // A draft host owns the person itself.
       onSubmitDraft(body());
-      close();
-      return;
-    }
-    if (existing) {
-      save.mutate();
-      return;
-    }
-    const sent = { member_id: memberId || null, ...body() };
-    if (write.phase === "failed" && !write.editsLocked) write.correct(sent);
-    void write.submit(sent);
+      dialog.close();
+    } else dialog.save({ member_id: f.memberId || null, ...body() });
   };
-  // The signed-in person, family or session changed under an unresolved create, or the local copy
-  // of health data was cleared: the form never outlives that owner.
-  const scope = [familyId, user?.id, epoch, ""].join(":");
-  const previousScope = useRef(scope);
-  useEffect(() => {
-    if (previousScope.current === scope) return;
-    previousScope.current = scope;
-    seed(draft);
-    setConfirmLeave(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-  useEffect(() => {
-    const clear = () => {
-      seed(draft);
-      setConfirmLeave(false);
-    };
-    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
 
   return (
-    <>
-    <DialogShell
+    <RecordDialog
+      dialog={dialog}
       trigger={
-        hideTrigger ? undefined : (
+        !hideTrigger && (
           <Button>
             <ReceiptText /> Add expense
           </Button>
         )
       }
-      existing={!!existing}
-      open={open}
-      onOpenChange={(o) => (o ? setOpen(true) : close())}
       title={existing ? "Edit expense" : "Add an expense"}
-      onSubmit={submit}
+      description={ENCRYPTED_NOTE}
       // The server requires an amount and a date; nothing is guessed for either.
       valid={
-        num(amount) != null &&
-        num(amount)! >= 0 &&
-        expenseDate !== "" &&
-        (!reimbursable || !reimbursed.trim() || num(reimbursed) != null)
-      }
-      pending={save.isPending || write.busy}
-      locked={!existing && !collect && write.editsLocked}
-      errorId={errorId}
-      recovery={
-        !existing && !collect ? (
-          <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
-        ) : null
+        amount != null &&
+        amount >= 0 &&
+        f.expenseDate !== "" &&
+        (!f.reimbursable || !f.reimbursed.trim() || parseNumber(f.reimbursed) != null)
       }
       submitLabel={existing ? "Save changes" : "Add expense"}
+      onSubmit={submit}
     >
       <div className="grid grid-cols-2 gap-3">
-        <DecimalInput label="Amount" id="ex-amt" value={amount} onChange={(raw) => setAmount(raw)} error={amount.trim() && (num(amount) == null || num(amount)! < 0) ? "Enter an amount of zero or more." : undefined} />
+        <DecimalInput label="Amount" id="ex-amt" value={f.amount} onChange={(amount) => set({ amount })} error={f.amount.trim() && (parseNumber(f.amount) == null || parseNumber(f.amount)! < 0) ? "Enter an amount of zero or more." : undefined} />
         <Field label="Category" htmlFor="ex-cat">
-          <Select id="ex-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <Select id="ex-cat" value={f.category} onChange={(e) => set({ category: e.target.value })}>
             {EXPENSE_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {expenseCategoryLabel(c)}
@@ -272,25 +174,25 @@ export function MedicalExpenseDialog({
       </div>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Date" htmlFor="ex-date">
-          <Input id="ex-date" required type="date" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} />
+          <Input id="ex-date" required type="date" value={f.expenseDate} onChange={(e) => set({ expenseDate: e.target.value })} />
         </Field>
         <Field label="Paid to" htmlFor="ex-paid" hint="Optional.">
-          <Input id="ex-paid" value={paidTo} onChange={(e) => setPaidTo(e.target.value)} placeholder="e.g. Pharmacy" />
+          <Input id="ex-paid" value={f.paidTo} onChange={(e) => set({ paidTo: e.target.value })} placeholder="e.g. Pharmacy" />
         </Field>
         <Field label="Currency" htmlFor="ex-cur" hint="e.g. USD">
-          <Input id="ex-cur" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="USD" />
+          <Input id="ex-cur" value={f.currency} onChange={(e) => set({ currency: e.target.value })} placeholder="USD" />
         </Field>
       </div>
       <label className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
         <span>Claimable back (reimbursable)</span>
-        <Switch checked={reimbursable} onCheckedChange={setReimbursable} />
+        <Switch checked={f.reimbursable} onCheckedChange={(reimbursable) => set({ reimbursable })} />
       </label>
-      {reimbursable && (
-        <DecimalInput label="Reimbursed so far" id="ex-reimb" value={reimbursed} onChange={(raw) => setReimbursed(raw)} error={reimbursed.trim() && parseNumber(reimbursed) == null ? "Enter a number." : undefined} />
+      {f.reimbursable && (
+        <DecimalInput label="Reimbursed so far" id="ex-reimb" value={f.reimbursed} onChange={(reimbursed) => set({ reimbursed })} error={f.reimbursed.trim() && parseNumber(f.reimbursed) == null ? "Enter a number." : undefined} />
       )}
       <div className={cn("grid gap-3", collect ? "grid-cols-2" : "grid-cols-3")}>
         <Field label="Policy" htmlFor="ex-policy" hint="Optional.">
-          <Select id="ex-policy" value={policyId} onChange={(e) => setPolicyId(e.target.value)}>
+          <Select id="ex-policy" value={f.policyId} onChange={(e) => set({ policyId: e.target.value })}>
             <option value="">—</option>
             {policies.map((p) => (
               <option key={p.id} value={p.id}>
@@ -300,7 +202,7 @@ export function MedicalExpenseDialog({
           </Select>
         </Field>
         <Field label="Claim" htmlFor="ex-claim" hint="Optional.">
-          <Select id="ex-claim" value={claimId} onChange={(e) => setClaimId(e.target.value)}>
+          <Select id="ex-claim" value={f.claimId} onChange={(e) => set({ claimId: e.target.value })}>
             <option value="">—</option>
             {claims.map((c) => (
               <option key={c.id} value={c.id}>
@@ -309,24 +211,11 @@ export function MedicalExpenseDialog({
             ))}
           </Select>
         </Field>
-        {!collect && <MemberSelect familyId={familyId} value={memberId} onChange={setMemberId} />}
+        {!collect && <MemberSelect familyId={familyId} value={f.memberId} onChange={(memberId) => set({ memberId })} />}
       </div>
       <Field label="Notes" htmlFor="ex-notes" hint="Optional.">
-        <Textarea id="ex-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Textarea id="ex-notes" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
       </Field>
-    </DialogShell>
-    <ConfirmDialog
-      open={confirmLeave}
-      onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form"
-      cancelLabel="Keep editing"
-      onConfirm={() => {
-        setConfirmLeave(false);
-        setOpen(false);
-      }}
-    />
-    </>
+    </RecordDialog>
   );
 }

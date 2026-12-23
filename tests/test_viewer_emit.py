@@ -268,7 +268,7 @@ def test_account_format_styles_are_excluded_from_archive_datasets():
 
 
 @pytest.mark.asyncio
-async def test_account_styles_do_not_expand_v1_archive_context_or_viewer_shards(client):
+async def test_account_styles_ride_the_viewer_context_and_no_dataset(client):
     token, unit_id, _ = await _ctx(client, "format-viewer@example.com")
     response = await client.patch(
         "/me", json={"date_style": "long", "time_style": "h12"}, headers=_auth(token)
@@ -280,11 +280,13 @@ async def test_account_styles_do_not_expand_v1_archive_context_or_viewer_shards(
     assert response.status_code == 200, response.text
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["viewer_context"]["version"] == 1
+        assert manifest["viewer_context"]["version"] == 2
         boot = shard_payload(archive.read("viewer/data/boot.js").decode(), "boot")
         assert boot["viewer_context"] == manifest["viewer_context"]
+        assert boot["viewer_context"]["user"]["date_style"] == "long"
+        assert boot["viewer_context"]["user"]["time_style"] == "h12"
         for name in archive.namelist():
-            if name == "manifest.json" or name.startswith(("data/", "viewer/data/")):
+            if name != "viewer/data/boot.js" and name.startswith(("data/", "viewer/data/")):
                 payload = archive.read(name)
                 assert b'"date_style"' not in payload
                 assert b'"time_style"' not in payload
@@ -390,10 +392,7 @@ async def test_shards_parse_and_carry_every_row(client):
     assert boot["viewer_context"] == boot["manifest"].get("viewer_context")
     context = boot["viewer_context"]
     if context is not None:
-        assert context["version"] == 1
-        assert "format_preferences" not in context
-        assert "date_style" not in context["user"]
-        assert "time_style" not in context["user"]
+        assert context["version"] == 2
     # File safety rejects the seed's PDF bytes wearing a DICOM name before rendering.
     # The unsupported original still rides the archive; real/corrupt DICOM preview
     # outcomes are covered in tests/test_viewer_previews.py.
@@ -1245,7 +1244,7 @@ async def test_every_archive_freezes_the_public_nutrient_reference(client):
 async def test_cli_archive_carries_the_owner_date_format(client):
     """Regression: a CLI archive (no signed-in user) showed US dates for a UK account.
 
-    It now carries the family owner's country and zone, which the viewer formats with when
+    It now carries the family owner's country, zone and styles, which the viewer formats with when
     there is no ``viewer_context``. A signed-in export keeps using its own snapshot."""
     from app.export.portable import build_portable_archive
     from app.security.principal import Principal
@@ -1253,7 +1252,14 @@ async def test_cli_archive_carries_the_owner_date_format(client):
 
     token, unit_id, self_id = await _ctx(client, "cli-archive-format@example.com")
     patched = await client.patch(
-        "/me", json={"country": "GB", "timezone": "Europe/London"}, headers=_auth(token)
+        "/me",
+        json={
+            "country": "GB",
+            "timezone": "Europe/London",
+            "date_style": "ymd",
+            "time_style": "h12",
+        },
+        headers=_auth(token),
     )
     assert patched.status_code == 200, patched.text
     async with db.SessionLocal() as session:
@@ -1269,7 +1275,12 @@ async def test_cli_archive_carries_the_owner_date_format(client):
         finally:
             spool.close()
     assert manifest.get("viewer_context") is None
-    assert manifest["display_format"] == {"country": "GB", "timezone": "Europe/London"}
+    assert manifest["display_format"] == {
+        "country": "GB",
+        "timezone": "Europe/London",
+        "date_style": "ymd",
+        "time_style": "h12",
+    }
     assert boot["manifest"]["display_format"] == manifest["display_format"]
 
     # A move-out transport has no viewer_context either, but carries none of the owner's prefs.
@@ -1297,4 +1308,5 @@ async def test_cli_archive_carries_the_owner_date_format(client):
     with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
         manifest, _ = _reference_of(archive)
     assert manifest["viewer_context"]["user"]["country"] == "GB"
+    assert manifest["viewer_context"]["user"]["date_style"] == "ymd"
     assert "display_format" not in manifest

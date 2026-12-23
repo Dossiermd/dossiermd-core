@@ -123,10 +123,7 @@ struct DialogSheet<Content: View>: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(busy || unresolved)
         .presentationDetents([.medium, .large])
     }
@@ -149,5 +146,16 @@ struct DialogSheet<Content: View>: View {
         ) { _ in try await write() }
         guard submit.wrappedValue.settle(attempt: sent, error: refused, maybeStored: maybeStored), refused == nil else { return }
         onSaved()
+    }
+}
+
+extension View {
+    /// The one question before a form closes over a save whose answer never arrived.
+    /// TWIN: web components/LeaveFormDialog.tsx / Android ui/WriteDialogs.kt FormLeaveConfirmation.
+    func leaveFormPrompt(_ isPresented: Binding<Bool>, onLeave: @escaping () -> Void) -> some View {
+        confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Leave form", role: .destructive, action: onLeave)
+            Button("Keep editing", role: .cancel) {}
+        } message: { Text("Check your saved history before starting a new entry.") }
     }
 }

@@ -22,7 +22,7 @@ The flag filters whole rows. A path that leaves private items out drops the reco
 
 ## A copy of record is not a share
 
-Every path builds its query with one filter, [`source_predicate`](gh:app/services/private_egress.py#L557-L567), and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#L54-L57)). Automated processing and anything shared outside the family leave private rows out; a filtered query applies [the rule](gh:app/services/private_egress.py#L460-L463) in SQL, before anything is counted or decrypted. The family's own copies use the third purpose and keep them.
+Every path builds its query with one filter, [`source_predicate`](gh:app/services/private_egress.py#L559-L569), and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#L54-L57)). Automated processing and anything shared outside the family leave private rows out; a filtered query applies [the rule](gh:app/services/private_egress.py#L462-L465) in SQL, before anything is counted or decrypted. The family's own copies use the third purpose and keep them.
 
 That difference is deliberate. A backup is for getting everything back: one that dropped private records would lose them on the first restore. The encrypted backup copies ciphertext and never decrypts it. The portable archive, the readable export and the move-out copy keep the flag, so the choice survives a re-import.
 

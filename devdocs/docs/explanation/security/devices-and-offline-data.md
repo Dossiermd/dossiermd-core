@@ -145,7 +145,12 @@ PIN is trial decryption: there is no stored hash to compare against. An optional
 duress PIN, opens an empty, signed-out decoy and wipes the vault and queue. Two sealed
 blobs always exist on disk, the real one and a duress one; without a duress PIN the second is sealed
 under a random, unrecoverable PIN, so the files look the same whether or not duress is set up. The
-real token is never touched by the duress path, so the real PIN still recovers the account later.
+real token is never touched by the duress path, so the real PIN still recovers the account later. What
+else the account keeps on the phone, such as a LibreView connection, waits for it too. If someone signs in
+from the decoy instead, the new session replaces the real token and deletes all of it first, so one
+login never inherits another's
+([`TokenStore.kt`](gh:android/app/src/main/java/com/dossiermd/data/TokenStore.kt),
+[`TokenStore.swift`](gh:ios/DossierMD/Data/TokenStore.swift)).
 
 A PIN lock has no server-side attempt counter, so the phone limits guessing itself. After five
 wrong PINs in a row, each further try waits 30 seconds, doubling up to an hour
@@ -247,7 +252,13 @@ signing out still warns that it deletes them. When the file or some entries are 
 phone offers to discard them after a confirmation, and every entry it can still read stays queued
 ([`OfflineQueue.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineQueue.kt)). It
 offers nothing while the phone is locked, while its key store does not answer, or when a newer
-version of the app wrote the file.
+version of the app wrote the file. On Android the vault's own key can also be damaged for good while
+nothing is waiting. New entries cannot be saved then, so the phone says so and offers to discard the
+unreadable copy.
+
+Unsaved journal words follow the same rule. When a day's words are on the phone but cannot be opened,
+the journal says so and never writes over them. It offers to discard them, after a confirmation, only
+when they can never be opened again.
 
 ## Only DossierMD can end a session
 

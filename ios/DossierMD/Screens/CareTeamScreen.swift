@@ -411,10 +411,7 @@ private struct ProviderDialog: View {
         }
 
         .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = [] }

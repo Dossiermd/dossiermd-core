@@ -7,6 +7,7 @@ import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceService
 import androidx.wear.watchface.complications.rendering.ComplicationDrawable
+import com.dossiermd.SCREENSHOT_CHANGE_THRESHOLD
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -45,9 +46,8 @@ class WearScreenshotTest {
     private val fullPayload = FULL_PAYLOAD
 
     private companion object {
-        /** Anti-aliasing and font hinting differ enough between machines to need a tolerance. */
         val OPTIONS = RoborazziOptions(
-            compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
+            compareOptions = RoborazziOptions.CompareOptions(changeThreshold = SCREENSHOT_CHANGE_THRESHOLD),
         )
 
         /** A watch face is dark; a complication drawn on transparency is unreadable in a diff. */
