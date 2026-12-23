@@ -363,6 +363,8 @@ second reset during the hold restarts the 72 hours, so the password that finally
 had the full notice period. When the hold releases, the server rechecks that nothing material
 changed before applying it: the password and address are the same, the authenticator app is still
 off, and the account is active ([`_still_bound`](gh:app/services/password_reset_hold.py#_still_bound)).
+If something did change, the reset is cancelled and the owner is emailed that it was, with what to
+do next. The account keeps its current password.
 
 **The recovery phrase** is the 24-word phrase shown when a family is created
 ([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
@@ -394,6 +396,9 @@ from another of the person's signed-in devices, from the family's recovery phras
   working for 72 hours, the owner is told at once and can cancel. If the login is the only holder
   of a family's key and the reset carries no proof for that family, nothing is staged
   (`409 recovery_key_required`), so an inbox alone never replaces the only copy of a family's key.
+  A reset without that proof, by someone who shares the family, leaves them waiting until an owner
+  or admin shares the key with them again. The person sharing sees the day of the reset, and is
+  asked to check with them first.
 - **The recovery phrase** opens the family's standard and private keys, so a person holding it
   can supply them to a reset for that family. An owner who has lost both the password and the
   inbox can also reset with only the phrase (`recovery_phrase` in place of the link, web `/recover`).

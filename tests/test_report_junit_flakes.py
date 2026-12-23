@@ -48,7 +48,7 @@ def test_the_report_is_an_annotation_and_a_summary(tmp_path, monkeypatch, capsys
 
 
 def test_android_retries_once_on_ci_only_and_the_job_reports_them():
-    for module in ("app", "wear"):
+    for module in ("app", "wear", "operator"):
         build = (ROOT / "android" / module / "build.gradle.kts").read_text()
         assert "alias(libs.plugins.test.retry)" in build
         assert 'if (System.getenv("CI") != null)' in build
@@ -62,3 +62,4 @@ def test_android_retries_once_on_ci_only_and_the_job_reports_them():
     assert "python3 scripts/report_junit_flakes.py" in report["run"]
     assert "android/app/build/test-results" in report["run"]
     assert "android/wear/build/test-results" in report["run"]
+    assert "android/operator/build/test-results" in report["run"]

@@ -1,3 +1,4 @@
+// TWIN: the operator app shows the same words (android/operator SecurityLabels.kt, whose test reads this file).
 import type { ComponentProps } from "react";
 import type { Badge } from "@/components/ui";
 import type {

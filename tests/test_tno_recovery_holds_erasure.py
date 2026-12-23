@@ -321,5 +321,5 @@ async def test_the_stage_dropped_mail_is_spawned_not_awaited(monkeypatch):
 
     monkeypatch.setattr(holds, "spawn_email", spawn)
     monkeypatch.setattr(holds, "send_email", lambda *a, **k: never())
-    assert holds._send_stage_dropped_mail("a@example.com", uuid.uuid4()) is None
+    assert holds._send_stage_dropped_mail("a@example.com", uuid.uuid4(), "a reason") is None
     assert spawned == ["password-reset-stage-dropped"]

@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.StrictTnoIn
 import com.dossiermd.data.StrictTnoOut
+import com.dossiermd.security.OpaqueAccount
 import com.dossiermd.security.TnoCrypto
 import com.dossiermd.security.VaultCustody
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,8 @@ const val STRICT_WRONG_PASSWORD = "Incorrect current password."
 const val STRICT_WRONG_PASSWORD_OR_KEY = "Incorrect current password or Secret Key."
 const val STRICT_UPDATE_FAILED = "Could not update strict mode."
 // Re-enabling 72-hour recovery stores a copy of the family key sealed on this device, so it needs
-// the keys unlocked here. Android has no separate vault-unlock prompt: signing in unlocks them.
+// the keys unlocked here. The confirmation's own password unlocks them; this is what is left when
+// it cannot, because the server holds no copy of the family's keys for this login.
 // TWIN, byte-identical: web `SecurityCards.tsx` STRICT_RECOVERY_LOCKED ↔ iOS `Screens/SecurityScreen.swift`.
 const val STRICT_RECOVERY_LOCKED =
     "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery."
@@ -82,7 +84,9 @@ class StrictModeProofException(message: String) : Exception(message)
  * rule. [sealRecoveryCopy] builds the recovery copy that re-enabling 72-hour recovery stores.
  * Re-enabling never goes without that copy. The server charges a sign-in attempt when the proof
  * starts and only [apply] settles it, so the local work that can fail without the server's answer
- * (locked keys, a copy that cannot be built or throws) runs BEFORE [challenge]. The password
+ * (locked keys, a copy that cannot be built or throws) runs BEFORE [challenge]. [unlockKeys] opens
+ * locked keys in place with the same password first (true when they are open); it settles its own
+ * sign-in attempt, and a wrong password there reads like one in the exchange. The password
  * stretch (Argon2id) cannot: it runs inside [TnoCrypto.opaqueClientFinishLogin], which needs the
  * server's `rebind_ke2`, so it runs AFTER [challenge] — and a stretch that fails there (or is
  * cancelled) still costs one of the account's attempts, like every stop short of [apply] after the
@@ -97,13 +101,21 @@ internal suspend fun changeStrictMode(
     password: String,
     hasSecretKey: Boolean,
     currentSecretKey: String?,
-    keysUnlocked: () -> Boolean,
+    unlockKeys: suspend () -> Boolean,
     challenge: suspend (StrictTnoIn) -> StrictTnoOut,
     sealRecoveryCopy: suspend () -> String?,
     apply: suspend (StrictTnoIn) -> StrictTnoOut,
     secondFactor: suspend () -> SecondFactor = { SecondFactor(null, null) },
 ): StrictTnoOut {
-    if (!nextStrict && !keysUnlocked()) throw StrictModeRecoveryException(STRICT_RECOVERY_LOCKED)
+    val wrongPassword = if (hasSecretKey) STRICT_WRONG_PASSWORD_OR_KEY else STRICT_WRONG_PASSWORD
+    if (!nextStrict) {
+        val unlocked = try {
+            unlockKeys()
+        } catch (_: OpaqueAccount.WrongPasswordException) {
+            throw StrictModeProofException(wrongPassword)
+        }
+        if (!unlocked) throw StrictModeRecoveryException(STRICT_RECOVERY_LOCKED)
+    }
     // Built before the challenge (see above), so a copy that cannot be made charges nothing.
     val recoveryCopy = if (nextStrict) null else {
         sealRecoveryCopy() ?: throw StrictModeRecoveryException(STRICT_RECOVERY_LOCKED)
@@ -126,7 +138,7 @@ internal suspend fun changeStrictMode(
         val finished = try {
             withContext(Dispatchers.Default) { TnoCrypto.opaqueClientFinishLogin(state, TnoCrypto.b64uDecode(ke2)) }
         } catch (_: IllegalArgumentException) {
-            throw StrictModeProofException(if (hasSecretKey) STRICT_WRONG_PASSWORD_OR_KEY else STRICT_WRONG_PASSWORD)
+            throw StrictModeProofException(wrongPassword)
         }
         ke3 = TnoCrypto.b64uEncode(finished.ke3)
         TnoCrypto.zeroize(finished.muk)

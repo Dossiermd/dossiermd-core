@@ -288,6 +288,13 @@ class AccountTakeoverClientTest {
         val hold = NotificationOut("n", kind = "security_reset_hold", member_name = "Alex")
         assertEquals("security", notificationDestinationFor(hold))
         assertEquals(RESET_HOLD_TITLE to RESET_HOLD_NOTICE, com.dossiermd.notify.notificationDeliveryText(hold))
+        // The same row stands for a 72-hour recovery, and the system notification must say so.
+        for (kind in listOf("recovery", "recovery_ready")) {
+            assertEquals(
+                "An account recovery is waiting" to RESET_HOLD_NOTICE,
+                com.dossiermd.notify.notificationDeliveryText(hold.copy(reset_hold_kind = kind)),
+            )
+        }
         assertTrue(isAllowedPendingRoute("security"))
         // A kind this build has never heard of still renders, and keeps the existing reminder fallback.
         assertEquals("calendar", notificationDestinationFor(NotificationOut("n", kind = "from_the_future")))

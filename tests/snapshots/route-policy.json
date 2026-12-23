@@ -2958,7 +2958,9 @@
       "direct_calls": [
         "app.api.auth.admit_authenticated",
         "app.api.units.MemberPublicKeyOut",
+        "app.deps.user_is_admin",
         "app.security.opaque.b64u_encode",
+        "app.services.password_reset_hold.reset_on",
         "app.services.password_reset_hold.wrap_is_usable",
         "app.services.ratelimit.auth_finish"
       ],
@@ -4682,6 +4684,7 @@
         "app.schemas.NotificationOut",
         "app.security.boundary.open_family_cipher",
         "app.security.tno_metadata.hydrate_member_display_names",
+        "app.services.password_reset_hold.hold_kind",
         "app.services.schedule.decrypt_event",
         "app.services.schedule.is_stale_handover_nudge",
         "app.services.supplement.decrypt_payload"
