@@ -226,6 +226,7 @@
       "POST /families/{family_id}/integrations/libreview": "X-ingest",
       "POST /families/{family_id}/integrations/oauth/{provider}/complete": "X-ingest",
       "POST /families/{family_id}/integrations/{integration_id}/sync": "X-ingest",
+      "POST /families/{family_id}/key-change": "X-security",
       "POST /families/{family_id}/leave": "X-security",
       "POST /families/{family_id}/measurements/batch": "X-ingest",
       "POST /families/{family_id}/measurements/import": "X-ingest",

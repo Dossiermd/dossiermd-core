@@ -12455,6 +12455,236 @@
         "title": "FamilyHistoryResponse",
         "type": "object"
       },
+      "FamilyKeyChangeAttempt": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed: `busy`, `expired`, `owner_changed`, `members_changed`, `keys_changed`, `entries_unreadable` or `failed`. The family keeps its old keys.",
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_at": {
+            "format": "date-time",
+            "title": "Status At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "status",
+          "status_at"
+        ],
+        "title": "FamilyKeyChangeAttempt",
+        "type": "object"
+      },
+      "FamilyKeyChangeIn": {
+        "description": "What the owner's device made: new keys, and a copy of them for each member who holds the\ncurrent ones. Binary values are base64url without padding.",
+        "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
+          "attempt_id": {
+            "description": "Made by the device. Sending the same one again returns that attempt.",
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "member_copies": {
+            "items": {
+              "$ref": "#/components/schemas/KeyChangeMemberCopy"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Member Copies",
+            "type": "array"
+          },
+          "new_keys": {
+            "description": "The full new key bundle for the next key epoch, sealed as an `X-Vault-Grant` value for this same request.",
+            "maxLength": 4096,
+            "title": "New Keys",
+            "type": "string"
+          },
+          "new_pub_vault_private_sig": {
+            "maxLength": 128,
+            "title": "New Pub Vault Private Sig",
+            "type": "string"
+          },
+          "new_pub_vault_sig": {
+            "maxLength": 128,
+            "title": "New Pub Vault Sig",
+            "type": "string"
+          },
+          "opaque_ceremony_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ceremony Id"
+          },
+          "opaque_ke3": {
+            "anyOf": [
+              {
+                "maxLength": 44,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ke3"
+          },
+          "passkey_assertion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Assertion"
+          },
+          "passkey_handle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Handle"
+          },
+          "password": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
+          },
+          "recovery_hsm_wrapped": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new 72-hour recovery copy. Without it the family has none afterwards.",
+            "title": "Recovery Hsm Wrapped"
+          },
+          "recovery_wrapped": {
+            "description": "The new keys under the new recovery phrase.",
+            "maxLength": 512,
+            "title": "Recovery Wrapped",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "new_keys",
+          "new_pub_vault_sig",
+          "new_pub_vault_private_sig",
+          "member_copies",
+          "recovery_wrapped"
+        ],
+        "title": "FamilyKeyChangeIn",
+        "type": "object"
+      },
+      "FamilyKeyChangeOut": {
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FamilyKeyChangeAttempt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest attempt, by any owner."
+          },
+          "recommended": {
+            "description": "Somebody who held the family's keys has left since the keys were made.",
+            "title": "Recommended",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recommended"
+        ],
+        "title": "FamilyKeyChangeOut",
+        "type": "object"
+      },
       "FamilyMemberCreate": {
         "properties": {
           "birth_date": {
@@ -21782,6 +22012,39 @@
           "journal_visibility"
         ],
         "title": "JournalVisibilityUpdate",
+        "type": "object"
+      },
+      "KeyChangeMemberCopy": {
+        "properties": {
+          "sealed_to": {
+            "description": "SHA-256 of the member's public key that the copy is sealed to.",
+            "maxLength": 64,
+            "title": "Sealed To",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 128,
+            "title": "Signature",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "wrapped_vk": {
+            "maxLength": 2048,
+            "title": "Wrapped Vk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "sealed_to",
+          "wrapped_vk",
+          "signature"
+        ],
+        "title": "KeyChangeMemberCopy",
         "type": "object"
       },
       "LabPanelCreate": {
@@ -80445,6 +80708,188 @@
         "summary": "Delete Entry",
         "tags": [
           "journal"
+        ]
+      }
+    },
+    "/families/{family_id}/key-change": {
+      "get": {
+        "description": "Whether a key change is recommended, and how the latest one is going. Owner only.",
+        "operationId": "get_family_key_change_families__family_id__key_change_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyKeyChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Get Family Key Change",
+        "tags": [
+          "family-key-change"
+        ]
+      },
+      "post": {
+        "description": "Ask for the family's keys to be changed to the ones this device made. Owner only, with\nthe current password and second factor, under a full `X-Vault-Grant` for the current keys.\n\nThe work runs in the background and is all or nothing: poll the GET. Show the new recovery\nphrase only once the attempt is `done`; until then the old one is still the family's.",
+        "operationId": "request_family_key_change_families__family_id__key_change_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyKeyChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyKeyChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Request Family Key Change",
+        "tags": [
+          "family-key-change"
         ]
       }
     },
