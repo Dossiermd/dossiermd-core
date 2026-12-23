@@ -31,7 +31,7 @@ import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOve
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
-import { cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
+import { addDaysIso, civilNoonIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
 
 const H = 208;
 // Regimen lane strip (rendered as a sibling svg below the plot; see `regimenLanes`).
@@ -400,10 +400,14 @@ export function MeasurementChart({
       // Anchor the window on the latest reading (not "now") and clamp its start to the first
       // reading — so e.g. the default 14D shows the last 14 days OF DATA, or the whole series
       // when it's shorter ("14D or max, whichever is less"), never an empty stretch of axis.
-      return { winMin: Math.max(dataMax - days * DAY, dataMin), winMax: reach(dataMax) };
+      // Whole-day points count calendar days, so a clock change never cuts off the one at the edge.
+      const start = dateOnly
+        ? Date.parse(civilNoonIso(addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days)))
+        : dataMax - days * DAY;
+      return { winMin: Math.max(start, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext, dateOnly]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {

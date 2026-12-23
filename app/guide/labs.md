@@ -28,7 +28,8 @@ side is never completed from the catalogue, and a suggestion holds only in a uni
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
 changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
 **Collection dates.** `POST .../lab-extract` dates a report by the first date read from its text, else
-by the document's own `document_date`, else null. Null leaves the review form's date EMPTY with
+by the document's own `document_date`, else null. An attachment filed from an email gets no
+`document_date` from the email: the day it was sent is not the day it was written. Null leaves the review form's date EMPTY with
 `COLLECTION_DATE_NEEDED` under it and Save off: never today, because a wrong day moves the result on
 its trend. A result has a day and no time, so its chart point is stamped `civilNoonIso(collected_on)`
 (noon in the account zone) and the chart is given `dateOnly`, which drops the clock time from its

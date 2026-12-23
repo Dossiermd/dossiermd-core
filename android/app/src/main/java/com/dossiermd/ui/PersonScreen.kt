@@ -3214,7 +3214,7 @@ internal fun chartWindow(
     domain: ChartDomain?,
     lastNoteMs: Long? = null,
     measurementWindow: MeasurementWindow? = null,
-    // The zone whose days a custom range names: UTC, or the account's for whole-day points.
+    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
     dayZone: java.time.ZoneId = java.time.ZoneOffset.UTC,
 ): ChartWindow {
     if (zoom != null) return ChartWindow(zoom.first, zoom.second)
@@ -3254,7 +3254,9 @@ internal fun chartWindow(
         // empty stretch of axis — unless a chart note sits after the newest reading. Twin of web
         // MeasurementChart.
         val days = CHART_PRESETS.firstOrNull { it.first == sel.preset }?.second ?: 14L
-        return ChartWindow(maxOf(lastMs - days * CHART_DAY, firstMs), reach(lastMs))
+        // Calendar days in [dayZone], so a clock change never cuts off a whole-day point at the edge.
+        val start = java.time.Instant.ofEpochMilli(lastMs).atZone(dayZone).minusDays(days).toInstant().toEpochMilli()
+        return ChartWindow(maxOf(start, firstMs), reach(lastMs))
     }
     return ChartWindow(firstMs, reach(lastMs))
 }

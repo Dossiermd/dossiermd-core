@@ -339,7 +339,7 @@ func chartWindow(
     _ domain: ChartDomain?,
     _ lastNoteMs: Int64? = nil,
     measurementWindow: MeasurementWindow? = nil,
-    // The zone whose days a custom range names: UTC, or the account's for whole-day points.
+    // The zone whose days a custom range or preset counts: UTC, or the account's for whole-day points.
     dayZone: TimeZone = TimeZone(secondsFromGMT: 0)!
 ) -> ChartWindow {
     if let zoom { return ChartWindow(zoom.0, zoom.1) }
@@ -381,7 +381,12 @@ func chartWindow(
         // empty stretch of axis — unless a chart note sits after the newest reading. Twin of web
         // MeasurementChart.
         let days = CHART_PRESETS.first { $0.0 == sel.preset }?.1 ?? 14
-        return ChartWindow(max(lastMs - days * CHART_DAY, firstMs), reach(lastMs))
+        // Calendar days in `dayZone`, so a clock change never cuts off a whole-day point at the edge.
+        var zoned = utcChartCalendar
+        zoned.timeZone = dayZone
+        let last = Date(timeIntervalSince1970: Double(lastMs) / 1000)
+        let start = zoned.date(byAdding: .day, value: -Int(days), to: last).map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }
+        return ChartWindow(max(start ?? lastMs - days * CHART_DAY, firstMs), reach(lastMs))
     }
     return ChartWindow(firstMs, reach(lastMs))
 }

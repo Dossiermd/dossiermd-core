@@ -4434,6 +4434,14 @@ WORKOUT_SECONDS_VECTORS_V1_END */
                 assertTrue(at in day.min..day.max)
                 assertEquals(com.dossiermd.ui.fmtDay(day.min), com.dossiermd.ui.fmtDay(day.max))
             }
+            // Fourteen days back across the autumn clock change is still inside 14D.
+            DateFormatPrefs.timeZone = "America/New_York"
+            val first = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-10-25"))
+            val last = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-11-08"))
+            val preset = com.dossiermd.ui.chartWindow(first, last, 9, com.dossiermd.ui.TimeRangeSel("14d"),
+                null, null, dayZone = java.time.ZoneId.of("America/New_York"))
+            assertEquals(first, preset.min)
+            assertEquals(last, preset.max)
         } finally {
             DateFormatPrefs.timeZone = previous
         }

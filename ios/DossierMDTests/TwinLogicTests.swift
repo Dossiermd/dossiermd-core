@@ -5903,6 +5903,14 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             XCTAssertTrue(day.winMin <= at && at <= day.winMax)
             XCTAssertEqual(fmtDay(day.winMin), fmtDay(day.winMax))
         }
+        // Fourteen days back across the autumn clock change is still inside 14D.
+        DateFormatPrefs.timeZone = "America/New_York"
+        let first = measuredMillis(civilNoonIso("2026-10-25"))
+        let last = measuredMillis(civilNoonIso("2026-11-08"))
+        let preset = chartWindow(first, last, 9, TimeRangeSel(preset: "14d"), nil, nil,
+            dayZone: TimeZone(identifier: "America/New_York")!)
+        XCTAssertEqual(preset.winMin, first)
+        XCTAssertEqual(preset.winMax, last)
     }
 
     func testAValueFarOutsideItsOwnRangeIsHighNeverCriticalFromACatalogue() {
