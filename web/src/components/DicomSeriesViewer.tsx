@@ -114,15 +114,15 @@ export function DicomSeriesViewer({
       load.abort();
       inflight.current.delete(id);
     }
-    if (cache.current.size > MAX_CACHED_SLICES) {
+    // Only drawn images take memory; the slices we can't show stay known.
+    const images = [...cache.current.keys()].filter((id) => cache.current.get(id));
+    if (images.length > MAX_CACHED_SLICES) {
       const distance = new Map(docs.map((doc, i) => [doc.id, Math.abs(i - index)]));
-      const furthest = [...cache.current.keys()]
+      const furthest = images
         .sort((a, b) => (distance.get(b) ?? Infinity) - (distance.get(a) ?? Infinity));
-      for (const id of furthest.slice(0, cache.current.size - MAX_CACHED_SLICES)) {
-        const url = cache.current.get(id);
-        if (url) URL.revokeObjectURL(url);
+      for (const id of furthest.slice(0, images.length - MAX_CACHED_SLICES)) {
+        URL.revokeObjectURL(cache.current.get(id)!);
         cache.current.delete(id);
-        reasons.current.delete(id);
       }
     }
 
@@ -144,10 +144,11 @@ export function DicomSeriesViewer({
             image = await renderDicom(blob, controller.signal);
           } catch {
             // A file whose drawing gets stuck is one we can't show, not a failed download. Kept
-            // even when scrolled past, so it is never drawn again.
+            // even when scrolled past, so coming back doesn't draw it again.
             if (generation.current === gen) {
               cache.current.set(doc.id, "");
               reasons.current.set(doc.id, UNSUPPORTED_PREVIEW_COPY);
+              force((n) => n + 1); // the person may have come back to it meanwhile
             }
             return;
           }

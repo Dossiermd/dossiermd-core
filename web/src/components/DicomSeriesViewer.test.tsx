@@ -131,6 +131,11 @@ describe("DicomSeriesViewer loading a long study", () => {
     await waitFor(() => expect(renderDicomToPng).toHaveBeenCalledTimes(1));
     scrollTo(100);
     await act(async () => stick());
+    for (let i = 101; i < 160; i++) { // past the image limit, which must not forget it
+      scrollTo(i);
+      await waitFor(() => expect(held.has(`s${i + 1}`)).toBe(true));
+      await held.get(`s${i + 1}`)!.land();
+    }
     held.clear();
     scrollTo(1);
     await waitFor(() => expect(held.has("s3")).toBe(true));
