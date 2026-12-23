@@ -964,6 +964,38 @@ final class UnlockTests: XCTestCase {
         }
     }
 
+    /// iOS can stop the app with an original open, and then nothing deletes its file until the next start.
+    @MainActor func testAStartDeletesAnOriginalLeftByAStoppedApp() throws {
+        let left = LocalPHI.documents.appendingPathComponent("left-behind/report.bin")
+        try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: left)
+        fixture = VMFixture.make()
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    /// The lock takes the page that would delete an opened original, so it deletes the file itself,
+    /// and a download that was still running can't write one behind the lock screen.
+    @MainActor func testALockDeletesOpenedOriginalsAndRefusesALateOne() async throws {
+        _ = try await lockedWithAQueuedEntry()
+        RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
+        try await unlock()
+        let generation = LocalPHI.documentsGeneration
+        let session = LocalPHI.generation
+        let opened = try DecryptedFile(name: "report.bin", bytes: Data("original".utf8), generation: generation)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: opened.url.path))
+        vm.setLockTimeout(0)
+
+        vm.onAppBackgrounded()
+
+        XCTAssertTrue(vm.locked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opened.url.path))
+        XCTAssertThrowsError(try DecryptedFile(name: "late.bin", bytes: Data("late".utf8), generation: generation))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: LocalPHI.documents.path), [])
+        XCTAssertEqual(LocalPHI.generation, session, "a lock is not a sign-out: an unfinished workout stays")
+        await vm.awaitReminderTeardown()
+    }
+
     @MainActor func testInstantLocksOnBackgroundBeforeAnyForegroundEvent() async throws {
         _ = try await lockedWithAQueuedEntry()
         RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))

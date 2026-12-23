@@ -429,7 +429,7 @@ struct CollectionDetailScreen: View {
     @State private var seriesOpen = false
     // Per-slice download fallback from the series viewer (unsupported transfer syntax) —
     // Quick Look is the iOS "system viewer" the Android intent path maps to.
-    @State private var previewURL: URL?
+    @State private var previewFile: DecryptedFile?
     @State private var toast: String?
 
     var body: some View {
@@ -541,7 +541,10 @@ struct CollectionDetailScreen: View {
                 onDownload: { d in
                     Task {
                         do {
-                            previewURL = try await openDocument(repo: repo, familyId: fid, doc: d)
+                            let file = try await openDocument(repo: repo, familyId: fid, doc: d)
+                            // The viewer closed while it loaded: nothing would show the file, so let it go.
+                            guard seriesOpen else { return }
+                            previewFile = file
                             toast = "Downloaded \(d.displayName)"
                         } catch {
                             // Silence read as "nothing happened"; say the download failed.
@@ -551,9 +554,10 @@ struct CollectionDetailScreen: View {
                 }
             )
             // Presented from inside the cover so the series viewer stays open behind it.
-            .decryptedQuickLookPreview($previewURL)
+            .decryptedQuickLookPreview($previewFile)
             .toast(message: $toast)
         }
+        .onChange(of: seriesOpen) { _, open in if !open { previewFile = nil } }
     }
 }
 
@@ -710,7 +714,7 @@ private enum PreviewState {
     case image(UIImage)
     case pdf(Data)
     case text(String)
-    case unsupported(URL?)
+    case unsupported(DecryptedFile?)
     case failed
 }
 
@@ -770,9 +774,9 @@ struct DocumentPreviewCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 420)
-            case .unsupported(let url):
+            case .unsupported(let file):
                 MutedText(UNSUPPORTED_PREVIEW_COPY)
-                if let url, gate == .OPEN {
+                if let url = file?.url, gate == .OPEN {
                     ShareButton(item: url) {
                         Label("Save or share original", systemImage: "square.and.arrow.up")
                     }
@@ -784,7 +788,6 @@ struct DocumentPreviewCard: View {
         }
         // The gate is in the key: a file that settles (LOCAL → OPEN) re-reads from the server.
         .task(id: "\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(familyId)|\(doc.id)|\(allowDicom)|\(retry)|\(gate)") {
-            clearPreview()
             state = .loading
             // Bounded at the document budget (a trickle used to hold the spinner until
             // URLSession's 10-minute cap). nil = the view left or another document replaced this
@@ -792,7 +795,7 @@ struct DocumentPreviewCard: View {
             // `.failed` over the next document's `.loading`). Twin: Android DocumentPreview
             // `boundedDocumentRead` + "Try now".
             let owner = repo.tokens.refreshOwner()?.generation
-            let generation = LocalPHI.generation
+            let generation = LocalPHI.documentsGeneration
             let read: @Sendable () async throws -> Data = load ?? { [repo, familyId, doc] in
                 if doc.scan_status == "pending", let local = PendingUploads.shared.get(doc.id) { return local.bytes }
                 return try await repo.api.documentContent(familyId, doc.id)
@@ -806,20 +809,13 @@ struct DocumentPreviewCard: View {
             case .ready(let bytes):
                 let classified = await Self.classify(doc: doc, bytes: bytes, allowDicom: allowDicom, generation: generation,
                                                      approved: inboundApproved || isFileServable(doc.scan_status, fileAvailable: doc.file_available))
-                if Task.isCancelled || repo.tokens.refreshOwner()?.generation != owner || LocalPHI.generation != generation {
-                    if case .unsupported(let url) = classified, let url { try? FileManager.default.removeItem(at: url) }
-                    return
-                }
+                if Task.isCancelled || repo.tokens.refreshOwner()?.generation != owner || LocalPHI.documentsGeneration != generation { return }
                 state = classified
             case .fetchFailed, .unsupported:
                 state = .failed
             }
         }
-        .onDisappear { clearPreview(); state = .loading }
-    }
-
-    private func clearPreview() {
-        if case .unsupported(let url) = state, let url { try? FileManager.default.removeItem(at: url) }
+        .onDisappear { state = .loading }
     }
 
     /// Pick the inline renderer for the decrypted bytes: image via UIImage, PDF via
@@ -859,8 +855,8 @@ struct DocumentPreviewCard: View {
 
     private static func unsupportedFallback(doc: DocumentOut, bytes: Data, generation: UInt64, approved: Bool) -> PreviewState {
         guard approved else { return .unsupported(nil) }
-        if let url = try? writeDocumentToCache(doc: doc, bytes: bytes, generation: generation) {
-            return .unsupported(url)
+        if let file = try? writeDocumentToCache(doc: doc, bytes: bytes, generation: generation) {
+            return .unsupported(file)
         }
         return .failed
     }

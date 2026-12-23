@@ -230,16 +230,20 @@ async def list_cycle_logs(
     member_id: uuid.UUID | None,
     principal: Principal,
     since: datetime.date | None = None,
+    until: datetime.date | None = None,
     limit: int = DEFAULT_LIST_LIMIT,
 ) -> list[tuple[CycleLog, dict]]:
     """Newest-first, bounded. Every row returned is decrypted server-side, so an unbounded read
     re-decrypts a whole history on every page load; the default window covers any chart range
-    the clients offer and `since` reaches further back explicitly."""
+    the clients offer and `since` reaches further back explicitly. `until` is the last day
+    read: with the same `since`, the one day a client opens from before its list."""
     stmt = select(CycleLog).where(CycleLog.family_id == family_id)
     if member_id is not None:
         stmt = stmt.where(CycleLog.member_id == member_id)
     cutoff = since if since is not None else _today() - datetime.timedelta(days=DEFAULT_WINDOW_DAYS)
     stmt = stmt.where(CycleLog.logged_on >= cutoff)
+    if until is not None:
+        stmt = stmt.where(CycleLog.logged_on <= until)
     stmt = stmt.order_by(CycleLog.logged_on.desc()).limit(limit)
     rows = list((await session.execute(stmt)).scalars())
     if not rows:

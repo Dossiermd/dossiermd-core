@@ -87,7 +87,7 @@ internal fun securityActivityLines(row: SecurityActivityOut): List<String> = lis
 
 /** The person's own account history. TWIN: web SecurityCards.tsx ↔ iOS UI/SecurityActivity.swift. */
 @Composable
-internal fun SecurityActivityCard(repo: DossierMDRepository, accountId: String) = key(repo, accountId, repo.tokens.sessionOwnerGeneration()) {
+internal fun SecurityActivityCard(repo: DossierMDRepository, accountId: String) = key(repo, accountId, sessionGeneration(repo)) {
     val scope = rememberCoroutineScope()
     var retry by remember { mutableStateOf(0) }
     val first by load(retry) { repo.api.securityActivity(SECURITY_ACTIVITY_PAGE) }
@@ -186,7 +186,7 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
             }
         }, onSuccess = {
             proving = false
-            Toast.makeText(context, if (holdKind == "reset") RecoveryEscrowCopy.cancelled_reset else RecoveryEscrowCopy.cancelled_recovery, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (holdKind == "reset") RecoveryEscrowCopy.cancelled_reset else RecoveryEscrowCopy.cancelled_recovery, Toast.LENGTH_SHORT).showUnlessLocked()
         }, deadlineMs = SHARING_WRITE_DEADLINE_MS)
     }
     SectionCard(tone = Tone.CLAY) {

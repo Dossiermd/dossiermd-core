@@ -10,9 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Dialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.ResponseBody

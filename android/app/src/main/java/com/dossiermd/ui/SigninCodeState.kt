@@ -15,6 +15,7 @@ class SigninAttemptProof(val nonce: String, val grant: String) {
 class SigninCodeState(
     private val session: () -> Long = { 0L },
     private val clock: () -> Double = { System.currentTimeMillis() / 1_000.0 },
+    private val login: () -> Long = session,
 ) {
     private var boundary = session()
     private var binding: Pair<String, String>? = null
@@ -67,17 +68,22 @@ class SigninCodeState(
         grant = null; expires = 0.0; nonce = newNonce()
         code = ""; factor = ""; entryOpen = false; message = null; messageAction = null; retries.clear()
     }
-    /** Explicit one-use proof, fenced before publication even for non-cancellable mutations. */
+    /** Explicit one-use proof, fenced before publication even for non-cancellable mutations. An app
+     *  lock during the send retires the code, not the answer: the change may have happened, and the
+     *  answer may hold the only copy of a new recovery phrase. */
     suspend fun <T> attempt(block: suspend (SigninAttemptProof?) -> T): T {
         val ticket = begin() ?: throw CancellationException("Credential action in progress")
+        val sentSession = boundary
+        val sentLogin = login()
+        fun sameLogin() = session() != sentSession && login() == sentLogin
         val proof = takeProof()
         try {
             val result = block(proof)
-            if (!finish(ticket)) throw CancellationException("Credential action retired")
-            clear()
+            if (finish(ticket)) clear()
+            else if (!sameLogin()) throw CancellationException("Credential action retired")
             return result
         } catch (failure: Exception) {
-            if (!current(ticket)) throw CancellationException("Credential action retired")
+            if (!current(ticket) && !sameLogin()) throw CancellationException("Credential action retired")
             throw failure
         } finally {
             if (current(ticket) && proof != null) factor = ""

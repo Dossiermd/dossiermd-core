@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.account_acceptance import valid_acceptance
+from tests.record_share_helpers import incoming_shares, read_share
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -148,11 +149,8 @@ async def test_propagation_locks_all_lower_sorted_destinations_before_fanout(cli
         )
         assert relation.status_code == 201
     await _log_hereditary(client, token, family, subject)
-    for recipient_token, recipient_family, _ in contexts:
-        response = await client.get(
-            f"/families/{recipient_family}/shares/incoming", headers=_auth(recipient_token)
-        )
-        assert len(response.json()) == 1, response.text
+    for _, recipient_family, _ in contexts:
+        assert len(await incoming_shares(recipient_family)) == 1
 
 
 @pytest.mark.asyncio
@@ -172,9 +170,7 @@ async def test_hereditary_record_auto_shares_to_linked_relative(client):
     # Amy logs a hereditary condition on herself -> should auto-share to Bob's unit.
     await _log_hereditary(client, a_token, a_unit, amy)
 
-    incoming = (
-        await client.get(f"/families/{b_unit}/shares/incoming", headers=_auth(b_token))
-    ).json()
+    incoming = await incoming_shares(b_unit)
     assert len(incoming) == 1
     assert incoming[0]["owner_family_id"] == a_unit
 
@@ -225,9 +221,7 @@ async def test_disabled_policy_blocks_auto_share(client):
     assert disable.status_code == 200 and disable.json()["enabled"] is False
 
     await _log_hereditary(client, a_token, a_unit, amy)
-    incoming = (
-        await client.get(f"/families/{b_unit}/shares/incoming", headers=_auth(b_token))
-    ).json()
+    incoming = await incoming_shares(b_unit)
     assert incoming == []
 
 
@@ -249,9 +243,7 @@ async def test_second_degree_not_shared_under_first_degree_policy(client):
     await _link_units(client, a_token, a_unit, grandpa_in_a, g_token, g_unit, grandpa_self)
 
     await _log_hereditary(client, a_token, a_unit, me)
-    incoming = (
-        await client.get(f"/families/{g_unit}/shares/incoming", headers=_auth(g_token))
-    ).json()
+    incoming = await incoming_shares(g_unit)
     assert incoming == []  # grandpa is 2nd-degree; first-degree policy doesn't reach
 
 
@@ -275,9 +267,7 @@ async def test_widening_policy_reaches_second_degree(client):
     )
 
     await _log_hereditary(client, a_token, a_unit, me)
-    incoming = (
-        await client.get(f"/families/{g_unit}/shares/incoming", headers=_auth(g_token))
-    ).json()
+    incoming = await incoming_shares(g_unit)
     assert len(incoming) == 1
 
 
@@ -379,16 +369,12 @@ async def test_in_law_is_not_a_blood_relative(client):
 
     # I log MY condition -> must not reach Pete (my in-law).
     await _log_hereditary(client, a_token, a_unit, me)
-    assert (
-        await client.get(f"/families/{bil_unit}/shares/incoming", headers=_auth(bil_token))
-    ).json() == []
+    assert await incoming_shares(bil_unit) == []
     assert await _history_alerts(client, bil_token, bil_unit) == []
 
     # My WIFE logs the same condition -> her blood brother Pete IS informed.
     await _log_hereditary(client, a_token, a_unit, wife)
-    incoming = (
-        await client.get(f"/families/{bil_unit}/shares/incoming", headers=_auth(bil_token))
-    ).json()
+    incoming = await incoming_shares(bil_unit)
     assert len(incoming) == 1
     assert len(await _history_alerts(client, bil_token, bil_unit)) == 1
 
@@ -421,14 +407,10 @@ async def test_half_siblings_other_parent_is_not_auto_shared_to(client):
     )
 
     await _log_hereditary(client, a_token, a_unit, me)
-    assert (
-        await client.get(f"/families/{d_unit}/shares/incoming", headers=_auth(d_token))
-    ).json() == []
+    assert await incoming_shares(d_unit) == []
 
     await _log_hereditary(client, a_token, a_unit, half)
-    incoming = (
-        await client.get(f"/families/{d_unit}/shares/incoming", headers=_auth(d_token))
-    ).json()
+    incoming = await incoming_shares(d_unit)
     assert len(incoming) == 1
 
 
@@ -449,9 +431,7 @@ async def test_non_hereditary_record_does_not_propagate(client):
         json={"member_id": amy, "record_type": "note", "title": "Sprained ankle"},
         headers=_auth(a_token),
     )
-    incoming = (
-        await client.get(f"/families/{b_unit}/shares/incoming", headers=_auth(b_token))
-    ).json()
+    incoming = await incoming_shares(b_unit)
     assert incoming == []
 
 
@@ -511,12 +491,8 @@ async def test_family_history_preserves_shared_year_precision(client, approximat
     assert entry["owner_family_id"] == a_unit
     # No coding or details ride the connected payload.
     assert not {"code", "code_display", "details"}.intersection(entry)
-    incoming = (
-        await client.get(f"/families/{b_unit}/shares/incoming", headers=_auth(b_token))
-    ).json()
-    shared = await client.get(
-        f"/families/{b_unit}/shares/incoming/{incoming[0]['id']}", headers=_auth(b_token)
-    )
+    incoming = await incoming_shares(b_unit)
+    shared = await read_share(b_unit, incoming[0]["id"])
     assert shared.status_code == 200, shared.text
     assert (shared.json()["date_precision"], shared.json()["occurred_year"]) == ("year", 2015)
     assert not {"code", "code_display", "details"}.intersection(shared.json())

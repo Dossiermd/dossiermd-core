@@ -3,7 +3,6 @@ package com.dossiermd.ui
 import com.dossiermd.data.newbornLogHistory
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.episodeHistory
-import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.AssessmentOut
 import com.dossiermd.data.CycleLogOut
@@ -539,7 +538,14 @@ internal suspend fun loadTrackerSummary(
             val goal = async { boundedRead { repo.api.workoutGoal(fid, memberId) }.getOrNull() }
             exerciseSummary(repo.api.workoutSessionHistory(fid, memberId, today.minusWeeks(8).toString(), end).completeOrThrow(), goal.await(), today)
         }
-        TrendTracker.NUTRITION -> nutritionSummary(repo.api.foodEntryHistory(fid, memberId, today.minusDays(29).toString(), end).completeOrThrow(), today)
+        TrendTracker.NUTRITION -> {
+            val start = today.minusDays(29).toString()
+            val read = repo.foodHistory(fid, memberId, start, end).requireFrom(start)
+            val summary = nutritionSummary(read.rows, today)
+            val captures = readQueueOrKeep(repo.offlineQueue(), emptyList(), emptyList()) { it.projectionSnapshot() }
+            if (!foodWaiting(captures, fid, memberId, start..end, read)) summary
+            else summary.copy(status = if (summary.hasData) "${summary.status} · food waiting to sync" else FOOD_WAITING)
+        }
         TrendTracker.JOURNAL ->
             if (!canReadJournal(member, session.me.id, canEdit(session))) TrackerSummary("Private to its owner", hasData = false)
             else journalSummary(repo.api.journalEntries(fid, memberId, today.minusDays(29).toString(), end), today)

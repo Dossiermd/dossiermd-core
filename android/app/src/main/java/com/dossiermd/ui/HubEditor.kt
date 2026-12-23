@@ -17,7 +17,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import com.dossiermd.data.HubTile
 import com.dossiermd.data.HubWindow
 import com.dossiermd.data.OverlaySeries
 import com.dossiermd.data.SeriesRef
+import com.dossiermd.ui.design.ModalBottomSheet
 
 /**
  * DIY hubs — the Add/Edit tile sheet: pick a kind (grouped by
