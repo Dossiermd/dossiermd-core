@@ -126,7 +126,7 @@ class DevicesListStateTest {
     }
 
     @Test fun signingOutEverywhereSaysItDeletesAnUnsavedRecoveryPhrase() {
-        api.on(path, populated)
+        api.on(path, populated).on("me/api-tokens", "[]")
         FamilyKeyChange.forget()
         try {
             render()
