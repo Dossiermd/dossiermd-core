@@ -640,3 +640,10 @@ it("leaving a refused panel forgets it, so the report's own results are offered 
   fireEvent.click(screen.getByRole("button", {name: "Review 1 lab result"}));
   expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");
 });
+
+it("previews a result printed only as a limit as the report printed it", async () => {
+  vi.mocked(api.labExtractDocument).mockResolvedValue({ ...labs, candidates: [{ analyte: "crp", analyte_label: "CRP", value: null,
+    value_text: "< 0.5", ref_text: "< 5", unit: "mg/L", label: "CRP", confidence: 1, context: "CRP < 0.5 mg/L (<5)", range_unread: false, source: "regex" }] });
+  mount();
+  expect(await screen.findByText("CRP: < 0.5 mg/L")).toBeTruthy();
+});

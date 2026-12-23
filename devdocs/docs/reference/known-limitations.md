@@ -279,7 +279,7 @@ item says what does not work or is simplified and, where there is one, the worka
   match the app's look.
 - Document extraction proposes measurements and lab results only. It does not propose conditions
   or other records.
-- A lab result printed only as a limit, such as "CRP < 5 mg/L", is not proposed when a report is read.
+- A lab result printed only as a limit, such as "CRP < 5 mg/L", is proposed as text and is not drawn on a trend. It is not proposed when the line could also be a guide or a range without its result.
   Add it by hand from the report.
 - A lab report read before lab values were counted still shows only its vital-sign count until it
   is read again. Opening its review runs the extraction again, so the lab values appear there.

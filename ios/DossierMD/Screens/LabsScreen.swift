@@ -1157,10 +1157,26 @@ struct AddLabPanelDialog: View {
                 let suggested = r.range_unread == true
                     ? nil : a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
                 let range = seedRange(r.ref_low, r.ref_high, suggested?.low, suggested?.high)
+                // A result printed only as a limit ("< 0.5") stays text, with its printed range
+                // and no suggested one. TWIN: web AddLabPanelDialog ↔ Android LabsScreen.
+                if let limit = r.value_text {
+                    return LabRow(
+                        key: a != nil ? r.analyte : "",
+                        label: a?.label ?? (r.analyte_label.isEmpty ? r.analyte : r.analyte_label),
+                        kind: "text",
+                        value: [limit, r.unit ?? ""].filter { !$0.isEmpty }.joined(separator: " "),
+                        refText: r.ref_text ?? "",
+                        loinc: a?.loinc,
+                        custom: a == nil,
+                        refSource: r.ref_text == nil ? nil : "report",
+                        reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil },
+                        rangeUnread: r.range_unread == true
+                    )
+                }
                 return LabRow(
                     key: a != nil ? r.analyte : "",
                     label: a?.label ?? (r.analyte_label.isEmpty ? r.analyte : r.analyte_label),
-                    value: formatDecimalInput(r.value),
+                    value: r.value.map { formatDecimalInput($0) } ?? "",
                     unit: r.unit ?? a?.unit ?? "",
                     refLow: range.low.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
                     refHigh: range.high.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",

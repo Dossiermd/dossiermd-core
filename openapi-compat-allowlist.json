@@ -281,6 +281,11 @@
       "change": "response-field-removed GET /admin/secops/rules 200 items[].reported_off",
       "reason": "Only the operator console reads it, and the console ships with its server. No rule needs a session mode any more.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "response-nullable POST /families/{family_id}/documents/{document_id}/lab-extract 200 candidates[].value",
+      "reason": "A result printed only as a limit (\"< 0.5\") now comes back as text with no number. Before, the line was skipped without a word. A released app that needs the number can't open the review of such a report until it is updated.",
+      "added": "2026-12-23"
     }
   ]
 }
