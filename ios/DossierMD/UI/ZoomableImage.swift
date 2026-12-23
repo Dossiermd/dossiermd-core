@@ -104,6 +104,8 @@ struct ZoomableImage: View {
                 state.transform(zoom: value / lastMagnification)
                 lastMagnification = value
             }
+            // A second pinch can start while one finger is still panning.
+            .onEnded { _ in lastMagnification = 1 }
         let drag = DragGesture()
             .onChanged { value in
                 if lastTranslation == .zero { startScale = state.scale }

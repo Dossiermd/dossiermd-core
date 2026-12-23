@@ -757,6 +757,9 @@ struct DocumentPreviewCard: View {
     // being a stored document. Its placeholder `doc` has NO scan verdict and must not be given one.
     // Twin: Android DocumentOpenDialog `inboundApproved`.
     var inboundApproved: Bool = false
+    // The owner has hidden this card while it checks access: the full-screen page, which stands
+    // outside the card, closes too, and comes back once access is confirmed.
+    var concealed: Bool = false
 
     @State private var state: PreviewState = .loading
     // "Retry preview" re-keys the read.
@@ -836,7 +839,7 @@ struct DocumentPreviewCard: View {
         // The full-screen page stands over this card: keep what it shows.
         .onDisappear { if !fullScreen { state = .loading } }
         .onChange(of: "\(familyId)|\(doc.id)") { _, _ in page = 1; fullScreen = false }
-        .fullScreenCover(isPresented: $fullScreen) {
+        .fullScreenCover(isPresented: Binding(get: { fullScreen && !concealed }, set: { fullScreen = $0 })) {
             DocumentFullScreen(title: doc.displayName, pages: loadedPages, failed: failed, page: $page) { fullScreen = false }
         }
     }
@@ -966,7 +969,7 @@ struct DocumentFullScreen: View {
     @State private var count = 0
     @State private var unreadable = false
     // The sharper render of exactly the page shown, made once, the first time it is zoomed.
-    @State private var detail: UIImage?
+    @State private var detail: (base: UIImage, image: UIImage)?
     @State private var zoomed = false
 
     private var isPdf: Bool { if case .pdf? = pages?.source { return true } else { return false } }
@@ -980,7 +983,7 @@ struct DocumentFullScreen: View {
                             bitmap: shown.image,
                             description: pageName(shown, title: title, isPdf: isPdf),
                             state: zoom,
-                            detail: detail,
+                            detail: detail.flatMap { $0.base === shown.image ? $0.image : nil },
                             onDismiss: onDismiss
                         )
                     } else if failed || unreadable {
@@ -1016,7 +1019,7 @@ struct DocumentFullScreen: View {
             guard zoomed, let pages, let base = shown else { return }
             let sharper = await pages.render(page: base.number, detail: true)?.image
             guard !Task.isCancelled else { return }
-            detail = sharper
+            detail = sharper.map { (base.image, $0) }
         }
     }
 }
