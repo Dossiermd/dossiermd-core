@@ -141,7 +141,7 @@ export function episodeTriggerCorrelations(
   episodes: EpisodeItem[],
   factors: TriggerFactor[],
 ): TriggerCorrelation[] {
-  const episodeDays = new Set(episodes.map((e) => e.started_at.slice(0, 10)));
+  const episodeDays = new Set(episodes.map(episodeDay));
   const out: TriggerCorrelation[] = [];
   for (const f of factors) {
     // Outcome on the day AFTER each observed factor day.

@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import struct
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import IO, Self
+from urllib.parse import unquote_to_bytes
 
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -42,8 +45,44 @@ def looks_encrypted(head: bytes) -> bool:
     return head[: len(MAGIC)] == MAGIC
 
 
+def canonical_passphrase(passphrase: str) -> str:
+    """The form of a typed passphrase the key is made from. TWIN: ``canonicalPassphrase`` in
+    ``viewer/unlock/unwrap.ts``; both read ``tests/fixtures/archive_unlock_v1.json``.
+
+    NFKC, as for an account password, so an accented letter gives the same key however a device
+    composes it. Then the quotes and dashes a phone puts in while someone types go back to the
+    keys they pressed: an iPhone turns ``--`` into a dash. Nothing is trimmed or lowercased."""
+    text = unicodedata.normalize("NFKC", passphrase)
+    text = re.sub("[\u2018-\u201b]", "'", text)
+    text = re.sub("[\u201c-\u201f\u00ab\u00bb]", '"', text)
+    return re.sub("[\u2013\u2014]", "--", text)
+
+
+_HEADER_FORM = re.compile(r"(?:[A-Za-z0-9._~!*'()-]|%[0-9A-Fa-f]{2})*")
+_MIN_PASSPHRASE = 8
+_MAX_PASSPHRASE = 256
+
+
+def passphrase_from_header(value: str) -> str:
+    """The passphrase a client sent in ``X-Archive-Passphrase``: its UTF-8, percent-encoded,
+    because a header can't carry every character. Raises :class:`ArchivePassphraseError` for
+    any other form, a bad length, and control or unassigned characters (another Unicode
+    version could normalise an unassigned one differently)."""
+    try:
+        if not _HEADER_FORM.fullmatch(value):
+            raise ValueError
+        passphrase = unquote_to_bytes(value).decode("utf-8")
+    except ValueError:
+        raise ArchivePassphraseError("malformed passphrase header") from None
+    if len(passphrase) > _MAX_PASSPHRASE or len(canonical_passphrase(passphrase)) < _MIN_PASSPHRASE:
+        raise ArchivePassphraseError("passphrase length")
+    if any(unicodedata.category(char) in ("Cc", "Cn") for char in passphrase):
+        raise ArchivePassphraseError("passphrase character")
+    return passphrase
+
+
 def _derive(passphrase: str, salt: bytes) -> bytes:
-    return hash_secret_raw(passphrase.encode("utf-8"), salt, **_KDF)
+    return hash_secret_raw(canonical_passphrase(passphrase).encode("utf-8"), salt, **_KDF)
 
 
 def _chunk_nonce(prefix: bytes, index: int) -> bytes:
