@@ -548,6 +548,21 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   - **`bumpGeneration()` is THE place held secrets die**: every generation change (save, clear,
     `rejectRefresh`, enable/disable biometric or PIN, `setMemoryTokens`, `clearMemory` on idle lock
     and duress) drops the held PIN and zeroes K. Never `sessionGeneration++` directly.
+- **The lock covers the screens, it does not remove them** (`ui/HiddenShell.kt`; `AppRootContent`
+  keeps one `LockableShell` call site). Hidden screens keep their state and nothing else: not placed,
+  no semantics, no focus, lifecycle at CREATED. Duress, "Use password instead" and every sign-out
+  drop the shell first (`MainViewModel.keepsShellBehindLock`). Pinned by `AppLockKeepsPlaceTest`.
+  - A dialog, sheet or menu is a window above the lock screen: use the same-named wrappers in
+    `ui/design/AppWindows.kt`, never the androidx originals (`check_kotlin_sources.py` refuses them).
+  - Typed text, drafts and retry keys are keyed on `tokens.formEpoch`, which an app lock does not
+    move. A typed password or code uses `rememberUntilLock`, and sign-in codes and step-up receipts are
+    keyed on `sessionGeneration(repo)`: neither waits behind the lock. A result that is shown once
+    (a recovery phrase, an API key, an invite link) does wait, because it may be the only copy.
+    A warm unlock re-reads the mounted screens (`OfflineState.refreshAfterUnlock`).
+  - A request from behind the lock fails with `AppLockedException`: not an outage, no vault answer.
+    `boundedRead` waits for the unlock. A toast uses `showUnlessLocked()`, and an effect that uses up
+    a pending route skips while `LocalAppLocked` is true. A picker result that sends something goes
+    through `afterUnlock`; work that opens another app calls `HiddenShell.awaitShown()` first.
 - **Session end: only `refresh_expired` keeps data.** `RefreshRefusal` (`data/SessionEnd.kt`) reads
   the server's refusal code; `keepsOfflineData` is true for `EXPIRED` alone. Then
   the elected worker reserves that owner and vault scope, invokes `OfflineVault.hold()`

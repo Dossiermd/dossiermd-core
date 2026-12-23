@@ -81,6 +81,27 @@ class TrackParityFollowupTest {
         Assert.assertEquals(mapOf("q9" to 3),saved?.answers)
         Assert.assertEquals("phq9",saved?.questionnaire_key)
     }
+    // TWIN: web TakeAssessmentDialog.test.tsx "where a warning shows" / iOS AssessmentLauncherTests.
+    @Test fun countQuestionWarningShowsRightAfterItsQuestionWithWhereToGetHelp() {
+        val def=QuestionnaireDefOut("fixture","Fixture","Fixture","general","Fixture","Enter a count.",
+            disclaimer="Fixture",citation="Fixture",max_score=10,
+            questions=listOf(QuestionnaireQuestionOut("a","First question",input="count",options=emptyList(),count_min=0,count_max=3),
+                QuestionnaireQuestionOut("b","Second question",input="count",options=emptyList(),count_min=0,count_max=7)),
+            item_flags=listOf(QuestionnaireItemFlagOut("a",2,"severe","Fixture warning","Fixture advice",crisis=true)),
+            bands=listOf(QuestionnaireBandOut(0,10,"Fixture band","severe")))
+        compose.renderScreen {
+            TakeAssessmentDialog(listOf(def),"fixture",onDismiss={},onSave={},todayDate=LocalDate.of(2026,9,8),
+                crisis=CrisisResourcesOut(fallback_url="https://example.org",emergency_hint="Fixture hint"))
+        }
+        compose.onNodeWithText("0–3").performTextInput("2")
+        val warning=compose.onNodeWithText("Fixture warning").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+        Assert.assertTrue(compose.onNodeWithText("1. First question").getUnclippedBoundsInRoot().bottom<=warning.top)
+        Assert.assertTrue(warning.bottom<=compose.onNodeWithText("2. Second question").getUnclippedBoundsInRoot().top)
+        compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.LiveRegion) and
+            hasAnyDescendant(hasText("Fixture warning"))).assertExists()
+        // Once, beside the answer: the severe total doesn't repeat it.
+        compose.onAllNodesWithText("Where to get help").assertCountEquals(1)
+    }
     @Test fun cumulativeLineKeepsDailyTotalsAndHonestLabels() {
         val rows=listOf(
             MeasurementOut("one","mem-1","calories","kcal","2026-09-07T08:00:00Z",1000.0),

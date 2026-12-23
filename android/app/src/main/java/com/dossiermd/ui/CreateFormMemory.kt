@@ -48,16 +48,16 @@ internal class CreateFormMemory(parentScope: CoroutineScope, private var onClear
     var retired = false
         private set
 
-    /** Bound to exactly this repository, family, owner and session generation. */
+    /** Bound to exactly this repository, family, owner and login ([com.dossiermd.data.TokenStore.formEpoch]). */
     fun boundTo(repo: DossierMDRepository, family: String, owner: Any): Boolean = !retired &&
-        repository === repo && familyId == family && scopeOwner == owner && generation == repo.tokens.refreshOwner()?.generation
+        repository === repo && familyId == family && scopeOwner == owner && generation == repo.tokens.formEpoch.value
 
     fun bind(repo: DossierMDRepository, family: String, owner: Any) {
         if (repository != null || retired) return
-        repository = repo; familyId = family; scopeOwner = owner; generation = repo.tokens.refreshOwner()?.generation
-        val revision = repo.tokens.sessionBoundary.value
+        repository = repo; familyId = family; scopeOwner = owner; generation = repo.tokens.formEpoch.value
+        val revision = repo.tokens.formEpoch.value
         boundary = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            repo.tokens.sessionBoundary.collect { if (it != revision) clearForm() }
+            repo.tokens.formEpoch.collect { if (it != revision) clearForm() }
         }
     }
 
@@ -72,7 +72,7 @@ internal class CreateFormMemory(parentScope: CoroutineScope, private var onClear
         FormWriteState(scope, failureMessage = failureMessage, isCurrent = { owner ->
             val repo = repository
             !retired && repo != null && owner.familyId == familyId && owner.epoch == generation &&
-                repo.tokens.refreshOwner()?.generation == owner.epoch &&
+                repo.tokens.formEpoch.value == owner.epoch &&
                 (repo.offlineScope()?.let { it.first == owner.userId && it.second == owner.familyId } ?: true)
         })
     }
@@ -111,13 +111,14 @@ internal fun <T> rememberField(memory: CreateFormMemory?, name: String, key: Any
  * person inside the same session and family PARKS the shown owner's form when it holds an
  * unresolved attempt — hidden, never erased — and returning to that owner restores the same form,
  * attempt and key. A form with no attempt (a plain draft) is erased at the switch, as before.
- * Leaving the launcher (not a configuration change), a new session generation or another family
- * erases every form it held; a session boundary erases each form itself ([CreateFormMemory.bind]).
+ * Leaving the launcher (not a configuration change), another login or another family erases every
+ * form it held; the end of a login erases each form itself ([CreateFormMemory.bind]). An app lock
+ * keeps them.
  * TWIN: iOS EpisodesScreen addSubmits / web useFormWrite parked owners.
  */
 @Composable
 internal fun rememberCreateFormMemory(repo: DossierMDRepository, familyId: String, owner: Any): CreateFormMemory {
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = formEpoch(repo)
     // Only random, non-secret lookup ids enter saved-instance state: one per owner this launcher
     // has shown in this session and family. Which owner each id is for stays in memory.
     var ids by rememberSaveable(repo, familyId, generation) { mutableStateOf(listOf<String>()) }

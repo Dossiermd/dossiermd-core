@@ -29,7 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.theme.SheetShape
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -692,9 +692,9 @@ private fun LoginField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    var duress by remember { mutableStateOf("") }
+    var pin by rememberUntilLock { "" }
+    var confirm by rememberUntilLock { "" }
+    var duress by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     fun digits(v: String) = v.filter { it.isDigit() }.take(12)
     fun validate(): String? = when {

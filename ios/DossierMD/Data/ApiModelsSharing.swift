@@ -16,6 +16,13 @@ struct ConnectionOut: Codable, Hashable, Identifiable {
     var created_at: String?
 }
 
+/// A connection just ended. `relationships_not_kept`: family links that keeping their people left out.
+struct ConnectionRevokeOut: Codable, Hashable {
+    var id: String
+    var status: String
+    var relationships_not_kept: Int?
+}
+
 struct ConnectionCreate: Codable, Hashable {
     var connection_code: String
     var relationship_label: String?

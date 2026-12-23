@@ -21,6 +21,7 @@ import com.dossiermd.ui.renderScreen
 import com.dossiermd.ui.openSettingsSection
 import com.dossiermd.data.CaregiverMemberRow
 import com.dossiermd.data.CycleLogOut
+import com.dossiermd.data.CyclePreferenceOut
 import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.HereditaryRiskItem
 import com.dossiermd.data.ReportOut
@@ -64,6 +65,7 @@ import com.dossiermd.ui.BUCKET_MAX_DAYS
 import com.dossiermd.ui.CATEGORY_LABELS
 import com.dossiermd.ui.ChartBand
 import com.dossiermd.ui.CycleOptions
+import com.dossiermd.ui.cycleOptionsFor
 import com.dossiermd.ui.DEFAULT_OFF_REPORT_SECTIONS
 import com.dossiermd.ui.OPTIONAL_REPORT_SECTIONS
 import com.dossiermd.ui.REPORT_SECTIONS
@@ -1634,6 +1636,27 @@ class TwinLogicTest {
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         assertEquals("2026-02-26", s.nextPeriod)
         assertTrue(s.phase.name != "FERTILE")
+    }
+
+    // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
+    @Test
+    fun cycle_options_suppress_the_fertile_window_for_ovulation_suppressing_contraception() {
+        val opts = cycleOptionsFor(emptyList(), CyclePreferenceOut("m", 30, 4, suppresses_ovulation = true))
+        assertEquals(CycleOptions(expectedCycleLength = 30, expectedPeriodLength = 4, suppressesOvulation = true), opts)
+        assertNull(analyzeCycles(cyclePeriod("2026-01-01"), "2026-01-12", opts).fertileWindow)
+    }
+
+    @Test
+    fun cycle_options_pause_after_the_most_recent_birth_until_a_period_follows_it() {
+        fun birth(on: String) = PregnancyOut(on, "m", started_on = "2020-01-01", active = false, ended_on = on)
+        val opts = cycleOptionsFor(listOf(birth("2023-02-01"), birth("2026-10-01")), null)
+        assertTrue(opts.postpartum)
+        assertEquals("2026-10-01", opts.postpartumSince)
+        val before = cyclePeriod("2026-01-01")
+        assertEquals("POSTPARTUM", analyzeCycles(before, "2026-11-20", opts).phase.name)
+        assertTrue(analyzeCycles(before + cyclePeriod("2026-11-01"), "2026-11-20", opts).phase.name != "POSTPARTUM")
+        val again = PregnancyOut("now", "m", started_on = "2026-11-01", active = true)
+        assertTrue(cycleOptionsFor(listOf(birth("2026-10-01"), again), null).run { pregnant && !postpartum })
     }
 
     // --- pregnancy math (twin: web/src/lib/pregnancy.test.ts) ----------------------------
@@ -9098,9 +9121,10 @@ class EmailInSettingsTest {
         api.on("me/inbound-address", off)
         kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("next-fake-access", "next-fake-refresh")) }
         compose.runOnIdle { answer.complete(Unit) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Add") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        // The next login's card replaces this one at once, before the account itself is published.
+        compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         assertNull(org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        compose.onNodeWithText("old@example.test").assertExists()
+        compose.onNodeWithText("old@example.test").assertDoesNotExist()
         compose.runOnIdle { session.value = session.value.copy(me = session.value.me.copy(id = "next-user")) }
         compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         compose.onNodeWithText("old@example.test").assertDoesNotExist()

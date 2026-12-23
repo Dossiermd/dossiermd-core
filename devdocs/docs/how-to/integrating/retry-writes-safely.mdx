@@ -219,7 +219,7 @@ land or neither does. Then it stores the new reading's id under the key in Redis
 Neither store keeps the reading's value: only its id.
 
 The code is [`_idempotent`](gh:app/api/v1/measurements.py#L74-L119) for the Redis layer and
-[`reserve_idempotent`](gh:app/services/idempotency.py#L308-L325) for the database layer.
+[`reserve_idempotent`](gh:app/services/idempotency.py#L342-L359) for the database layer.
 
 </Note>
 

@@ -56,6 +56,7 @@ const val VIEW_ONLY_MESSAGE = "You have view-only access to this family"
 
 /** What every form says when the write could not reach the server at all. Plain, and it
  *  never claims the draft is gone — the editor keeps it (FormWriteState). */
+internal const val APP_LOCKED_WRITE_MESSAGE = "The app locked before this was sent. Your details are still here. Try again."
 const val OFFLINE_WRITE_MESSAGE = "You're offline and this needs a connection. Your details are still here."
 
 // Twins: web/src/components/BackgroundExports.tsx ↔ ios/DossierMD/UI/Roles.swift.
@@ -204,6 +205,7 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     // to … after 10000ms" or the known-offline sentinel. It must be a REAL transport failure
     // though: a plain IOException from local work (launching a viewer, reading a file) is not
     // evidence of being offline, and saying so to a user with full signal is a lie.
+    if (e is com.dossiermd.data.offline.AppLockedException) return APP_LOCKED_WRITE_MESSAGE
     if (OfflinePolicy.isTransportFailure(e)) return OFFLINE_WRITE_MESSAGE
     val http = e as? retrofit2.HttpException ?: return e.message ?: fallback
     // An exact foreground admission 503 (busy KDF/ZIP/parser lane) says so, with its
