@@ -442,6 +442,38 @@ async def test_verification_lists_a_family_without_a_key_by_id_and_class(client,
     assert verified >= 1 and erasing == 0 and healthy not in "".join(failures)
 
 
+async def test_verification_waits_out_a_busy_key_service(client, monkeypatch):
+    """The restore is already complete here, so a refusal is waited out, never the end of it."""
+    from app.security import boundary, kms_preparation
+    from app.security.kms import KMSBusy
+    from tests.test_tno_opaque_auth import _opaque_register_helper
+
+    await _opaque_register_helper(
+        client, email="verify-busy@example.com", password="Correct-Horse-Battery-77!"
+    )
+    monkeypatch.setattr(cli, "SessionLocal", app_db.SessionLocal)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    class Pacer(kms_preparation.OperatorPacer):
+        def __init__(self) -> None:
+            super().__init__(sleep=sleep)
+
+    verify, refusals = boundary.verify_pub_vault_mac, [KMSBusy(17)]
+
+    async def busy_once(*args, **kwargs):
+        if refusals:
+            raise refusals.pop()
+        return await verify(*args, **kwargs)
+
+    monkeypatch.setattr(kms_preparation, "OperatorPacer", Pacer)
+    monkeypatch.setattr(boundary, "verify_pub_vault_mac", busy_once)
+    verified, _erasing, failures = await cli._verify_restored_families()
+    assert (verified, failures, waits) == (1, [], [17])
+
+
 def test_an_unreadable_custody_key_is_refused(capsys, tmp_path):
     code, out = _run_cli(
         ["regional-restore", "--custody-key", str(tmp_path / "missing.pem")], capsys

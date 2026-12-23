@@ -272,6 +272,9 @@ either one alone is refused. If the change never reached the server, the same re
 out for good, so the app can say that the password was not changed. Using the replacement, or
 anything that ends it, closes this path
 ([`_recover_change_locked`](gh:app/services/sessions.py), [ADR-0074](/adr/0074-recover-a-lost-password-change)).
+Turning two-factor authentication on or off, getting new recovery codes and binding a new Secret
+Key work the same way, but the server never sends recovery codes twice
+([ADR-0079](/adr/0079-recover-every-lost-credential-change)).
 
 The two clients carry the refresh credential differently.
 
@@ -422,7 +425,7 @@ no session: the person then signs in with the new password and any second factor
 Forgetting the password loses the key derived from it, so an OPAQUE reset carries a whole new
 credential: a new record, key pair and wrapped keys, and for each family the family keys wrapped to
 the new key pair, with a proof that the device held them
-([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3383-L3406)). The device can get those keys
+([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3471-L3494)). The device can get those keys
 from another of the person's signed-in devices, from the family's recovery phrase or from the
 72-hour recovery escrow. The server cannot tell which.
 

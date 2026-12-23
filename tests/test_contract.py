@@ -22,11 +22,7 @@ from app.api.sleep import router as sleep_router
 from app.main import app
 from app.schemas import ValidationErrorResponse
 from scripts.export_openapi import build_contract, core_contract
-from tests.form_write_adoption import (
-    DEFERRED_FORM_WRITE_OPERATIONS,
-    form_write_manifest,
-    full_form_write_adoption,
-)
+from tests.form_write_manifest import KEYED_MODES, server_operations
 from tests.test_sleep import _auth, _ctx, _night
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -1555,15 +1551,7 @@ def without_title(schema):
     return schema
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "code", "model", "mode"),
-    [
-        pytest.param(*case, marks=full_form_write_adoption)
-        if (case[0].upper(), case[1]) in DEFERRED_FORM_WRITE_OPERATIONS
-        else case
-        for case in CONTRACT_CASES
-    ],
-)
+@pytest.mark.parametrize(("method", "path", "code", "model", "mode"), CONTRACT_CASES)
 def test_every_adopted_operation_declares_key_and_real_responses(method, path, code, model, mode):
     for spec in (_live_schema(), _committed_schema()):
         operation = spec["paths"][path][method]
@@ -1644,9 +1632,6 @@ def test_queue_marker_validates_declared_success(method, path, code, model, mode
 
 
 def test_contract_fixture_matches_adopted_manifest():
-    manifest = form_write_manifest()
     assert {(method.upper(), path) for method, path, *_ in CONTRACT_CASES} == {
-        (op["method"], op["path"])
-        for op in manifest["operations"]
-        if op["platform"] == "backend" and op["mode"] in ("form", "queue", "batch")
+        route for route, (mode, _) in server_operations().items() if mode in KEYED_MODES
     }

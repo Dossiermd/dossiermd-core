@@ -26,7 +26,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Callable, Coroutine
-from functools import wraps
+from functools import partial, wraps
 from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
@@ -478,14 +478,42 @@ _REGIONAL_BEFORE_WRITE = frozenset(
 )
 
 
+async def _verify_restored_key(
+    family_id: uuid.UUID,
+    custody_mode: str,
+    key_epoch: int,
+    vaults: list[tuple[int, bytes | None, bytes | None]],
+) -> None:
+    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.envelope import SLOT_STANDARD
+
+    if custody_mode != CUSTODY_TNO_V3:
+        async with SessionLocal() as session:
+            await export_family(session, family_id, _OPERATOR, fmt="json")
+            await session.commit()
+        return
+    for slot, pub_vault, stored_sig in vaults:
+        if pub_vault is not None:
+            await verify_pub_vault_mac(
+                family_id,
+                key_epoch=key_epoch,
+                slot=slot,
+                pub_vault=pub_vault,
+                stored_sig=stored_sig,
+            )
+        elif slot == SLOT_STANDARD:
+            raise PermissionError("missing pub_vault")
+
+
 async def _verify_restored_families() -> tuple[int, int, list[str]]:
     """Every live family's DEK unwraps under the current master key and its readable export
     builds (``export_family`` opens the audited boundary), or on ``tno_v3`` its ``pub_vault``
     authenticity tags verify under the current seal key. Returns (verified, being erased,
-    failures as ``"<family id> (<error class>)"``) — ids and classes only."""
+    failures as ``"<family id> (<error class>)"``) — ids and classes only. A busy key service
+    is waited out: the restore is already complete and can't simply be run again."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
     from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+    from app.security.kms_preparation import OperatorPacer
 
     async with SessionLocal() as session:
         rows = (
@@ -507,6 +535,7 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
         ).all()
     verified = erasing_count = 0
     failures: list[str] = []
+    pacer = OperatorPacer()
     for (
         family_id,
         erasing,
@@ -525,28 +554,18 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
             failures.append(f"{family_id} (family_key_missing)")
             continue
         try:
-            if custody_mode == CUSTODY_TNO_V3:
-                if pub_vault is None:
-                    raise PermissionError("missing pub_vault")
-                await verify_pub_vault_mac(
+            await pacer.call(
+                partial(
+                    _verify_restored_key,
                     family_id,
-                    key_epoch=int(key_epoch or 1),
-                    slot=SLOT_STANDARD,
-                    pub_vault=pub_vault,
-                    stored_sig=pub_vault_sig,
+                    custody_mode,
+                    int(key_epoch or 1),
+                    [
+                        (SLOT_STANDARD, pub_vault, pub_vault_sig),
+                        (SLOT_PRIVATE, pub_vault_private, pub_vault_private_sig),
+                    ],
                 )
-                if pub_vault_private is not None:
-                    await verify_pub_vault_mac(
-                        family_id,
-                        key_epoch=int(key_epoch or 1),
-                        slot=SLOT_PRIVATE,
-                        pub_vault=pub_vault_private,
-                        stored_sig=pub_vault_private_sig,
-                    )
-            else:
-                async with SessionLocal() as session:
-                    await export_family(session, family_id, _OPERATOR, fmt="json")
-                    await session.commit()
+            )
         except Exception as exc:
             if type(exc).__name__ == "KMSBusy":
                 raise
@@ -1681,8 +1700,6 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
-    from functools import partial
-
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
     from app.security.rotation import SkippedCredentials, opens_wrap, rewrap_all
     from app.services.oauth_health import kms_credential_aad

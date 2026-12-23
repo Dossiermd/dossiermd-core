@@ -7,12 +7,14 @@ import uuid
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
+from app.config import get_settings
 from app.security.khs_client import get_khs_client
-from app.security.opaque import b64u_encode, opaque_client_start_login, oprf_blind
+from app.security.opaque import b64u_decode, b64u_encode, opaque_client_start_login
 from kms.budgets import BudgetBusy
-from tests.account_acceptance import valid_acceptance
 from tests.kms_cases import SERVICE_TOKEN, load_service
+from tests.test_tno_account_support import register_start
 from tests.test_tno_opaque_auth import _opaque_login_helper, _opaque_register_helper
 
 
@@ -108,23 +110,42 @@ async def test_a_busy_key_service_keeps_its_retry_time_at_login_start(
     assert code == 200
 
 
-async def test_a_busy_key_service_keeps_its_retry_time_at_sign_up(client, key_service, monkeypatch):
+async def test_a_busy_key_service_costs_a_sign_up_neither_its_wait_nor_its_code(
+    client, key_service, mail, verification_on, monkeypatch
+):
     def busy(key):
         raise BudgetBusy(17)
 
-    monkeypatch.setattr(key_service._BUDGETS, "admit", busy)
-    _, blinded = oprf_blind("New-Strong-Password-12!")
-    refused = await client.post(
-        "/auth/opaque/register/start",
-        json={
-            "email": "new@example.com",
-            "blinded_element": b64u_encode(blinded),
-            "display_name": "New",
-            "family_name": "New",
-            "country": "CH",
-            "acceptance": valid_acceptance(),
-        },
-    )
+    email = "new@example.com"
+    with monkeypatch.context() as patched:
+        patched.setattr(key_service._BUDGETS, "admit", busy)
+        refused, _ = await register_start(client, email=email, password="New-Strong-Password-12!")
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"]["code"] == "kms_busy"
     assert refused.headers["Retry-After"] == "17"
+
+    # The refused attempt mailed nothing, so it does not hold back the retry's code.
+    again, _ = await register_start(client, email=email, password="New-Strong-Password-12!")
+    assert again.status_code == 200, again.text
+    await mail.flush()
+    assert "Your DossierMD code" in mail.to(email)[-1]["subject"]
+
+
+async def test_the_unknown_address_answers_outlive_a_new_jwt_secret(
+    client, key_service, monkeypatch
+):
+    """A real account's evaluated element survives a new secret, so an unknown address's must."""
+    ke1 = b64u_encode(
+        opaque_client_start_login("Any-Password-1!", user_identity="other@example.com").ke1
+    )
+
+    async def evaluated() -> bytes:
+        answer = await client.post(
+            "/auth/opaque/login/start", json={"email": "other@example.com", "ke1": ke1}
+        )
+        assert answer.status_code == 200, answer.text
+        return b64u_decode(answer.json()["ke2"])[:33]  # the evaluated element leads KE2
+
+    before = await evaluated()
+    monkeypatch.setattr(get_settings(), "jwt_secret", SecretStr("another-secret-" * 4))
+    assert await evaluated() == before

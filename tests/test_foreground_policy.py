@@ -12,8 +12,9 @@ from dataclasses import replace
 import pytest
 
 from app.config import get_settings
-from app.route_policy import OPERATION_POLICIES, OperationKey
-from app.services.ratelimit import limiter_registry
+from scripts.generate_route_policy import reviewed_policies
+from scripts.limiter_policy import limiter_registry
+from scripts.route_policy import OperationKey
 from tests.test_route_policy import (
     baseline_for,
     cheap_policy,
@@ -73,7 +74,7 @@ def _endpoint(policy):  # type: ignore[no-untyped-def]
 @pytest.mark.parametrize(("method", "path"), KDF_ROWS)
 def test_every_adopted_kdf_caller_has_process_and_family_bindings(method, path):
     key = OperationKey(method, path)
-    policy = OPERATION_POLICIES[key]
+    policy = reviewed_policies()[key]
     assert {"kdf.process", "kdf.family"} <= set(policy.limiter_ids)
     registry = _registry()
     for limiter in ("kdf.process", "kdf.family"):
@@ -91,7 +92,7 @@ def test_every_adopted_kdf_caller_has_process_and_family_bindings(method, path):
 
 @pytest.mark.parametrize(("method", "path"), ZIP_ROWS)
 def test_zip_rows_reference_builder_admission_not_the_removed_semaphore(method, path):
-    policy = OPERATION_POLICIES[OperationKey(method, path)]
+    policy = reviewed_policies()[OperationKey(method, path)]
     assert {"zip.family", "zip.process"} <= set(policy.limiter_ids)
     registry = _registry()
     for limiter in ("zip.family", "zip.process"):

@@ -345,7 +345,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/security/grant_context.py", from: 725, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 54, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 547, contains: "allow_private is restricted exclusively to export jobs" },
-    { path: "app/cli.py", from: 1967, contains: 'sub.add_parser("export"' },
+    { path: "app/cli.py", from: 1984, contains: 'sub.add_parser("export"' },
   ],
 };
 

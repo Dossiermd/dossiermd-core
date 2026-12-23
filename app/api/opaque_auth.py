@@ -358,10 +358,10 @@ def opaque_dummy_seed() -> bytes:
 
 
 def _dummy_user_ref(email: str) -> str:
-    """The key-service reference for an address without an account: stable per address and shaped
-    like the account id a real one sends, so the call never depends on the address itself (the
-    key service refuses a reference over 128 characters)."""
-    digest = hmac.new(opaque_dummy_seed(), b"dummy-ref|" + email.encode(), hashlib.sha256)
+    """The key-service reference for an address without an account: shaped like the account id a
+    real one sends, whatever the address's length. It depends on the address alone. With a
+    secret of ours in it, replacing that secret would change these answers and no real ones."""
+    digest = hashlib.sha256(b"dossiermd/dummy-user-ref/v1|" + email.encode())
     return str(UUID(bytes=digest.digest()[:16]))
 
 
@@ -580,6 +580,7 @@ class StrictTnoIn(BaseModel):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -590,6 +591,14 @@ class StrictTnoIn(BaseModel):
             and len(json.dumps(self.passkey_assertion).encode()) > 65536
         ):
             raise ValueError("Passkey proof is too large.")
+        return self
+
+    @model_validator(mode="after")
+    def change_id_needs_a_new_session(self) -> Self:
+        # Any other request keeps the session, so a refresh that asked about it would call a
+        # change that was saved "not changed".
+        if self.change_id is not None and self.opaque_record is None:
+            raise ValueError("change_id goes only with a new opaque_record")
         return self
 
 
@@ -697,6 +706,13 @@ async def opaque_register_start(
         await admit_request(redis, request, "register", email=email)
     if req.setup_token is not None:  # the database is read only once the request is admitted
         setup_digest = await owner_setup.check(session, req.setup_token)
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    user_id, family_id = uuid4(), uuid4()
+    # Always evaluate: the taken-address branch must cost the same as the new one. Before the
+    # mail is reserved, so a retry after a busy key service still gets its code.
+    eval_out = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded
+    )
     if verify_first:
         async with auth_store_transaction():
             try:
@@ -718,8 +734,6 @@ async def opaque_register_start(
                 "message": refusal,
             },
         )
-    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
-    user_id, family_id = uuid4(), uuid4()
     registration: dict[str, Any] = {
         "user_id": str(user_id),
         "family_id": str(family_id),
@@ -735,10 +749,6 @@ async def opaque_register_start(
         exists = await session.scalar(select(User.id).where(User.email == email))
         if exists is not None or await email_reserved(session, email):
             raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
-    # Always evaluate: the taken-address branch must cost the same as the new one.
-    eval_out = await get_khs_client().evaluate_oprf(
-        user_ref=str(user_id), cred_version=1, blinded_element=blinded
-    )
     pub_rec = await get_recovery_hsm_client().get_pub_recovery()
     if verify_first:
         cid = uuid4().hex
@@ -1576,6 +1586,12 @@ async def configure_strict_tno(
         locked_user = await lock_credential_user(
             session, current.user_id, token_version=current.token_version
         )
+        if changing_cred and auth_api._enforced():
+            async with auth_api._session_refusals(session):
+                await recheck_current_session(session, current)
+                await session_core.refuse_abandoned_change(
+                    session, session_id=current.session_id, change_id=req.change_id
+                )
         prior_epoch = auth_links.auth_credential_epoch(locked_user)
         now = datetime.now(UTC)
         needs_proof_now = (
@@ -1769,7 +1785,14 @@ async def configure_strict_tno(
             # Commits the change with the replacement session, once.
             async with auth_api._session_refusals(session):
                 fresh_tokens, _ = await auth_api._issue_session(
-                    session, request, response, user=locked_user, context=context, device=device
+                    session,
+                    request,
+                    response,
+                    user=locked_user,
+                    context=context,
+                    device=device,
+                    replaces=current.session_id,
+                    change_id=req.change_id,
                 )
         else:
             await session.commit()
@@ -2422,6 +2445,8 @@ async def opaque_invitation_start(
     if req.kind == "join" and not (display_name or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a name is required")
     user_id = uuid4()
+    # Evaluated before anything is spent, so a retry after a busy key service still gets its code.
+    reply = await _invite_start_reply(blinded, user_id=user_id, challenge_id=uuid4(), dummy=False)
     try:
         # Inside the suppression below: a recipient or per-invitation limit on a VALID
         # invitation answers exactly like an unavailable one (202), never a telling 429.
@@ -2460,9 +2485,7 @@ async def opaque_invitation_start(
         )
         bound = (pending.payload or {}).get("opaque_user_id") if pending is not None else None
         if pending is None or bound is None:
-            return await _invite_start_reply(
-                blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True
-            )
+            return reply
         return await _invite_start_reply(
             blinded, user_id=UUID(bound), challenge_id=pending.id, dummy=False
         )
@@ -2480,9 +2503,7 @@ async def opaque_invitation_start(
         ),
     }
     await session.flush()
-    reply = await _invite_start_reply(
-        blinded, user_id=user_id, challenge_id=issued.challenge.id, dummy=False
-    )
+    reply.challenge_id = issued.challenge.id
     inviter, family_id = invitation.invited_by_user_id, invitation.family_id
     await session.commit()
     ip.spawn_invite_proof_mail(issued, inviter_user_id=cast(UUID, inviter), family_id=family_id)
