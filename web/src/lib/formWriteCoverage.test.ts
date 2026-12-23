@@ -37,6 +37,13 @@ describe("create inventory scanner", () => {
     expect(audit(files, fixture(files))).toEqual([]);
     expect(audit({[file]: code.replace("<FormWriteError write={write}/>", "")}, fixture(files)).join("\n")).toContain("canonical presenter missing");
   });
+  it("accepts the shared record dialog, and nothing that only looks like it", () => {
+    const code = source.replace("useFormWrite(", "useRecordDialog(").replace("FormWriteError", "RecordDialog");
+    const files = {[file]: code};
+    expect(audit(files, fixture(files))).toEqual([]);
+    expect(audit({[file]: code.replace("useRecordDialog(", "useOtherDialog(")}, fixture(files)).join("\n")).toContain("canonical submit missing");
+    expect(audit({[file]: code.replace("<RecordDialog", "<OtherDialog")}, fixture(files)).join("\n")).toContain("canonical presenter missing");
+  });
   it("finds a second call beside an adopted form", () => {
     const files = {[file]: source};
     const classified = fixture(files);

@@ -4,43 +4,6 @@ import XCTest
 /// Contract and production selection-state vectors; SwiftUI wiring tripwires do not prove
 /// hardware-keyboard focus or VoiceOver speech. Those stay manual release checks.
 final class ConditionCatalogContractTests: XCTestCase {
-    func testRepairHintIsOptionalAndSurvivesCacheRoundTrip() throws {
-        let legacy = Data(#"{"id":"r1","member_id":"m1","record_type":"allergy","title":"Tree nut allergy"}"#.utf8)
-        var record = try JSONDecoder().decode(RecordOut.self, from: legacy)
-        XCTAssertNil(record.catalog_repair_status)
-        record.catalog_repair_status = "available"
-        record.exclude_from_processing = true
-        XCTAssertEqual(record, try JSONDecoder().decode(RecordOut.self, from: JSONEncoder().encode(record)))
-    }
-
-    func testRepairAdapterPostsOnlyTheSavedIdentityAndReadsStatus() async throws {
-        AuthStubURLProtocol.reset()
-        let tokens = TokenStore()
-        try tokens.save(TokenPair(access_token: "catalog-access", refresh_token: "catalog-refresh", token_type: "bearer"))
-        defer { tokens.clear(); AuthStubURLProtocol.reset() }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [AuthStubURLProtocol.self]
-        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
-        AuthStubURLProtocol.respond { request in
-            let body = request.httpMethod == "POST"
-                ? #"{"id":"r1","member_id":"m1","record_type":"allergy","title":"Tree nut allergy","code":"Z91.018","exclude_from_processing":true}"#
-                : #"{"repair_key":"condition_catalog_tree_nut_v1","version":1,"phase":"paused","scanned":2,"changed":0,"ambiguous":1,"private_skipped":1,"unresolved":2,"counts_complete":false,"busy":false,"unavailable":false}"#
-            return .init(status: 200, contentType: "application/json", body: body)
-        }
-        let repaired = try await api.repairCatalogRecord("f1", "r1")
-        XCTAssertEqual(repaired.code, "Z91.018")
-        XCTAssertTrue(repaired.exclude_from_processing)
-        XCTAssertNil(repaired.catalog_repair_status)
-        let request = try XCTUnwrap(AuthStubURLProtocol.requests.last)
-        XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.path, "/families/f1/records/r1/repair-catalog")
-        XCTAssertNil(request.httpBody)
-        let status = try await api.catalogRepairStatus("f1")
-        XCTAssertEqual(status.unresolved, 2)
-        XCTAssertFalse(status.counts_complete)
-        XCTAssertEqual(AuthStubURLProtocol.requests.last?.url?.path, "/families/f1/catalog-repair")
-    }
-
     private let scope = "f1|m1|condition|icd10"
     private let previous = ConditionConceptOut(label: "Previous myocardial infarction", icd10: "I25.2", snomed: "", loinc: "", category: "Condition")
     private let miJSON = #"{"concepts":[{"label":"Myocardial infarction","icd10":"","snomed":"","loinc":"","category":"Condition"},{"label":"Acute myocardial infarction","icd10":"I21.9","snomed":"","loinc":"","category":"Condition"},{"label":"Previous myocardial infarction","icd10":"I25.2","snomed":"","loinc":"","category":"Condition"}]}"#

@@ -23,7 +23,6 @@ from typing import Any, Literal, cast
 
 from arq import cron
 from arq.connections import RedisSettings
-from arq.typing import WorkerCoroutine
 from arq.worker import Retry
 from arq.worker import func as arq_func
 from sqlalchemy import and_, func, or_, select, text, update
@@ -36,7 +35,6 @@ from app.extensions import extension_worker_jobs, log_loaded_extensions
 from app.job_serialization import deserialize_job, serialize_job
 from app.models.document import Document
 from app.models.family import FamilyMember
-from app.models.instance_setting import InstanceSetting
 from app.models.integration import Integration
 from app.models.medical_code import CodeSourceStatus
 from app.models.record import MedicalRecord
@@ -50,7 +48,7 @@ from app.security import exec_guard
 from app.security.kms import KMSBusy
 from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.services import audit_repair, oauth_health
+from app.services import oauth_health
 from app.services.api_key import rollup_usage_for_day
 from app.services.audit_retention import (
     AuditPruneError,
@@ -367,29 +365,6 @@ async def prune_audit_log_job(ctx: dict[str, Any]) -> int:
     except Exception:
         # Session creation/close can also fail outside the service transaction.
         raise AuditPruneError("audit_prune_retryable") from None
-
-
-async def repair_audit_log_job(ctx: dict[str, Any]) -> int:
-    """At most 5,000 rows; a later cron rediscovers restored or unfinished history."""
-    total = 0
-    try:
-        for _ in range(10):
-            async with SessionLocal() as session:
-                result = await audit_repair.repair_audit_batch(session, batch_size=500)
-            total += result.processed
-            if result.busy or result.complete:
-                break
-    except Exception:
-        logging.getLogger("mm.worker").warning("audit_repair_failed processed=%s", total)
-    return total
-
-
-async def enqueue_audit_repair(ctx: dict[str, Any]) -> None:
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job(
-            "repair_audit_log_job", _job_id=f"repair:{audit_repair.AUDIT_REPAIR_KEY}"
-        )
 
 
 async def retention_sweep(ctx: dict[str, Any]) -> dict[str, int]:
@@ -1721,201 +1696,6 @@ async def rollup_backfill(ctx: dict[str, Any]) -> int:
     return total
 
 
-async def enqueue_condition_catalog_repair(ctx: dict[str, Any]) -> None:
-    """A wake-up is disposable; checkpoints and fresh discovery own progress."""
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job(
-            "condition_catalog_repair", _job_id="repair:condition_catalog_tree_nut_v1"
-        )
-
-
-async def condition_catalog_repair(ctx: dict[str, Any]) -> int:
-    from app.services.condition_catalog_repair import (
-        REPAIR_PRINCIPAL,
-        TREE_NUT_RULE_VERSION,
-        catalog_repair_candidates,
-        catalog_repair_inventory,
-        repair_condition_catalog_batch,
-    )
-    from app.services.instance_settings import set_setting
-
-    after = None
-    total = failed = busy = 0
-    while True:
-        async with SessionLocal() as discovery:
-            family_ids = await catalog_repair_candidates(discovery, after=after)
-        if not family_ids:
-            break
-        for fid in family_ids:
-            try:
-                while True:
-                    async with SessionLocal() as session:
-                        result = await repair_condition_catalog_batch(
-                            session, fid, REPAIR_PRINCIPAL
-                        )
-                    total += result.changed
-                    if result.changed:
-                        for resource in ("records", "hubs"):
-                            try:
-                                await publish_change(ctx.get("redis"), fid, resource)
-                            except Exception:  # noqa: BLE001 — committed data is authoritative
-                                logging.getLogger("mm.worker").warning(
-                                    "condition catalog refresh unavailable"
-                                )
-                    busy += result.busy
-                    if result.phase in ("complete", "paused") or result.busy or result.missing:
-                        break
-            except Exception:  # noqa: BLE001 — isolate families; never log SQL or clinical text
-                failed += 1
-                logging.getLogger("mm.worker").warning(
-                    "condition catalog repair failed family=%s version=1", fid
-                )
-        after = family_ids[-1]
-    # No family lock is held while writing this historical traversal summary.
-    async with SessionLocal() as session:
-        inventory = await catalog_repair_inventory(session)
-        await set_setting(
-            session,
-            TREE_NUT_RULE_VERSION,
-            {
-                "version": 1,
-                "state": "complete"
-                if inventory["counts_complete"] and not failed and not busy
-                else "pending",
-                **inventory,
-                "failed": failed,
-                "busy": busy,
-            },
-        )
-        await session.commit()
-    return total
-
-
-PRIVATE_REMINDER_TITLE_REPAIR_KEY = "private_reminder_titles_v1"
-
-
-async def enqueue_sleep_semantics_backfill(ctx: dict[str, Any]) -> None:
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job("sleep_semantics_backfill", _job_id="repair:sleep_semantics_v1")
-
-
-async def sleep_semantics_backfill(ctx: dict[str, Any]) -> int:
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.services.sleep_semantics_repair import (
-        REPAIR_KEY,
-        REPAIR_PRINCIPAL,
-        backfill_sleep_semantics,
-        sleep_repair_families,
-    )
-
-    after, total = None, 0
-    while True:
-        async with SessionLocal() as discovery:
-            families = await sleep_repair_families(discovery, after=after)
-        if not families:
-            return total
-        after = families[-1]
-        for fid in families:
-            try:
-                async with SessionLocal() as session:
-                    before = (
-                        await session.scalar(
-                            select(ClinicalDataRepairState.processed_count).where(
-                                ClinicalDataRepairState.family_id == fid,
-                                ClinicalDataRepairState.repair_key == REPAIR_KEY,
-                            )
-                        )
-                        or 0
-                    )
-                    await session.rollback()
-                    result = await backfill_sleep_semantics(session, fid, REPAIR_PRINCIPAL)
-                    changed = int(result["processed"]) - before
-                if changed > 0:
-                    total += changed
-                    await publish_change(ctx.get("redis"), fid, "sleep")
-            except Exception as exc:  # noqa: BLE001 — isolate families, never log clinical data
-                logging.getLogger("mm.worker").warning(
-                    "sleep semantics repair failed family=%s (%s)", fid, type(exc).__name__
-                )
-
-
-async def enqueue_private_reminder_title_backfill(ctx: dict[str, Any]) -> None:
-    """Startup/hourly trigger: completed repairs need only a marker read."""
-    async with SessionLocal() as session:
-        if await session.get(InstanceSetting, PRIVATE_REMINDER_TITLE_REPAIR_KEY) is not None:
-            return
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job(
-            "private_reminder_title_backfill", _job_id=f"repair:{PRIVATE_REMINDER_TITLE_REPAIR_KEY}"
-        )
-
-
-async def private_reminder_title_backfill(ctx: dict[str, Any]) -> int:
-    """One-time versioned repair. Failed families retry until an entire sweep succeeds.
-    Discovery is Tier-0 and keyset-paged; the service commits 200 events at a time."""
-    from app.models.supplement import Supplement
-    from app.services.supplement import backfill_private_reminder_titles
-
-    async with SessionLocal() as session:
-        if await session.get(InstanceSetting, PRIVATE_REMINDER_TITLE_REPAIR_KEY) is not None:
-            return 0
-    after: uuid.UUID | None = None
-    total = failed = 0
-    while True:
-        async with SessionLocal() as session:
-            stmt = (
-                select(CalendarEvent.family_id)
-                .join(Supplement, CalendarEvent.supplement_id == Supplement.id)
-                .where(
-                    Supplement.exclude_from_processing.is_(True),
-                    Supplement.family_id == CalendarEvent.family_id,
-                )
-                .distinct()
-                .order_by(CalendarEvent.family_id)
-                .limit(100)
-            )
-            if after is not None:
-                stmt = stmt.where(CalendarEvent.family_id > after)
-            family_ids = list((await session.execute(stmt)).scalars())
-        if not family_ids:
-            break
-        for fid in family_ids:
-            try:
-                async with SessionLocal() as session:
-                    changed = await backfill_private_reminder_titles(
-                        session, fid, Principal.worker("private-reminder-title-backfill")
-                    )
-                total += changed
-                if changed:
-                    await publish_change(ctx.get("redis"), fid, "events")
-                    await publish_change(ctx.get("redis"), fid, "notifications")
-            except Exception as exc:  # noqa: BLE001 — retry next sweep; never log PHI/tracebacks
-                failed += 1
-                logging.getLogger("mm.worker").warning(
-                    "private reminder title backfill failed (%s)", type(exc).__name__
-                )
-        after = family_ids[-1]
-    if not failed:
-        async with SessionLocal() as session:
-            session.add(
-                InstanceSetting(key=PRIVATE_REMINDER_TITLE_REPAIR_KEY, value={"completed": True})
-            )
-            await session.commit()
-        logging.getLogger("mm.worker").info(
-            "private reminder title backfill finished: retitled=%d failed_families=0", total
-        )
-    else:
-        logging.getLogger("mm.worker").warning(
-            "private reminder title backfill incomplete: retitled=%d failed_families=%d",
-            total,
-            failed,
-        )
-    return total
-
-
 async def capture_worker_metrics(ctx: dict[str, Any]) -> int:
     """Cron (every minute): persist this worker process's metrics + pool usage so the admin
     console can chart the worker (a separate process the API can't introspect live)."""
@@ -2141,10 +1921,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     if ticket_problem is not None:
         # Say it once, loudly, at start-up — not as a job that quietly never runs.
         logging.getLogger("mm.worker").error(ticket_problem)
-    if ctx.get("authority_repair_only"):
-        return
-    from app.db import SessionLocal as repair_session_factory
-    from app.services.authority_repair import assert_authority_repairs_complete
+    from app.db import SessionLocal
 
     # The singleton worker is the hosted recovery owner: resume every
     # unfinished restore generation under the exclusive scope BEFORE any ordinary job,
@@ -2159,7 +1936,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     )
 
     try:
-        async with repair_session_factory() as session:
+        async with SessionLocal() as session:
             await assert_restore_ready(session)
     except RestoreReplayPendingError:
         async with recovery_scope():
@@ -2169,8 +1946,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
                     "restore replay is incomplete; run reapply-erasures before serving"
                 ) from None
 
-    async with repair_session_factory() as session:
-        await assert_authority_repairs_complete(session)
     from app.services.extension_guard import startup_guard as extension_startup_guard
 
     await extension_startup_guard(production=get_settings().is_production)
@@ -2182,7 +1957,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     from app.services.erasure.ledger import startup_ledger_verdict
     from app.services.erasure.restore import mark_ledger_verification_pending
 
-    verdict = await startup_ledger_verdict(repair_session_factory, settle=True)
+    verdict = await startup_ledger_verdict(SessionLocal, settle=True)
     if verdict == "refuse":
         raise RuntimeError("erasure history could not be verified; retry when the store answers")
     if verdict == "fence":
@@ -2193,26 +1968,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
                 raise RuntimeError(
                     "erasure history is not verified complete; recovery continues on restart"
                 ) from None
-    try:
-        await enqueue_condition_catalog_repair(ctx)
-    except Exception:  # noqa: BLE001 — hourly discovery retries
-        logging.getLogger("mm.worker").warning("startup condition catalog repair failed")
-    try:
-        await enqueue_private_reminder_title_backfill(ctx)
-    except Exception as exc:  # noqa: BLE001 — discovery failure retries through the hourly cron
-        logging.getLogger("mm.worker").warning(
-            "startup private reminder title backfill failed (%s)", type(exc).__name__
-        )
-    try:
-        await enqueue_audit_repair(ctx)
-    except Exception:
-        logging.getLogger("mm.worker").warning("audit_repair_enqueue_failed")
-    try:
-        await enqueue_sleep_semantics_backfill(ctx)
-    except Exception as exc:  # noqa: BLE001 — the hourly trigger retries
-        logging.getLogger("mm.worker").warning(
-            "startup sleep semantics enqueue failed (%s)", type(exc).__name__
-        )
     try:
         await enqueue_icd10_first_import(ctx)
     except Exception as exc:  # noqa: BLE001 — the daily catalog check tries again
@@ -2383,8 +2138,6 @@ class WorkerSettings:
         arq_func(instrument(sync_one_integration), keep_result=0),
         # Enqueue-able so the admin "prune now" runs it on the worker, not in the request.
         arq_func(instrument(prune_audit_log_job), keep_result=0),
-        # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
-        arq_func(instrument(repair_audit_log_job), keep_result=0),  # type: ignore[arg-type]
         # Enqueue-able so operators can expire unfiled mail on demand.
         arq_func(instrument(prune_inbound_messages_job), keep_result=0),
         # Enqueue-able so an operator can pace historical packing on demand (CLI/admin
@@ -2394,9 +2147,6 @@ class WorkerSettings:
         # Same shape: an operator (or a restore/import) can ask for a rebuild now
         # instead of waiting for the hourly cron. Self-gates on DM_ROLLUP_BACKFILL.
         arq_func(instrument(rollup_backfill), keep_result=0),
-        arq_func(instrument(sleep_semantics_backfill), keep_result=0),
-        arq_func(instrument(private_reminder_title_backfill), keep_result=0),
-        arq_func(cast(WorkerCoroutine, instrument(condition_catalog_repair)), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
         arq_func(instrument(change_family_keys), keep_result=0, max_tries=KEY_CHANGE_TRIES),
@@ -2437,9 +2187,6 @@ class WorkerSettings:
         # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). Hourly, so a restored or
         # imported family's long charts come back soon; :45 follows compaction at 03:30.
         cron(instrument(enqueue_rollup_backfill), minute=45),
-        cron(instrument(enqueue_private_reminder_title_backfill), minute=12),
-        cron(cast(WorkerCoroutine, instrument(enqueue_condition_catalog_repair)), minute=19),
-        cron(instrument(enqueue_sleep_semantics_backfill), minute=23),
         # AI-queue durability backstop: requeue crash-orphaned jobs + drain lost wake-ups.
         # Offset from the :00/:05 tick_reminders cluster.
         cron(instrument(ai_queue_sweep), minute=set(range(2, 60, 5))),
@@ -2463,7 +2210,6 @@ class WorkerSettings:
         cron(instrument(weather_sync), hour=5, minute=0),
         # Prune the audit log to the configured retention window (no-op unless set).
         cron(instrument(prune_audit_log_job), hour=4, minute=45),
-        cron(instrument(enqueue_audit_repair), minute=set(range(0, 60, 5))),  # type: ignore[arg-type]
         cron(instrument(retention_sweep), hour=4, minute=50),  # type: ignore[arg-type]
         cron(instrument(prune_export_jobs_job), hour=4, minute=50),
         cron(instrument(end_stale_exports_job), minute=set(range(3, 60, 5))),
@@ -2505,30 +2251,3 @@ class WorkerSettings:
         *_EXTENSION_JOBS.cron_jobs,
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
-
-
-async def repair_authority_pending(ctx: dict[str, Any]) -> int:
-    from app.services.authority_repair import _repair_authority_batch
-
-    result, scanned = await _repair_authority_batch(phase="actors")
-    if result["state"] == "complete" and not result["busy"]:
-        result, bridges = await _repair_authority_batch(phase="bridges")
-        scanned += bridges
-        if result["state"] == "complete" and not result["busy"]:
-            _, assistant = await _repair_authority_batch(phase="assistant")
-            scanned += assistant
-    return scanned
-
-
-async def on_authority_repair_startup(ctx: dict[str, Any]) -> None:
-    ctx["authority_repair_only"] = True
-    await on_startup(ctx)
-
-
-class AuthorityRepairWorkerSettings:
-    job_serializer = WorkerSettings.job_serializer
-    job_deserializer = WorkerSettings.job_deserializer
-    redis_settings = WorkerSettings.redis_settings
-    on_startup = on_authority_repair_startup
-    functions = [instrument(repair_authority_pending)]
-    cron_jobs = [cron(instrument(repair_authority_pending), second=0, run_at_startup=True)]

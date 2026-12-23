@@ -26,7 +26,6 @@ dependencies = [
     # Hardened XML parsing for uploaded health exports (defends against XML attacks).
     "defusedxml>=0.7",
     "arq>=0.26",
-    "pgvector>=0.3",
     "python-multipart>=0.0.9",
     # Outbound HTTP for server-pulled integrations (LibreView CGM).
     "httpx>=0.27",
@@ -207,14 +206,14 @@ markers = [
     "parser_runtime: actual dedicated userns/cgroup-v2 container isolation and corpus",
     "network: resolves Python locks against public package indexes; run in the lock-check lane",
     "timing: asserts a wall-clock or resource bound; CI runs it alone, after the parallel run",
-    # Opt-in lane for behaviour the SQLite harness structurally can't model — pgvector
+    # Opt-in lane for behaviour the SQLite harness structurally can't model — trigram search
     # retrieval + Tier-2 purge, pg_trgm search, native-enum values. Skipped unless a real
     # Postgres is reachable (DM_TEST_DATABASE_URL / DM_DATABASE_URL); run in CI's smoke job
     # after `alembic upgrade head`.
     "pg_race: synchronized real PostgreSQL security interleavings",
     "foundation_redis: real Redis admission scripts in the strict security lane",
     "security_foundation: route-policy gate and executed budget regression evidence in the strict lane",
-    "pg: requires a real Postgres (pgvector/pg_trgm/native enums); skipped on SQLite",
+    "pg: requires a real Postgres (pg_trgm/native enums); skipped on SQLite",
 ]
 
 [tool.coverage.run]

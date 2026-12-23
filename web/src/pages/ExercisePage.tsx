@@ -38,6 +38,7 @@ import { RouteCard } from "@/components/RouteMap";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { BlurredPreview, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
@@ -2140,10 +2141,7 @@ function CreatePlanDialog({
         {status}
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); onCancelled(); reset(); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { onCancelled(); reset(); setOpen(false); }} />
     </>
   );
 }

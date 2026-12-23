@@ -232,9 +232,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # DM_AUTO_CREATE_SCHEMA is false and operators run `python -m app.cli migrate`.
             await _apply_migrations()
 
-        from app.services.authority_repair import startup_guard as authority_startup_guard
-
-        await authority_startup_guard()
         from app.services.sessions import startup_guard as session_startup_guard
 
         await session_startup_guard()
@@ -404,7 +401,7 @@ def _stamp_security_headers(headers: MutableHeaders, path: str, *, status_code: 
         headers["Vary"] = ", ".join(entries.values())
 
 
-# Hard cap on UNAUTHENTICATED /shared write bodies. FastAPI buffers a JSON body in full
+# Hard cap on UNAUTHENTICATED public write bodies. FastAPI buffers a JSON body in full
 # BEFORE validation runs (schema max_length caps apply too late), so without this an
 # anonymous chunked POST could balloon process memory. 512 KiB comfortably covers every
 # public payload (the intake handler additionally self-caps at 256 KiB).
@@ -585,8 +582,6 @@ class PublicBodyCapMiddleware:
         if path == _INBOUND_MAIL_WEBHOOK_PATH:
             # Its handler performs the capped streaming read; never buffer it here.
             return await self.app(scope, receive, send)
-        # (The retired POST /inbound/confirm-sender never gets here: RetiredLinkMiddleware,
-        # outside this cap, answers it 410 unread.)
         public = path.startswith(("/shared", "/webhooks")) or path == "/capabilities/intake/submit"
         upload_cap = _upload_cap_bytes(path) if not public else None
         if (
@@ -957,11 +952,6 @@ def create_app() -> FastAPI:
     from app.security.grant_context import VaultGrantMiddleware
 
     app.add_middleware(VaultGrantMiddleware)
-    # Outside the body cap, so a retired POST is refused before any body is read,
-    # and before routing, so no slash/dot/case spelling of a retired link is redirected.
-    from app.api.legacy_capabilities import RetiredLinkMiddleware
-
-    app.add_middleware(RetiredLinkMiddleware)
     # ADR-0062: parses the client version/capability signal and applies the minimum-version
     # floor. Inside the security headers, so the 426 carries them.
     from app.services.client_signal import ClientSignalMiddleware

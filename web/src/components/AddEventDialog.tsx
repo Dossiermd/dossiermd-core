@@ -21,7 +21,7 @@ import { clinicalTextFieldErrors } from "@/lib/clinicalText";
 import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
 import { eventTimezone } from "@/lib/eventActions";
@@ -673,10 +673,7 @@ export function AddEventDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-      confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

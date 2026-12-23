@@ -1,8 +1,7 @@
 """Viewer (read-only role) enforcement, exhaustively.
 
 A spec-driven walker asserts every mutating ``/…{family_id}…`` operation refuses a
-viewer with its declared 403 or local 404 — except an extension's retired operations, which
-answer every caller the fixed 410 and grant nothing — plus named regressions for the endpoint classes
+viewer with its declared 403 or local 404 — plus named regressions for the endpoint classes
 the walker can't reach:
 connection/link endpoints guarded inline (the copy-routine hole), the deliberate
 viewer-allowed notification ack/snooze, the invite-role escalation guard, and the
@@ -17,8 +16,6 @@ import pytest
 
 from app.main import app
 from tests.account_acceptance import valid_acceptance
-from tests.capability_retirement_cases import RETIRED_BODY
-from tests.edition import hosted_cases
 from tests.invitation_helpers import complete_invite_signup
 
 
@@ -211,11 +208,6 @@ _POLICY_REFUSALS = {
 }
 
 
-# An extension's retired operations answer the fixed 410 for every role.
-_HOSTED = hosted_cases("viewer_permission_cases")
-RETIRED_OPERATIONS: set[tuple[str, str]] = _HOSTED.RETIRED_OPERATIONS if _HOSTED else set()
-
-
 @pytest.mark.asyncio
 async def test_every_family_mutation_is_viewer_403(client, *, mail):
     owner, unit, _self_id = await _ctx(client, "walker-owner@example.com")
@@ -226,7 +218,6 @@ async def test_every_family_mutation_is_viewer_403(client, *, mail):
     # The LIVE spec (not the committed openapi.json) so new endpoints are always walked.
     spec = app.openapi()
     walked = 0
-    retired_seen = set()
     for path, ops in spec["paths"].items():
         # The operator console is another realm: a patient's token is a 401 there.
         if "{family_id}" not in path or path.startswith("/admin/"):
@@ -284,15 +275,6 @@ async def test_every_family_mutation_is_viewer_403(client, *, mail):
                 ("POST", "/families/{family_id}/intake-submissions/{submission_id}/reject"),
             }
             local_refusal |= (method, path) in _POLICY_REFUSALS
-            operation = (method, path)
-            if operation in RETIRED_OPERATIONS:
-                assert resp.status_code == 410
-                assert resp.json() == RETIRED_BODY
-                assert resp.headers["cache-control"] == "no-store"
-                assert "location" not in resp.headers
-                retired_seen.add(operation)
-                walked += 1
-                continue
             assert resp.status_code == (404 if local_refusal else 403), (
                 f"{method.upper()} {path} let a viewer through: {resp.status_code} {resp.text}"
             )
@@ -305,7 +287,6 @@ async def test_every_family_mutation_is_viewer_403(client, *, mail):
 
     # Guard against a spec-shape change silently walking nothing.
     assert walked > 80, f"walker only found {walked} mutating family operations"
-    assert retired_seen == RETIRED_OPERATIONS
 
 
 # ---------------------------------------------------------------------------

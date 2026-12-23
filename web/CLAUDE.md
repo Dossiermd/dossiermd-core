@@ -143,7 +143,7 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
     which the offline viewer's Insurance section reuses. Claim/expense editors seed a policy/claim
     id missing from their list as none, so both hosts open an edit only once its lists are known
     (policies; an expense also claims) through the one `ListsWaitDialog` in
-    `components/insurance/InsuranceDialogShell.tsx` — the Inbox's editors and the Insurance page's.
+    `components/insurance/InsuranceDialogParts.tsx` — the Inbox's editors and the Insurance page's.
   - Attachments preview through `DocumentPreview`'s `load` prop. Private `.ics` parts are fileable
     attachments with no preview; non-private `.ics` parts remain proposals only. Password-needed
     parts reuse the upload password field and wrong-password copy at filing. Proposal times keep
@@ -289,6 +289,10 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   custom `trigger`/`onCreated` — `MemberAvatar`, `ConfirmDialog`); shared
   label/badge/format logic lives in `web/src/lib/` (`eventStatusBadge`,
   `eventTypeLabel`, `initials`). Consolidate duplication when you find it.
+- **An add-or-edit dialog for one kind of record is `components/RecordDialog.tsx`**
+  (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
+  clearing. The dialog keeps only its fields and builds the body. Every form that asks before it
+  closes over an unconfirmed save uses `components/LeaveFormDialog.tsx`.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
   `variant="auto"` follows `.dark`/`.high-contrast` via `--dm-mark-box*`; never below 24 px (it

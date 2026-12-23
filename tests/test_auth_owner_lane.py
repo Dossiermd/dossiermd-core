@@ -121,17 +121,6 @@ async def test_exchange_rejects_invalid_shapes(client, patch):
     assert body["preauth_nonce"] not in response.text
 
 
-@pytest.mark.parametrize("token", [None, "A" * 44, "B" * 43])
-async def test_exchange_retires_the_mailed_token_alias(client, token):
-    """The mailed link opens through /capabilities/open; a raw ``token`` here is the
-    retired transport, refused before validation whatever its value."""
-    body = {"token": token, "preauth_nonce": secrets.token_urlsafe(32), "stage": "primary"}
-    response = await client.post("/auth/signin-link/exchange", json=body)
-    assert response.status_code == 410
-    assert response.json()["detail"]["code"] == "legacy_link_retired"
-    assert body["preauth_nonce"] not in response.text
-
-
 async def test_owner_code_binds_receiving_client_and_is_not_authentication(client, mail):
     await _register(client, EMAIL)
     token, code = await issued(client, mail)

@@ -45,8 +45,8 @@ Three things about the worker process matter:
 
 Work that follows from a write goes through the dispatch seam in
 [`app/tasks.py`](gh:app/tasks.py), which ties the job to a committed transaction. A few routes
-enqueue directly: operator actions in the console (a catalogue import, a reindex, a compaction
-run) and wake-ups for durable rows that are already committed.
+enqueue directly: an operator's catalogue import in the console and wake-ups for durable rows
+that are already committed.
 
 ```mermaid
 sequenceDiagram

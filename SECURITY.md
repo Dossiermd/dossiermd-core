@@ -560,9 +560,7 @@ deletion batch; a self-hosted install may set shorter windows. Zero retains inde
 Manual retention changes/pruning remain closed pending verified operator MFA.
 The audit writer keeps canonical UUID resources, bounded UUID evidence and fixed
 reasons/count templates, never arbitrary patient text. All operator roles receive
-generic actor labels and safe context, including for legacy rows. Historical repair
-preserves identity, attribution, timestamps and retention class while atomically
-committing each bounded batch with its installation-local checkpoint.
+generic actor labels and safe context, including for legacy rows.
 
 Android/iOS wipe a vault whose family disappears from a successful live `/me`
 membership read, and retry app-export cleanup; an offline device cannot learn of
@@ -994,17 +992,10 @@ direct calendar edit or privacy toggle. The PAT events API and search index excl
 private reminders before decryption; cached event matches must still exist in the caller's
 family and be permissible.
 The in-app calendar keeps the neutral event. Android/iOS Meds widget snapshots also use
-neutral labels for private regimen items rather than copying the name. Worker startup
-and the hourly :12 cron enqueue a single-flight, one-time versioned repair through
-`open_family_cipher`, committing batches of 200 events per family under the family crypto
-lock. Startup does not wait for the sweep. Failed families retry until a sweep finishes
-without failures, then `instance_settings` stores key `private_reminder_titles_v1` with
-value `{"completed": true}`. Completed deployments only read this marker; they do not scan
-or decrypt reminders again. Operators confirm completion from both that row and
-`private reminder title backfill finished: retitled=N failed_families=0` in worker logs.
-Backup restore uses the same non-committing repair inside its transaction, so legacy
-private titles are neutral before the restored family becomes usable. This narrow
-repair reads the event title, never the private regimen payload.
+neutral labels for private regimen items rather than copying the name.
+Backup restore rewrites the reminder titles of private items inside its transaction, so
+legacy private titles are neutral before the restored family becomes usable. It reads the
+event title, never the private regimen payload.
 
 **Voice transcription hints are validated server-side.** Web supplies only explicitly
 non-private regimen names. `/voice/transcribe` accepts exact requested names from the

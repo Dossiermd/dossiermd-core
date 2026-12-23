@@ -268,7 +268,6 @@ def test_registry_covers_every_encrypted_column():
     # Columns deliberately handled OUTSIDE the generic registry (see rotation.py notes).
     special = {
         ("shared_records", "payload_ciphertext"),  # encrypted under a per-share CEK
-        ("member_links", "shared_label_ciphertext"),  # X-Wing sealed to recipient Pub_Vault
         ("record_chunks", "chunk_ciphertext"),  # derived RAG cache — dropped, not rotated
         ("record_chunks", "embedding_ciphertext"),  # derived RAG cache — dropped, not rotated
         ("document_chunks", "chunk_ciphertext"),  # derived RAG cache — dropped, not rotated

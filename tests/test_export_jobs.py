@@ -561,7 +561,7 @@ async def test_import_source_delete_failure_does_not_replay(client, monkeypatch,
                 )
             )
             assert receipt is not None
-            return job, counts, (receipt.id, receipt.fingerprint, receipt.last_imported_at)
+            return job, counts, (receipt.id, receipt.fingerprint)
 
     job, counts, receipt = await saved_state()
     ref = job.artifact_ref

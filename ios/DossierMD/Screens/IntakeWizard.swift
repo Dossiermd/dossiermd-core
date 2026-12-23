@@ -246,10 +246,7 @@ struct IntakeWizardBody: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .interactiveDismissDisabled()
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: onDismiss)
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .confirmationDialog("Discard this health history?", isPresented: $discarding, titleVisibility: .visible) {
             Button("Keep editing", role: .cancel) {}
             Button("Discard", role: .destructive) { state.clear(); step = 0; write.clear(); onDismiss() }

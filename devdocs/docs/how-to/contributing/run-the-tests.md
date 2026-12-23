@@ -83,7 +83,7 @@ pytest -n 4 -m "timing and not network"
 
 ### The PostgreSQL lane
 
-The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pgvector image: the baseline migration enables the `vector` extension, though nothing uses it any more.
+The `pg` tests need a real PostgreSQL, migrated to head, and a Redis.
 
 1. Start a throwaway PostgreSQL and Redis on localhost. Use the images pinned in
    `docker-compose.yml`:
@@ -91,7 +91,7 @@ The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pg
    ```bash
    docker run -d --rm --name dm-test-pg -p 127.0.0.1:5432:5432 \
      -e POSTGRES_USER=dossiermd -e POSTGRES_PASSWORD=dossiermd -e POSTGRES_DB=dossiermd \
-     pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+     postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
    docker run -d --rm --name dm-test-redis -p 127.0.0.1:6379:6379 \
      redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
    ```
