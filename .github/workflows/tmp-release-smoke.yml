@@ -33,12 +33,14 @@ jobs:
           retention-days: 1
   smoke:
     needs: apk
-    if: ${{ !cancelled() && needs.apk.result != 'failure' }}
+    if: ${{ !cancelled() && needs.apk.result != 'failure' && contains(github.event.head_commit.message, '[smoke]') }}
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
     services:
       db:
         image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -54,15 +56,134 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-apk" --jq '.artifacts[0].id')
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/apk.zip && mkdir -p /tmp/apk && unzip /tmp/apk.zip -d /tmp/apk
       - run: bash .github/smoke/run.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tmp-smoke
+          name: tmp-setup
           path: /tmp/out
+          retention-days: 3
+
+      - run: bash .github/smoke/round.sh 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r1
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r2
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r3
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r4
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r5
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r6
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r7
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r8
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r9
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r10
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 11
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r11
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r12
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 13
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r13
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r14
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 15
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r15
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 16
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r16
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 17
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r17
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 18
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r18
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 19
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r19
+          path: /tmp/r
+          retention-days: 3
+      - run: bash .github/smoke/round.sh 20
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmp-r20
+          path: /tmp/r
           retention-days: 3

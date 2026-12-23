@@ -20,9 +20,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.pem -s
 openssl req -newkey rsa:2048 -nodes -keyout s.key -out s.csr -subj "/CN=10.0.2.2"
 printf 'subjectAltName=IP:10.0.2.2,DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' > e
 openssl x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile e -out s.pem ) 2>/dev/null
-PYTHONPATH=.github/smoke:. .venv/bin/uvicorn wrap_api:app --host 0.0.0.0 --port 7443 --ssl-keyfile /tmp/tls/s.key --ssl-certfile /tmp/tls/s.pem --no-access-log >/tmp/out/server.log 2>&1 &
+PYTHONPATH=.github/smoke:. nohup .venv/bin/uvicorn wrap_api:app --host 0.0.0.0 --port 7443 --ssl-keyfile /tmp/tls/s.key --ssl-certfile /tmp/tls/s.pem --no-access-log >/tmp/out/server.log 2>&1 </dev/null &
 wait $IMG
-emulator -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -no-snapshot -no-metrics >/tmp/out/emu.log 2>&1 &
+nohup emulator -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -no-snapshot -no-metrics >/tmp/out/emu.log 2>&1 </dev/null &
 timeout 200 adb wait-for-device || { cat /tmp/out/avd.log /tmp/out/emu.log; tail -20 /tmp/out/server.log; exit 1; }; for _ in $(seq 100); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
 adb root; sleep 5; adb wait-for-device
 H=$(openssl x509 -subject_hash_old -noout -in /tmp/tls/ca.pem); cp /tmp/tls/ca.pem /tmp/tls/$H.0; adb push /tmp/tls/$H.0 /data/local/tmp/
@@ -33,7 +33,4 @@ keytool -genkeypair -keystore /tmp/k.jks -storepass smokepass -alias a -keyalg R
 "$BT/zipalign" -f -P 16 4 /tmp/apk/app-release-unsigned.apk /tmp/app.apk && "$BT/apksigner" sign --ks /tmp/k.jks --ks-pass pass:smokepass /tmp/app.apk
 adb install -r /tmp/app.apk
 adb logcat -c
-timeout 1200 bash .github/smoke/steps.sh
-echo "=== crash buffer"; adb logcat -d -b crash | tail -80
-adb logcat -d > /tmp/out/logcat.txt
-echo "=== server"; grep '"status": [45]' /tmp/out/server.log | cut -c1-200 | tail -30
+adb shell getprop ro.build.version.release; adb shell pm list packages com.dossiermd
