@@ -115,6 +115,7 @@ class LogWaterAction : ActionCallback {
                 confirmOffline = true,
                 headless = true,
                 idempotencyKey = idempotencyKey,
+                awaitSync = true,
             )
         }
         refreshAfterWrite(context, login, outcome)
@@ -150,6 +151,7 @@ class LogDoseAction : ActionCallback {
                     confirmOffline = true,
                     headless = true,
                     idempotencyKey = idempotencyKey,
+                    awaitSync = true,
                 )
             }
             // SAVED_OFFLINE is served: the dose is durable in the queue and will replay.

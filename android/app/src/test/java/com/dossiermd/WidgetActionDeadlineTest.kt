@@ -256,6 +256,31 @@ class WidgetActionDeadlineTest {
     }
 
     /**
+     * With the offline queue wired in, as it always is on a phone, a tap that reaches the server
+     * rebuilds the tile. The queue answered "captured" before the write was sent, so the rebuild was
+     * skipped and the widget kept its old total after every glass.
+     */
+    @Test
+    fun aGlassSentThroughTheOfflineQueueShowsOnTheTile() {
+        val at = java.time.Instant.now()
+        val row = MEASUREMENT_JSON.replace("2026-09-23T12:00:00Z", at.toString())
+            .replace("}", ""","canonical_status":"custom","canonical_version":1}""")
+        api = FakeApi().onMethod("families/$FAMILY_ID/measurements", "POST", row)
+            .onMethod("families/$FAMILY_ID/measurements", "GET", "[$row]")
+            .on("me", Gson().toJson(testSession().me))
+            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+            .on("feature-flags", "{}")
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        vault.setActiveScope(testSession().me.id, FAMILY_ID)
+        val repo = signedIn(api.service(), vault)
+
+        assertNotNull(tap(15_000) { LogWaterAction().onAction(contextWithApp(repo), glanceId, water()) })
+
+        assertEquals(1, posts("families/$FAMILY_ID/measurements"))
+        assertEquals(250, WidgetSnapshot.parse(runBlocking { repo.tokens.widgetSnapshot() }).water?.loggedMl)
+    }
+
+    /**
      * The tap on a bad network: the write is captured into the offline queue, and the rebuild is
      * not even attempted — the write just proved the server unreachable, and the server's snapshot
      * could not show a queued entry anyway. Asking it again only held the broadcast.

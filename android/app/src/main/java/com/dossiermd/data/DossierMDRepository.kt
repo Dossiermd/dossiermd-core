@@ -2484,6 +2484,7 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         explicitKey: String? = null,
         observeSend: Boolean = false,
+        awaitSync: Boolean = false,
         sealedEntryId: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
@@ -2520,6 +2521,7 @@ class DossierMDRepository(
         val offline = com.dossiermd.ui.OfflineState.shortCircuit
         val sendOutcome = kotlinx.coroutines.CompletableDeferred<Throwable?>()
         var refusal: Throwable? = null
+        val synced = java.util.concurrent.atomic.AtomicBoolean(false)
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             // A keyed form's correction after a live refusal replaces the refused capture.
             try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null) }
@@ -2592,6 +2594,7 @@ class DossierMDRepository(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                     } catch (_: Exception) { return@launch }
                     if (!current()) return@launch
+                    synced.set(true)
                     sendOutcome.complete(null)
                     VaultSync.datasetForQuickLog(kind)?.let { refreshVaultDataset(it) }
                 } finally { queue.sendMutex.unlock() }
@@ -2615,6 +2618,13 @@ class DossierMDRepository(
                 throw it
             }
         }
+        // A widget tap rebuilds its tile from the server, so it must know the write arrived. A refusal
+        // is not thrown: the entry is kept for review and the sender has already said so.
+        if (awaitSync && !offline) {
+            kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { sendOutcome.await() }
+            if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+            if (synced.get()) return QuickLogOutcome.SYNCED
+        }
         return if (offline) QuickLogOutcome.SAVED_OFFLINE else QuickLogOutcome.CAPTURED
     }
 
@@ -2630,7 +2640,8 @@ class DossierMDRepository(
      *
      *  [confirmOffline] stays true for headless/unadopted callers. The canonical reading editor
      *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
-     *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry. */
+     *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry.
+     *  [awaitSync] waits, up to the write deadline, and answers SYNCED once the server has it. */
     suspend fun logMeasurement(
         familyId: String,
         body: MeasurementCreate,
@@ -2638,12 +2649,13 @@ class DossierMDRepository(
         headless: Boolean = false,
         frozenBodyJson: String? = null,
         idempotencyKey: String? = null,
+        awaitSync: Boolean = false,
     ): QuickLogOutcome {
         val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
         return quickLog(
             familyId, "measurement", "measurements", stamped,
             confirmOffline = confirmOffline, headless = headless, frozenBodyJson = frozenBodyJson,
-            explicitKey = idempotencyKey,
+            explicitKey = idempotencyKey, awaitSync = awaitSync,
         ) { captured ->
             api.createMeasurement(familyId, captured.idempotencyKey,
                 captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
@@ -2675,12 +2687,14 @@ class DossierMDRepository(
         confirmOffline: Boolean = false,
         headless: Boolean = false,
         idempotencyKey: String? = null,
+        awaitSync: Boolean = false,
     ): QuickLogOutcome {
         val stamped =
             if (body.taken_on == null && body.taken_at == null) body.copy(taken_at = nowIso()) else body
         return quickLog(
             familyId, "supplement_intake", "supplements/$supplementId/log", stamped,
             confirmOffline = confirmOffline, headless = headless, explicitKey = idempotencyKey,
+            awaitSync = awaitSync,
         ) { captured ->
             api.logSupplement(familyId, supplementId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
