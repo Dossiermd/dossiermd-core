@@ -41,6 +41,7 @@ internal fun moveOutFailureMessage(error: Throwable): String? {
     if (error is kotlinx.coroutines.CancellationException) return null
     val http = error as? retrofit2.HttpException
     reauthRefusalMessage(error)?.let { return it }
+    if (departureNotSent(error)) return OFFLINE_WRITE_MESSAGE
     if (outcomeUnknown(error)) return MOVE_OUT_UNCONFIRMED
     return when (http?.code()) {
         403 -> "You don't have permission to move this person out."

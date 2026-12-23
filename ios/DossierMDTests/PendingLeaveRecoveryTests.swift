@@ -47,6 +47,23 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         vm.refreshAfterLeave()
     }
 
+    @MainActor func testALostAnswerIsHeldAndTheAccountIsReadOnDismissal() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe))
+        vm.leavingFamily = LeaveFamilyDraft(familyId: "family-1", familyName: "Family", family: nil)
+        do {
+            try await vm.sendDeparture(userId: "user-1", familyId: "family-1", familyName: "Family") { throw URLError(.timedOut) }
+            XCTFail("the failure reaches the form too")
+        } catch {}
+        XCTAssertEqual(vm.acceptedLeave?.unconfirmed, true)
+        XCTAssertNil(vm.leavingFamily, "the form does not come back after the notice")
+        XCTAssertFalse(vm.leaveSessionRefreshing)
+        vm.dismissAcceptedLeave()
+        XCTAssertNil(vm.acceptedLeave)
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+    }
+
     @MainActor func testAcceptedReceiptAndPhraseSurviveFamilyAdoption() async throws {
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         try await accept()

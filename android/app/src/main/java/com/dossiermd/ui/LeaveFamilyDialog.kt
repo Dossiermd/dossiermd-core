@@ -38,13 +38,16 @@ internal const val MOVED_OUT_BODY = "You now have your own family with a copy of
 internal const val MOVE_OUT_UNCONFIRMED_TITLE = "Check your families"
 internal const val MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security."
 
+/** Refused on the device, before any request: the form stays and says why. */
+internal fun departureNotSent(e: Throwable) = e is com.dossiermd.data.offline.KnownOfflineException
+
 /** Send a departure that makes a new family. A lost answer goes to [LeaveFamilyResultHost] like the
  *  answer itself: by the time it is known to be lost, the page and its form may be gone. */
 internal suspend fun <T> MainViewModel.sendDeparture(userId: String, familyId: String, familyName: String, call: suspend () -> T): T =
     try {
         call()
     } catch (e: Exception) {
-        if (outcomeUnknown(e)) acceptLeave(AcceptedLeave(userId, familyId, familyName, LeaveFamilyOut(), unconfirmed = true) {})
+        if (outcomeUnknown(e) && !departureNotSent(e)) acceptLeave(AcceptedLeave(userId, familyId, familyName, LeaveFamilyOut(), unconfirmed = true) {})
         throw e
     }
 
@@ -126,6 +129,7 @@ fun LeaveFamilyDialog(
                             throw IllegalStateException(message)
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
+                            if (departureNotSent(e)) throw IllegalStateException(OFFLINE_WRITE_MESSAGE)
                             throw IllegalStateException("We couldn't confirm whether you left. Check your families before trying again.")
                         } finally {
                             if (vm.acceptedLeave?.unconfirmed == true) dismissOwner()
@@ -177,7 +181,12 @@ internal fun LeaveFamilyResultHost(vm: MainViewModel) {
         val context = LocalContext.current
         var completed by remember { mutableStateOf(false) }
         val hasPhrase = accepted.result.recovery_code != null
-        val dismiss = { vm.acceptedLeave = null; accepted.onDismiss() }
+        val dismiss = {
+            // Read now, not when the answer was lost: the server may still have been working then.
+            if (accepted.unconfirmed) vm.refreshAfterLeave()
+            vm.acceptedLeave = null
+            accepted.onDismiss()
+        }
         FormDialog(
             onDismissRequest = { if (!hasPhrase) dismiss() },
             title = { Text(when {

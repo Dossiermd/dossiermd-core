@@ -668,7 +668,7 @@ export function FamiliesCard() {
   return (
     <SectionCard label="Families">
       <CardNote>Leave a shared family and choose what stays behind. Your account stays open.</CardNote>
-      {preview.isError ? (
+      {preview.isError && !preview.data ? (
         <LoadError
           variant="inline"
           title="Couldn't load your families."

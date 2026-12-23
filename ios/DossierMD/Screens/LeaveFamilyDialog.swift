@@ -39,13 +39,19 @@ struct AcceptedLeave {
     var unconfirmed = false
 }
 
+/// What the form says when the device refused before any request; nil when one was sent.
+func departureNotSent(_ error: Error) -> String? {
+    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    return (error as? OpaqueAccount.Refusal)?.message
+}
+
 extension MainViewModel {
     /// Send a departure that makes a new family. A lost answer goes to [LeaveFamilyResultHost] like
     /// the answer itself: by the time it is known to be lost, the form may be gone.
     @MainActor func sendDeparture<T>(userId: String, familyId: String, familyName: String,
                                      _ call: () async throws -> T) async throws -> T {
         do { return try await call() } catch {
-            if outcomeUnknown(error) {
+            if outcomeUnknown(error), departureNotSent(error) == nil {
                 acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName,
                                           result: LeaveFamilyOut(), onDismiss: {}, unconfirmed: true))
             }
@@ -67,6 +73,7 @@ func leaveFamilyFailureMessage(_ error: Error) -> String {
     let unknown = "We couldn't confirm whether you left. Check your families before trying again."
     // Nothing was sent: the passkey prompt failed or was cancelled.
     if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
+    if let message = departureNotSent(error) { return message }
     if isPasskeyRequired(error) { return PASSKEY_REQUIRED }
     guard let api = error as? ApiError, !outcomeUnknown(error) else { return unknown }
     let detail = api.detail ?? ""
@@ -143,7 +150,6 @@ struct LeaveFamilyDialog: View {
                 onDismiss()
             } catch is CancellationError { return
             } catch {
-                if vm.acceptedLeave?.unconfirmed == true { onDismiss(); return }
                 retries.record("leave", error)
                 self.error = leaveFamilyFailureMessage(error)
                 if let api = error as? ApiError, !outcomeUnknown(error),

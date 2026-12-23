@@ -22,6 +22,8 @@ final class FamilyDepartureCopyTests: XCTestCase {
 
     func testALostMoveOutAnswerIsNotCalledAFailure() {
         XCTAssertEqual(moveOutFailureMessage(URLError(.timedOut)), MOVE_OUT_UNCONFIRMED)
+        XCTAssertEqual(moveOutFailureMessage(KnownOfflineError()), OFFLINE_WRITE_MESSAGE)
+        XCTAssertEqual(moveOutFailureMessage(OpaqueAccount.Refusal(message: "Not sent")), "Not sent")
         XCTAssertEqual(moveOutFailureMessage(ApiError.http(status: 503, body: "{}")), MOVE_OUT_UNCONFIRMED)
         XCTAssertEqual(moveOutFailureMessage(ApiError.http(status: 403, body: #"{"detail":"no"}"#, contentType: "application/json")),
                        "You don't have permission to move this person out.")

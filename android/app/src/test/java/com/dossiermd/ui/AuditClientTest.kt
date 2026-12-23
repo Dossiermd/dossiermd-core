@@ -111,6 +111,7 @@ class AuditClientTest {
         val timeout = runCatching { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(1_000) } }.exceptionOrNull()!!
         assertTrue(timeout is kotlinx.coroutines.TimeoutCancellationException)
         assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(timeout))
+        assertEquals(OFFLINE_WRITE_MESSAGE, moveOutFailureMessage(com.dossiermd.data.offline.KnownOfflineException()))
         // A lost answer may have made the new family, whose phrase went with it.
         assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(java.io.IOException("reset")))
         assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(http(503, """{"detail":"no"}""")))

@@ -139,7 +139,9 @@ class RecoveryResultIntegrationTest {
         compose.waitForSessionCondition { api.requests.any { it=="POST $movePath" } }
         compose.runOnIdle { open=false }
         compose.waitForSessionCondition(10_000) { compose.onAllNodesWithText(MOVE_OUT_UNCONFIRMED).fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertEquals("the account is read when the notice is dismissed",0,api.requests.count { it=="GET me" })
         compose.onNodeWithText("Done").performClick()
         Assert.assertNull(vm.acceptedLeave)
+        compose.waitForSessionCondition { api.requests.any { it=="GET me" } }
     }
 }

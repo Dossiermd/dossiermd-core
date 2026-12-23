@@ -371,6 +371,7 @@ class MainViewModel(
     private var leaveSessionJob: Job? = null
     private var leaveSessionFamilyId: String? = null
     private var leaveSessionDestinationFamilyId: String? = null
+    private var leaveSessionUnconfirmed = false
     private var leaveSessionEpoch = 0L
     internal val canPresentAcceptedLeave: Boolean
         get() = !locked && !sessionEnding && acceptedLeave?.let {
@@ -1391,6 +1392,8 @@ class MainViewModel(
         leaveSessionFamilyId = familyId // This is the pending-adoption flag, including while locked.
         leaveSessionDestinationFamilyId = acceptedLeave?.result?.let { it.copy_family_id ?: it.new_family_id }
             ?: leaveSessionDestinationFamilyId
+        acceptedLeave?.let { leaveSessionUnconfirmed = it.unconfirmed }
+        val unconfirmed = leaveSessionUnconfirmed
         val preferredFamilyId = leaveSessionDestinationFamilyId
         if (locked) return
         leaveSessionJob?.cancel()
@@ -1405,7 +1408,8 @@ class MainViewModel(
             try {
                 currentCoroutineContext().ensureActive()
                 if (!current()) return@launch
-                if ((auth as? AuthState.LoggedIn)?.session?.activeFamilyId == familyId) {
+                val leavesActive = (auth as? AuthState.LoggedIn)?.session?.activeFamilyId == familyId
+                if (leavesActive && !unconfirmed) {
                     runCatching { com.dossiermd.widget.clearWidgets(getApplication()) }
                 }
                 currentCoroutineContext().ensureActive()
@@ -1418,6 +1422,10 @@ class MainViewModel(
                     currentCoroutineContext().ensureActive()
                     if (!current()) return@launch
                     if (fresh != null && fresh.me.id == userId) {
+                        // A lost answer: the family may still be theirs, so only now is this known.
+                        if (leavesActive && unconfirmed && fresh.me.units.none { it.id == familyId }) {
+                            runCatching { com.dossiermd.widget.clearWidgets(getApplication()) }
+                        }
                         repo.applySessionPrefs(fresh.me)
                         repo.persistDisplayPrefs(fresh.me)
                         // Persistence is best-effort and can swallow cancellation. Teardown
@@ -1469,7 +1477,7 @@ class MainViewModel(
     internal fun acceptLeave(accepted: AcceptedLeave) {
         if (sessionEnding || (auth as? AuthState.LoggedIn)?.session?.me?.id != accepted.userId) return
         acceptedLeave = accepted
-        refreshAfterLeave()
+        if (!accepted.unconfirmed) refreshAfterLeave() // Else when the notice is dismissed.
     }
 
     /**

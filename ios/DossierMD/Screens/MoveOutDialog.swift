@@ -26,6 +26,7 @@ struct PhraseBlock: View {
 // TWIN: Android ui/MoveOutDialog.kt; serverDetail owns structured display details.
 func moveOutFailureMessage(_ error: Error) -> String {
     if let reauth = reauthRefusalMessage(error) { return reauth }
+    if let message = departureNotSent(error) { return message }
     // A lost answer may have made the new family, whose phrase went with it.
     guard let api = error as? ApiError, !outcomeUnknown(error) else { return MOVE_OUT_UNCONFIRMED }
     switch api.status {
@@ -94,9 +95,9 @@ struct MoveOutDialog: View {
                     }
                 }
                 onDismiss()
+            } catch is CancellationError {
             } catch {
-                // The result host has it, also when this form was hidden while it waited.
-                if vm.acceptedLeave != nil { onDismiss() } else { self.error = moveOutFailureMessage(error) }
+                self.error = moveOutFailureMessage(error)
             }
             busy = false
         }
