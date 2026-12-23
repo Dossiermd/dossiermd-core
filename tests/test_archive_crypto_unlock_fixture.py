@@ -1,7 +1,7 @@
 """The offline unlock page (``viewer/unlock/``) reads what ``archive_crypto`` writes.
 
 ``tests/fixtures/archive_unlock_v1.json`` holds archives wrapped by the real writer with a pinned
-salt and nonce prefix; ``viewer/unlock/unwrap.test.ts`` opens the same ones. A change to the
+salt and nonce prefix; ``viewer/scripts/unlock-archive.test.ts`` opens the same ones. A change to the
 wrapper fails here first, because every page already handed out would stop working.
 """
 
@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -35,12 +36,45 @@ def _wrap(plain: bytes, key: bytes, monkeypatch: pytest.MonkeyPatch) -> bytes:
 @pytest.mark.parametrize("case", FIXTURE["archives"], ids=lambda case: case["name"])
 def test_the_writer_still_makes_the_archives_the_page_opens(case, monkeypatch):
     plain = base64.b64decode(FIXTURE["zip"])
-    wrapped = _wrap(plain, archive_crypto._derive(case["server_passphrase"], SALT), monkeypatch)
+    passphrase = archive_crypto.passphrase_from_header(case["header"])
+    assert passphrase == case["typed"]
+    assert archive_crypto.canonical_passphrase(passphrase) == case["key_text"]
+    wrapped = _wrap(plain, archive_crypto._derive(passphrase, SALT), monkeypatch)
     assert base64.b64encode(wrapped).decode() == case["wrapped"]
 
     opened = io.BytesIO()
-    archive_crypto.unwrap_stream(io.BytesIO(wrapped), opened, case["server_passphrase"])
+    archive_crypto.unwrap_stream(io.BytesIO(wrapped), opened, passphrase)
     assert opened.getvalue() == plain
+
+
+@pytest.mark.parametrize("typed", [*FIXTURE["long_enough"], "\ufdfa", "\U0001f600" * 256])
+def test_accepted_passphrases(typed):
+    assert archive_crypto.passphrase_from_header(quote(typed, safe="")) == typed
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        *(quote(typed, safe="") for typed in FIXTURE["too_short"]),
+        quote("\U0001f600" * 257, safe=""),
+        # Not percent-encoded UTF-8: a plus for a space, raw text, broken escapes, a lone surrogate.
+        "abc+defgh",
+        "abc defgh",
+        "caf\u00e9 du matin",
+        "%zzabcdefgh",
+        "abcdefgh%4",
+        "%C3abcdefgh",
+        "%ED%A0%80abcdefgh",
+        # Control characters and one no Unicode version has assigned.
+        "abcd%00efgh",
+        "abcd%09efgh",
+        "abcd%0Aefgh",
+        quote("abcdefgh\u0378", safe=""),
+    ],
+)
+def test_refused_passphrases(header):
+    with pytest.raises(archive_crypto.ArchivePassphraseError):
+        archive_crypto.passphrase_from_header(header)
 
 
 @pytest.mark.parametrize("case", FIXTURE["sizes"], ids=lambda case: str(case["plain_bytes"]))
