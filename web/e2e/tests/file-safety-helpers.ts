@@ -52,7 +52,17 @@ export async function watchExecution(page: Page, context: BrowserContext) {
 }
 export async function openActualFilePreview(page: Page, documentId: string) { await page.goto(`/documents/${documentId}`); }
 export async function expectPreviewSettled(page: Page, kind: string) {
-  if (kind === "pdf") { const frame = page.locator("iframe"); await expect(frame).toHaveAttribute("sandbox", ""); await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer"); }
+  if (kind === "pdf") {
+    const first = page.getByRole("img", {name: /^Page 1 of \d+$/});
+    await expect(first).toBeVisible(); await expect(page.locator("iframe")).toHaveCount(0);
+    // Real letters on the page: a blank canvas is the failure this guards against.
+    await expect.poll(() => first.evaluate(canvas => {
+      const {width, height} = canvas as HTMLCanvasElement;
+      const pixels = width ? (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height).data : [];
+      let dark = 0; for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] > 0 && pixels[i] < 100) dark++;
+      return dark;
+    })).toBeGreaterThan(20);
+  }
   else if (kind === "unsupported") { await expect(page.getByText(FALLBACK).first()).toBeVisible(); await expect(page.locator("iframe,embed,object")).toHaveCount(0); }
   else await expect(page.locator("main img, main pre, main .prose-doc").or(page.getByText(FALLBACK, {exact: true})).first()).toBeVisible();
   await expect(page.locator("embed,object")).toHaveCount(0);

@@ -117,3 +117,6 @@ if (!Element.prototype.hasPointerCapture) {
 let objectUrlCount = 0;
 URL.createObjectURL = () => `blob:jsdom/${++objectUrlCount}`;
 URL.revokeObjectURL = () => {};
+// jsdom draws nothing by itself, but it picks up the native canvas package that pdfjs-dist installs
+// for Node. Keep these suites without a canvas, whatever happens to be installed.
+HTMLCanvasElement.prototype.getContext = () => null;

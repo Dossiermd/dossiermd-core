@@ -20,6 +20,8 @@ vi.mock("@/providers/AuthProvider", async (importOriginal) => ({
   useAuth: () => ({ user: { id: "user-1" } }),
 }));
 
+vi.mock("@/lib/pdfPages", async (original) => ({ ...await original<typeof import("@/lib/pdfPages")>(), openPdf: async () => ({ pdf: { numPages: 0 }, close: () => {} }) }));
+
 // A corrupt .docx: the bytes arrive, but the decoder throws.
 vi.mock("mammoth", () => ({
   convertToHtml: vi.fn(async () => {
@@ -221,18 +223,18 @@ describe("DocumentViewer record explanation", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "View results.pdf" }));
-    await waitFor(() => expect(document.querySelectorAll('iframe[title="results.pdf"]')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryAllByRole("group", { name: "results.pdf", hidden: true })).toHaveLength(1));
     await user.click(screen.getByRole("button", { name: "Understand this record" }));
     await user.click(await screen.findByRole("button", { name: "View basic details" }));
     await user.click(await screen.findByRole("button", { name: /^View source \d+ for Page 1$/ }));
 
     const evidence = screen.getByRole("complementary", { name: "Selected source text" });
     expect(evidence.textContent).toContain("Exact passage from results.pdf");
-    expect(document.querySelectorAll('iframe[title="results.pdf"]')).toHaveLength(1);
+    expect(screen.queryAllByRole("group", { name: "results.pdf", hidden: true })).toHaveLength(1);
 
     await user.click(within(evidence).getByRole("button", { name: "Open original" }));
     expect(await screen.findByRole("region", { name: /^Original source: / })).toBeDefined();
-    await waitFor(() => expect(document.querySelectorAll('iframe[title="results.pdf"]')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryAllByRole("group", { name: "results.pdf", hidden: true })).toHaveLength(2));
     expect(api.recordExplanationSource).toHaveBeenCalledWith(
       "family-1",
       { kind: "document", id: doc.id },
