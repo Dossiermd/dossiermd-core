@@ -3,7 +3,7 @@ import { isDueToday, scheduleOf } from "@/lib/doseSchedule";
 import { AHEAD_DAYS, type Lookback } from "@/lib/homeTimeline";
 import { regimenItemPath } from "@/lib/linkedItem";
 import { eventTypeLabel, occurrencesInRange } from "@/lib/schedule";
-import { isAppointment, coverageSummary, shiftDate, type CoverageSource } from "@/lib/signals";
+import { coverageSummary, isAppointment, shiftDate, type CoverageSource } from "@/lib/signals";
 import { runningLow, runningLowRowLabel } from "@/lib/supply";
 import type { CalendarEvent, Supplement } from "@/lib/types";
 import { startOfWeek } from "@/lib/workouts";
@@ -79,7 +79,7 @@ export interface ComingUpItem {
 export const COMING_UP_DAYS = AHEAD_DAYS;
 
 /**
- * Today / this week (to Sunday) / later. Appointments, tests, jabs and procedures; a self-log
+ * Today / this week (to Sunday) / later. Appointments (`isAppointment`); a self-log
  * reminder only on the day it's due (it recurs, and listing tomorrow's copy every day would bury
  * the rest); and the last day of a course.
  *
@@ -100,12 +100,12 @@ export function comingUp(a: {
   for (const e of a.events) {
     if (e.status !== "scheduled") continue;
     const appointment = isAppointment(e);
-    if (appointment ? e.scheduled_for < today || e.scheduled_for > horizon : occurrencesInRange(e, today, today).length === 0) {
-      continue;
-    }
+    // A repeating visit whose last occurrence was never resolved still falls today.
+    const ahead = appointment && e.scheduled_for >= today && e.scheduled_for <= horizon;
+    if (!ahead && occurrencesInRange(e, today, today).length === 0) continue;
     items.push({
       id: `event:${e.id}`,
-      date: appointment ? e.scheduled_for : today,
+      date: ahead ? e.scheduled_for : today,
       time: e.scheduled_time,
       title: e.title || eventTypeLabel(e.event_type),
       memberId: e.member_id,
