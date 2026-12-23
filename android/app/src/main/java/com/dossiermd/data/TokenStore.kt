@@ -538,7 +538,14 @@ class TokenStore(
                         holdRefreshRefusal(owner, refusal)
                         RefreshResult.Unreachable
                     } else if (rejectRefresh(owner, refusal)) RefreshResult.Refused(refusal) else RefreshResult.Unreachable
-                } else RefreshResult.Unreachable
+                } else {
+                    // A token published for the same session meanwhile is as good as this flight's own.
+                    // Read it with the checked read: [newerDurableAccess] holds the owner back when the
+                    // store cannot be read, and a failed refresh must leave the session as it was.
+                    val live = runCatching { accessForOwnerChecked(owner) }.getOrNull()
+                    if (live == null || live == owner.access) RefreshResult.Unreachable
+                    else newerDurableAccess(owner) ?: RefreshResult.Unreachable
+                }
             }
         }
     }

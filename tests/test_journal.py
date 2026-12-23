@@ -65,6 +65,7 @@ async def test_journal_upsert_replaces_the_day(client):
             "text": "Second thoughts — better evening.",
             "mood": 4,
             "tags": [],
+            "expected_updated_at": first["updated_at"],
         },
         headers=_auth(token),
     )
@@ -219,13 +220,13 @@ async def test_satisfied_journal_days_marks_written_days(client):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_same_day_saves_merge_instead_of_500(client, monkeypatch):
+async def test_concurrent_same_day_saves_conflict_instead_of_500(client, monkeypatch):
     """Two devices saving the same day must not race into an IntegrityError.
 
     ``upsert_journal_entry`` is read-then-insert against a hard UNIQUE(member_id, entry_date),
     so there is a window where both transactions see "no row" and both INSERT. We reproduce
-    exactly that window by making the lookup miss once, and require the save to recover
-    (re-select and update) rather than 500.
+    exactly that window by making the lookup miss once, and require the save that lost to be
+    refused as a conflict rather than 500 or replace the winner.
     """
     import app.services.journal as journal_svc
 
@@ -254,8 +255,8 @@ async def test_concurrent_same_day_saves_merge_instead_of_500(client, monkeypatc
         json={"member_id": self_id, "entry_date": day, "text": "second"},
         headers=_auth(token),
     )
-    assert second.status_code == 200, second.text
-    assert calls["n"] >= 2, "the recovery path should re-select after the conflict"
+    assert second.status_code == 409, second.text
+    assert second.json()["detail"]["code"] == "journal_entry_conflict"
 
     listed = (
         await client.get(
@@ -263,7 +264,7 @@ async def test_concurrent_same_day_saves_merge_instead_of_500(client, monkeypatc
         )
     ).json()
     assert len(listed) == 1, "the day must still hold exactly one entry"
-    assert listed[0]["text"] == "second"
+    assert listed[0]["text"] == "first"
 
 
 async def _seed_days(client, token, unit_id, member_id, n: int):
