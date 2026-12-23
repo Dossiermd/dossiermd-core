@@ -210,6 +210,8 @@ private struct CreateTokenSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var visible = false
+    /// One key per open form: a retry after a lost answer replaces the token nobody saw.
+    @State private var createKey = UUID().uuidString
 
     private var canWrite: Bool { canEdit(session) }
     private var owner: String { "\(repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(session.activeFamilyId)|\(session.role)" }
@@ -277,6 +279,7 @@ private struct CreateTokenSheet: View {
         let captured = owner
         let generation = token.begin(owner: captured)
         busy = true; error = nil
+        let key = createKey
         let body = McpTokenCreate(family_id: session.activeFamilyId, name: trimmed,
                                   scope: canWrite ? access : "read", expires_in: expiresIn)
         Task { @MainActor in
@@ -285,7 +288,7 @@ private struct CreateTokenSheet: View {
                 if visible { onSettled() }
             }
             do {
-                let result = try await sharing.runSharing(repo) { [repo] stepUp in try await repo.api.createMcpToken(body, stepUpToken: stepUp) }
+                let result = try await sharing.runSharing(repo) { [repo] stepUp in try await repo.api.createMcpToken(body, idempotencyKey: key, stepUpToken: stepUp) }
                 if visible { token.publish(owner: captured, generation: generation, token: result.token) }
             } catch {
                 guard visible, token.isCurrent(owner: captured, generation: generation) else { return }

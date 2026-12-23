@@ -253,7 +253,7 @@
       "POST /me/devices/{device_id}/revoke": "X-security",
       "POST /me/inbound-address": "X-inbound",
       "POST /me/mcp/authorize/{handle}": "X-auth",
-      "POST /me/mcp/tokens": "X-security",
+      "POST /me/mcp/tokens": "X-security: keyed (mcp_token); a repeat replaces the token whose answer was lost",
       "POST /me/trusted-senders": "X-inbound",
       "POST /units": "X-unit",
       "POST /units/{family_id}/connection-code": "X-capability: one-time connection or identity claim authority issuance",
@@ -831,10 +831,17 @@
       "ios:ios/DossierMD/UI/WriteSubmit.swift:submitMeasurement:logMeasurement:2": null
     },
     "The offline wrapper hands the caller's key to the real API method unchanged.": {
+      "android:android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt:logFoodBatch:logFoodBatch:1": null,
+      "android:android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt:logFoodBatch:logFoodBatch:2": null,
+      "android:android/app/src/main/java/com/dossiermd/data/offline/OfflineFallbackApi.kt:voiceIntentApplyBatch:voiceIntentApplyBatch:1": null,
       "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:createMember:createMember:1": null,
       "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:createMember:createMember:2": null,
       "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:createRecord:createRecord:1": null,
-      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:createRecord:createRecord:2": null
+      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:createRecord:createRecord:2": null,
+      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:logFoodBatch:logFoodBatch:1": null,
+      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:logFoodBatch:logFoodBatch:2": null,
+      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:voiceIntentApplyBatch:voiceIntentApplyBatch:1": null,
+      "ios:ios/DossierMD/Data/Offline/OfflineFallbackApi.swift:voiceIntentApplyBatch:voiceIntentApplyBatch:2": null
     }
   },
   "composedCases": [

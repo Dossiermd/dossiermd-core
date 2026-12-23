@@ -1479,6 +1479,7 @@ interface ApiService {
     @POST("me/mcp/tokens")
     suspend fun createMcpToken(
         @Body body: McpTokenCreate,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): McpTokenCreatedOut
 
@@ -2118,6 +2119,8 @@ interface ApiService {
         @Query("since") since: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("intimacy_only") intimacyOnly: Boolean? = null,
+        // The last day read; the same day as `since` reads that one day, however old.
+        @Query("until") until: String? = null,
     ): List<CycleLogOut>
 
     @POST("families/{familyId}/cycle-logs")
@@ -2289,7 +2292,8 @@ interface ApiService {
     @GET("families/{familyId}/food-entries")
     suspend fun foodEntries(
         @Path("familyId") familyId: String,
-        @Query("member_id") memberId: String,
+        // Null reads the whole family's diary (the offline copy).
+        @Query("member_id") memberId: String?,
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int = HISTORY_PAGE_LIMIT,

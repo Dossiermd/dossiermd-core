@@ -3488,7 +3488,9 @@ Two complementary mechanisms, each the right tool for its case:
   `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps
   into the body and route it through the repository wrappers so it queues offline; if you
-  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
+  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. The food diary's copy
+  (`FoodSnapshot` on both, 30 days, whole family) carries the days it covers: read it through
+  `foodHistory`, and a day outside it is a failed read, never an empty one. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
   (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
@@ -4935,7 +4937,8 @@ refused everywhere else; no process or bridge holds both.
 **Patient realm `app/mcp_patient/`** (`POST /api/v1/mcp`, mounted in the v1 sub-app). Credentials
 (`app/services/mcp_connector/`, models `McpClient`/`McpGrant`/`McpToken` in
 `app/models/mcp_connector.py`): `dmc_` connector tokens minted on the AI assistants page (`POST
-/me/mcp/tokens`, `30d|90d|365d`, default `90d`), and OAuth 2.1 (`app/api/v1/oauth.py`:
+/me/mcp/tokens`, `30d|90d|365d`, default `90d`; keyed (`mcp_token`): the raw token is never stored, so a
+retry revokes the connection the first try made and mints a new token), and OAuth 2.1 (`app/api/v1/oauth.py`:
 `/api/v1/oauth/{register,authorize,token,revoke}`; DCR and CIMD, PKCE S256, RFC 8707 `resource`;
 `dma_` access 3600 s, `dmr_` refresh 30 d rotating, reuse revokes the grant), with discovery at the
 root (`app/api/wellknown_oauth.py`: `/.well-known/oauth-protected-resource[/api/v1/mcp]`,
@@ -4970,7 +4973,7 @@ reads (`reads.py`) `list_people`,
 `-32000` error with `code: "rate_limited"` + `retry_after_seconds`); writes (`writes.py`,
 scope `write`, listed only while the login can still write) `log_measurement`, `log_dose`,
 `add_event`, each preview → confirm through the app's own quick-log service paths, idempotent on
-`idempotency_keys` (a reused key with a different Tier-0 identity answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
+`idempotency_keys` (the receipt is read BEFORE the preview token: a preview or confirm of an entry its key already wrote answers `already_written`, at any token age (for an hour when it was timed "now"); the receipt's own id is a hash of the confirmed entry under the family key, so the row's later edits, deletion or privacy never change the answer, and a different entry under a reused key answers `idempotency_key_used`). Only this module stamps `ObservationSource.assistant` (`ClientObservationSource` /
 `ClientSourceText` refuse it on every client schema), with `source_app` = the grant name frozen at
 consent (`tokens.consent_label`: "Claude (claude.ai)"). Prompts (`prompts.py`):
 `weekly_review(member_id)`, `doctor_visit_prep(member_id, days: 30|90|180)`,
