@@ -116,7 +116,8 @@ private fun FamilyHistoryAuthorizationOwner(
         val requestGeneration = authorizationGeneration
         val onAuthorizationError: (Throwable) -> Unit = { error ->
             if (
-                OfflinePolicy.isSessionRejected(error) &&
+                // Only DossierMD's own refusal: a captive portal's page must not close an open capture.
+                OfflinePolicy.isSessionRejected(error) && OfflinePolicy.isApiRejection(error) &&
                 requestGeneration == authorizationGeneration
             ) {
                 authorizationFailure = error to System.currentTimeMillis()

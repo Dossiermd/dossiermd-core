@@ -47,10 +47,11 @@ struct FamilyHistoryScreen: View {
         return members.value?.first { $0.id == id }?.display_name
     }
 
-    /// One read of this family's history; a refused one hides everything the others brought.
+    /// One read of this family's history; a refused one hides everything the others brought. Only
+    /// DossierMD's own refusal counts: a captive portal's page must not close an open capture.
     @MainActor private func protected<T>(_ read: () async throws -> T) async throws -> T {
         do { return try await read() } catch {
-            if !Task.isCancelled, OfflinePolicy.isSessionRejected(error) {
+            if !Task.isCancelled, OfflinePolicy.isSessionRejected(error), OfflinePolicy.isApiRejection(error) {
                 accessRejected = true
                 detail = nil
                 captureRoster = nil
