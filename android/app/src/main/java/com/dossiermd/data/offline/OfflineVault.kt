@@ -591,13 +591,14 @@ class OfflineVault(
     }
 
     /** Null when nothing is kept, or what is can never be read again. Work that only does not open
-     *  now throws, so that nothing is written over it. */
-    private fun keptWork(userId: String, dataset: String): String? =
-        when (val saved = open(userId, VaultDatasets.UNSENT_WORK, dataset)) {
-            is SavedFile.Opened -> saved.json
-            is SavedFile.CannotOpen -> if (saved.damaged) null else throw java.io.IOException("Kept work does not open")
-            SavedFile.Absent -> null
-        }
+     *  now, tried twice, throws, so that nothing is written over it. */
+    private fun keptWork(userId: String, dataset: String): String? {
+        fun saved() = open(userId, VaultDatasets.UNSENT_WORK, dataset)
+        val cannotOpen = SavedFile.CannotOpen(damaged = false)
+        val saved = saved().takeIf { it != cannotOpen } ?: saved()
+        if (saved == cannotOpen) throw java.io.IOException("Kept work does not open")
+        return (saved as? SavedFile.Opened)?.json
+    }
 
     /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
      *  was, and no copy stays here to come back once that work is saved. [leaveUnkept] goes on without

@@ -320,13 +320,29 @@ class HeldVaultTest {
         val older = WorkoutDraftStore.toJson(draft.copy(title = "Pull day"))
         vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, older)
         var failures = 0
-        vault.dataKey.onUse = { if (failures++ == 0) throw java.io.IOException("fixture") }
+        vault.dataKey.onUse = { if (failures++ < 2) throw java.io.IOException("fixture") }
 
         runBlocking { repo.endExpiredSession() }
 
         assertTrue(failures > 0)
         assertEquals(older, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
         assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** One failed read is tried again: the newer version of the same workout is kept. */
+    @Test fun aKeptWorkoutThatOpensAtTheSecondTryTakesTheNewerVersion() {
+        leaveWorkUnsaved()
+        val mine = draft.copy(submissionKey = "key-1")
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
+        val continued = WorkoutDraftStore.toJson(mine.copy(title = "Pull day"))
+        runBlocking { WorkoutDraftStore.save(app, continued) }
+        var failures = 0
+        vault.dataKey.onUse = { if (failures++ == 0) throw java.io.IOException("fixture") }
+
+        vault.hold()
+
+        assertFalse(vault.unsentWorkLost)
+        assertEquals(continued, vault.read("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT)?.first)
     }
 
     /** A start cut short while the work goes back: it still goes back, since it is tried only once. */
