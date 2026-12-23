@@ -44,6 +44,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field, replace
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.orm import undefer
@@ -58,6 +59,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
 from app.services.measurement import (
+    MeasurementDataUnreadable,
     _chunks_available,
     _measurement_chunk_sample,
     _rollup_day,
@@ -318,7 +320,11 @@ async def _compact_group(
                 merged: list[ChunkSample] = []
                 row_us: set[int] = set()
                 for m in rows:
-                    sample = _measurement_chunk_sample(cipher, m)
+                    try:
+                        sample = _measurement_chunk_sample(cipher, m)
+                    except (InvalidTag, ValueError, KeyError, TypeError):
+                        log.error("measurement_data_unreadable row=%s", m.id)
+                        raise MeasurementDataUnreadable() from None
                     row_us.add(_utc_us(sample.measured_at))
                     merged.append(sample)
                 taken_chunk_us: set[int] = set()
@@ -425,14 +431,19 @@ async def compact_family(
     await session.commit()
     try:
         for group in groups:
-            built = await _compact_group(
-                session,
-                family_id=family_id,
-                group=group,
-                watermark=watermark,
-                settle=settle,
-                stats=stats,
-            )
+            try:
+                built = await _compact_group(
+                    session,
+                    family_id=family_id,
+                    group=group,
+                    watermark=watermark,
+                    settle=settle,
+                    stats=stats,
+                )
+            except MeasurementDataUnreadable:
+                # Damaged data stays as stored and costs only its own day.
+                log.error("compaction: unreadable data in family %s, one day left as is", family_id)
+                built = False
             if built and mode == "on":
                 await session.commit()
             else:

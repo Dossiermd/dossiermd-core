@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.EditorDialog
@@ -1143,14 +1142,23 @@ private suspend fun <T> recordDialogRead(
     throw failure
 }
 
-/** The same deliberate-leave warning as AddMeasurementDialog; no draft survives teardown. */
+/** The one question before a form closes over a save whose answer never arrived.
+ * TWIN: web components/LeaveFormDialog.tsx / iOS UI/DialogSheet.swift `leaveFormPrompt`. */
 @Composable
 internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: () -> Unit) {
-    if (open) AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("This save hasn't been confirmed. Leave this form?") },
-        text = { Text("Check your saved history before starting a new entry.") },
-        confirmButton = { TextButton(onClick = onLeave) { Text("Leave form") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep editing") } },
+    if (open) com.dossiermd.ui.design.ConfirmDialog(
+        title = "This save hasn't been confirmed. Leave this form?",
+        body = "Check your saved history before starting a new entry.",
+        confirmLabel = "Leave form", dismissLabel = "Keep editing",
+        onConfirm = onLeave, onDismiss = onKeep,
     )
+}
+
+/** What closes a form: nothing while its save is on the wire, and [FormLeaveConfirmation] first
+ * while [write] holds a save whose answer never arrived. */
+@Composable
+internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
+    var confirmLeave by remember { mutableStateOf(false) }
+    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
 }

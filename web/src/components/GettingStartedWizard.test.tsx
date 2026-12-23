@@ -192,7 +192,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     save();
     await calledTimes(write, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
@@ -562,7 +562,7 @@ describe("GettingStartedWizard record step, Medication", () => {
     // Another type now would drop the only copy of the unconfirmed save.
     expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
@@ -1247,7 +1247,7 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...FLAGS, medications: stillOn }); });

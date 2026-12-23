@@ -349,10 +349,10 @@ class PendingRefreshTest {
         crash = true
         unavailable { tokens.save(NativeRefreshFixtures.pair(generation = 0, sid = NativeRefreshFixtures.OTHER_SID)) }
         crash = false
-        assertTrue(tokens.loadCredentials() is CredentialLoadState.Present)
-        assertTrue(tokens.refreshOwner()?.generation != owner.generation)
+        // Given up whole: a session whose keys never followed must not open (NextLoginTest).
+        assertTrue(tokens.loadCredentials() is CredentialLoadState.Absent)
         assertFalse(tokens.publishCredentialPair(owner, NativeRefreshFixtures.pair(generation = 0, sid = NativeRefreshFixtures.SID)))
-        assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+        assertNull(tokens.refreshOwner())
     }
 
     // Reach the real singleton DataStore, including its edit transaction, without a second delegate.

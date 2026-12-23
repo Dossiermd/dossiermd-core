@@ -209,7 +209,7 @@ describe("AddRecordDialog", () => {
     await calledTimes(creates.createRecord, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     open();
     await expireAttempt();
@@ -317,7 +317,7 @@ describe("AddRelationshipDialog", () => {
     await calledTimes(creates.createRelationship, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     open();
     await expireAttempt();
@@ -422,7 +422,7 @@ describe("IntakeDialog", () => {
     await calledTimes(creates.submitIntake, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     await open();
     await expireAttempt();
