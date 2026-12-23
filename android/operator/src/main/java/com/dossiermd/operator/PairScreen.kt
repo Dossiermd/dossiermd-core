@@ -36,7 +36,7 @@ internal fun PairScreen(model: OperatorModel, prompt: FingerprintPrompt) {
     var address by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by remember(model.locks) { mutableStateOf("") }
     var label by remember { mutableStateOf(Build.MODEL.orEmpty().take(64)) }
     val origin = consoleOrigin(address)
 

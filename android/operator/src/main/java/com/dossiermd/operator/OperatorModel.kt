@@ -2,6 +2,7 @@ package com.dossiermd.operator
 
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -57,6 +58,10 @@ class OperatorModel(
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
+        private set
+
+    /** Counts the locks, so a screen empties a typed password at each one. */
+    var locks by mutableIntStateOf(0)
         private set
 
     private var work: Job? = null
@@ -155,6 +160,7 @@ class OperatorModel(
         work?.cancel()
         busy = false
         message = null
+        locks++
         (state as? OperatorState.Open)?.let { open -> farewell.launch { open.console.end() } }
         state = rest()
     }

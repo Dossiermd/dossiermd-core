@@ -63,7 +63,7 @@ internal fun FrontPage(title: String, content: @Composable ColumnScope.() -> Uni
 
 @Composable
 private fun LockScreen(state: OperatorState.Locked, model: OperatorModel, prompt: FingerprintPrompt) {
-    var password by remember { mutableStateOf("") }
+    var password by remember(model.locks) { mutableStateOf("") }
     var unpairing by remember { mutableStateOf(false) }
     FrontPage("Console locked") {
         Text(consoleHost(state.paired.origin), style = MaterialTheme.typography.titleMedium)

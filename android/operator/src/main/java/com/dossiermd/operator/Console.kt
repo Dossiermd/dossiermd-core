@@ -85,11 +85,11 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
             try {
                 api.logout(request)
                 break
-            } catch (_: IOException) {
+            } catch (e: Exception) {
+                val later = e is IOException || (e is HttpException && (e.code() == 429 || e.code() >= 500))
+                if (!later) break
                 delay(wait)
                 wait *= 2
-            } catch (_: HttpException) {
-                break
             }
         }
         cookies.clear()

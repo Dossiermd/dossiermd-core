@@ -92,6 +92,18 @@ class OperatorAppTest {
             .performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun aLockEmptiesATypedPassword() {
+        console.passwordRequired = true
+        val model = showPaired()
+        compose.onNodeWithText("Unlock with fingerprint").performClick()
+        awaitText("Password")
+        compose.onNodeWithText("Password").performTextInput(FakeConsole.PASSWORD)
+        compose.runOnIdle { model.lock() }
+        compose.onNodeWithText("Unlock with fingerprint").performClick()
+        awaitText("Password")
+        compose.onNodeWithText("Unlock with fingerprint").assertIsNotEnabled()
+    }
+
     @Test fun nothingOnTheScreenCanBeCaptured() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
         assertTrue(activity.get().window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
