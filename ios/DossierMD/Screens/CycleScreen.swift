@@ -735,6 +735,7 @@ struct CycleScreen: View {
                         defaultPrivate: defaultPrivate,
                         privacyFailed: usageState.error != nil,
                         onRetryPrivacy: { usageRetry += 1 },
+                        dayUnread: olderDayNeeded && olderDay == nil,
                         dayFailed: (logsRead == nil && logsState.error != nil) || (olderDayNeeded && olderDayState.error != nil),
                         onRetryDay: { refresh += 1 },
                         saving: daySaving,
@@ -1286,6 +1287,8 @@ private struct DayEditorCard: View {
     let defaultPrivate: Bool?
     let privacyFailed: Bool
     let onRetryPrivacy: () -> Void
+    // A day from before the list, not read yet.
+    let dayUnread: Bool
     // The day's read failed, so whether a saved day exists is unknown: Save waits for a retry.
     let dayFailed: Bool
     let onRetryDay: () -> Void
@@ -1344,6 +1347,7 @@ private struct DayEditorCard: View {
         defaultPrivate: Bool?,
         privacyFailed: Bool = false,
         onRetryPrivacy: @escaping () -> Void = {},
+        dayUnread: Bool = false,
         dayFailed: Bool = false,
         onRetryDay: @escaping () -> Void = {},
         saving: Bool,
@@ -1363,6 +1367,7 @@ private struct DayEditorCard: View {
         self.defaultPrivate = defaultPrivate
         self.privacyFailed = privacyFailed
         self.onRetryPrivacy = onRetryPrivacy
+        self.dayUnread = dayUnread
         self.dayFailed = dayFailed
         self.onRetryDay = onRetryDay
         self.saving = saving
@@ -1390,6 +1395,10 @@ private struct DayEditorCard: View {
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
     }
+
+    /// Until a day from before the list is first read nobody knows whether it was saved: nothing is
+    /// filled in. TWIN: Android `dayHeld`, web `dayUnread`.
+    private var fieldsHeld: Bool { dayUnread && awaitingRead && !offlineState.offline }
 
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
     // Offline before any read: a new day saves private (the fallback) and the server refuses it
@@ -1449,7 +1458,9 @@ private struct DayEditorCard: View {
                 // A day can't be logged before it happens: a future-dated flow entry forges a
                 // phantom period start that corrupts every derived average.
                 DateField("Date", value: date, max: cycleTodayIso()) { onSelectDate($0) }
+                if fieldsHeld && !dayFailed { CenteredLoader() }
 
+                Group {
                 Text("Flow")
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -1490,6 +1501,8 @@ private struct DayEditorCard: View {
                     activity: activity,
                     onActivity: { activity = $0 }
                 )
+                }
+                .disabled(fieldsHeld)
 
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
@@ -1513,7 +1526,7 @@ private struct DayEditorCard: View {
                         "and still in your own backups and exports."
                 )
 
-                Field("Notes", text: $notes)
+                Field("Notes", text: $notes).disabled(fieldsHeld)
 
                 if submit.error == nil, let error {
                     Text(error)

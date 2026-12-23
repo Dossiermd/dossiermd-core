@@ -751,27 +751,19 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     }
     // `load` keeps the last answer while the next one is read: only this person's day counts.
     val olderDay = olderDayState?.getOrNull()?.takeIf { olderDayNeeded && it.memberId == memberId && it.date == date }
-    val readIds = remember(logs, olderDay) { (logs + listOfNotNull(olderDay?.log)).map { it.id }.toSet() }
 
     // Days captured on this device and not yet sent. The editor and the calendar both read
     // them so a logged day is visible where it was logged.
     val pending = rememberPendingCaptures(repo, fid, session.me.id).writes
     OnCaptureConfirmed(pending, fid, setOf("cycle_log")) { refresh++ }
-    val queuedByDay = remember(pending, fid, memberId, readIds) {
-        if (memberId == null) {
-            emptyMap()
-        } else {
-            queuedCycleLogs(pending.filter { it.confirmedId !in readIds }, fid, memberId)
-                .groupBy { it.body.logged_on }
-                .mapValues { (_, day) -> day.maxByOrNull { it.capturedAtEpochMs }!! }
-        }
+    val queuedLogs = remember(pending, fid, memberId, logs) {
+        if (memberId == null) emptyList() else unsentCycleDays(pending, logs, fid, memberId, currentDay)
+    }
+    val queuedByDay = remember(queuedLogs) {
+        queuedLogs.groupBy { it.body.logged_on }.mapValues { (_, day) -> day.maxByOrNull { it.capturedAtEpochMs }!! }
     }
     // Days with ANY capture this device will still send (not only the newest): CYCLE_DAY_SENDING.
-    val sendingDays = remember(pending, fid, memberId, readIds) {
-        if (memberId == null) emptySet()
-        else queuedCycleLogs(pending.filter { it.confirmedId !in readIds }, fid, memberId)
-            .filter { it.willReplay }.map { it.body.logged_on }.toSet()
-    }
+    val sendingDays = remember(queuedLogs) { queuedLogs.filter { it.willReplay }.map { it.body.logged_on }.toSet() }
 
     // --- day-log editor (upsert) ---------------------------------------------
     var reviewDayKey by remember { mutableStateOf<String?>(null) }
@@ -1277,6 +1269,19 @@ internal fun showsSameCycleDay(
 internal fun cycleDayNeedsRead(day: String, listed: List<CycleLogOut>, today: String): Boolean =
     day < today && listed.all { day < it.logged_on }
 
+/** The days captured on this device that no read shows as saved yet. A sent day from before the
+ *  list never shows up in it, so its confirmation alone settles it. */
+internal fun unsentCycleDays(
+    pending: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>, logs: List<CycleLogOut>,
+    familyId: String, memberId: String, today: String,
+): List<QueuedWrite<CycleLogCreate>> {
+    val listed = logs.map { it.id }.toSet()
+    val confirmed = pending.filter { it.confirmedId != null }.map { it.idempotencyKey }.toSet()
+    return queuedCycleLogs(pending.filter { it.confirmedId !in listed }, familyId, memberId).filterNot {
+        it.idempotencyKey in confirmed && logs.isNotEmpty() && cycleDayNeedsRead(it.body.logged_on, logs, today)
+    }
+}
+
 /** One day read by itself, tagged with what it was read for; [log] is null when none is saved. */
 private data class OlderCycleDay(val memberId: String, val date: String, val log: CycleLogOut?)
 
@@ -1327,11 +1332,13 @@ private fun DayEditorCard(
     // unresolved one (Save upserts the whole day, so a stale untouched seed would clobber the
     // newer day). What was seeded lives in the form's memory, so a rotation keeps a typed draft.
     var seeded by memory.state<CycleDaySeed?>("seeded") { null }
-    // The saved day's revision these fields were seeded from (null: none was saved). It moves
+    // The saved day these fields were seeded from (null: none was saved), for its revision and
+    // its privacy: a read that fails, or an offline copy that doesn't reach this day, never turns
+    // a private day under typed input into an ordinary one. It moves
     // only with a re-seed, so a newer day read under typed input never lends it its revision.
     // Always the saved day's revision, a reviewed capture included: the person opened the
     // refusal that says the day changed elsewhere and chose to save their capture over it.
-    var revision by memory.state("revision") { current?.updated_at }
+    var base by memory.state("base") { current }
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
     val reseed by memory.state("reseed") { false }
@@ -1340,24 +1347,25 @@ private fun DayEditorCard(
         if (write.editsLocked || write.busy) return@LaunchedEffect
         val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
-        val newer = reseed && current?.updated_at != revision
+        val newer = reseed && current?.updated_at != base?.updated_at
         val edited = from != null && from.source == source && from.fields != fieldsNow()
         if (!newer && edited) {
             // Typed input stays. It takes the read's revision only when it shows exactly the
             // saved day: its own save, sent from the offline queue, has landed. Anything else
             // keeps the old revision, so a save is refused for review, never replacing a day
             // changed elsewhere. TWIN: iOS DayEditorCard `followLandedRead`.
-            val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
-            if (draft == null && current != null && current.updated_at != revision &&
+            val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: base?.exclude_from_processing ?: defaultPrivate ?: true
+            if (draft == null && current != null && current.updated_at != base?.updated_at &&
                 showsSameCycleDay(current, flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, keepPrivate)
-            ) revision = current.updated_at
+            ) base = current
             return@LaunchedEffect
         }
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
-    val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
-    val privacyReady = chosenPrivacy != null || seed != null || defaultPrivate != null
+    val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: base?.exclude_from_processing ?: defaultPrivate ?: true
+    val dayExists = current != null || base != null
+    val privacyReady = chosenPrivacy != null || seed != null || base != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
     // Until the day is read nobody knows whether it was saved: nothing is filled in or sent.
     // Offline the save is create-only, so it can't replace a saved day.
@@ -1472,9 +1480,9 @@ private fun DayEditorCard(
         )
 
         if (sending) MutedText(CYCLE_DAY_SENDING)
-        else if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
+        else if (dayExists && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
+            Button(enabled = fieldsEnabled && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(dayExists, OfflineState.offline), onClick = {
                 chosenPrivacy = keepPrivate
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller
@@ -1490,10 +1498,10 @@ private fun DayEditorCard(
                         cervical_mucus = mucus,
                         sexual_activity = activity,
                         exclude_from_processing = keepPrivate,
-                        expected_updated_at = revision,
+                        expected_updated_at = base?.updated_at,
                     )
                 onSave(captured)
-            }) { Text(if (write.busy) "Saving…" else if (current != null) "Update day" else "Save day") }
+            }) { Text(if (write.busy) "Saving…" else if (dayExists) "Update day" else "Save day") }
             if (current != null) {
                 // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes —
                 // irreversible, so it asks first.

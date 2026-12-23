@@ -805,9 +805,10 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
               </div>
               {/* Fertility-awareness (TTC + ovulation confirmation) — collapsed by default so
                   Save stays in reach; opens when the selected day already has fertility data so
-                  existing values are never hidden. Keyed by date so switching days re-evaluates. */}
+                  existing values are never hidden. Keyed by the day and its read, so switching days
+                  or a day landing re-evaluates. */}
               <Disclosure
-                key={date}
+                key={`${date}|${dayUnread}`}
                 label="Fertility & temperature (optional)"
                 defaultOpen={Boolean(
                   form.bbt || form.lh_test || form.cervical_mucus || form.sexual_activity,

@@ -368,7 +368,7 @@ describe("Keep this day private while the family's default loads", () => {
 // opened. TWIN: Android CycleOlderDayTest, iOS CycleDayEditorSeedTests.
 describe("a day from before the list", () => {
   const OLD = "2023-05-04";
-  const old = { id: "c-old", member_id: "m1", logged_on: OLD, flow: "light", notes: "years ago", symptoms: [], exclude_from_processing: true, updated_at: "2023-05-04T08:00:00.000001Z" };
+  const old = { id: "c-old", member_id: "m1", logged_on: OLD, flow: "light", notes: "years ago", lh_test: "positive", symptoms: [], exclude_from_processing: true, updated_at: "2023-05-04T08:00:00.000001Z" };
   const listed = { ...old, id: "c-new", logged_on: "2026-10-10", notes: "recent", exclude_from_processing: false };
   const notes = () => screen.getByLabelText("Notes") as HTMLTextAreaElement;
   let save: ReturnType<typeof vi.spyOn>;
@@ -399,6 +399,8 @@ describe("a day from before the list", () => {
     open();
     await waitFor(() => expect(notes().value).toBe("years ago"));
     expect(read).toHaveBeenCalledWith("f1", "m1", OLD);
+    // Its fertility values are on screen, not folded away.
+    expect(screen.getByRole("radio", { name: /positive/i })).toBeTruthy();
     fireEvent.change(notes(), { target: { value: "corrected" } });
     fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());

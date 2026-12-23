@@ -30,7 +30,7 @@ class CycleOlderDayTest {
         api.on("$base/cycle-preference", """{"member_id":"mem-1"}""")
         api.onMethod("$base/cycle-logs", "POST", """{"id":"c-old","member_id":"mem-1","logged_on":"$day","exclude_from_processing":true,"updated_at":"r2"}""")
     }
-    @After fun cleanup() { api.stop(); ActivePerson.memberId = null }
+    @After fun cleanup() { api.stop(); OfflineState.markOnline(); ActivePerson.memberId = null }
 
     /** The list reaches back to 2026-08-20; [day] is answered only by a read of that one day. */
     private fun openOldDay(readDay: () -> List<CycleLogOut>) {
@@ -41,7 +41,8 @@ class CycleOlderDayTest {
                 if (since == day && until == day) readDay()
                 else listOf(old.copy(id = "c-new", logged_on = "2026-08-20", flow = null, notes = "recent", exclude_from_processing = false))
         })
-        compose.renderScreen { CycleScreen(testViewModel(repo), testSession(), currentDay = "2026-08-30") }
+        val vm = testViewModel(repo)
+        compose.renderScreen { CycleScreen(vm, testSession(), currentDay = "2026-08-30") }
         compose.awaitText("Cycle tools")
         compose.onNodeWithContentDescription("Previous month").performScrollTo().performClick()
         compose.onNode(hasContentDescription(fmtDate(day), substring = true) and hasClickAction()).performScrollTo().performClick()
@@ -76,6 +77,35 @@ class CycleOlderDayTest {
         awaitEnabled("Update day")
         compose.onNodeWithText("Update day").performScrollTo().performClick()
         Assert.assertEquals("r1", posted()["expected_updated_at"].asString)
+    }
+
+    /** A later read that finds nothing (an offline copy that doesn't reach the day) never makes a
+     *  private day ordinary under what was typed. */
+    @Test fun typed_input_keeps_the_private_day_it_was_typed_over() {
+        var gone = false
+        openOldDay { if (gone) emptyList() else listOf(old) }
+        awaitEnabled("Update day")
+        compose.onNodeWithText("years ago").performScrollTo().performTextReplacement("corrected")
+        gone = true
+        compose.runOnIdle { OfflineState.markOffline(1L); OfflineState.markOnline() }
+        compose.waitForIdle()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Clear this day").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        val body = posted()
+        Assert.assertEquals("corrected", body["notes"].asString)
+        Assert.assertEquals("r1", body["expected_updated_at"].asString)
+        Assert.assertTrue(body["exclude_from_processing"].asBoolean)
+    }
+
+    /** A sent day from before the list never shows up in it, so it must not read as waiting. */
+    @Test fun a_sent_day_from_before_the_list_is_not_waiting() {
+        fun captured(key: String, on: String, confirmed: String?) = com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+            key, "cycle_log", "f1", "cycle-logs", """{"member_id":"mem-1","logged_on":"$on"}""", 1L, confirmedId = confirmed)
+        val listed = listOf(old.copy(id = "c-new", logged_on = "2026-08-20"))
+        val pending = listOf(captured("sent-old-day", day, "c-old"), captured("unsent-old-day", day, null),
+            captured("sent-listed-day", "2026-08-20", "c-new"), captured("sent-new-day", "2026-08-25", "c-2"))
+        Assert.assertEquals(listOf("unsent-old-day", "sent-new-day"),
+            unsentCycleDays(pending, listed, "f1", "mem-1", "2026-08-30").map { it.idempotencyKey })
     }
 
     /** Same vectors: web cycle.test.ts, iOS CycleDayEditorSeedTests. */
