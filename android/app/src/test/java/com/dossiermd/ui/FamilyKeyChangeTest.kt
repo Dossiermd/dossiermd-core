@@ -296,6 +296,40 @@ class FamilyKeyChangeTest {
         assertNull(FamilyKeyChange.ended)
     }
 
+    /** Accepted, but the status read then says [status]; the family uses this phone's keys if [used]. */
+    private fun followed(used: Boolean, status: MockResponse) {
+        signedIn()
+        fake.on(path, """{"recommended":false,"attempt":null}""")
+        onRequest { body ->
+            // The status read answers only once the family's keys are in place.
+            fake.onMethodResponse(path, "GET") { json(mapOf("detail" to "busy"), 503) }
+            json(attempt(body["attempt_id"].asString, "pending"), 202)
+        }
+        change()
+        if (used) {
+            val keys = vaultKeys(2)
+            val pub = TnoCrypto.xwingKeygenDerand(FamilyKeyChange.pending!!.bundle.privVaultSeed!!).publicKey
+            fake.on("auth/vault-keys", gson.toJson(keys.copy(family_keys = keys.family_keys!!.map { it.copy(pub_vault = TnoCrypto.b64uEncode(pub)) })))
+        }
+        fake.onMethodResponse(path, "GET") { status.clone() }
+    }
+
+    @Test fun anotherOwnersLaterAttemptNeverDropsAPhraseTheFamilyUses() {
+        followed(used = true, json(attempt("another-attempt", "failed")))
+        waitFor("done") { FamilyKeyChange.pending?.done == true }
+    }
+
+    @Test fun aRefusedStatusReadStillFindsTheFamilyOnTheNewKeys() {
+        followed(used = true, json(mapOf("detail" to "owners only"), 403))
+        waitFor("done") { FamilyKeyChange.pending?.done == true }
+    }
+
+    @Test fun anotherAttemptInItsPlaceWithOtherKeysEndsThisOne() {
+        followed(used = false, json(attempt("another-attempt", "pending")))
+        waitFor("ended") { FamilyKeyChange.ended != null }
+        assertEquals(KeyChangeCopy.FAILED.getValue("failed"), FamilyKeyChange.ended!!.message)
+    }
+
     @Test fun aRefusalOrAWrongPasswordLeavesNothingBehind() {
         signedIn()
         val wrong = runCatching { change("wrong horse") }.exceptionOrNull()

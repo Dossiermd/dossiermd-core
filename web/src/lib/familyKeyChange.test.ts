@@ -208,6 +208,52 @@ describe("following the attempt", () => {
     expect(endedKeyChange()!.message).toBe(KEY_CHANGE_COPY.not_received);
   });
 
+  /** The family now uses the keys this page made. */
+  const useNewKeys = async () => {
+    const recovery = JSON.parse(sent()[0].body) as { recovery_wrapped: string };
+    const raw = await unwrapVaultFromRecoveryKey({
+      recoveryKey: pendingKeyChange()!.recoveryPhrase, familyId, wrapped: b64uDecode(recovery.recovery_wrapped),
+    });
+    const keys = await api.vaultKeys();
+    const pub_vault = b64uEncode(vaultPublicKeyFromSeed(raw.slice(32, 64)));
+    server.extra.set("/auth/vault-keys", () => json({
+      ...keys, family_keys: keys.family_keys!.map((k) => ({ ...k, pub_vault })),
+    }));
+  };
+
+  it("another owner's later attempt never drops a phrase the family now uses", async () => {
+    await begin();
+    await useNewKeys();
+    latest = { ...attempt("failed"), attempt_id: OTHER };
+    await poll();
+    await vi.waitFor(() => expect(pendingKeyChange()!.done).toBe(true));
+  });
+
+  it("another attempt in its place, with other keys, ends this one", async () => {
+    await begin();
+    latest = { ...attempt("pending"), attempt_id: OTHER };
+    await poll();
+    await vi.waitFor(() => expect(endedKeyChange()?.message).toBe(fixture.failed.failed));
+  });
+
+  it("a status read that stays refused ends, unless the family uses the new keys", async () => {
+    await begin();
+    server.extra.set(changePath(), () => json({ detail: "owners only" }, 403));
+    await poll();
+    expect(pendingKeyChange()!.done).toBe(false);
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    await vi.waitFor(async () => { await poll(); expect(pendingKeyChange()).toBeNull(); }, { timeout: 4000 });
+    expect(endedKeyChange()!.message).toBe(fixture.failed.owner_changed);
+
+    server.extra.set(changePath(), (body, request) =>
+      request.method === "GET" ? json({ detail: "owners only" }, 403) : server.reauthAccepted(body, "password") ?? answer());
+    server.requests.length = 0;
+    await ask();
+    await useNewKeys();
+    await poll();
+    await vi.waitFor(() => expect(pendingKeyChange()!.done).toBe(true));
+  });
+
   it("warns before the page closes for as long as it holds the phrase", async () => {
     const closing = () => {
       const event = new Event("beforeunload", { cancelable: true });
