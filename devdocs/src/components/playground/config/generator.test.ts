@@ -66,13 +66,6 @@ describe("the generated file", () => {
     expect(checkEnv(parseEnv(local.text).values, { run: local.run }).refusals).toEqual([]);
   });
 
-  it("writes enforce, which web sign-in needs, on both paths", () => {
-    for (const purpose of ["local", "server"] as const) {
-      const out = generateEnv(TEMPLATE, { ...SMTP, purpose }, makeSecrets());
-      expect(parseEnv(out.text).values.DM_SESSION_MODE).toBe("enforce");
-    }
-  });
-
   it("switches on commented examples in place and adds the rest at the end", () => {
     const out = generateEnv(TEMPLATE, { ...SMTP, malwareScanning: true }, makeSecrets());
     expect(out.text).toMatch(/^DM_CLAMAV_HOST=clamav$/m);

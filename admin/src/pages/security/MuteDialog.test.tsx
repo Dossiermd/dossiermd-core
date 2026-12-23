@@ -36,7 +36,6 @@ const RULE: SecopsRuleOut = {
   attack_url: "https://attack.mitre.org/techniques/T1110/004/",
   unmutable: false,
   entity_unmutable: false,
-  reported_off: false,
   fires_30d: 2,
   last_failure_at: null,
   description: "",

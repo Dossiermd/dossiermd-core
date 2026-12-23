@@ -22,6 +22,7 @@ from app.services.invitation_proof import credential_commitment
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import HANDLE, invite_preview, open_capability
 from tests.capability_helpers import HandleStore
+from tests.session_cases import issue_access
 
 PASSWORD = "recipient chooses this password"
 UNAVAILABLE = {"detail": {"code": "capability_unavailable"}}
@@ -866,7 +867,7 @@ async def test_start_known_account_is_uniform_without_credential_effects(
         "run_kdf",
         "_invitation_kdf",
         "prepare_move_out",
-        "_issue_tokens",
+        "_issue_session",
         "apply_acceptance",
     ):
         monkeypatch.setattr(auth, name, forbidden)
@@ -918,7 +919,6 @@ async def test_existing_account_anonymous_proof_requires_signin(client, mail, in
 @pytest.mark.parametrize("verified", [False, True])
 async def test_authenticated_accept_needs_fresh_current_inbox(client, mail, invite_case, verified):
     import app.db as db
-    from app.api.auth import _issue_tokens
     from app.models.family import FamilyMember
 
     async with db.SessionLocal() as session:
@@ -926,7 +926,7 @@ async def test_authenticated_accept_needs_fresh_current_inbox(client, mail, invi
         if verified:
             user.email_verified_at = dt.datetime.now(dt.UTC)
         await session.commit()
-        headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        headers = {"Authorization": "Bearer " + await issue_access(user.id)}
         user_id = user.id
     offer = await _offer(client, invite_case)
     response = await client.post(
@@ -1111,12 +1111,10 @@ async def test_mail_budget_denied_resend_preserves_delivered_code(client, mail, 
         path, body, headers = "/auth/register-and-graduate", case["body"], {}
         headers = await _offer(client, case)
     elif flow == "existing":
-        from app.api.auth import _issue_tokens
-
         async with db.SessionLocal() as session:
             user = await _user(session)
             await session.commit()
-            headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+            headers = {"Authorization": "Bearer " + await issue_access(user.id)}
         headers = {**headers, **await _offer(client, case)}
         path, body = "/invitations/accept/start", {}
     else:
@@ -1548,7 +1546,6 @@ async def test_pg_invitation_admission(pg_race, pg_client, mail, monkeypatch, ki
         assert "has_account" not in lookup.json()
         if kind == "existing":
             import app.db as db
-            from app.api.auth import _issue_tokens
             from app.models.family import FamilyMember
 
             # An existing login with no family yet: registering would create one, and one
@@ -1563,9 +1560,7 @@ async def test_pg_invitation_admission(pg_race, pg_client, mail, monkeypatch, ki
                 )
                 session.add(existing)
                 await session.commit()
-                recipient_headers = {
-                    "Authorization": "Bearer " + _issue_tokens(existing).access_token
-                }
+                recipient_headers = {"Authorization": "Bearer " + await issue_access(existing.id)}
             refused = await pg_client.post(
                 "/capabilities/invite/accept", headers={**recipient_headers, **offer}, json={}
             )
@@ -1868,14 +1863,13 @@ async def test_authenticated_old_proof_refuses_changed_current_identity(
     client, mail, invite_case, change
 ):
     import app.db as db
-    from app.api.auth import _issue_tokens
     from app.models.family import FamilyMember
 
     async with db.SessionLocal() as session:
         user = await _user(session)
         await session.commit()
         user_id = user.id
-        headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        headers = {"Authorization": "Bearer " + await issue_access(user.id)}
     offer = await _offer(client, invite_case)
     started = await client.post("/invitations/accept/start", headers={**headers, **offer}, json={})
     assert started.status_code == 202
@@ -1891,7 +1885,7 @@ async def test_authenticated_old_proof_refuses_changed_current_identity(
         else:
             user.token_version += 1
         await session.commit()
-        headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        headers = {"Authorization": "Bearer " + await issue_access(user.id)}
     refused = await client.post(
         "/capabilities/invite/accept", headers={**headers, **offer}, json=proof
     )
@@ -2130,13 +2124,14 @@ async def test_authenticated_accept_refuses_unrelated_challenge_without_writing(
     client, invite_case, purpose
 ):
     import app.db as db
-    from app.api.auth import _issue_tokens
     from app.models.family import FamilyMember, Membership
 
     async with db.SessionLocal() as session:
         user = await _user(session)
         user_id = user.id
-        headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        await session.commit()
+    headers = {"Authorization": "Bearer " + await issue_access(user_id)}
+    async with db.SessionLocal() as session:
         if purpose == "invite":
             _, issued = await _issued(session)
         else:
@@ -2196,12 +2191,11 @@ async def test_accept_preserves_retryable_lock_refusals(client, invite_case, mon
 
     import app.api.capabilities as capabilities
     import app.db as db
-    from app.api.auth import _issue_tokens
 
     async with db.SessionLocal() as session:
         user = await _user(session)
         await session.commit()
-        headers = {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        headers = {"Authorization": "Bearer " + await issue_access(user.id)}
     offer = await _offer(client, invite_case)
     original = capabilities.get_valid_invitation_by_hash
 

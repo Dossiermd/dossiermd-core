@@ -555,7 +555,6 @@ def discover_orchestration_hazards(root=ROOT):
 
 REVIEWED_ORCHESTRATION_EXCLUSIONS = {
     "app.api.auth.change_password": "auth-only credential locking/KDF policy lives in the auth flow",
-    "app.api.auth.reset_password": "auth-only reset/session policy lives in the auth flow",
     "app.worker.main.bulk_food_import_job": "catalog-only vendor ingest, no family cipher",
     "app.worker.main.bulk_code_import_job": "catalog-only vendor ingest, no family cipher",
     "app.worker.main.bulk_supplement_import_job": "catalog-only vendor ingest, no family cipher",

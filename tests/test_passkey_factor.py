@@ -1,6 +1,6 @@
 """A passkey is the second factor at password login.
 
-Real routes on SQLite in both session modes. Every way to mint a session from a password or a
+Real routes on SQLite. Every way to mint a session from a password or a
 mailed proof must honour the gate, so the owner lane (attempt grant) is covered here too.
 """
 
@@ -28,7 +28,6 @@ from tests.account_takeover_support import (
     enable_totp,
     enforced_mode,  # noqa: F401
     password_login,
-    session_mode,  # noqa: F401
 )
 
 EMAIL = "factor@example.com"
@@ -97,7 +96,7 @@ async def test_real_redis_passkey_factor_enforcement(client, real_auth_redis, mo
 async def test_a_correct_password_alone_mints_no_session(
     client,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     _, challenge = await _gated(client)
     assert decode_token(challenge, expected_type="passkey_factor")["jti"]
@@ -119,7 +118,7 @@ async def test_a_wrong_password_learns_nothing_new(
 async def test_totp_account_is_unchanged(
     client,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _register(client, EMAIL, DEVICE)
     await add_passkey(EMAIL, age_hours=48)
@@ -132,7 +131,7 @@ async def test_totp_account_is_unchanged(
 async def test_passkey_sign_in_is_unchanged(
     client,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
     monkeypatch,
 ):
     await _register(client, EMAIL, DEVICE)
@@ -152,7 +151,7 @@ async def test_the_assertion_finishes_the_shared_sign_in_tail(
     client,
     mail,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
     monkeypatch,
 ):
     credential, challenge = await _gated(client)
@@ -253,7 +252,7 @@ async def test_the_fifth_miss_ends_the_challenge_and_alerts(
 async def test_a_challenge_is_single_use(
     client,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
     monkeypatch,
 ):
     credential, challenge = await _gated(client)
@@ -350,7 +349,7 @@ async def test_the_attempt_grant_lane_honours_the_gate(
     client,
     mail,
     ceremony_store,  # noqa: F811
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
     monkeypatch,
 ):
     """A mailed sign-in link admits a password attempt. It must not skip the passkey."""

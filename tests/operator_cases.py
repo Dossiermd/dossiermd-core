@@ -239,19 +239,16 @@ async def signin_options(session, email: str, binding, console, *, now=NOW):
 
 
 @contextlib.contextmanager
-def operator_settings(
-    *, console_origin: str = HOSTED[1], admin_private: bool = True, mode: str = "enforce"
-):
+def operator_settings(*, console_origin: str = HOSTED[1], admin_private: bool = True):
     """Trusted installation configuration for operator ceremonies on the cached Settings.
 
-    Enforce (the browser guard), one configured console origin with matching singleton
+    One configured console origin with matching singleton
     browser origins; loopback cookies only for an http://localhost console in development.
     Everything is restored afterwards, including Pydantic's explicitly-set field record.
     """
     settings = get_settings()
     loopback = console_origin.startswith("http://")
     values: dict[str, Any] = {
-        "session_mode": mode,
         "admin_private": admin_private,
         "admin_console_origin": console_origin,
         "browser_admin_origins": [console_origin],
@@ -372,8 +369,7 @@ async def operator_bearer(
 
     Mints a real CLI enrollment capability when the operator has no passkey, enrolls a
     deterministic software passkey over HTTP, then signs in with password + UV assertion.
-    Ceremonies run under enforce and the caller's session mode is restored; the returned
-    access token is still validated on every request by the session + UV assurance check.
+    The returned access token is still validated on every request by the session + UV assurance check.
     Never a seeded session, assurance row or verifier bypass.
     """
     import app.db as appdb

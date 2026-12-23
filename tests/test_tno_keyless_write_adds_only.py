@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from app.security.envelope import ENVELOPE_V2_1, ENVELOPE_V3, envelope_version
-from app.security.tokens import create_token
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER, _grant, _reading, _rows
 
@@ -33,7 +33,7 @@ async def test_a_keyless_batch_overwrite_adds_only_and_never_replaces(client):
     uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="bg-overwrite-batch@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     auth = {"Authorization": f"Bearer {token}"}
     batch = f"/families/{fid}/measurements/batch"
     r = await client.post(
@@ -82,7 +82,7 @@ async def test_a_keyless_single_overwrite_acknowledges_a_stored_reading(client):
     uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="bg-overwrite-single@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     auth = {"Authorization": f"Bearer {token}"}
     single = f"/families/{fid}/measurements"
     r = await client.post(
@@ -144,7 +144,7 @@ async def test_chunk_replacement_needs_this_familys_keys_for_every_caller(client
     uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="bg-overwrite-worker@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     single = f"/families/{fid}/measurements"
     r = await client.post(
         single,

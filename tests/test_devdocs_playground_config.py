@@ -393,4 +393,3 @@ def test_generated_production_output_is_what_the_install_guide_writes() -> None:
                 assert key in case["env"], (case["id"], key)
                 if "<" not in value:
                     assert case["env"][key] == value, (case["id"], key)
-    assert smtp["env"]["DM_SESSION_MODE"] == "enforce"

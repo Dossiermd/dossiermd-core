@@ -220,17 +220,6 @@
   },
   {
     "path": "app/api/auth.py",
-    "function": "_enforced_signin",
-    "action": "AuditAction.login",
-    "arguments": {
-      "resource": "f\"device:{device.id}\" if device is not None else None",
-      "reason": "\"new device\" if is_new else None"
-    },
-    "argument_class": "dynamic",
-    "classification": "F"
-  },
-  {
-    "path": "app/api/auth.py",
     "function": "_complete_invite_graduation",
     "action": "AuditAction.member_moveout",
     "arguments": {
@@ -258,14 +247,6 @@
   },
   {
     "path": "app/api/auth.py",
-    "function": "change_password",
-    "action": "AuditAction.password_change",
-    "arguments": {},
-    "argument_class": "identity",
-    "classification": "I"
-  },
-  {
-    "path": "app/api/auth.py",
     "function": "_enforced_password_replacement",
     "action": "AuditAction.password_change",
     "arguments": {},
@@ -278,16 +259,6 @@
     "action": "AuditAction.email_change",
     "arguments": {
       "reason": "\"email changed\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
-  },
-  {
-    "path": "app/api/auth.py",
-    "function": "reset_password",
-    "action": "AuditAction.password_change",
-    "arguments": {
-      "reason": "\"reset\""
     },
     "argument_class": "fixed",
     "classification": "F"
@@ -321,22 +292,6 @@
     },
     "argument_class": "fixed",
     "classification": "F"
-  },
-  {
-    "path": "app/api/auth.py",
-    "function": "twofa_enable",
-    "action": "AuditAction.twofa_enable if initial else AuditAction.twofa_recovery_reissue",
-    "arguments": {},
-    "argument_class": "identity",
-    "classification": "I"
-  },
-  {
-    "path": "app/api/auth.py",
-    "function": "twofa_disable",
-    "action": "AuditAction.twofa_disable",
-    "arguments": {},
-    "argument_class": "identity",
-    "classification": "I"
   },
   {
     "path": "app/api/auth_email.py",
@@ -2789,16 +2744,6 @@
     },
     "argument_class": "dynamic",
     "classification": "I"
-  },
-  {
-    "path": "app/services/legacy_sessions.py",
-    "function": "logout_legacy",
-    "action": "AuditAction.logout",
-    "arguments": {
-      "reason": "\"historical credential\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
   },
   {
     "path": "app/services/meal_photo.py",

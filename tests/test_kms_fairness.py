@@ -31,6 +31,7 @@ from tests.kms_cases import (
     request_wrap,
     totp_aad,
 )
+from tests.session_cases import forget_used_codes
 
 
 @pytest.fixture
@@ -542,7 +543,13 @@ async def _enrolled(client, email):
 
     token = await _register(client, email)
     headers = {"Authorization": f"Bearer {token}"}
-    secret = (await client.post("/auth/2fa/setup", headers=headers)).json()["secret"]
+    secret = (
+        await client.post(
+            "/auth/2fa/setup",
+            headers=headers,
+            json={"current_password": "correct horse battery staple"},
+        )
+    ).json()["secret"]
     enable = await client.post(
         "/auth/2fa/enable",
         json={"code": _code(secret), "current_password": "correct horse battery staple"},
@@ -562,6 +569,7 @@ async def test_busy_totp_retries_never_lock_the_sign_in_ceremony_out(client, mon
         "/auth/login",
         json={"email": "kms-2fa-login@example.com", "password": "correct horse battery staple"},
     )
+    await forget_used_codes()
     challenge = login.json()["challenge"]
     current = kms_mod.get_kms()
     monkeypatch.setattr(kms_mod, "_kms", _BusyOnUnwrap(secrets.token_bytes(32)))
@@ -588,6 +596,7 @@ async def test_busy_totp_retries_never_lock_a_reauth_ceremony_out(client, monkey
         busy = await client.post("/auth/2fa/disable", json=body, headers=headers)
         assert busy.status_code == 503, busy.text
     monkeypatch.setattr(kms_mod, "_kms", current)
+    await forget_used_codes()
     body["code"] = _code(secret)
     done = await client.post("/auth/2fa/disable", json=body, headers=headers)
     assert done.status_code in (200, 204), done.text

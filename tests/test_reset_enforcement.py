@@ -71,15 +71,8 @@ async def _reset(client, token: str, password: str = NEW_PASSWORD):
     return await reset_password(client, token, password)
 
 
-# In enforce a reset link opens into a handle; every unusable link gets the open's
-# one uniform refusal (the body-token route answers 410 there).
+# A reset link opens into a handle; every unusable link gets the open's one uniform refusal.
 UNAVAILABLE = {"detail": {"code": "capability_unavailable"}}
-RETIRED = {
-    "detail": {
-        "code": "legacy_link_retired",
-        "message": "This link format has expired. Ask for a new link.",
-    }
-}
 
 
 def _refused(reply) -> None:  # type: ignore[no-untyped-def]
@@ -230,12 +223,6 @@ async def test_enforced_request_stores_one_hash_indexed_strict_link(client, mail
     assert reply.status_code == 204
     await mail.flush()
     assert await _count(model) == rows
-
-
-async def test_prepare_writes_no_reset_row(client, mail):
-    await _register(client, "prepare-mint@example.com", "prepare-mint-a")
-    await _request_reset(client, mail, "prepare-mint@example.com")
-    assert await _count(_model()) == 0
 
 
 # --- one successful use -----------------------------------------------------------------
@@ -455,36 +442,10 @@ async def _raw_open(client, token_json: bytes):
     )
 
 
-async def _raw_reset(client, token_json: bytes):
-    body = b'{"token": "' + token_json + b'", "new_password": "' + NEW_PASSWORD.encode() + b'"}'
-    return await client.post(
-        "/auth/reset-password", content=body, headers={"content-type": "application/json"}
-    )
-
-
-async def test_a_lone_surrogate_token_is_a_plain_refusal_in_prepare(client):
-    reply = await _raw_reset(client, rb"\ud800")
-    assert reply.status_code == 400, reply.text
-
-
-async def test_a_lone_surrogate_token_is_a_plain_refusal_in_enforce(client, enforced_mode):
-    # The retired body route refuses before parsing; the open refuses the non-UTF-8 token.
-    retired = await _raw_reset(client, rb"\ud800")
-    assert (retired.status_code, retired.json()) == (410, RETIRED)
+async def test_a_lone_surrogate_token_is_a_plain_refusal(client, enforced_mode):
     assert (await _raw_open(client, rb"\ud800")).status_code == 422
     # The seam's hash helper is total too: a surrogate hashes and finds nothing.
     assert len(_service().reset_token_hash("\ud800")) == 64
-
-
-async def test_a_link_minted_in_prepare_dies_at_cutover(client, mail, enforced_mode, monkeypatch):
-    email = "prepare-link@example.com"
-    await _account(client, mail, email, "prepare-link-a")
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    token = await _request_reset(client, mail, email)
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
-    before = await _snapshot(email)
-    _refused(await _reset(client, token))
-    assert await _snapshot(email) == before
 
 
 async def test_an_oversized_token_is_refused_before_decoding(
@@ -523,13 +484,10 @@ async def test_lookup_and_resolve_are_read_only_and_redacted(
         assert await svc.lookup_reset_authority(s, token_hash="0" * 64) is None
         assert await svc.lookup_reset_authority(s, token_hash="not-a-digest") is None
         assert await svc.resolve_reset_reference(s, reference_id=uuid4()) is None
-        monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-        assert await svc.lookup_reset_authority(s, token_hash=digest) is None
-        monkeypatch.setattr(get_settings(), "session_mode", "enforce")
     assert await _snapshot(email) == before
 
 
-async def test_handle_and_direct_confirmation_share_one_consumption(client, mail, enforced_mode):
+async def test_two_references_to_one_link_consume_it_once(client, mail, enforced_mode):
     svc = _service()
     email = "handle@example.com"
     await _account(client, mail, email, "handle-a")
@@ -550,10 +508,6 @@ async def test_handle_and_direct_confirmation_share_one_consumption(client, mail
             )
     assert refused.value.status_code == 400 and refused.value.detail == RESET_INVALID
     _refused(await _reset(client, token, "a third passphrase 321"))
-    direct = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": "a third passphrase 321"}
-    )
-    assert (direct.status_code, direct.json()) == (410, RETIRED)
     assert await _snapshot(email) == after
     model = _model()
     assert await _count(model, model.consumed_at.is_not(None)) == 1
@@ -634,41 +588,6 @@ async def test_a_failure_inside_the_transaction_rolls_everything_back(
 
 
 # --- admission --------------------------------------------------------------------------
-
-
-async def test_enforce_body_token_is_retired_before_any_work(
-    client, mail, enforced_mode, monkeypatch
-):
-    """In enforce the body-token transport is refused before guessing admission,
-    lookup, KDF or consumption; the same link still resets through its handle (the handle
-    path's own admission is pinned by tests/test_capability_reset.py)."""
-    svc = _service()
-    email = "guess@example.com"
-    await _account(client, mail, email, "guess-a")
-    token = await _request_reset(client, mail, email)
-    kdf, guesses = [], []
-    real_hash = svc.hash_password_async
-
-    async def counted_hash(*args, **kwargs):
-        kdf.append(1)
-        return await real_hash(*args, **kwargs)
-
-    async def counted_guess(redis, *, purpose, identity):
-        guesses.append(purpose)
-
-    monkeypatch.setattr(svc, "hash_password_async", counted_hash)
-    monkeypatch.setattr(svc, "network_guess_admit", counted_guess)
-    model = _model()
-    rows = await _count(model)
-    before = await _snapshot(email)
-    for value in ("not-a-jwt", token):
-        reply = await client.post(
-            "/auth/reset-password", json={"token": value, "new_password": NEW_PASSWORD}
-        )
-        assert (reply.status_code, reply.json()) == (410, RETIRED)
-    assert guesses == [] and kdf == []
-    assert await _count(model) == rows and await _snapshot(email) == before
-    assert (await _reset(client, token)).status_code == 204
 
 
 @pytest.mark.parametrize("status", [429, 503])

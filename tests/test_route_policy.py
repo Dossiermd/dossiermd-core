@@ -1453,18 +1453,7 @@ def policy_startup(request):
     # The strict lane runs real startup against its migrated stores. Local policy
     # tests execute the same lifespan with external IO replaced, never the hook.
     if request.config.getoption("--require-security-foundation"):
-        # Real startup runs the session guard against the lane's shared database, which holds
-        # earlier tests' opaque sessions: "prepare" refuses to start over them, "enforce"
-        # starts, and the route inventory is identical in both modes.
-        from app.config import get_settings
-
-        settings = get_settings()
-        previous_mode = settings.session_mode
-        settings.session_mode = "enforce"
-        try:
-            yield
-        finally:
-            settings.session_mode = previous_mode
+        yield
         return
     from scripts.generate_route_policy import offline_inventory_startup
 
@@ -1545,7 +1534,7 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     client_fixture = asynccontextmanager(unwrap(conftest.client))
     with monkeypatch.context() as fixture_patch:
         async with client_fixture(
-            configured_parser_client, fixture_patch, request, memory_auth_policy, tmp_path
+            configured_parser_client, fixture_patch, memory_auth_policy, tmp_path
         ):
             fixture_patch.setattr(db, "SessionLocal", db.SessionLocal)
 
@@ -1796,6 +1785,7 @@ def test_measurement_reference_sealed_input_amendment():
         ("GET", "/invitations/lookup"),
         ("POST", "/invitations/accept"),
         ("POST", "/auth/email/verify-link"),
+        ("POST", "/auth/reset-password"),
         ("POST", "/inbound/confirm-sender"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),

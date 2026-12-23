@@ -46,7 +46,7 @@ For a server, the file sets what step 2 of the install guide tells you to write 
 | `DM_ENVIRONMENT`, `DM_AUTO_CREATE_SCHEMA` | `production`, `false` |
 | `DM_MASTER_KEY` | 32 random bytes, base64 |
 | `DM_JWT_SECRET`, `DM_KMS_SERVICE_TOKEN`, `DM_KMS_WORKER_TOKEN`, `DM_KMS_PROBE_TOKEN` | Four different values, each 48 random bytes in URL-safe base64, as `secrets.token_urlsafe(48)` makes them |
-| `DM_SESSION_MODE`, `DM_BROWSER_COOKIE_MODE` | `enforce`, `secure` |
+| `DM_BROWSER_COOKIE_MODE` | `secure` |
 | `DM_AUTH_DEPLOYMENT_EPOCH` | A random UUID |
 | `DM_AUTH_REGION` and the four issuer and audience settings | Your installation name and your two addresses |
 | `DM_WEB_BASE_URL`, the browser origins, `DM_ADMIN_CONSOLE_ORIGIN`, `DM_CORS_ORIGINS`, `DM_WEBAUTHN_RP_ID`, `DM_WEBAUTHN_ORIGINS` | Your web app and operator console addresses |
@@ -54,10 +54,6 @@ For a server, the file sets what step 2 of the install guide tells you to write 
 | `DM_EDGE_BIND`, `DM_EDGE_GLOBAL_OPTIONS` | The server's private address and `local_certs`, so only your home network or VPN can open the web app. Left out only if you choose the internet, which we strongly advise against |
 | The email settings | Your SMTP server, or `console` with `DM_EMAIL_VERIFICATION=false` and `DM_SIGNUP_MODE=invite` |
 | `DM_ACCOUNT_POLICY_CONTROLLER`, `DM_ACCOUNT_TERMS_URL`, `DM_ACCOUNT_PRIVACY_URL` | Your name and documents, if you give them |
-
-`DM_SESSION_MODE=enforce` matters even on your own computer: the web app and the operator console
-cannot sign anyone in with `prepare`, the value `.env.example` ships with. Once anyone has signed
-in, the API refuses to start with `prepare` again.
 
 If you choose to keep the master key in the API process, the file also sets
 `DM_KMS_BACKEND=local` and `DM_ALLOW_LOCAL_KMS_IN_PROD=true`, and the lab shows the
@@ -106,7 +102,7 @@ stops each part at its first failing round, as the server does:
 
 - **Loading the settings** ([`Settings`](gh:app/config.py#Settings), every environment). Values the
   server cannot read: yes/no values, numbers, the deployment epoch's UUID, the fixed word lists
-  such as `DM_SESSION_MODE`, and JSON lists such as `DM_BROWSER_USER_ORIGINS`. Then the rules on
+  such as `DM_BROWSER_COOKIE_MODE`, and JSON lists such as `DM_BROWSER_USER_ORIGINS`. Then the rules on
   values: origins must be exact, the web app and the console need different origins, loopback
   cookies only in development on `localhost`, the client address profile and its trusted proxies,
   the compaction floor of 7 days, and the length of the terms versions.
@@ -128,7 +124,7 @@ stops each part at its first failing round, as the server does:
   sign anyone in. The checker applies the same rules as
   [`operator_console`](gh:app/config.py#operator_console).
 
-It also notes things that do not stop the start-up but are worth knowing: `prepare` sessions, a
+It also notes things that do not stop the start-up but are worth knowing: a
 `DM_ENVIRONMENT` value the server does not recognise (none of the production checks run then), terms
 that still name the hosted service, a server whose web app is not on a private address, a setting Compose overrides, and lines it could not read.
 
@@ -142,7 +138,7 @@ lab does not check:
 - the security operations settings and regional backups
 - trusted proxy peers given as IP addresses or ranges; it checks `service:` names only
 - anything that depends on the database or the network: whether Redis, the database and the key
-  service answer, whether anyone has already signed in (which makes `prepare` refuse to start),
+  service answer,
   and the erasure and restore checks the API runs before it serves
 
 If the API still refuses to start, `docker compose logs api` lists every refused setting under

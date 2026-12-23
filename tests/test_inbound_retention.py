@@ -663,7 +663,9 @@ async def test_sole_close_keeps_two_factor_reauth_before_purging_mail(
 
     ctx, msg = await _ready(client, monkeypatch, "ret-twofa@example.com")
     headers = auth(ctx.token)
-    setup = await client.post("/auth/2fa/setup", headers=headers)
+    setup = await client.post(
+        "/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD}
+    )
     assert setup.status_code == 200
     code = totp._hotp(setup.json()["secret"], int(time.time()) // 30)
     enabled = await client.post(

@@ -43,7 +43,6 @@ class Rule:
     threat_tags: tuple[str, ...] = ()
     unmutable: bool = False
     entity_unmutable: bool = False
-    requires_enforce: bool = False
     # The `DbDeltas` fields a custom rule reads. A delta waits until every rule that reads it ran.
     reads_db: tuple[str, ...] = ()
     description: str = ""
@@ -139,8 +138,7 @@ CORE_RULES: tuple[Rule, ...] = (
         threshold=1,
         metric="sum",
         group_by=("user_id",),
-        requires_enforce=True,
-        description="refresh token replayed; reported off when session_mode=prepare",
+        description="refresh token replayed",
         runbook=(
             "A refresh token that had already been used was presented again, so two parties "
             "may hold the same session. A flaky phone connection can do this once, but it can "

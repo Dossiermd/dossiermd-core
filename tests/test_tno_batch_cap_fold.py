@@ -20,8 +20,8 @@ import app.security.boundary as _boundary
 from app.models.family_key import VaultBatch
 from app.security.boundary import open_public_family_cipher
 from app.security.grant_context import EPOCH_STORE
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.session_cases import issue_access
 from tests.source_roots import python_sources
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER, _reading
@@ -47,7 +47,7 @@ async def test_a_keyed_read_folds_pending_batches(client):
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _ = await _seed_tno_family(
         email="tno-read-fold@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     for at in ("2026-06-01T10:00:00Z", "2026-06-01T11:00:00Z"):
         r = await client.post(
             f"/families/{fid}/measurements",
@@ -84,7 +84,7 @@ async def test_a_keyed_read_folds_pending_batches(client):
 @pytest.mark.asyncio
 async def test_a_keyed_read_without_the_seed_folds_nothing_and_stays_a_read(client):
     uid, fid, mid, tv, dk_std, *_ = await _seed_tno_family(email="tno-read-noseed@example.com")
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     r = await client.post(
         f"/families/{fid}/measurements",
         headers={"Authorization": f"Bearer {token}", **MARKER},

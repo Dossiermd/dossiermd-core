@@ -60,12 +60,11 @@ def get_redis_degraded(request: Request, redis: Any = Depends(get_redis)) -> boo
 class CurrentUser:
     user: User
     principal: Principal
-    # The signed-in device row id (JWT ``did`` claim, app/models/device.py) — None for
-    # tokens minted before the device registry, PATs, and worker principals.
+    # The signed-in device row id (app/models/device.py); None for PATs and worker principals.
     device_id: uuid.UUID | None = None
     device_epoch: int | None = None
-    # Enforce: the validated rotating-session binding, captured as scalars at
-    # authentication time; None for prepare JWTs, PATs and worker principals.
+    # The validated session binding, captured as scalars at authentication time; None for
+    # PATs and worker principals.
     session_id: uuid.UUID | None = None
     browser_context_id: uuid.UUID | None = None
     browser_epoch: int | None = None
@@ -86,7 +85,8 @@ def session_refused(code: str, message: str) -> HTTPException:
     ``refresh_expired`` is the only reason mobile clients keep their encrypted offline
     queue and vault; ``invalid``, ``revoked`` and ``device_revoked`` wipe them.
     /auth/refresh checks user -> token_version -> device -> expiry, so ``refresh_expired``
-    means the session was otherwise valid. An expired token never stamps its device.
+    means the session was otherwise valid. The one exception is a token from before
+    server-side sessions, which is not read at all. An expired token never stamps its device.
     Access and SSE device refusals carry the same ``device_revoked`` signal as refresh.
     """
     return HTTPException(status.HTTP_401_UNAUTHORIZED, {"code": code, "message": message})
@@ -98,23 +98,6 @@ async def get_active_device(
     """Load the token's device by primary key and enforce per-device sign-out."""
     device = await session.get(UserDevice, device_id, populate_existing=True)
     if device is None or device.user_id != user_id or device.revoked_at is not None:
-        raise session_refused("device_revoked", "session expired, please sign in again")
-    return device
-
-
-async def get_signed_device(
-    session: AsyncSession, user_id: uuid.UUID, device_id: uuid.UUID, signed_epoch: object
-) -> UserDevice:
-    """Prepare JWTs: the token's device must be active AND still at the epoch it was signed at.
-
-    Every sign-out raises ``auth_epoch``, and a later sign-in on the same install only clears
-    ``revoked_at``, so the epoch is what keeps a token copied before a sign-out dead after the
-    owner signs back in. A device-bound token without the ``de`` claim is refused
-    outright: every prepare pair has carried it since the device registry, and no older
-    sessions need to survive (the simplest safe rule).
-    """
-    device = await get_active_device(session, user_id, device_id)
-    if type(signed_epoch) is not int or signed_epoch != device.auth_epoch:
         raise session_refused("device_revoked", "session expired, please sign in again")
     return device
 
@@ -175,11 +158,9 @@ async def get_current_user(
         _note_token_refusal(exc)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token") from exc
 
-    chain = None
-    if _enforce():
-        # Every enforced request rereads its session, device and context; a targeted
-        # sign-out or reuse revocation ends this access at once, with no tv bump.
-        chain = await _validated_session(session, payload, "user")
+    # Every request rereads its session, device and context; a targeted
+    # sign-out or reuse revocation ends this access at once, with no tv bump.
+    chain = await _validated_session(session, payload, "user")
     user = await session.get(User, uuid.UUID(payload["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "inactive or unknown user")
@@ -221,38 +202,15 @@ async def get_current_user(
         await notify_authenticated(
             getattr(request.app.state, "redis", None), user.id, client_header
         )
-    if chain is not None:
-        return CurrentUser(
-            user=user,
-            principal=Principal.user(str(user.id)),
-            device_id=chain.device_id,
-            device_epoch=chain.device_epoch,
-            session_id=chain.id,
-            browser_context_id=chain.browser_context_id,
-            browser_epoch=chain.browser_epoch,
-        )
-    device_id: uuid.UUID | None = None
-    if payload.get("did"):
-        try:
-            device_id = uuid.UUID(str(payload["did"]))
-        except ValueError as exc:
-            raise session_refused("invalid", "invalid token") from exc
-    device_epoch = None
-    if device_id is not None:
-        device = await get_signed_device(session, user.id, device_id, payload.get("de"))
-        device_epoch = device.auth_epoch
     return CurrentUser(
         user=user,
         principal=Principal.user(str(user.id)),
-        device_id=device_id,
-        device_epoch=device_epoch,
+        device_id=chain.device_id,
+        device_epoch=chain.device_epoch,
+        session_id=chain.id,
+        browser_context_id=chain.browser_context_id,
+        browser_epoch=chain.browser_epoch,
     )
-
-
-def _enforce() -> bool:
-    from app.config import get_settings
-
-    return get_settings().session_mode == "enforce"
 
 
 async def _validated_session(session: AsyncSession, payload: dict[str, Any], realm: str) -> Any:
@@ -281,7 +239,7 @@ async def _validated_session(session: AsyncSession, payload: dict[str, Any], rea
 
 
 async def recheck_current_session(session: AsyncSession, current: CurrentUser) -> None:
-    """Under the caller's account lock: its own enforced session must still be live."""
+    """Under the caller's account lock: its own session must still be live."""
     from app.models.auth_session import AuthSession
 
     if current.session_id is None:
@@ -405,12 +363,7 @@ async def refresh_current_user(session: AsyncSession, current: CurrentUser) -> C
     if user is None or not user.is_active or user.token_version != current.token_version:
         raise session_refused("revoked", "session expired, please sign in again")
     if current.device_id is not None:
-        if _enforce():
-            await get_active_device(session, current.user_id, current.device_id)
-        else:
-            await get_signed_device(
-                session, current.user_id, current.device_id, current.device_epoch
-            )
+        await get_active_device(session, current.user_id, current.device_id)
     await recheck_current_session(session, current)
     current.user = user
     return current
@@ -479,8 +432,8 @@ async def get_current_admin(
     """Authenticate an admin-console request against the ``admin_users`` realm.
 
     Requires an admin-realm access token (``realm == "admin"``); a patient token is
-    rejected by ``decode_token`` before we ever touch the table. Every operator request,
-    in any session mode, rereads its session chain, browser context and UV assurance:
+    rejected by ``decode_token`` before we ever touch the table. Every operator request
+    rereads its session chain, browser context and UV assurance:
     a stateless admin JWT, a revoked chain or a chain without assurance is a 401.
     """
     scheme, _, token = authorization.partition(" ")
