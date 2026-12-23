@@ -93,4 +93,15 @@ class FileSavePathsTest {
             }
         } finally { LocalPhi.cacheDir(context, "exports").listFiles()?.forEach { it.delete() } }
     }
+
+    @Test fun theUnlockPageIsSharedAsBuilt() = runBlocking {
+        assertEquals("Save the unlock page", DataPortabilityCopy.unlockAction)
+        assertEquals("It needs the unlock page to open, so save that page too.", DataPortabilityCopy.unlockReminder)
+        val context = activity()
+        val page = java.io.File("../../shared/dossiermd-unlock.html").readBytes()
+        try {
+            shareUnlockPage(context)
+            assertShare(context, "dossiermd-unlock.html", "text/html", page)
+        } finally { LocalPhi.cacheDir(context, "exports").listFiles()?.forEach { it.delete() } }
+    }
 }

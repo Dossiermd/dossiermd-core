@@ -60,6 +60,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"android/",
         r"scripts/",
         r"(web|viewer|shared)/src/",
+        r"shared/dossiermd-unlock\.html$",
         _IOS_APP,
         r"tests/(fixtures/|test_patient_formatting_gate\.py$)",
         r"app/data/country_formats\.v1\.json$",
@@ -114,7 +115,7 @@ LANES: dict[str, tuple[str, ...]] = {
     "ios": (
         r"ios/",
         r"tests/fixtures/",
-        r"(shared/tno-pins\.json|NOTICE)$",
+        r"(shared/(tno-pins\.json|dossiermd-unlock\.html)|NOTICE)$",
         r"\.github/workflows/ios",
         r"scripts/ios_test_report\.py$",
         r"app/services/(idempotency|integration_registry)\.py$",

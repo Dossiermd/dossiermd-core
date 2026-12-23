@@ -75,9 +75,8 @@ the data.
 3. Confirm your identity when the app asks.
 
 The app can protect the download with an archive passphrase. That passphrase is separate from the
-recovery phrase, and nobody can recover it if it is forgotten. A protected archive does not open
-directly in the offline viewer, so keep an unprotected copy somewhere secure if you want to browse
-it.
+recovery phrase, and nobody can recover it if it is forgotten. To read a protected archive without
+DossierMD, see [Open a protected archive](open-a-protected-archive.md).
 
 ## Export JSON or FHIR
 

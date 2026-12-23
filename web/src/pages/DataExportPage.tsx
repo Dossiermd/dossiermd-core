@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { eeWeb } from "#extension/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Lock, ShieldCheck, Upload } from "lucide-react";
+import { Download, Lock, LockOpen, ShieldCheck, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArchiveContents } from "@/components/ArchiveContents";
@@ -21,7 +21,7 @@ import { api, ApiError } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
-import { cn } from "@/lib/utils";
+import { cn, downloadBlob } from "@/lib/utils";
 import { newFileId } from "@/lib/fileSafety";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -49,13 +49,21 @@ const dataPortabilityCopy = {
   "restoreRecovery": "You can download and read your archive yourself. Restoring an encrypted backup requires an instance operator and the matching recovery phrase. You cannot upload a backup to restore it yourself.",
   "supportWarning": "Do not send recovery phrases, archive passphrases or medical files in a support ticket.",
   "passphrase": "An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered.",
-  "offline": "Keep an unprotected ZIP in a secure location for direct offline viewing; the protected download cannot be opened directly in the offline viewer.",
+  "offline": "The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file.",
+  "unlockAction": "Save the unlock page",
+  "unlockReminder": "It needs the unlock page to open, so save that page too.",
   "advancedTitle": "Advanced — JSON and FHIR",
   "advancedIntro": "Your archive includes structured JSON files and a FHIR bundle. For a simpler feed without original files, self-hosters and developers can use the export API or CLI.",
   "json": "JSON includes people, relationships, medical records and document metadata, without original file bytes.",
   "fhir": "FHIR includes Patient resources and mapped medical records. It does not include the relationship graph, uploaded-document metadata or original file bytes.",
   "fhirLimit": "FHIR is an interchange bundle, not a guarantee that every domain maps to FHIR."
 };
+
+/** The page that opens a protected download, built from viewer/unlock/. All three apps carry it. */
+async function saveUnlockPage() {
+  const page = await import("../../../shared/dossiermd-unlock.html?raw");
+  downloadBlob(new Blob([page.default], { type: "text/html" }), "dossiermd-unlock.html");
+}
 
 function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -99,12 +107,15 @@ function DataExportContent() {
     mutationFn: async () => {
       if (!activeUnit) throw new Error("no unit");
       const fileId = newFileId();
+      const isProtected = !!passphrase;
       await recentAuth.run({kind: "archive", familyId: activeUnit.id, passphrase: passphrase || undefined}, async (stepUpToken, action, valid) => {
         if (action.kind !== "archive") return;
         publishRecentDownload(await api.downloadArchive(action.familyId, action.passphrase, {stepUpToken, memberIds: action.memberIds}), valid, fileId, action.passphrase ? "enc" : "zip");
       });
+      return isProtected;
     },
-    onSuccess: () => toast.success("Archive downloaded"),
+    onSuccess: (isProtected) =>
+      toast.success("Archive downloaded", isProtected ? { description: dataPortabilityCopy.unlockReminder } : undefined),
     onError: (err) =>
       !(err instanceof RecentAuthCancelled) && toast.error(
         err instanceof ApiError && err.status === 429
@@ -291,8 +302,19 @@ function DataExportContent() {
                     aria-invalid={passphraseTooShort}
                   />
                 </Field>
-                <p className="mt-2 text-sm text-muted-foreground">{dataPortabilityCopy.offline}</p>
               </Disclosure>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <p className="max-w-[58ch] text-sm text-muted-foreground">{dataPortabilityCopy.offline}</p>
+              <Button
+                variant="outline"
+                className="h-auto whitespace-normal py-2"
+                onClick={() => saveUnlockPage().catch(() => toast.error("Could not save the unlock page."))}
+              >
+                <LockOpen />
+                {dataPortabilityCopy.unlockAction}
+              </Button>
             </div>
 
             {/* Background preparation belongs here — an escape hatch for big records, not a
