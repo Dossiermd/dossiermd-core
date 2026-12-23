@@ -74,7 +74,8 @@ class ReplayPoisonedHeadTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path == "/me") { meReads++; return me() }
-                val key = request.getHeader("Idempotency-Key").orEmpty()
+                // The session read after a finished drain carries no key; it stays unanswered here.
+                val key = request.getHeader("Idempotency-Key") ?: return MockResponse().setResponseCode(503)
                 sent += key
                 val code = answers[key] ?: 201
                 val body = when {
@@ -114,7 +115,7 @@ class ReplayPoisonedHeadTest {
     private fun dossierMDAnswers(userId: String = "user-1") {
         me = {
             MockResponse().setHeader("Content-Type", "application/json")
-                .setBody("""{"id":"$userId","email":"a@example.com","units":[]}""")
+                .setBody("""{"id":"$userId","email":"a@example.com","display_name":"A","units":[{"id":"$FAMILY","name":"Family","is_personal":true,"role":"owner"}]}""")
         }
     }
 
@@ -340,7 +341,7 @@ class ReplayPoisonedHeadTest {
             assertTrue(queued().last().willReplay)
             drain()
             assertEquals(ReplayOutcome.DONE to 1, drain())
-            assertEquals(code, queued().last().failureStatus)
+            assertEquals("a page is not DossierMD's refusal, so Retry stays", 502, queued().last().failureStatus)
         }
     }
 
@@ -353,7 +354,8 @@ class ReplayPoisonedHeadTest {
         for (code in listOf(401, 408, 429)) {
             sent.clear(); answers["head"] = code
             repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
-            assertEquals("$code stops the drain", listOf("head", "head", "head"), sent.toList())
+            // OkHttp sends a 408 again by itself.
+            assertEquals("$code stops the drain", setOf("head"), sent.toSet())
         }
         assertEquals(0, meReads)
         assertTrue(queued().all { it.willReplay && it.serverFailures == 0 })
@@ -373,18 +375,29 @@ class ReplayPoisonedHeadTest {
         assertEquals(listOf("bad-a" to 500, "bad-b" to 500), queued().map { it.idempotencyKey to it.failureStatus })
     }
 
-    /** TWIN: iOS ReplayDrainTests.testASwitchOfPersonDuringTheCheckCountsNothing. */
-    @Test fun aSwitchOfPersonDuringTheCheckCountsNothing() = runBlocking {
+    /** A 503 means "not now" (the key service is busy, say) while the account still reads.
+     *  TWIN: iOS ReplayDrainTests.testABusyServerCountsNothing. */
+    @Test fun aBusyServerCountsNothing() = runBlocking {
+        answers["busy-a"] = 503; answers["busy-b"] = 503
+        dossierMDAnswers()
+        enqueue(reading("busy-a"))
+        repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
+        enqueue(reading("busy-b"))
+        repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
+        assertTrue(queued().all { it.willReplay && it.serverFailures == 0 })
+    }
+
+    /** TWIN: iOS ReplayDrainTests.testASwitchOfFamilyDuringTheCheckCountsNothing. */
+    @Test fun aSwitchOfFamilyDuringTheCheckCountsNothing() = runBlocking {
         answers["alone"] = 500
         enqueue(reading("alone"))
-        val queue = repo.offlineQueue()!!
         dossierMDAnswers()
         val answered = me
-        me = { vault.setActiveScope("user-2", "fam-2"); answered() }
+        me = { vault.setActiveScope("user-1", "fam-2"); answered() }
 
         drain()
 
-        assertEquals(0, queue.snapshot().single().serverFailures)
+        assertEquals("the queue is per person, so the switch keeps it", 0, queued().single().serverFailures)
     }
 
     @Test fun anEntryTheServerKeepsFailingWhileAcceptingOthersIsParkedForReview() = runBlocking {

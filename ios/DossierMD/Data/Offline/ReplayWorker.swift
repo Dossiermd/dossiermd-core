@@ -78,7 +78,9 @@ enum ReplayWorker {
         // Entries this drain sent and got a failure for: not sent again in this drain, and nothing that
         // must follow one of them (`replayIndependent`) is sent ahead of it.
         var passedOver = Set<String>()
-        // The latest of them, until another entry's answer shows DossierMD is up after all.
+        // The latest of them, until another entry's answer shows DossierMD is up after all. A page's
+        // 4xx is held as a 502: kept as a 403 or 404, it would read as DossierMD's own refusal, and the
+        // screens offer no Retry for those.
         var unconfirmed: (entry: OfflineQueue.PendingWrite, status: Int)?
         var asked = false
 
@@ -92,9 +94,10 @@ enum ReplayWorker {
         }
 
         /// No other entry's answer can show whether DossierMD is up, so ask it, once per drain: a
-        /// drain blames one entry at most this way, and an outage blames none. True when that parked it.
+        /// drain blames one entry at most this way, and an outage blames none. A 503 says "not now",
+        /// which a read that works does not contradict. True when that parked it.
         func strikeIfDossierMDAnswers() async -> Bool {
-            if unconfirmed == nil || asked { return false }
+            if (unconfirmed?.status ?? 503) == 503 || asked { return false }
             asked = true
             guard await dossierMDAnswers(repo, owner.user), await repo.prepareQueuedSend(), current() else { return false }
             return (try? await strike()) ?? false
@@ -163,7 +166,7 @@ enum ReplayWorker {
                         return false
                     }
                     passedOver.insert(entry.idempotencyKey)
-                    unconfirmed = (entry, status)
+                    unconfirmed = (entry, status < 500 ? 502 : status)
                     continue
                 }
                 // `applyReplayResponse` decides every other outcome: 2xx dequeues, a 4xx parks the

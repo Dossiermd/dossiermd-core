@@ -270,6 +270,7 @@ A refused entry is never deleted automatically. It becomes an encrypted "Needs r
 Retry and a confirmed Discard, because the queue may be the only copy. An entry that fails
 in three replays with a 5xx, or with a proxy's or firewall's own 4xx page, is parked the same way.
 A failure counts only while DossierMD itself answers another entry or a read of the account
+(a 503, which means "try later", counts only when it answers another entry)
 ([`ReplayWorker.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/ReplayWorker.kt)).
 Offline edits and deletes are not supported. Apart from the journal, whose save replaces the
 whole day, only new entries are queued. A journal save names the version of the day it was written

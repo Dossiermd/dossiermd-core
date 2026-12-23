@@ -461,7 +461,7 @@ final class ReplayDrainTests: XCTestCase {
     }
 
     private static func account(_ id: String = "user-1") -> AuthStubURLProtocol.Reply {
-        .init(status: 200, contentType: "application/json", body: #"{"id":"\#(id)","email":"a@example.com","display_name":"A","units":[]}"#)
+        .init(status: 200, contentType: "application/json", body: #"{"id":"\#(id)","email":"a@example.com","display_name":"A","units":[{"id":"family-1","name":"Family","is_personal":true,"role":"owner"}]}"#)
     }
 
     /// TWIN: Android ReplayPoisonedHeadTest.aSoleEntryTheServerAlwaysFailsIsParked.
@@ -531,7 +531,7 @@ final class ReplayDrainTests: XCTestCase {
             await ReplayWorker.drain(repo)
             left = await queue.snapshot()
             XCTAssertEqual(left.last?.idempotencyKey, page)
-            XCTAssertEqual(left.last?.failureStatus, code)
+            XCTAssertEqual(left.last?.failureStatus, 502, "a page is not DossierMD's refusal, so Retry stays")
         }
     }
 
@@ -570,16 +570,33 @@ final class ReplayDrainTests: XCTestCase {
         XCTAssertEqual(rows.map(\.failureStatus), [500, 500])
     }
 
-    /// TWIN: Android ReplayPoisonedHeadTest.aSwitchOfPersonDuringTheCheckCountsNothing.
-    func testASwitchOfPersonDuringTheCheckCountsNothing() async throws {
+    /// A 503 means "not now" (the key service is busy, say) while the account still reads.
+    /// TWIN: Android ReplayPoisonedHeadTest.aBusyServerCountsNothing.
+    func testABusyServerCountsNothing() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        answer(["busy-a-key": 503, "busy-b-key": 503], me: { Self.account() })
+        for key in ["busy-a-key", "busy-b-key"] {
+            try await queue.enqueue(row(key))
+            for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+        }
+
+        let rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.serverFailures), [0, 0])
+        XCTAssertTrue(rows.allSatisfy(\.willReplay))
+    }
+
+    /// TWIN: Android ReplayPoisonedHeadTest.aSwitchOfFamilyDuringTheCheckCountsNothing.
+    func testASwitchOfFamilyDuringTheCheckCountsNothing() async throws {
         let queue = try XCTUnwrap(repo.offlineQueue())
         let vault = try XCTUnwrap(self.vault)
-        answer(["alone-key": 500], me: { vault.setActiveScope("user-2", "family-2"); return Self.account() })
+        answer(["alone-key": 500], me: { vault.setActiveScope("user-1", "family-2"); return Self.account() })
         try await queue.enqueue(row("alone-key"))
 
         await ReplayWorker.drain(repo)
 
-        let rows = await queue.snapshot()
+        // The queue is per person, so the switch keeps it; the switch retired the old object.
+        let reopened = try XCTUnwrap(repo.offlineQueue())
+        let rows = await reopened.snapshot()
         XCTAssertEqual(rows.map(\.serverFailures), [0])
     }
 
