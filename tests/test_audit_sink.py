@@ -459,7 +459,7 @@ async def test_the_sink_client_is_built_once_and_off_the_event_loop(client, enab
         built_on.append(threading.get_ident())
         return s3
 
-    monkeypatch.setattr("boto3.client", build)
+    monkeypatch.setattr("boto3.session.Session.client", build)
     audit_sink._s3_client.cache_clear()
     try:
         for expected in (1, 2):
@@ -481,7 +481,7 @@ async def test_a_failed_put_builds_a_new_client(client, enabled, monkeypatch):
 
     s3 = FakeS3()
     clients = iter([WithoutCredentials(), s3])
-    monkeypatch.setattr("boto3.client", lambda *args, **kwargs: next(clients))
+    monkeypatch.setattr("boto3.session.Session.client", lambda *args, **kwargs: next(clients))
     audit_sink._s3_client.cache_clear()
     try:
         await _write()

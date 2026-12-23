@@ -164,7 +164,8 @@ def _s3_client() -> Any:
         ) from exc
     settings = get_settings()
     secret = settings.audit_sink_s3_secret_key
-    return boto3.client(
+    # Its own session: the default one, which the blob store uses, is not safe across threads.
+    return boto3.session.Session().client(
         "s3",
         endpoint_url=settings.audit_sink_s3_endpoint_url or None,
         region_name=settings.audit_sink_s3_region or None,

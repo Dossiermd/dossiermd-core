@@ -1997,7 +1997,8 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
         heartbeat.cancel()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
-    # Mail and webhooks a job has just spawned: a security alert's cool-down is spent, so it is not sent again.
+    # Mail and webhooks a job has just spawned: a security alert's cool-down is spent, so it is
+    # not sent again.
     await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
     await flusher.final_flush()
     if heartbeat:
