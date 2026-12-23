@@ -135,7 +135,7 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("carries", "Decrypted like any other record and marked private, so the choice survives a re-import."),
     },
     cites: [
-      { path: "app/export/portable.py", from: 408, to: 417, contains: "select(MedicalRecord)" },
+      { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
       { path: "app/export/portable.py", from: 1201, contains: '"excluded_from_processing": r.exclude_from_processing' },
       { path: "app/services/records.py", from: 705, to: 706, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],

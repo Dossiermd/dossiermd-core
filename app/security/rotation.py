@@ -133,7 +133,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import BLIND_PREFIX, blind_if_strict, is_blinded
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import XWING_CT_LEN, xwing_keygen_derand
-from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes
+from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes, stage_blob
 from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
@@ -141,9 +141,6 @@ _REWRAP_BATCH = 200
 # Rows a DEK rotation holds in memory at a time. asyncpg's cursor fetches at least 50 at once,
 # so a smaller number would not lower the bound.
 _REENCRYPT_BATCH = 200
-
-# Files a key change in this session wrote, for its caller to delete if it does not commit.
-_NEW_BLOB_REFS_KEY = "rotation_new_blob_refs"
 
 
 # The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
@@ -610,7 +607,6 @@ async def _reencrypt_model(
     old: FamilyCipher,
     new: FamilyCipher,
     *,
-    new_refs: list[str],
     tokens: _BlindTokens | None = None,
 ) -> int:
     """Re-encrypt one model's ciphertext columns old→new. Reads via a column select
@@ -626,7 +622,8 @@ async def _reencrypt_model(
     re-encrypted, and WRITTEN TO A NEW ref (never overwriting the old — fs writes aren't
     transactional, so a rollback must leave the old bytes intact). The row's ref column is
     swapped to the new ref; the old file is queued for deletion in the same transaction
-    (``defer_blob_delete``), and the new ref in ``new_refs`` so a failed rotation can clean it up.
+    (``defer_blob_delete``), and a rotation that fails leaves the new one to the worker
+    (``stage_blob``).
     """
     store = get_blob_store()
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
@@ -708,12 +705,14 @@ async def _reencrypt_model(
                         continue
                     raw_blob = await store.get(old_ref)
                     plaintext = old.decrypt(raw_blob, context=aad)
-                    fresh_ref = new_ref(family_id)
-                    await store.put(
-                        fresh_ref,
-                        new.encrypt(plaintext, context=aad, private=_is_private_slot(raw_blob)),
+                    fresh_ref = await stage_blob(
+                        session,
+                        store=store,
+                        ref=new_ref(family_id),
+                        data=new.encrypt(
+                            plaintext, context=aad, private=_is_private_slot(raw_blob)
+                        ),
                     )
-                    new_refs.append(fresh_ref)
                     defer_blob_delete(session, backend=row[backend_idx], ref=old_ref)
                     values[f.ref_col] = fresh_ref
                     changed += 1
@@ -844,8 +843,8 @@ async def rotate_family_dek(
     re-encrypted to NEW blob-store refs (the old bytes are left untouched until commit).
     The superseded OLD files — ciphertext under the now-retired DEK — are queued for deletion
     in this transaction. The worker deletes them after the commit; a caller that wants them
-    gone at once calls :func:`purge_rotation_blobs` then. On a
-    rollback the new refs are best-effort cleaned up here and the old blobs remain valid.
+    gone at once calls :func:`purge_rotation_blobs` then. After a
+    rollback the old files are still in place, and the worker deletes the new ones.
     """
     # Blocking acquisition uses the configured bounded DB lock timeout.
     try:
@@ -912,37 +911,28 @@ async def rotate_family_dek(
 
         try:
             fields_reencrypted = 0
-            new_refs: list[str] = []  # NEW blob refs written — cleaned up here if rotation aborts
-            try:
-                async with open_family_cipher(
-                    session,
-                    family_id,
-                    principal,
-                    reason="rotate family DEK (re-encrypt all fields)",
-                ) as old_cipher:
-                    for spec in ENCRYPTED_MODELS:
-                        if spec.model.__tablename__ not in existing:
-                            continue  # unmigrated table / no pgvector
-                        fields_reencrypted += await _reencrypt_model(
-                            session,
-                            spec,
-                            family_id,
-                            old_cipher,
-                            new_cipher,
-                            new_refs=new_refs,
-                        )
-                    fields_reencrypted += await _rewrap_shared_ceks(
-                        session, family_id, old_cipher, new_cipher
+            async with open_family_cipher(
+                session,
+                family_id,
+                principal,
+                reason="rotate family DEK (re-encrypt all fields)",
+            ) as old_cipher:
+                for spec in ENCRYPTED_MODELS:
+                    if spec.model.__tablename__ not in existing:
+                        continue  # unmigrated table / no pgvector
+                    fields_reencrypted += await _reencrypt_model(
+                        session,
+                        spec,
+                        family_id,
+                        old_cipher,
+                        new_cipher,
                     )
-                    chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-                    if "export_jobs" in existing:
-                        await _retire_export_artifacts(session, family_id)
-            except BaseException:
-                # Rotation aborted → the DB will roll back to the old refs. Best-effort delete the
-                # new-DEK blobs we already wrote so they don't linger as orphans (they're
-                # undecryptable garbage once the new DEK is discarded).
-                await delete_blob_refs(new_refs)
-                raise
+                fields_reencrypted += await _rewrap_shared_ceks(
+                    session, family_id, old_cipher, new_cipher
+                )
+                chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
+                if "export_jobs" in existing:
+                    await _retire_export_artifacts(session, family_id)
 
             old_version = key_row.key_version or 0
             new_version = old_version + 1
@@ -981,26 +971,6 @@ async def rotate_family_dek(
             new_cipher.close()
             leases = session.info.get(_LEASES, [])
             leases[:] = [cipher for cipher in leases if cipher is not new_cipher]
-
-
-async def delete_blob_refs(refs: list[str]) -> None:
-    """Best-effort delete of the new files an aborted rotation wrote. Failures are swallowed:
-    their key is discarded, so nothing can read them."""
-    if not refs:
-        return
-    store = get_blob_store()
-    for ref in refs:
-        try:
-            await store.delete(ref)
-        except Exception:  # noqa: BLE001, S110 - best-effort cleanup, must not raise
-            pass
-
-
-def take_new_blob_refs(session: AsyncSession) -> list[str]:
-    """The files a key change in this session wrote, for the caller to delete if it does not
-    commit."""
-    refs: list[str] = session.info.pop(_NEW_BLOB_REFS_KEY, [])
-    return refs
 
 
 async def purge_rotation_blobs(session: AsyncSession) -> int:
@@ -1399,8 +1369,7 @@ async def rotate_tno_family_keys(
 
     ``app/services/key_change.py`` is the one caller. It owns the transaction, checks that the
     actor is an owner, and after the commit purges the family's recovery holds; the worker
-    deletes the files left under the old keys. If it does not commit, it deletes the files
-    written here (:func:`take_new_blob_refs`).
+    deletes the files left under the old keys, or the ones written here if it does not commit.
     """
     try:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -1470,106 +1439,97 @@ async def rotate_tno_family_keys(
 
     try:
         fields_reencrypted = 0
-        new_refs: list[str] = []
-        try:
-            async with open_family_cipher(
-                session,
-                family_id,
-                principal,
-                reason="rotate TNO family keys (re-encrypt all fields)",
-            ) as old_cipher:
-                if not old_cipher.has_private_key:
-                    raise PrivateSlotUnavailableError(
-                        "full vault unlock (DK_Standard + DK_Private) is required for TNO rotation"
-                    )
-                # Rows still sealed one-way open only with the old vault seeds. Any left behind
-                # would be lost with them, so all of them move under the family key first.
-                await _fold_vault_batches_with_cipher(session, family_id, old_cipher)
-                if await session.scalar(
-                    select(VaultBatch.id).where(VaultBatch.family_id == family_id).limit(1)
-                ):
-                    raise KeyChangeRefused(
-                        "entries_unreadable",
-                        f"family {family_id} has incoming entries that cannot be opened",
-                    )
-                tokens = _BlindTokens(old_cipher, new_cipher)
-                for spec in ENCRYPTED_MODELS:
-                    if spec.model.__tablename__ not in existing:
-                        continue
-                    fields_reencrypted += await _reencrypt_model(
-                        session,
-                        spec,
-                        family_id,
-                        old_cipher,
-                        new_cipher,
-                        new_refs=new_refs,
-                        tokens=tokens,
-                    )
-                await tokens.finish(session, family_id, existing)
-                fields_reencrypted += await _rewrap_shared_ceks(
-                    session, family_id, old_cipher, new_cipher
+        async with open_family_cipher(
+            session,
+            family_id,
+            principal,
+            reason="rotate TNO family keys (re-encrypt all fields)",
+        ) as old_cipher:
+            if not old_cipher.has_private_key:
+                raise PrivateSlotUnavailableError(
+                    "full vault unlock (DK_Standard + DK_Private) is required for TNO rotation"
                 )
-                chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-                await _retire_export_artifacts(session, family_id)
-                await _pause_sealed_schedules(session, family_id)
-                await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
-
-            now = datetime.now(UTC)
-            await _end_old_key_copies(session, family_id, existing, now)
-
-            await session.execute(
-                delete(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id)
-            )
-            session.add_all(
-                FamilyMemberKey(
-                    family_id=family_id,
-                    user_id=user_id,
-                    key_epoch=new_epoch,
-                    wrapped_vk=wrapped_vk,
-                    signer_user_id=actor_id,
-                    signature=signature,
+            # Rows still sealed one-way open only with the old vault seeds. Any left behind
+            # would be lost with them, so all of them move under the family key first.
+            await _fold_vault_batches_with_cipher(session, family_id, old_cipher)
+            if await session.scalar(
+                select(VaultBatch.id).where(VaultBatch.family_id == family_id).limit(1)
+            ):
+                raise KeyChangeRefused(
+                    "entries_unreadable",
+                    f"family {family_id} has incoming entries that cannot be opened",
                 )
-                for user_id, (_, wrapped_vk, signature) in member_wraps.items()
+            tokens = _BlindTokens(old_cipher, new_cipher)
+            for spec in ENCRYPTED_MODELS:
+                if spec.model.__tablename__ not in existing:
+                    continue
+                fields_reencrypted += await _reencrypt_model(
+                    session,
+                    spec,
+                    family_id,
+                    old_cipher,
+                    new_cipher,
+                    tokens=tokens,
+                )
+            await tokens.finish(session, family_id, existing)
+            fields_reencrypted += await _rewrap_shared_ceks(
+                session, family_id, old_cipher, new_cipher
             )
+            chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
+            await _retire_export_artifacts(session, family_id)
+            await _pause_sealed_schedules(session, family_id)
+            await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
 
-            key_row.key_epoch = new_epoch
-            key_row.key_version = new_version
-            # Commitments name one epoch: the rotation holds the new keys, so it records theirs
-            # and the family is never without them after a rotation.
-            key_row.kc_std = commit_standard(new_keys.dk_standard, family_id, new_epoch)
-            key_row.kc_priv = commit_private(new_keys.dk_private, family_id, new_epoch)
-            key_row.pub_vault = new_pub_vault
-            key_row.pub_vault_sig = new_pub_vault_sig + pv_mac
-            key_row.pub_vault_private = new_pub_vault_private
-            key_row.pub_vault_private_sig = new_pub_vault_private_sig + pvp_mac
-            key_row.recovery_hsm_wrapped = recovery_escrow
-            key_row.recovery_escrow_owner_id = actor_id if recovery_escrow is not None else None
-            key_row.recovery_escrow_stale = False
-            # The device that made the new phrase shows it to the actor, as a reissue does.
-            key_row.recovery_salt = None
-            key_row.recovery_wrapped_dek = recovery_wrapped
-            key_row.recovery_holder_user_id = actor_id
-            key_row.recovery_phrase_disclosed = False
-            key_row.rotation_recommended_at = None
+        now = datetime.now(UTC)
+        await _end_old_key_copies(session, family_id, existing, now)
 
-            await session.flush()
-            invalidate_family_ciphers(session, family_id)
-            await record_audit(
-                session,
-                actor_type=principal.actor_type,
-                actor_id=principal.actor_id,
-                action=AuditAction.key_rewrap_recovery,
+        await session.execute(delete(FamilyMemberKey).where(FamilyMemberKey.family_id == family_id))
+        session.add_all(
+            FamilyMemberKey(
                 family_id=family_id,
-                reason=(
-                    f"tno family keys rotated: {fields_reencrypted} fields re-encrypted, "
-                    f"{chunks_dropped} RAG chunks dropped, "
-                    f"key_epoch {old_epoch}->{new_epoch}"
-                ),
+                user_id=user_id,
+                key_epoch=new_epoch,
+                wrapped_vk=wrapped_vk,
+                signer_user_id=actor_id,
+                signature=signature,
             )
-        except BaseException:
-            await delete_blob_refs(new_refs)
-            raise
-        session.info.setdefault(_NEW_BLOB_REFS_KEY, []).extend(new_refs)
+            for user_id, (_, wrapped_vk, signature) in member_wraps.items()
+        )
+
+        key_row.key_epoch = new_epoch
+        key_row.key_version = new_version
+        # Commitments name one epoch: the rotation holds the new keys, so it records theirs
+        # and the family is never without them after a rotation.
+        key_row.kc_std = commit_standard(new_keys.dk_standard, family_id, new_epoch)
+        key_row.kc_priv = commit_private(new_keys.dk_private, family_id, new_epoch)
+        key_row.pub_vault = new_pub_vault
+        key_row.pub_vault_sig = new_pub_vault_sig + pv_mac
+        key_row.pub_vault_private = new_pub_vault_private
+        key_row.pub_vault_private_sig = new_pub_vault_private_sig + pvp_mac
+        key_row.recovery_hsm_wrapped = recovery_escrow
+        key_row.recovery_escrow_owner_id = actor_id if recovery_escrow is not None else None
+        key_row.recovery_escrow_stale = False
+        # The device that made the new phrase shows it to the actor, as a reissue does.
+        key_row.recovery_salt = None
+        key_row.recovery_wrapped_dek = recovery_wrapped
+        key_row.recovery_holder_user_id = actor_id
+        key_row.recovery_phrase_disclosed = False
+        key_row.rotation_recommended_at = None
+
+        await session.flush()
+        invalidate_family_ciphers(session, family_id)
+        await record_audit(
+            session,
+            actor_type=principal.actor_type,
+            actor_id=principal.actor_id,
+            action=AuditAction.key_rewrap_recovery,
+            family_id=family_id,
+            reason=(
+                f"tno family keys rotated: {fields_reencrypted} fields re-encrypted, "
+                f"{chunks_dropped} RAG chunks dropped, "
+                f"key_epoch {old_epoch}->{new_epoch}"
+            ),
+        )
         return new_epoch
     finally:
         new_cipher.close()

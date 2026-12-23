@@ -1357,8 +1357,8 @@ Automatic processing requires the confirmed-sender/DKIM policy below; filing req
 - **Transactions/retention:** family crypto lock first, then user rows when needed, then
   inbound/item rows (processing: family → job claim → item). Receive holds the lock through
   the pending-cap check and commit; finalisation fences item/job changes, and document parsers
-  refresh keys under the same lock. An uncertain receive commit deletes a new blob only after
-  an independent read proves it unreferenced. Filing/discard/30-day expiry clears raw/summary
+  refresh keys under the same lock. A new file is queued for deletion before it is written, and only the
+  commit of its row takes it off the queue. Filing/discard/30-day expiry clears raw/summary
   pointers and queues the external encrypted file (`blob_deletes`) in one transaction; the
   worker deletes it after the commit and retries until it is gone. This holds for every file whose
   row is deleted or replaced.

@@ -321,7 +321,7 @@ The ZIP has no encryption of its own. Anyone with the file can read every entry,
 - **Plaintext:** every entry.
 - **Ciphertext:** none.
 - **Key:** none in the file. The family DEK is used only while the archive is built.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2311-L2508)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310-L2507)
 
 </Facts>
 
@@ -349,7 +349,7 @@ The archive's `README.md` is a plain-language guide: the family name and export 
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_render_readme`](gh:app/export/portable.py#L5200-L5258)
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5195-L5253)
 
 </Facts>
 
@@ -363,7 +363,7 @@ The archive's `manifest.json` describes the archive: `format` (`dossiermd.archiv
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2728-L2785), [where it is written](gh:app/export/portable.py#L2439)
+- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2727-L2784), [where it is written](gh:app/export/portable.py#L2438)
 
 </Facts>
 
@@ -377,7 +377,7 @@ The archive's `data/` folder is the canonical copy of the family's data: `family
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2509), [where they are written](gh:app/export/portable.py#L2443-L2445)
+- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2508), [where they are written](gh:app/export/portable.py#L2442-L2444)
 
 </Facts>
 
@@ -419,7 +419,7 @@ The archive's `meal-photos/` folder holds the photographs of logged meals, decry
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the meal photos](gh:app/export/portable.py#L1790-L1799)
+- **Code:** [the meal photos](gh:app/export/portable.py#L1789-L1798)
 
 </Facts>
 
@@ -433,7 +433,7 @@ The archive's `fhir/bundle.json` is an HL7 FHIR R4 `Bundle` of the family's peop
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [where it is written](gh:app/export/portable.py#L2446-L2458), [`to_bundle`](gh:app/export/fhir.py#L160)
+- **Code:** [where it is written](gh:app/export/portable.py#L2445-L2457), [`to_bundle`](gh:app/export/fhir.py#L160)
 
 </Facts>
 

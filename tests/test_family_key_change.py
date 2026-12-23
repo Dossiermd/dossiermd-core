@@ -420,22 +420,6 @@ async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monke
     assert await _epoch(dev) == 1
 
 
-async def test_files_written_for_a_change_that_failed_late_are_deleted(client, monkeypatch):
-    dev = await _owner(client)
-    _, job = await _waiting(dev, monkeypatch)
-    deleted = AsyncMock()
-    monkeypatch.setattr(key_change, "take_new_blob_refs", lambda _session: ["new-file"])
-    monkeypatch.setattr(key_change, "delete_blob_refs", deleted)
-    monkeypatch.setattr(key_change, "_notify", AsyncMock(side_effect=RuntimeError("no")))
-    await key_change.run_key_change(**job)
-    deleted.assert_awaited_once_with(["new-file"])
-
-    # A commit that worked although its answer was lost keeps its files.
-    await _set(dev, status="done")
-    await key_change._discard_files(dev.fid, job["attempt_id"], ["new-file"])
-    deleted.assert_awaited_once()
-
-
 async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client):
     dev = await _owner(client)
     bundle = bundle_of(new_keys(dev.reg)[0], 2)

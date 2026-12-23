@@ -134,8 +134,6 @@ async def apply_prepared_meal_photo(
             store=store,
             ref=new_ref(family_id),
             data=ciphertext,
-            family_id=family_id,
-            column=MealPhoto.image_storage_ref,
         )
         photo.image_storage_ref = ref
         photo.image_storage_backend = store.backend
