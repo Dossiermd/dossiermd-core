@@ -2574,8 +2574,8 @@ final class DossierMDRepository: @unchecked Sendable {
         try await api.cycleLogs(familyId, memberId: memberId)
     }
 
-    func deleteCycle(_ familyId: String, _ entryId: String) async throws {
-        try await api.deleteCycle(familyId, entryId)
+    func deleteCycle(_ familyId: String, _ entryId: String, expectedUpdatedAt: String) async throws {
+        try await api.deleteCycle(familyId, entryId, expectedUpdatedAt: expectedUpdatedAt)
     }
 
     // --- pregnancy -- thin wrappers (week/trimester/countdown math is client-side in

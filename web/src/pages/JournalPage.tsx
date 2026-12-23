@@ -42,7 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
-import { api, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
+import { api, ApiError, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { clinicalTextError } from "@/lib/clinicalText";
 import { currentRead } from "@/lib/readState";
@@ -55,6 +55,8 @@ import {
   draftWorthRestoring,
   isJournalConflict,
   JOURNAL_CONFLICT_COPY,
+  JOURNAL_UNREADABLE_COPY,
+  unreadableNote,
   type JournalDraft,
   type StoredJournalDraft,
   type EntryFactors,
@@ -285,10 +287,32 @@ export function JournalPage() {
       .invalidateQueries({ queryKey: ["journal", familyId, activeMember] })
       .finally(() => setRefreshesAfterSave((n) => n - 1));
   };
+  // The entry the person is asked about: the version they saw, whatever a refetch brings meanwhile.
   const [confirmDel, setConfirmDel] = useState<JournalEntry | null>(null);
+  // The day changed since: `confirmDel` is now the newer entry, shown inside the confirmation.
+  const [delChanged, setDelChanged] = useState(false);
 
   const del = useMutation({
-    mutationFn: (id: string) => api.deleteJournalEntry(familyId, id),
+    mutationFn: async (entry: JournalEntry) => {
+      try {
+        await api.deleteJournalEntry(familyId, entry);
+      } catch (err) {
+        if (!isJournalConflict(err)) throw err;
+        // Nothing was deleted. Show what the day holds now and ask again. When this read fails the
+        // confirmation keeps the old version, so another try is refused and reads again.
+        const day = entry.entry_date;
+        const rows = await api
+          .listJournalEntries(familyId, activeMember, { start: day, end: day, limit: 1 })
+          .catch(() => null);
+        const now = rows?.find((e) => e.id === entry.id);
+        if (rows && !now) throw new ApiError(404, "", undefined, true);
+        if (now) {
+          setConfirmDel(now);
+          setDelChanged(true);
+        }
+        throw err;
+      }
+    },
     onSuccess: () => setConfirmDel(null),
     onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }); },
   });
@@ -508,7 +532,9 @@ export function JournalPage() {
                           }
                           subtitle={
                             <>
-                              {e.text ? (
+                              {e.unreadable ? (
+                                <span className="italic text-muted-foreground">{unreadableNote(e)}</span>
+                              ) : e.text ? (
                                 <span className={cn("whitespace-pre-wrap", !expanded && "line-clamp-2")}>
                                   {e.text}
                                 </span>
@@ -554,14 +580,16 @@ export function JournalPage() {
                                 <Button variant="ghost" size="sm" onClick={() => selectDate(e.entry_date)}>
                                   Edit
                                 </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Delete entry for ${formatDate(e.entry_date)}`}
-                                  onClick={() => setConfirmDel(e)}
-                                >
-                                  <Trash2 className="size-4" />
-                                </Button>
+                                {e.unreadable !== "locked" && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Delete entry for ${formatDate(e.entry_date)}`}
+                                    onClick={() => { setDelChanged(false); setConfirmDel(e); }}
+                                  >
+                                    <Trash2 className="size-4" />
+                                  </Button>
+                                )}
                               </WriteGate>
                             </span>
                           }
@@ -639,10 +667,13 @@ export function JournalPage() {
         description="This permanently deletes that day's journal entry."
         confirmLabel="Delete"
         loading={del.isPending}
+        confirmDisabled={confirmDel?.unreadable === "locked"}
         onConfirm={() => {
-          if (confirmDel) del.mutate(confirmDel.id);
+          if (confirmDel) del.mutate(confirmDel);
         }}
-      />
+      >
+        {confirmDel && delChanged && <SavedEntry saved={confirmDel} records={records.data ?? []} />}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -678,9 +709,12 @@ const entryDraft = (entry: JournalEntry | null): JournalDraft => ({
 });
 
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while
- *  its sealed text is still locked, so words typed before the unlock never replace it unseen. */
+ *  its sealed text is still locked, so words typed before the unlock never replace it unseen. A
+ *  damaged entry has its own notice and its own question before a save replaces it. */
 const seenRevision = (entry: JournalEntry | null): string | null =>
-  entry && !(entry.encrypted_text && !entry.text) ? (entry.updated_at ?? null) : null;
+  entry && !(entry.encrypted_text && !entry.text) && entry.unreadable !== "locked"
+    ? (entry.updated_at ?? null)
+    : null;
 
 function EntryEditor({
   familyId,
@@ -726,6 +760,8 @@ function EntryEditor({
   const sealedEntryLocked = Boolean(
     (existing?.encrypted_text && !existing.text) || (stored?.encrypted_text && !stored.text),
   );
+  const damaged = stored?.unreadable === "damaged";
+  const dayLocked = sealedEntryLocked || stored?.unreadable === "locked";
   // The entry the form was filled from, and its revision (`base`, below). Both stay put while the
   // person types: a refetch of a newer entry must not lend its revision to words written before
   // it. An undefined `base` means our own save whose answer named no revision, so the next read
@@ -928,7 +964,7 @@ function EntryEditor({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled, stored?.id, revision, existing?.id, existing?.text]);
-  const moved = settled && dirty && !sealedEntryLocked && base !== undefined && base !== revision;
+  const moved = settled && dirty && !dayLocked && base !== undefined && base !== revision;
   const useSaved = () => {
     seed(entryDraft(stored), revision);
     setResend(false);
@@ -937,14 +973,16 @@ function EntryEditor({
     setSavedDraft(entryDraft(stored));
     setBase(revision);
     setResend(false);
-    // The save that was refused goes out again, now over the version just shown.
-    if (resend) submitSave(revision);
+    // The save that was refused goes out again, now over the version just shown. One that can't be
+    // shown needs the person's word first.
+    if (resend && damaged) setConfirmOverwrite(true);
+    else if (resend) submitSave(revision);
   };
 
   // 16 KiB of UTF-8 (the 10,000-character cap still allows 20 KB of emoji).
   const [textError, setTextError] = useState<string | null>(null);
   function submitSave(replaces = base ?? null) {
-    if (sealedEntryLocked) return;
+    if (dayLocked) return;
     const tooLong = clinicalTextError(text.trim());
     setTextError(tooLong);
     if (tooLong) return;
@@ -957,6 +995,8 @@ function EntryEditor({
         tags,
         record_ids: conditions,
         expected_updated_at: replaces,
+        // Only the confirmation leads here for a damaged entry.
+        ...(damaged ? { replace_unreadable: true } : {}),
       };
     })();
     save.correct(capturedBody);
@@ -995,7 +1035,7 @@ function EntryEditor({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!hasContent || dayRead !== "ready" || moved || sealedEntryLocked) return;
+            if (!hasContent || dayRead !== "ready" || moved || dayLocked) return;
             if (stored) setConfirmOverwrite(true);
             else submitSave();
           }}
@@ -1019,6 +1059,11 @@ function EntryEditor({
                 Unlock vault
               </Button>
             </div>
+          )}
+          {stored?.unreadable && !moved && (
+            <p role="alert" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              {unreadableNote(stored)}
+            </p>
           )}
           {/* Say so when we put words back, and offer a one-tap way out — silently swapping
               in old text would be its own surprise. */}
@@ -1107,7 +1152,7 @@ function EntryEditor({
               </Button>
             </div>
           )}
-          <Button type="submit" disabled={!hasContent || dayRead !== "ready" || moved || sealedEntryLocked || save.busy}>
+          <Button type="submit" disabled={!hasContent || dayRead !== "ready" || moved || dayLocked || save.busy}>
             {save.busy && <Spinner className="size-4 text-primary-foreground" />}
             <NotebookPen /> {existing ? "Update entry" : "Save entry"}
           </Button>
@@ -1120,9 +1165,13 @@ function EntryEditor({
         open={confirmOverwrite}
         onOpenChange={(o) => !o && setConfirmOverwrite(false)}
         destructive
-        title={`Replace the entry for ${formatDate(date)}?`}
-        description="You already have a saved journal entry for this day. Saving replaces it — the previous text, mood, tags, and conditions are lost."
-        confirmLabel="Replace entry"
+        title={damaged ? JOURNAL_UNREADABLE_COPY.replaceTitle : `Replace the entry for ${formatDate(date)}?`}
+        description={
+          damaged
+            ? JOURNAL_UNREADABLE_COPY.replaceBody
+            : "You already have a saved journal entry for this day. Saving replaces it — the previous text, mood, tags, and conditions are lost."
+        }
+        confirmLabel={JOURNAL_UNREADABLE_COPY.replaceConfirm}
         loading={save.busy}
         onConfirm={() => {
           setConfirmOverwrite(false);
@@ -1149,28 +1198,34 @@ function JournalConflict({
   onUseSaved: () => void;
 }) {
   const copy = JOURNAL_CONFLICT_COPY;
-  const mood = MOODS.find((m) => m.value === saved?.mood)?.label;
-  const linked = saved?.record_ids.map((id) => records.find((r) => r.id === id)?.title ?? "Linked condition") ?? [];
   return (
     <div role="alert" className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
       <p>{!saved ? copy.deleted : refused ? copy.refused : copy.changed}</p>
-      {saved && (
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-muted-foreground">{copy.savedHeading}</p>
-          {saved.text && <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{saved.text}</p>}
-          <p className="text-xs text-muted-foreground">
-            {[mood, ...saved.tags.map((t) => `#${t}`), ...linked].filter(Boolean).join(" · ")}
-          </p>
-        </div>
-      )}
+      {saved && <SavedEntry saved={saved} records={records} />}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" onClick={onKeepMine}>
           {copy.keepMine}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onUseSaved}>
-          {saved ? copy.useSaved : copy.discardMine}
+          {saved && !saved.unreadable ? copy.useSaved : copy.discardMine}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** What the day holds now, beside the question it raises. */
+function SavedEntry({ saved, records }: { saved: JournalEntry; records: MedicalRecord[] }) {
+  const mood = MOODS.find((m) => m.value === saved.mood)?.label;
+  const linked = saved.record_ids.map((id) => records.find((r) => r.id === id)?.title ?? "Linked condition");
+  const text = unreadableNote(saved) ?? saved.text;
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="text-xs font-medium text-muted-foreground">{JOURNAL_CONFLICT_COPY.savedHeading}</p>
+      {text && <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{text}</p>}
+      <p className="text-xs text-muted-foreground">
+        {[mood, ...saved.tags.map((t) => `#${t}`), ...linked].filter(Boolean).join(" · ")}
+      </p>
     </div>
   );
 }

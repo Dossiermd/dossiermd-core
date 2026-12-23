@@ -639,6 +639,8 @@ internal suspend fun sealDictatedNotes(
                 throw JournalDayUnreadException()
             }
             val entry = read?.let { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = familyId) }
+            // It can't be opened, so it reads as empty: the note would replace it unseen.
+            if (entry?.unreadable != null) throw JournalDayUnreadException()
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if (entry != null && entry.text.isEmpty() && !entry.encrypted_text.isNullOrBlank()) throw JournalDayUnreadException()
             Triple(entry?.text.orEmpty(), entry?.id, entry?.updated_at)

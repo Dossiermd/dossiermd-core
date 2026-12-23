@@ -2697,8 +2697,8 @@ class DossierMDRepository(
     suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
         api.cycleLogs(familyId, memberId)
 
-    suspend fun deleteCycle(familyId: String, entryId: String) =
-        api.deleteCycle(familyId, entryId)
+    suspend fun deleteCycle(familyId: String, entryId: String, expectedUpdatedAt: String) =
+        api.deleteCycle(familyId, entryId, expectedUpdatedAt)
 
     // --- pregnancy -- thin wrappers (week/trimester/countdown math is client-side in
     // ui/PregnancyScreen.kt; see web/src/lib/pregnancy.ts twin).

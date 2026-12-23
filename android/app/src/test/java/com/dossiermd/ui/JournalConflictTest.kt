@@ -213,6 +213,109 @@ class JournalConflictTest {
         assertEquals("Typed on the train.", puts.single().text)
     }
 
+    private fun unreadable(reason: String, revision: String, date: String = today.toString()) =
+        """[{"id":"j1","member_id":"mem-1","entry_date":"$date","text":"","tags":[],"record_ids":[],"updated_at":"$revision","unreadable":"$reason"}]"""
+
+    @Test fun aDeleteNeverRemovesWordsThePersonHasNotSeen() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        val deleteRefusal = """{"detail":{"code":"journal_entry_conflict","message":"This entry changed since you opened it. Nothing was deleted."}}"""
+        stored = entry("What I saw.", "2026-09-07T08:00:00+00:00")
+        api.onMethodResponse("$base/journal-entries/j1", "DELETE") { request ->
+            asked += request.requestUrl!!.queryParameter("expected_updated_at")
+            if (asked.size == 1) { stored = entry("Written on the laptop.", "r2"); json(deleteRefusal, 409) }
+            else { stored = "[]"; MockResponse().setResponseCode(204) }
+        }
+        render(signedIn())
+        holds("What I saw.")
+        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
+        tap("Delete")
+        val confirm = hasText("Delete") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        compose.onNode(confirm).performClick()
+        compose.awaitText("This entry changed since you opened it. Nothing was deleted.")
+        compose.onNode(hasText("Written on the laptop.") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).assertExists()
+        compose.onNode(confirm).performClick()
+        until { asked.size == 2 }
+        assertEquals("the offset's plus sign survives the query", listOf("2026-09-07T08:00:00+00:00", "r2"), asked.toList())
+        until { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun aDamagedDayIsReplacedOnlyAfterItsOwnQuestion() {
+        stored = unreadable("damaged", "r1")
+        render(signedIn())
+        compose.awaitText(JournalUnreadableCopy.DAMAGED)
+        type("Written again.")
+        tap("Save today's entry")
+        compose.awaitText(JournalUnreadableCopy.REPLACE_BODY)
+        assertTrue(puts.isEmpty())
+        compose.onNodeWithText(JournalUnreadableCopy.REPLACE_CONFIRM).performClick()
+        until { puts.isNotEmpty() }
+        assertEquals("r1", puts.single().expected_updated_at)
+        assertTrue(puts.single().replace_unreadable)
+    }
+
+    @Test fun aLockedDayIsNeitherReplacedNorDeleted() {
+        stored = unreadable("locked", "r1")
+        render(signedIn())
+        compose.awaitText(JournalUnreadableCopy.LOCKED)
+        type("Mine.")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
+        assertEquals(0, compose.countOf("Delete"))
+        holds("Mine.")
+    }
+
+    @Test fun aHeldSaveOfADamagedDayAsksBeforeItReplaces() {
+        val day = "2026-09-05"
+        stored = unreadable("damaged", "r1", day)
+        val repo = signedIn()
+        runBlocking {
+            repo.offlineQueue()!!.apply {
+                enqueue(OfflineQueue.PendingWrite("held-key", "journal_entry", FAMILY_ID, "journal-entries",
+                    Gson().toJson(JournalEntryUpsert("mem-1", day, "Typed on the train.", expected_updated_at = "r1")),
+                    System.currentTimeMillis(), method = "PUT"))
+                setFailure("held-key", 409, """{"detail":{"code":"journal_entry_unreadable","message":"${JournalUnreadableCopy.REFUSED}"}}""")
+            }
+        }
+        render(repo)
+        compose.awaitText("Typed on the train.")
+        compose.awaitText(JournalConflictCopy.DISCARD_MINE)
+        tap(JournalConflictCopy.KEEP_MINE)
+        compose.awaitText(JournalUnreadableCopy.REPLACE_BODY)
+        assertTrue(puts.isEmpty())
+        compose.onNodeWithText(JournalUnreadableCopy.REPLACE_CONFIRM).performClick()
+        until { puts.isNotEmpty() }
+        assertEquals("Typed on the train.", puts.single().text)
+        assertTrue(puts.single().replace_unreadable)
+    }
+
+    @Test fun aHeldSaveOfALockedDayCanOnlyBeDiscarded() {
+        val day = "2026-09-05"
+        stored = unreadable("locked", "r1", day)
+        val repo = signedIn()
+        runBlocking {
+            repo.offlineQueue()!!.apply {
+                enqueue(OfflineQueue.PendingWrite("held-key", "journal_entry", FAMILY_ID, "journal-entries",
+                    Gson().toJson(JournalEntryUpsert("mem-1", day, "Typed on the train.", expected_updated_at = "r1")),
+                    System.currentTimeMillis(), method = "PUT"))
+                setFailure("held-key", 409, refusal)
+            }
+        }
+        render(repo)
+        compose.awaitText(JournalConflictCopy.DISCARD_MINE)
+        assertEquals(0, compose.countOf(JournalConflictCopy.KEEP_MINE))
+        tap(JournalConflictCopy.DISCARD_MINE)
+        until { runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty() }
+        assertTrue(puts.isEmpty())
+    }
+
+    /** Byte-identical with web journal.ts and iOS JournalConflictTests. */
+    @Test fun theUnreadableEntryCopy() {
+        assertEquals("The entry saved for this day is damaged and can't be opened.", JournalUnreadableCopy.DAMAGED)
+        assertEquals("The entry saved for this day is locked with a key that isn't available here, so it can't be opened or replaced.", JournalUnreadableCopy.LOCKED)
+        assertEquals("What it says can't be shown. Replacing it removes it for good.", JournalUnreadableCopy.REPLACE_BODY)
+    }
+
     @Test fun aDayIsSavableAgainAfterItsSavedEntryWasDeleted() {
         // The save lands and the entry is deleted elsewhere before this device reads it back.
         render(signedIn())
@@ -437,7 +540,7 @@ class JournalConflictTest {
 
     /** A password reset makes a new journal key; words sealed with the old one never open again. */
     @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         val day = today.toString()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day))
         fun unreadable() = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1").unreadable

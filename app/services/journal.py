@@ -11,7 +11,9 @@ from __future__ import annotations
 import datetime
 import json
 import uuid
+from typing import Literal
 
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +22,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.family import FamilyMember, JournalVisibility
 from app.models.journal import JournalEntry
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import (
+    ENVELOPE_V2_1,
+    FamilyCipher,
+    LockedPrivateEpochError,
+    PrivateSlotUnavailableError,
+)
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.day_revision import same_revision, stamp_revision
@@ -233,6 +240,25 @@ def decrypt_journal(cipher: FamilyCipher, entry: JournalEntry) -> dict:
     )
 
 
+def unreadable_reason(
+    cipher: FamilyCipher, entry: JournalEntry, exc: Exception
+) -> Literal["damaged", "locked"] | None:
+    """Why ``decrypt_journal`` could not open a stored entry, None when ``exc`` is about something
+    else and must propagate (a request that still has to unlock the family is an HTTP 428).
+
+    ``damaged`` only when no key opens it: it failed under the family's CURRENT key, or it opened
+    and is not an entry. An entry under another key epoch or an ungranted private key is
+    ``locked``: a key for it may still exist, so it is never offered for replacement."""
+    if isinstance(exc, LockedPrivateEpochError | PrivateSlotUnavailableError):
+        return "locked"
+    if isinstance(exc, InvalidTag):
+        blob = entry.payload_ciphertext
+        if blob[0] == ENVELOPE_V2_1 and int.from_bytes(blob[2:4], "big") != cipher.key_epoch:
+            return "locked"
+        return "damaged"
+    return "damaged" if isinstance(exc, ValueError) else None
+
+
 async def list_journal_entries(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -286,8 +312,12 @@ async def list_journal_entries(
         for entry in rows:
             try:
                 out.append((entry, decrypt_journal(cipher, entry)))
-            except Exception:  # noqa: BLE001, S112 — a corrupt row never hides the rest
-                continue
+            except Exception as exc:
+                # The day is listed without its content, so nobody takes it for an empty one.
+                reason = unreadable_reason(cipher, entry, exc)
+                if reason is None:
+                    raise
+                out.append((entry, {"unreadable": reason}))
     return out
 
 
@@ -296,12 +326,32 @@ class JournalEntryConflictError(Exception):
     The route answers 409 ``journal_entry_conflict`` and writes nothing."""
 
 
+class JournalEntryUnreadableError(Exception):
+    """The stored entry can't be opened, and the write did not say it means to replace it (or it is
+    only locked). The route answers 409 ``journal_entry_unreadable`` and writes nothing."""
+
+
 async def journal_day_revision(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, entry_date: datetime.date
 ) -> datetime.datetime | None:
     """The saved day's revision, None when no entry is saved. Call under the family crypto lock."""
     entry = await _select_entry(session, family_id, member_id, entry_date)
     return entry.updated_at if entry else None
+
+
+async def entry_to_delete(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    expected_updated_at: datetime.datetime,
+) -> JournalEntry | None:
+    """The entry, read again under the family crypto lock so a save can't slip in between, None
+    when it is gone. Raises ``JournalEntryConflictError`` when it is not the version named."""
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    entry = await session.get(JournalEntry, entry_id, populate_existing=True)
+    if entry is not None and not same_revision(entry.updated_at, expected_updated_at):
+        raise JournalEntryConflictError
+    return entry
 
 
 async def _select_entry(
@@ -335,16 +385,19 @@ async def upsert_journal_entry(
     payload: dict,
     principal: Principal,
     expected_updated_at: datetime.datetime | None,
+    replace_unreadable: bool = False,
 ) -> JournalEntry:
     """One entry per person per day — saving again replaces that day's content.
 
     A replace is only safe over the version the caller saw, so ``expected_updated_at`` must be the
     stored entry's revision (None: no entry was saved). Anything else raises
-    ``JournalEntryConflictError`` before a write."""
+    ``JournalEntryConflictError`` before a write. A stored entry that can't be opened is replaced
+    only with ``replace_unreadable``, and never while it is merely locked."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _select_entry(session, family_id, member_id, entry_date)
     if not same_revision(entry.updated_at if entry else None, expected_updated_at):
         raise JournalEntryConflictError
+    replaces = entry is not None
     if entry is None:
         # The lookup above and this INSERT are not atomic, so two devices saving the same day
         # can both see "no row" and both insert — against a hard UNIQUE(member_id, entry_date)
@@ -370,6 +423,19 @@ async def upsert_journal_entry(
             raise JournalEntryConflictError from None
         await nested.commit()
     async with open_family_cipher(session, family_id, principal, reason="write journal") as cipher:
+        if replaces:
+            try:
+                decrypt_journal(cipher, entry)
+                reason = None
+            except Exception as exc:
+                reason = unreadable_reason(cipher, entry, exc)
+                if reason is None:
+                    raise
+            if reason is not None and not (replace_unreadable and reason == "damaged"):
+                raise JournalEntryUnreadableError
+            if reason is None and replace_unreadable:
+                # It opens after all: the person agreed to replace something they could not see.
+                raise JournalEntryConflictError
         entry.payload_ciphertext = cipher.encrypt_str(
             json.dumps(payload),
             context=entry.aad_context("payload_ciphertext"),

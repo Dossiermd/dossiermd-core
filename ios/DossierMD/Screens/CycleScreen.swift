@@ -750,10 +750,23 @@ struct CycleScreen: View {
                                 owner: dayOwner(memberId), submit: daySubmit) else { return }
                             dispatchDay(snapshot)
                         },
-                        onClear: {
+                        onClear: { seen in
                             if let c = current {
                                 actions.run("day|\(c.id)", "Couldn't clear this day.", deleting: true) {
-                                    try await repo.deleteCycle(fid, c.id)
+                                    do {
+                                        // The form was filled before any day was saved: the person has not seen this one.
+                                        guard let seen else { throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT) }
+                                        try await repo.deleteCycle(fid, c.id, expectedUpdatedAt: seen)
+                                    } catch where error is LocalWriteRefusal || isCycleDayConflict(error) {
+                                        // Nothing was deleted: show the day as it is saved now, for review.
+                                        await MainActor.run {
+                                            reviewDay = nil
+                                            dayReseedOnRead = true
+                                            dayReseed += 1
+                                            refresh += 1
+                                        }
+                                        throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
+                                    }
                                 } onDone: { refresh += 1 }
                             }
                         }
@@ -833,9 +846,9 @@ struct CycleScreen: View {
                     logs: logs,
                     onSelectDay: { date = $0 },
                     // Deleting an entry is a write — viewers get the read-only list.
-                    onDelete: !editable ? nil : { id in
-                        actions.run("day|\(id)", "Couldn't delete this day.", deleting: true) {
-                            try await repo.deleteCycle(fid, id)
+                    onDelete: !editable ? nil : { day in
+                        actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true) {
+                            try await repo.deleteCycle(fid, day.id, expectedUpdatedAt: day.updated_at ?? "")
                         } onDone: { refresh += 1 }
                     }
                 ) }
@@ -1238,6 +1251,7 @@ func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existin
 /// newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): Android `ui/CycleScreen.kt` `CYCLE_DAY_SENDING`.
 let CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
 let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+let CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 func isCycleDayConflict(_ error: Error) -> Bool {
     guard let api = (error as? ApiError)?.httpError,
           OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
@@ -1268,7 +1282,8 @@ private struct DayEditorCard: View {
     let onStartNew: (() -> Void)?
     let onSelectDate: (String) -> Void
     let onSave: (CycleLogCreate) -> Void
-    let onClear: () -> Void
+    /// Deletes the day, given the revision the person has seen.
+    let onClear: (String?) -> Void
 
     // Form mirrors the selected day's existing log; the caller resets this card's state
     // whenever the day changes (`.id(date, current)` — the Kotlin remember(date, current)).
@@ -1306,6 +1321,8 @@ private struct DayEditorCard: View {
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
+    // The revision on screen when the question was asked.
+    @State private var clearing: String?
 
     init(
         date: String,
@@ -1325,7 +1342,7 @@ private struct DayEditorCard: View {
         onStartNew: (() -> Void)?,
         onSelectDate: @escaping (String) -> Void,
         onSave: @escaping (CycleLogCreate) -> Void,
-        onClear: @escaping () -> Void
+        onClear: @escaping (String?) -> Void
     ) {
         self.date = date
         self.current = current
@@ -1518,7 +1535,7 @@ private struct DayEditorCard: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(dayShown != nil, offlineState.offline))
                     if current != nil {
-                        Button("Clear this day") { confirmClear = true }
+                        Button("Clear this day") { clearing = revision; confirmClear = true }
                             .font(.subheadline)
                             .disabled(offlineState.offline)
                     }
@@ -1534,7 +1551,7 @@ private struct DayEditorCard: View {
             confirmLabel: "Delete day"
         ) {
             guard !offlineState.offline else { return }
-            onClear()
+            onClear(clearing)
         }
         .onChange(of: landed) { _, _ in followLandedRead() }
         .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
@@ -2219,7 +2236,7 @@ private struct RecentEntriesCard: View {
     let logs: [CycleLogOut]
     let onSelectDay: (String) -> Void
     // Null = read-only (viewer): the list renders without delete actions.
-    let onDelete: ((String) -> Void)?
+    let onDelete: ((CycleLogOut) -> Void)?
     var intimacyOnly = false
 
     // Deleting a day is irreversible and the trash icon is the only visible affordance on every
@@ -2314,7 +2331,7 @@ private struct RecentEntriesCard: View {
             confirmLabel: "Delete day"
         ) {
             guard !offlineState.offline else { return }
-            if let l = pendingDelete { onDelete?(l.id) }
+            if let l = pendingDelete { onDelete?(l) }
             pendingDelete = nil
         }
     }

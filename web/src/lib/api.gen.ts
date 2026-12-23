@@ -3999,7 +3999,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Cycle */
+        /**
+         * Delete Cycle
+         * @description Delete the day, and only the version named by ``expected_updated_at`` (else 409
+         *     ``cycle_day_conflict``).
+         */
         delete: operations["delete_cycle_families__family_id__cycle_logs__entry_id__delete"];
         options?: never;
         head?: never;
@@ -5587,7 +5591,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Entry */
+        /**
+         * Delete Entry
+         * @description Delete the entry, and only the version named by ``expected_updated_at`` (else 409
+         *     ``journal_entry_conflict``).
+         */
         delete: operations["delete_entry_families__family_id__journal_entries__entry_id__delete"];
         options?: never;
         head?: never;
@@ -18198,6 +18206,8 @@ export interface components {
             tags: string[];
             /** Text */
             text: string;
+            /** Unreadable */
+            unreadable?: ("damaged" | "locked") | null;
             /** Updated At */
             updated_at: string | null;
         };
@@ -18225,6 +18235,11 @@ export interface components {
             mood?: number | null;
             /** Record Ids */
             record_ids?: string[];
+            /**
+             * Replace Unreadable
+             * @default false
+             */
+            replace_unreadable: boolean;
             /** Tags */
             tags?: string[];
             /**
@@ -42165,7 +42180,10 @@ export interface operations {
     };
     delete_cycle_families__family_id__cycle_logs__entry_id__delete: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The `updated_at` of the day the person saw when they chose to delete it. */
+                expected_updated_at: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -46554,7 +46572,10 @@ export interface operations {
     };
     delete_entry_families__family_id__journal_entries__entry_id__delete: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The `updated_at` of the entry the person saw when they chose to delete it. */
+                expected_updated_at: string;
+            };
             header?: {
                 authorization?: string;
             };

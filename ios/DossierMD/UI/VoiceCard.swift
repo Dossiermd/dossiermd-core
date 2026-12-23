@@ -728,7 +728,7 @@ func sealDictatedNotes(
             }
             let entry = read.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
             // Still sealed after opening: this device cannot read it, so it must not replace it.
-            if let entry, entry.text.isEmpty, !(entry.encrypted_text ?? "").isEmpty { throw JournalDayUnread() }
+            if let entry, entry.isLocked || entry.unreadable != nil { throw JournalDayUnread() }
             before = (text: entry?.text ?? "", entryId: entry?.id, revision: entry?.updated_at)
         }
         held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), entryId: before.entryId, revision: before.revision)

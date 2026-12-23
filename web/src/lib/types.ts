@@ -1193,6 +1193,9 @@ export interface JournalEntry {
   /** The entry's revision, sent back as `expected_updated_at`. An opaque string: parsing it to a
    * Date would drop its microseconds. */
   updated_at?: string | null;
+  /** Saved, but it can't be opened: every content field above is empty (see
+   * `JOURNAL_UNREADABLE_COPY`). */
+  unreadable?: "damaged" | "locked" | null;
 }
 
 // One row per person, lazily created. drug_use_notes is the most sensitive field in

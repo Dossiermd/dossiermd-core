@@ -8258,9 +8258,12 @@
         "app.api.cycle.delete_cycle > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.cycle._conflict",
         "app.audit.log.record_audit",
         "app.deps.require_flag",
         "app.realtime.publish_change",
+        "app.security.locks.acquire_family_crypto_lock",
+        "app.services.day_revision.same_revision",
         "app.services.feature_flags.PolicyAction",
         "app.services.measurement.require_keys_to_replace",
         "app.services.schedule.has_self_log_reminder_notifications"
@@ -10454,6 +10457,7 @@
       "direct_calls": [
         "app.api.journal._out",
         "app.api.journal.journal_conflict",
+        "app.api.journal.journal_unreadable",
         "app.audit.log.record_audit",
         "app.realtime.publish_change",
         "app.security.envelope.validate_journal_ciphertext",
@@ -10479,8 +10483,10 @@
         "app.api.journal.delete_entry > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.journal.journal_conflict",
         "app.audit.log.record_audit",
         "app.realtime.publish_change",
+        "app.services.journal.entry_to_delete",
         "app.services.journal.require_journal_access",
         "app.services.measurement.require_keys_to_replace",
         "app.services.schedule.has_self_log_reminder_notifications"

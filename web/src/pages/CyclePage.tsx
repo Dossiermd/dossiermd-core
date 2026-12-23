@@ -418,12 +418,17 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // Recent-entries row, so it asks first — `pendingDelete` holds the day awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<CycleLog | null>(null);
   const del = useMutation({
-    mutationFn: (id: string) => api.deleteCycle(familyId!, id),
+    mutationFn: (day: Pick<CycleLog, "id" | "updated_at">) => api.deleteCycle(familyId!, day),
     onSuccess: () => {
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] }); },
+    onSettled: (_done, error) => {
+      const changed = isCycleDayConflict(error);
+      // Nothing was deleted: show the day as it is saved now, for the person to review first.
+      if (changed && !pendingDelete) setDraft(null);
+      if (changed || deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
+    },
   });
   const deleteError = deleteFailure(del.error, "Could not delete this day. Try again.");
 
@@ -880,12 +885,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       size="sm"
                       className="w-full"
                       disabled={del.isPending}
-                      onClick={() => del.mutate(current.id)}
+                      // A form filled before any day was saved shows this one first.
+                      onClick={() => (form.revision ? del.mutate({ id: current.id, updated_at: form.revision }) : setDraft(null))}
                     >
                       {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>
                   )}
-                  {!pendingDelete && del.variables === current?.id && <FormError message={deleteError} />}
+                  {!pendingDelete && del.variables?.id === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
               )}
@@ -946,7 +952,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         confirmLabel="Delete day"
         destructive
         loading={del.isPending}
-        onConfirm={() => pendingDelete && del.mutate(pendingDelete.id)}
+        onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
       />
     </div>
   );

@@ -25,6 +25,9 @@ import XCTest
         var refuses: Bool { get { locked { _refuses } } set { locked { _refuses = newValue } } }
         /// Entries answered only to a read of that one day.
         var older: [String: String] { get { locked { _older } } set { locked { _older = newValue } } }
+        /// Refuse the next delete, after which the day holds this. A delete that is accepted empties the day.
+        private var _deleteFinds: String?
+        var deleteFinds: String? { get { locked { _deleteFinds } } set { locked { _deleteFinds = newValue } } }
         var gate: RecoveryResponseGate? { get { locked { _gate } } set { locked { _gate = newValue } } }
     }
     private var server: Server!
@@ -63,6 +66,13 @@ import XCTest
                     body: URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
                         .first { $0.name == "end" }?.value.flatMap { server.older[$0] } ?? server.entries, gate: server.gate)
             }
+            if path.hasSuffix("/journal-entries/j1") {
+                guard let newer = server.deleteFinds else { server.entries = "[]"; return .init(status: 204, contentType: "application/json", body: "") }
+                server.entries = newer
+                server.deleteFinds = nil
+                return .init(status: 409, contentType: "application/json",
+                    body: #"{"detail":{"code":"journal_entry_conflict","message":"This entry changed since you opened it. Nothing was deleted."}}"#)
+            }
             return .init(status: 200, contentType: "application/json", body: "[]")
         }
     }
@@ -86,8 +96,9 @@ import XCTest
         }
     }
     private typealias Host = DecimalFormHost<AnyView>
-    private func render() -> Host {
-        Host(AnyView(JournalScreen(repo: repo, session: session, preselectMemberId: "m1").environment(\.currentFeatureSession, { [session] in session })))
+    /// `inScene`: a question (an alert) shows only in a window of the app's scene.
+    private func render(inScene: Bool = false) -> Host {
+        Host(AnyView(JournalScreen(repo: repo, session: session, preselectMemberId: "m1").environment(\.currentFeatureSession, { [session] in session })), inScene: inScene)
     }
     private func editor(_ host: Host) -> UITextView? {
         host.accessibleObjects.compactMap { $0 as? UITextView }.first { isShown($0) && $0.accessibilityLabel == label }
@@ -163,6 +174,88 @@ import XCTest
         try await host.waitFor { (try? self.puts().count) == 2 }
         XCTAssertEqual(try puts().last?.expected_updated_at, "r2")
         XCTAssertEqual(try puts().last?.text, "Mine.")
+    }
+
+    private func deletes() -> [String?] {
+        RepoStubURLProtocol.requests(pathSuffix: "/journal-entries/j1", method: "DELETE").map { seen in
+            // As the server reads it: "+" is a space.
+            URLComponents(url: seen.request.url!, resolvingAgainstBaseURL: false)?.percentEncodedQuery?
+                .replacingOccurrences(of: "+", with: " ").removingPercentEncoding?
+                .replacingOccurrences(of: "expected_updated_at=", with: "")
+        }
+    }
+    private func unreadable(_ reason: String, _ date: String? = nil) -> String {
+        entry("", "r1", date).replacingOccurrences(of: #""mood":null"#, with: #""mood":null,"unreadable":"\#(reason)""#)
+    }
+
+    func testADeleteNeverRemovesWordsThePersonHasNotSeen() async throws {
+        server.entries = entry("What I saw.", "2026-09-07T08:00:00+00:00")
+        server.deleteFinds = entry("Written on the laptop.", "r2")
+        let host = render(inScene: true)
+        defer { host.close() }
+        try await holds("What I saw.", host)
+        try await host.activate("Delete")
+        try await host.waitFor { AlertActions.presentedAlert() != nil }
+        try await host.activate("Delete")
+        try await host.waitFor { AlertActions.presentedAlert()?.message?.contains("Written on the laptop.") == true }
+        XCTAssertTrue(AlertActions.presentedAlert()?.message?.contains("Nothing was deleted.") == true)
+        XCTAssertEqual(deletes(), ["2026-09-07T08:00:00+00:00"], "the offset's plus sign survives the query")
+        try await host.activate("Delete")
+        try await host.waitFor { self.deletes().count == 2 }
+        XCTAssertEqual(deletes().last, "r2")
+        try await holds("", host)
+    }
+
+    func testADamagedDayIsReplacedOnlyAfterItsOwnQuestion() async throws {
+        server.entries = unreadable("damaged")
+        let host = render(inScene: true)
+        defer { host.close() }
+        try await shows(JournalUnreadableCopy.DAMAGED, host)
+        try await type("Written again.", host)
+        try await host.activate("Save today's entry")
+        try await host.waitFor { AlertActions.presentedAlert()?.message == JournalUnreadableCopy.REPLACE_BODY }
+        XCTAssertEqual(try puts().count, 0)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { (try? self.puts().count) == 1 }
+        XCTAssertEqual(try puts().first?.expected_updated_at, "r1")
+        XCTAssertEqual(try puts().first?.replace_unreadable, true)
+    }
+
+    func testALockedDayIsNeitherReplacedNorDeleted() async throws {
+        server.entries = unreadable("locked")
+        let host = render()
+        defer { host.close() }
+        try await shows(JournalUnreadableCopy.LOCKED, host)
+        try await type("Mine.", host)
+        try await host.settle()
+        XCTAssertFalse(host.accessibleObjects.contains {
+            $0.accessibilityLabel == "Save today's entry" && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled)
+        })
+        try await host.reveal("Recent entries")
+        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Delete" })
+        try await holds("Mine.", host)
+    }
+
+    func testAHeldSaveOfADamagedDayAsksBeforeItReplaces() async throws {
+        let day = LocalDate.now().minusDays(2).description
+        server.entries = unreadable("damaged", day)
+        OfflineState.shared.markOffline(nil)
+        _ = try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m1", entry_date: day, text: "Typed on the train.", expected_updated_at: "r0"))
+        server.refuses = true
+        OfflineState.shared.markOnline()
+        await ReplayWorker.drain(repo)
+        server.refuses = false
+        let host = render(inScene: true)
+        defer { host.close() }
+        try await shows(JournalUnreadableCopy.DAMAGED, host)
+        try await host.activate(JournalConflictCopy.KEEP_MINE)
+        try await host.waitFor { AlertActions.presentedAlert()?.message == JournalUnreadableCopy.REPLACE_BODY }
+        XCTAssertEqual(try puts().count, 1)
+        try await host.activate(JournalUnreadableCopy.REPLACE_CONFIRM)
+        try await host.waitFor { (try? self.puts().count) == 2 }
+        XCTAssertEqual(try puts().last?.expected_updated_at, "r1")
+        XCTAssertEqual(try puts().last?.replace_unreadable, true)
+        XCTAssertEqual(try puts().last?.text, "Typed on the train.")
     }
 
     func testAReplayedStaleSaveIsHeldForThePerson() async throws {
@@ -424,6 +517,7 @@ import XCTest
         }
         let conflict = #"{"detail":{"code":"journal_entry_conflict","message":"x"}}"#
         XCTAssertTrue(isJournalConflict(http(409, conflict)))
+        XCTAssertTrue(isJournalConflict(http(409, #"{"detail":{"code":"journal_entry_unreadable","message":"x"}}"#)))
         XCTAssertFalse(isJournalConflict(http(409, conflict, "text/html")))
         XCTAssertFalse(isJournalConflict(http(422, conflict)))
         XCTAssertFalse(isJournalConflict(http(409, #"{"detail":"idempotency key reused"}"#)))

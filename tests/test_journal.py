@@ -85,7 +85,9 @@ async def test_journal_upsert_replaces_the_day(client):
 
     # Delete removes the day.
     r = await client.delete(
-        f"/families/{unit_id}/journal-entries/{first['id']}", headers=_auth(token)
+        f"/families/{unit_id}/journal-entries/{first['id']}",
+        params={"expected_updated_at": listed[0]["updated_at"]},
+        headers=_auth(token),
     )
     assert r.status_code == 204
     listed = (

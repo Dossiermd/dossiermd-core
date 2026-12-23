@@ -24,6 +24,47 @@ extension JournalEntryOut {
     var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: record_ids) }
     /// Sealed prose this device could not open.
     var isLocked: Bool { text.isEmpty && !(encrypted_text ?? "").isBlank }
+    /// The saved entry can never be opened: the person may replace or delete it.
+    var isDamaged: Bool { unreadable == "damaged" }
+    /// It only lacks its key here, so nothing offers to replace or delete it.
+    var keyMissing: Bool { unreadable != nil && !isDamaged }
+}
+
+/// What to show in place of the words of a saved entry that can't be opened. TWIN: Android `unreadableNote`.
+func unreadableNote(_ entry: JournalEntryOut) -> String? {
+    if entry.isDamaged { return JournalUnreadableCopy.DAMAGED }
+    if entry.keyMissing { return JournalUnreadableCopy.LOCKED }
+    return entry.isLocked ? SEALED_PROSE_NOTE : nil
+}
+
+let SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it."
+
+// Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and Android `JournalUnreadableCopy`. `REFUSED`
+// is also the server's message in `app/api/journal.py`.
+enum JournalUnreadableCopy {
+    static let DAMAGED = "The entry saved for this day is damaged and can't be opened."
+    static let LOCKED = "The entry saved for this day is locked with a key that isn't available here, so it can't be opened or replaced."
+    static let REPLACE_TITLE = "Replace the damaged entry?"
+    static let REPLACE_BODY = "What it says can't be shown. Replacing it removes it for good."
+    static let REPLACE_CONFIRM = "Replace entry"
+    static let REFUSED = "The saved entry for this day can't be opened. Nothing was replaced."
+}
+
+extension View {
+    /// The one question before a save replaces an entry that can't be opened. `asked` is the revision it
+    /// was asked about and `shown` the one on screen: a newer one takes the question away.
+    func replaceDamagedDialog(asked: Binding<String?>, shown: JournalEntryOut?, onConfirm: @escaping () -> Void) -> some View {
+        confirmDialog(
+            JournalUnreadableCopy.REPLACE_TITLE,
+            isPresented: Binding(
+                get: { asked.wrappedValue != nil && shown?.isDamaged == true && asked.wrappedValue == shown?.updated_at },
+                set: { if !$0 { asked.wrappedValue = nil } }
+            ),
+            message: JournalUnreadableCopy.REPLACE_BODY,
+            confirmLabel: JournalUnreadableCopy.REPLACE_CONFIRM,
+            onConfirm: onConfirm
+        )
+    }
 }
 
 /// Is this draft worth offering back? Only if it holds something AND differs from what is already
@@ -166,9 +207,10 @@ struct JournalEditorState: Equatable {
 }
 
 /// The revision of the saved entry as the person has seen it: nil when none is saved, or while its
-/// sealed text is still locked, so words typed before that never replace it unseen.
+/// sealed text is still locked, so words typed before that never replace it unseen. A damaged entry has
+/// its own notice and its own question before a save replaces it.
 func seenRevision(_ entry: JournalEntryOut?) -> String? {
-    guard let entry, !entry.isLocked else { return nil }
+    guard let entry, !entry.isLocked, !entry.keyMissing else { return nil }
     return entry.updated_at
 }
 
@@ -199,19 +241,26 @@ struct JournalRead {
 }
 
 let JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
+let JOURNAL_UNREADABLE_CODE = "journal_entry_unreadable"
+/// The write named another version than the saved one, or a saved entry that can't be opened: nothing
+/// was written, and the day must be read again.
+private let JOURNAL_REFUSALS: Set<String> = [JOURNAL_CONFLICT_CODE, JOURNAL_UNREADABLE_CODE]
 
-/// DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it.
+/// DossierMD's own refusal of a journal save, as the queue keeps it.
 func isJournalConflict(_ write: OfflineQueue.PendingWrite) -> Bool {
     guard write.kind == "journal_entry", write.failureStatus == 409, let body = write.failureBody,
-          let root = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] else { return false }
-    return (root["detail"] as? [String: Any])?["code"] as? String == JOURNAL_CONFLICT_CODE
+          let root = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+          let code = (root["detail"] as? [String: Any])?["code"] as? String else { return false }
+    return JOURNAL_REFUSALS.contains(code)
 }
 
-/// The same refusal answered directly, on a device that keeps no queue.
-func isJournalConflict(_ error: Error?) -> Bool {
+/// The same refusal, answered directly.
+func isJournalConflict(_ error: Error?) -> Bool { journalRefusalCode(error).map(JOURNAL_REFUSALS.contains) ?? false }
+
+func journalRefusalCode(_ error: Error?) -> String? {
     guard let api = (error as? ApiError)?.httpError,
-          OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
-    return api.structuredDetail?["code"] as? String == JOURNAL_CONFLICT_CODE
+          OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return nil }
+    return api.structuredDetail?["code"] as? String
 }
 
 /// One captured whole-day save with its decoded body.
@@ -252,15 +301,28 @@ func sentJournalDraft(_ body: JournalEntryUpsert, _ userId: String, _ familyId: 
     return JournalDraft(text: words, mood: body.mood, tags: body.tags, conditions: body.record_ids)
 }
 
+/// The mood, tags and conditions on one line.
+func journalDraftRest(_ content: JournalDraft, _ recordName: (String) -> String) -> String {
+    let mood = MOODS.first { $0.value == content.mood }.map { [$0.label] } ?? []
+    return (mood + content.tags.map { "#\($0)" } + content.conditions.map(recordName)).joined(separator: " · ")
+}
+
+/// The delete question. `changed`: why the last answer deleted nothing; `entry` is then the newer one,
+/// so what it holds is part of the question. TWIN: Android shows the same inside its dialog.
+func journalDeleteQuestion(_ entry: JournalEntryOut, changed: String?, recordName: (String) -> String) -> String {
+    let question = "Delete your journal entry for \(fmtDate(entry.entry_date))?"
+    guard let changed else { return question }
+    let saved = [unreadableNote(entry) ?? entry.text, journalDraftRest(entry.draft, recordName)].filter { !$0.isBlank }
+    return ([changed, ([JournalConflictCopy.SAVED_HEADING + ":"] + saved).joined(separator: "\n")] + (entry.keyMissing ? [] : [question]))
+        .joined(separator: "\n\n")
+}
+
 struct JournalDraftSummary: View {
     let heading: String
     let content: JournalDraft
     let recordName: (String) -> String
 
-    private var rest: String {
-        let mood = MOODS.first { $0.value == content.mood }.map { [$0.label] } ?? []
-        return (mood + content.tags.map { "#\($0)" } + content.conditions.map(recordName)).joined(separator: " · ")
-    }
+    private var rest: String { journalDraftRest(content, recordName) }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(heading).font(.footnote).foregroundStyle(Color.brandMutedFg)
@@ -274,26 +336,33 @@ struct JournalDraftSummary: View {
 /// choose. `mine` is nil when the words are in the editor below. TWIN: web `JournalConflict` ↔ Android.
 struct JournalConflictNotice: View {
     let message: String
-    let saved: JournalDraft?
+    let saved: JournalEntryOut?
     let recordName: (String) -> String
     let enabled: Bool
     var mine: JournalDraft? = nil
-    let onKeepMine: () -> Void
+    /// Nil when the saved entry can't be replaced.
+    let onKeepMine: (() -> Void)?
     let onUseSaved: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(message).accessibilityAddTraits(.updatesFrequently)
             if let mine { JournalDraftSummary(heading: JournalConflictCopy.MINE_HEADING, content: mine, recordName: recordName) }
-            if let saved { JournalDraftSummary(heading: JournalConflictCopy.SAVED_HEADING, content: saved, recordName: recordName) }
+            if let saved { JournalDraftSummary(heading: JournalConflictCopy.SAVED_HEADING, content: shown(saved), recordName: recordName) }
             HStack(spacing: 8) {
-                Button(JournalConflictCopy.KEEP_MINE, action: onKeepMine)
-                Button(saved == nil ? JournalConflictCopy.DISCARD_MINE : JournalConflictCopy.USE_SAVED, action: onUseSaved)
+                if let onKeepMine { Button(JournalConflictCopy.KEEP_MINE, action: onKeepMine) }
+                Button(saved == nil || saved?.unreadable != nil ? JournalConflictCopy.DISCARD_MINE : JournalConflictCopy.USE_SAVED, action: onUseSaved)
             }
             .buttonStyle(.bordered)
             .disabled(!enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func shown(_ entry: JournalEntryOut) -> JournalDraft {
+        var content = entry.draft
+        if let note = unreadableNote(entry) { content.text = note }
+        return content
     }
 }
 

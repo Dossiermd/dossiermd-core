@@ -34,6 +34,7 @@ class CycleDayConflictTest {
 
     @Test fun the_copy_is_byte_identical() {
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
+        assertEquals("This day changed on another device. Review it before deleting.", CYCLE_DAY_DELETE_CONFLICT)
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)
     }
 

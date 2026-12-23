@@ -186,9 +186,52 @@ internal class JournalEditorState {
 }
 
 /** The revision of the saved entry as the person has seen it: null when none is saved, or while its
- *  sealed text is still locked, so words typed before that never replace it unseen. */
+ *  sealed text is still locked, so words typed before that never replace it unseen. A damaged entry
+ *  has its own notice and its own question before a save replaces it. */
 internal fun seenRevision(entry: JournalEntryOut?): String? =
-    entry?.takeUnless { it.text.isEmpty() && !it.encrypted_text.isNullOrBlank() }?.updated_at
+    entry?.takeUnless { it.sealedHere || it.keyMissing }?.updated_at
+
+/** The author's sealed text, which this device has not opened. */
+internal val JournalEntryOut.sealedHere: Boolean get() = text.isEmpty() && !encrypted_text.isNullOrBlank()
+
+/** The saved entry can never be opened: the person may replace or delete it. */
+internal val JournalEntryOut.isDamaged: Boolean get() = unreadable == "damaged"
+
+/** It only lacks its key here, so nothing offers to replace or delete it. */
+internal val JournalEntryOut.keyMissing: Boolean get() = unreadable != null && !isDamaged
+
+/** What to show in place of the words of a saved entry that can't be opened. */
+internal fun unreadableNote(entry: JournalEntryOut): String? = when {
+    entry.isDamaged -> JournalUnreadableCopy.DAMAGED
+    entry.keyMissing -> JournalUnreadableCopy.LOCKED
+    entry.sealedHere -> SEALED_PROSE_NOTE
+    else -> null
+}
+
+internal const val SEALED_PROSE_NOTE =
+    "Personal diary prose is sealed with the author's journal key; only their devices can open it."
+
+// Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and iOS `JournalUnreadableCopy`. [REFUSED]
+// is also the server's message in `app/api/journal.py`.
+internal object JournalUnreadableCopy {
+    const val DAMAGED = "The entry saved for this day is damaged and can't be opened."
+    const val LOCKED = "The entry saved for this day is locked with a key that isn't available here, so it can't be opened or replaced."
+    const val REPLACE_TITLE = "Replace the damaged entry?"
+    const val REPLACE_BODY = "What it says can't be shown. Replacing it removes it for good."
+    const val REPLACE_CONFIRM = "Replace entry"
+    const val REFUSED = "The saved entry for this day can't be opened. Nothing was replaced."
+}
+
+/** The one question before a save replaces an entry that can't be opened. */
+@Composable
+internal fun ReplaceDamagedDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = com.dossiermd.ui.design.ConfirmDialog(
+    title = JournalUnreadableCopy.REPLACE_TITLE,
+    body = JournalUnreadableCopy.REPLACE_BODY,
+    confirmLabel = JournalUnreadableCopy.REPLACE_CONFIRM,
+    destructive = true,
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
 
 // Copy byte-identical with web `JOURNAL_CONFLICT_COPY` and iOS `JournalConflictCopy`. [REFUSED] is
 // also the server's message in `app/api/journal.py`. The last three are the phones' own.
@@ -208,8 +251,11 @@ internal object JournalConflictCopy {
 }
 
 internal const val JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
+internal const val JOURNAL_UNREADABLE_CODE = "journal_entry_unreadable"
+/** The write named another version than the saved one, or a saved entry that can't be opened:
+ *  nothing was written, and the day must be read again. */
+private val JOURNAL_REFUSALS = setOf(JOURNAL_CONFLICT_CODE, JOURNAL_UNREADABLE_CODE)
 
-/** DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it. */
 /** One live answer about the journal. [answered]: this device's captures that DossierMD had already
  *  confirmed or refused when the read was sent, so the answer is newer than them. [olderDays]: days
  *  before the listed window that were read too. Both are empty for an answer from the offline copy.
@@ -220,13 +266,19 @@ internal data class JournalRead(
     val olderDays: Set<String> = emptySet(),
 )
 
-/** The same refusal answered directly to a write that is not captured. */
+/** DossierMD's own refusal, answered directly. */
 internal fun isJournalConflict(error: Throwable): Boolean =
     com.dossiermd.data.offline.OfflinePolicy.isApiRejection(error, setOf(409)) &&
-        (error as? retrofit2.HttpException)?.let(::httpDetailCode) == JOURNAL_CONFLICT_CODE
+        (error as? retrofit2.HttpException)?.let(::httpDetailCode) in JOURNAL_REFUSALS
 
+/** The same refusal, as the queue keeps it. */
 internal fun isJournalConflict(write: OfflineQueue.PendingWrite): Boolean =
-    write.kind == "journal_entry" && write.failureStatus == 409 && write.failureBody?.let(::refusalCode) == JOURNAL_CONFLICT_CODE
+    write.kind == "journal_entry" && write.failureStatus == 409 && write.failureBody?.let(::refusalCode) in JOURNAL_REFUSALS
+
+/** What the day holds now, beside the question it raises. */
+@Composable
+internal fun SavedEntrySummary(saved: JournalEntryOut, recordName: (String) -> String) =
+    DraftSummary(JournalConflictCopy.SAVED_HEADING, saved.toDraft().copy(text = unreadableNote(saved) ?: saved.text), recordName)
 
 @Composable
 private fun DraftSummary(heading: String, content: JournalDraft, recordName: (String) -> String) {
@@ -243,21 +295,22 @@ private fun DraftSummary(heading: String, content: JournalDraft, recordName: (St
 @Composable
 internal fun JournalConflictNotice(
     message: String,
-    saved: JournalDraft?,
+    saved: JournalEntryOut?,
     recordName: (String) -> String,
     enabled: Boolean,
     mine: JournalDraft? = null,
-    onKeepMine: () -> Unit,
+    /** Null when the saved entry can't be replaced. */
+    onKeepMine: (() -> Unit)?,
     onUseSaved: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         mine?.let { DraftSummary(JournalConflictCopy.MINE_HEADING, it, recordName) }
-        saved?.let { DraftSummary(JournalConflictCopy.SAVED_HEADING, it, recordName) }
+        saved?.let { SavedEntrySummary(it, recordName) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = enabled, onClick = onKeepMine) { Text(JournalConflictCopy.KEEP_MINE) }
+            onKeepMine?.let { OutlinedButton(enabled = enabled, onClick = it) { Text(JournalConflictCopy.KEEP_MINE) } }
             OutlinedButton(enabled = enabled, onClick = onUseSaved) {
-                Text(if (saved == null) JournalConflictCopy.DISCARD_MINE else JournalConflictCopy.USE_SAVED)
+                Text(if (saved == null || saved.unreadable != null) JournalConflictCopy.DISCARD_MINE else JournalConflictCopy.USE_SAVED)
             }
         }
     }
@@ -287,6 +340,7 @@ internal fun RefusedJournalCapture(
     val scope = rememberCoroutineScope()
     var busy by remember(capture.idempotencyKey) { mutableStateOf(false) }
     var error by remember(capture.idempotencyKey) { mutableStateOf<String?>(null) }
+    var replacing by remember(capture.idempotencyKey) { mutableStateOf<String?>(null) }
     fun settle(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -305,7 +359,21 @@ internal fun RefusedJournalCapture(
         }
     }
     SectionCard("Journal · ${fmtDate(body.entry_date)}") {
-        val locked = mine == null || (saved != null && saved.text.isEmpty() && !saved.encrypted_text.isNullOrBlank())
+        val locked = mine == null || saved?.sealedHere == true
+        // Sealed again for the entry it now replaces; the revision is the one on screen.
+        val keepMine = {
+            settle {
+                val corrected = body.copy(
+                    text = mine!!.text, encrypted_text = null, expected_updated_at = saved?.updated_at,
+                    replace_unreadable = saved?.isDamaged == true,
+                )
+                recaptureReviewed(repo, capture, corrected) { idempotencyKey ->
+                    repo.saveJournalEntry(
+                        familyId, corrected, idempotencyKey = idempotencyKey, entryId = saved?.id, sealAuthorUserId = sealAuthor,
+                    )
+                }
+            }
+        }
         when {
             !seen || locked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(JournalConflictCopy.REFUSED)
@@ -315,26 +383,18 @@ internal fun RefusedJournalCapture(
             }
             else -> JournalConflictNotice(
                 message = if (saved == null) JournalConflictCopy.DELETED else JournalConflictCopy.REFUSED,
-                saved = saved?.toDraft(), mine = mine, recordName = recordName, enabled = editable && !busy,
-                onKeepMine = {
-                    settle {
-                        // Sealed again for the entry it now replaces; the revision is the one on screen.
-                        val corrected = body.copy(
-                            text = mine!!.text, encrypted_text = null, expected_updated_at = saved?.updated_at,
-                        )
-                        recaptureReviewed(repo, capture, corrected) { idempotencyKey ->
-                            repo.saveJournalEntry(
-                                familyId, corrected, idempotencyKey = idempotencyKey, entryId = saved?.id, sealAuthorUserId = sealAuthor,
-                            )
-                        }
-                    }
-                },
+                saved = saved, mine = mine, recordName = recordName, enabled = editable && !busy,
+                onKeepMine = if (saved?.keyMissing == true) null else ({ if (saved?.isDamaged == true) replacing = saved.updated_at else keepMine() }),
                 onUseSaved = {
                     settle { withContext(Dispatchers.IO) { repo.offlineQueue()?.remove(capture.idempotencyKey) } }
                 },
             )
         }
         error?.let { com.dossiermd.ui.design.WriteError(it) }
+        // Asked about the version on screen; a newer one takes the question away.
+        if (replacing != null && replacing == saved?.updated_at) {
+            ReplaceDamagedDialog(onConfirm = { replacing = null; keepMine() }, onDismiss = { replacing = null })
+        }
     }
 }
 

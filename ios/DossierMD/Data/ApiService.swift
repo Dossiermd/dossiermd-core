@@ -285,7 +285,11 @@ class ApiService: @unchecked Sendable {
             return base
         }
         let items = query.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
-        if !items.isEmpty { comps.queryItems = items }
+        if !items.isEmpty {
+            comps.queryItems = items
+            // URLComponents leaves "+" as it is, and the server reads that as a space (a revision's "+00:00").
+            comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         // Absolute, so the auth-path suffix check in execute() sees "/auth/login".
         return comps.url?.absoluteURL ?? base
     }
@@ -1372,8 +1376,10 @@ class ApiService: @unchecked Sendable {
         try await request("PUT", "families/\(p(familyId))/journal-entries", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func deleteJournalEntry(_ familyId: String, _ entryId: String) async throws {
-        try await requestVoid("DELETE", "families/\(p(familyId))/journal-entries/\(p(entryId))")
+    /// `expectedUpdatedAt`: the revision the person has seen; another one is refused (409).
+    func deleteJournalEntry(_ familyId: String, _ entryId: String, expectedUpdatedAt: String) async throws {
+        try await requestVoid("DELETE", "families/\(p(familyId))/journal-entries/\(p(entryId))",
+                              query: [("expected_updated_at", expectedUpdatedAt)])
     }
 
     /// Author-only: open this person's journal to the family, or close it again. Sharing
@@ -2824,8 +2830,10 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/intimacy-log", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func deleteCycle(_ familyId: String, _ entryId: String) async throws {
-        try await requestVoid("DELETE", "families/\(p(familyId))/cycle-logs/\(p(entryId))")
+    /// `expectedUpdatedAt`: the revision the person has seen; another one is refused (409).
+    func deleteCycle(_ familyId: String, _ entryId: String, expectedUpdatedAt: String) async throws {
+        try await requestVoid("DELETE", "families/\(p(familyId))/cycle-logs/\(p(entryId))",
+                              query: [("expected_updated_at", expectedUpdatedAt)])
     }
 
     func cyclePreference(_ familyId: String, memberId: String) async throws -> CyclePreferenceOut {

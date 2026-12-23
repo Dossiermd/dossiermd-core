@@ -19,7 +19,7 @@ class CycleWriteRetryTest {
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     private val day = mutableStateOf("2026-08-30")
-    private val entry = """{"id":"c1","member_id":"mem-1","logged_on":"2026-08-30","flow":"light","symptoms":[],"notes":"Retained note","bbt":36.6,"exclude_from_processing":true}"""
+    private val entry = """{"id":"c1","member_id":"mem-1","logged_on":"2026-08-30","flow":"light","symptoms":[],"notes":"Retained note","bbt":36.6,"exclude_from_processing":true,"updated_at":"r0"}"""
     private val event = """{"id":"e1","member_id":"mem-1","event_type":"cycle","scheduled_for":"2026-08-30","scheduled_time":"20:00","title":"Log your cycle","status":"scheduled","recurrence_interval":1,"recurrence_unit":"day"}"""
     @Before fun setup() {
         ActivePerson.memberId = null
@@ -93,6 +93,53 @@ class CycleWriteRetryTest {
         val keys = api.createKeys("$base/cycle-logs")
         Assert.assertEquals(2, keys.size)
         Assert.assertEquals("Retry resends the same key", keys.first(), keys.last())
+    }
+
+    private fun dayDeletes(onFirst: () -> Unit): MutableList<String?> {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") { request ->
+            asked += request.requestUrl!!.queryParameter("expected_updated_at")
+            if (asked.size > 1) okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+            else {
+                onFirst()
+                okhttp3.mockwebserver.MockResponse().setResponseCode(409).setHeader("content-type", "application/json")
+                    .setBody("""{"detail":{"code":"cycle_day_conflict","message":"$CYCLE_DAY_DELETE_CONFLICT"}}""")
+            }
+        }
+        return asked
+    }
+    private fun revised(note: String, revision: String) =
+        "[${entry.replace("Retained note", note).replace("\"r0\"", "\"$revision\"")}]"
+
+    @Test fun clearingADayThatChangedShowsTheNewerDayFirst() {
+        api.on("$base/cycle-logs", revised("Retained note", "r1"))
+        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2")) }
+        open()
+        compose.awaitText("Private")
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
+        compose.awaitText("Server note")
+        compose.onNodeWithText("Delete day").assertDoesNotExist()
+        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 2 }
+        Assert.assertEquals(listOf("r1", "r2"), asked.toList())
+    }
+
+    @Test fun deletingAListedDayThatChangedKeepsTheVersionAskedAbout() {
+        api.on("$base/cycle-logs", revised("Retained note", "r1"))
+        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2")) }
+        open()
+        compose.awaitText("Private")
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
+        compose.settleFakeApi()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 2 }
+        Assert.assertEquals("the open question never moves to a day not shown", listOf("r1", "r1"), asked.toList())
     }
 
     /**

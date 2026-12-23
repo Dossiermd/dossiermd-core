@@ -2304,6 +2304,17 @@ answers first). A sealed voice note names it too (`journal_expected_updated_at`)
 words, show the saved entry and offer "Keep mine" / "Use the saved one"; phones hold a refused capture
 and never resend it as it stands.
 
+**A delete names it as well**: `DELETE` on a journal entry or a cycle day requires the query
+`expected_updated_at` and answers a stale one with the same 409, nothing deleted. The client reads that
+day again, shows the newer entry inside the question and asks again; it never moves the delete to the
+newer revision by itself.
+
+**A day that can't be opened is listed, never left out**: `JournalEntryOut.unreadable` is `damaged`
+(ciphertext that never opens) or `locked` (its key is missing, as for the earlier diary after a
+72-hour recovery), with the revision and no content. Only a damaged one may be replaced, by a save with
+`replace_unreadable` after its own question; any other save is 409 `journal_entry_unreadable`. A locked
+one may open later, so no client offers to replace or delete it, and an unknown value reads as locked.
+
 **A journal is PRIVATE TO ITS AUTHOR by default**. `FamilyMember.journal_visibility` (Tier-0, `private`|`family`, `native_enum=False`)
 gates reads: only the login linked to that person may read it — **not the unit owner, not an
 admin** — until the author opts in to `family`, which grants **READ only** (nobody writes in

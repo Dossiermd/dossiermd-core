@@ -251,6 +251,45 @@ describe("water Undo", () => {
 });
 
 describe("delete confirmations", () => {
+  it("a journal entry that changed since is shown before it can be deleted", async () => {
+    const row = (text: string, updated_at: string) =>
+      ({ id: "j1", member_id: "m", entry_date: "2026-10-18", text, mood: 3, tags: [], record_ids: [], updated_at });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row("What I saw", "r1")] as never);
+    const changed = () => new ApiError(409, "This entry changed since you opened it. Nothing was deleted.", { code: "journal_entry_conflict" }, true);
+    const del = vi.spyOn(api, "deleteJournalEntry").mockRejectedValueOnce(changed()).mockRejectedValueOnce(changed()).mockResolvedValue(undefined as never);
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = () => fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    // The day can't be read again: the question keeps the version already refused.
+    list.mockRejectedValueOnce(new Error("offline"));
+    confirm();
+    expect(await within(dialog).findByText(/Nothing was deleted/)).toBeTruthy();
+    expect(within(dialog).queryByText("Written on the laptop")).toBeNull();
+
+    list.mockResolvedValue([row("Written on the laptop", "r2")] as never);
+    confirm();
+    expect(await within(dialog).findByText("Written on the laptop")).toBeTruthy();
+    expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r1"]);
+
+    confirm();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(del.mock.calls[2]![1].updated_at).toBe("r2");
+  });
+
+  it("a journal entry that is already gone says so", async () => {
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([
+      { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Old", mood: 3, tags: [], record_ids: [], updated_at: "r1" },
+    ] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    list.mockResolvedValue([]);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/no longer here/)).toBeTruthy();
+  });
+
   it("journal entry", async () => {
     vi.spyOn(api, "listJournalEntries").mockResolvedValue([
       { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Fictional entry", mood: 3, tags: [], record_ids: [] },
@@ -368,9 +407,25 @@ describe("delete confirmations", () => {
   });
 });
 
+it("clearing a cycle day that changed deletes nothing until the newer day was shown", async () => {
+  const day = (flow: string, updated_at: string) => ({ id: "c1", member_id: "m", logged_on: "2026-10-18", flow, symptoms: [], updated_at });
+  const conflict = new ApiError(409, "This day changed on another device. Review it before deleting.", { code: "cycle_day_conflict" }, true);
+  const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(conflict).mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  // Another device changes the day while this form holds an edit.
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [day("heavy", "r2")]); });
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await screen.findByText(/Review it before deleting/);
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+  expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]);
+});
+
 function mountCycle(events: unknown[] = []) {
   return mount(<CyclePage />, [
-    [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [] }]],
+    [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [], updated_at: "r1" }]],
     [["pregnancies", "f", "m"], completeHistoryOf([])],
     [["cycle-preference", "f", "m"], {}],
     [["usage", "f"], {}],

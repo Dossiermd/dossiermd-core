@@ -246,6 +246,11 @@ Offline edits and deletes are not supported. Apart from the journal, whose save 
 whole day, only new entries are queued. A journal save names the version of the day it was written
 over ([`put_entry`](gh:app/services/journal.py)). If the day changed on another device meanwhile,
 DossierMD stores nothing and the phone holds the entry until the person chooses which one to keep.
+Deleting a journal or cycle day names that version too
+([`entry_to_delete`](gh:app/services/journal.py)): a day that changed since is shown again before
+anything is deleted. A saved journal entry that can no longer be opened is listed as damaged, and it
+is replaced or deleted only after a confirmation. One whose key is only missing is listed as locked,
+and nothing offers to replace or delete it.
 
 A queue the phone cannot read is never shown as empty. The phone says that the entries are kept, and
 signing out still warns that it deletes them. When the file or some entries are damaged for good, the

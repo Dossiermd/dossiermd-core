@@ -336,10 +336,12 @@ interface ApiService {
         @Body body: RequestBody,
     ): CreateReceipt
 
+    /** Deletes only the version named (its `updated_at`): 409 `journal_entry_conflict` when it changed. */
     @DELETE("families/{familyId}/journal-entries/{entryId}")
     suspend fun deleteJournalEntry(
         @Path("familyId") familyId: String,
         @Path("entryId") entryId: String,
+        @Query("expected_updated_at") expectedUpdatedAt: String,
     )
 
     // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -2167,10 +2169,12 @@ interface ApiService {
         @Body body: RequestBody,
     ): CreateReceipt
 
+    /** Deletes only the version named (its `updated_at`): 409 `cycle_day_conflict` when it changed. */
     @DELETE("families/{familyId}/cycle-logs/{entryId}")
     suspend fun deleteCycle(
         @Path("familyId") familyId: String,
         @Path("entryId") entryId: String,
+        @Query("expected_updated_at") expectedUpdatedAt: String,
     )
 
     @GET("families/{familyId}/cycle-preference")
