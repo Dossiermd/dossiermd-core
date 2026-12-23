@@ -19238,6 +19238,8 @@ export interface components {
             pub_user_kem?: string | null;
             /** Pub User Sign */
             pub_user_sign?: string | null;
+            /** Reset On */
+            reset_on?: string | null;
             /**
              * User Id
              * Format: uuid
@@ -20058,6 +20060,8 @@ export interface components {
             record_id?: string | null;
             /** Regimen Kind */
             regimen_kind?: string | null;
+            /** Reset Hold Kind */
+            reset_hold_kind?: ("reset" | "recovery" | "recovery_ready") | null;
             /** Scheduled For */
             scheduled_for?: string | null;
             /** Scheduled Time */

@@ -26486,6 +26486,18 @@
             ],
             "title": "Pub User Sign"
           },
+          "reset_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset On"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -28276,6 +28288,22 @@
               }
             ],
             "title": "Regimen Kind"
+          },
+          "reset_hold_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reset",
+                  "recovery",
+                  "recovery_ready"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset Hold Kind"
           },
           "scheduled_for": {
             "anyOf": [

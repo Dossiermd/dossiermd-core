@@ -11,7 +11,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidSignature
@@ -162,7 +162,7 @@ from app.services.moveout import (
     scope_graduation_bundle,
 )
 from app.services.parser_client import upload_limits
-from app.services.password_reset_hold import wrap_is_usable
+from app.services.password_reset_hold import reset_on, wrap_is_usable
 from app.services.plan_summary import usage_plan_summary
 from app.services.quota import (
     admit_person_creation,
@@ -1898,6 +1898,9 @@ class MemberPublicKeyOut(BaseModel):
     pub_user_kem: str | None = None
     pub_user_sign: str | None = None
     has_family_key: bool = False
+    # The day this member reset their password, while they wait for the key to be shared again.
+    # Only for an owner or admin, who decide whether to share it.
+    reset_on: date | None = None
 
 
 class MemberKeyWrapIn(BaseModel):
@@ -1948,10 +1951,11 @@ async def list_member_public_keys(
                 .where(Membership.family_id == family_id, User.is_active.is_(True))
             )
         ).scalars()
+        sees_resets = await user_is_admin(session, current.user_id, family_id)
         # A deactivated login is left out: a key change gives it no copy either.
         # A wrap kept through a credential reset is sealed to the replaced public key: that
         # member does not hold the family key until someone shares it again.
-        return [
+        listed = [
             MemberPublicKeyOut(
                 user_id=member.id,
                 pub_user_kem=b64u_encode(bytes(member.pub_user_kem))
@@ -1961,9 +1965,14 @@ async def list_member_public_keys(
                 if member.pub_user_sign
                 else None,
                 has_family_key=member.id in wraps and wrap_is_usable(member, wraps[member.id]),
+                reset_on=reset_on(member, family_id) if sees_resets else None,
             )
             for member in members
         ]
+        for row in listed:
+            if row.has_family_key:
+                row.reset_on = None  # shared again since: nothing is waiting
+        return listed
     finally:
         await auth_finish(redis, reservation, outcome="passed")
 

@@ -345,3 +345,19 @@ async def test_a_login_without_an_opaque_record_gets_the_uniform_start_refusal(
             select(PasswordResetHold).where(PasswordResetHold.user_id == account["user_id"])
         )
     assert hold is None
+
+
+async def test_the_bell_row_of_a_recovery_hold_names_a_recovery(
+    client,
+    mail,
+    escrow,  # noqa: F811
+):
+    """The phones post this row as a system notification without reading ``/me``: it must say
+    "An account recovery is waiting", not that a password reset is."""
+    account = await escrow.make_account("contract-bell@example.com")
+    await escrow.start(account)
+    await mail.flush()
+    fid = account["family_id"]
+    bell = (await client.get(f"/families/{fid}/notifications", headers=_auth(account))).json()
+    rows = [n for n in bell if n["kind"] == "security_reset_hold"]
+    assert [n["reset_hold_kind"] for n in rows] == ["recovery"]

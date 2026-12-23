@@ -68,6 +68,11 @@ async def _release() -> int:
         return await holds.release_due_holds(session)
 
 
+async def _cancelled_mails(mail, email: str) -> list[dict]:
+    await mail.flush()
+    return [m for m in mail.to(email) if "was cancelled" in m["subject"]]
+
+
 async def _passkey_only(client, *, age_hours: float = 48) -> dict:
     registered = await _register(client, EMAIL, DEVICE)
     await add_passkey(EMAIL, age_hours=age_hours)
@@ -153,7 +158,8 @@ async def test_the_owner_gets_a_cancel_link_and_a_bell_row(
     assert kinds.count("security_reset_hold") == 1
     fid = (await client.get("/me", headers=headers)).json()["units"][0]["id"]
     bell = (await client.get(f"/families/{fid}/notifications", headers=headers)).json()
-    assert [n["kind"] for n in bell].count("security_reset_hold") == 1
+    held_rows = [n for n in bell if n["kind"] == "security_reset_hold"]
+    assert [n["reset_hold_kind"] for n in held_rows] == ["reset"]
 
 
 async def test_the_link_is_spent_by_a_hold(
@@ -238,6 +244,8 @@ async def test_a_changed_password_cancels_at_release(
     assert await _hold() is None
     assert (await account(EMAIL)).password_hash == "$argon2id$other"
     assert await _audits(AuditAction.password_reset_hold_cancelled) == 1
+    cancelled = await _cancelled_mails(mail, EMAIL)  # never silent
+    assert len(cancelled) == 1 and "sign-in settings changed" in cancelled[0]["text"]
 
 
 async def test_a_changed_email_cancels_at_release(
@@ -288,6 +296,7 @@ async def test_an_inactive_account_cancels_at_release(
     await _make_due()
     assert await _release() == 0
     assert await _audits(AuditAction.password_reset_hold_released) == 0
+    assert await _cancelled_mails(mail, EMAIL) == []  # a closed login is not written to
 
 
 async def test_one_bad_row_does_not_block_the_rest(client, mail, monkeypatch):

@@ -77,6 +77,8 @@ struct NotificationOut: Codable, Hashable, Identifiable {
     // For supply alerts (kind == "supply_low" | "supply_out"): whether the item is a "medication" or
     // a "supplement", so a tap opens the right page. Nil for every other kind. ↔ Android NotificationOut.
     var regimen_kind: String?
+    // security_reset_hold: "reset", "recovery" or "recovery_ready", what is waiting now.
+    var reset_hold_kind: String?
     var title: String?
     var scheduled_for: String?
     var scheduled_time: String?

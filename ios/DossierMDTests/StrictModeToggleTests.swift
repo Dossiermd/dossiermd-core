@@ -20,6 +20,7 @@ final class StrictModeToggleTests: XCTestCase {
             _ = try await changeStrictMode(
                 familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
                 secretKey: nil,
+                unlockKeys: { true },
                 sealRecoveryCopy: { throw SealFailed() },
                 challenge: { body in
                     started = true
@@ -48,6 +49,7 @@ final class StrictModeToggleTests: XCTestCase {
             _ = try await changeStrictMode(
                 familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
                 secretKey: nil,
+                unlockKeys: { true },
                 sealRecoveryCopy: { nil },
                 challenge: { body in
                     started = true
@@ -70,6 +72,50 @@ final class StrictModeToggleTests: XCTestCase {
         }
         XCTAssertFalse(started, "no server start may be sent")
         XCTAssertFalse(applied, "no change may be sent")
+    }
+
+    /// Locked keys are opened in place, before the copy is sealed; the person is not sent away to
+    /// sign in again. TWIN: Android `reEnablingRecoveryUnlocksTheKeysFirstAndCompletes`.
+    func testReEnablingUnlocksTheKeysFirstAndCompletes() async throws {
+        var order: [String] = []
+        _ = try await changeStrictMode(
+            familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
+            secretKey: nil,
+            unlockKeys: { order.append("unlock"); return true },
+            sealRecoveryCopy: { order.append("seal"); return "sealed-copy" },
+            challenge: { body in
+                order.append("challenge")
+                return StrictTnoOut(family_id: body.family_id, strict_tno: true, recovery_escrow_active: false, has_secret_key: false)
+            },
+            apply: { body in
+                order.append("apply")
+                XCTAssertEqual(body.recovery_hsm_wrapped, "sealed-copy")
+                return StrictTnoOut(family_id: body.family_id, strict_tno: false, recovery_escrow_active: true, has_secret_key: false)
+            }
+        )
+        XCTAssertEqual(order, ["unlock", "seal", "challenge", "apply"])
+    }
+
+    func testKeysThatStayLockedOrAWrongPasswordSendNothing() async {
+        let cases: [(() async throws -> Bool, String)] = [
+            ({ false }, STRICT_RECOVERY_LOCKED),
+            ({ throw OpaqueAccount.wrongPasswordError }, STRICT_WRONG_PASSWORD),
+        ]
+        for (unlock, message) in cases {
+            do {
+                _ = try await changeStrictMode(
+                    familyId: familyId, nextStrict: false, email: "pat@example.com", password: "some-password",
+                    secretKey: nil,
+                    unlockKeys: unlock,
+                    sealRecoveryCopy: { XCTFail("sealed without keys"); return nil },
+                    challenge: { _ in XCTFail("no server start may be sent"); throw SealFailed() },
+                    apply: { _ in XCTFail("no change may be sent"); throw SealFailed() }
+                )
+                XCTFail("must refuse")
+            } catch {
+                XCTAssertEqual(strictModeFailureMessage(error), message)
+            }
+        }
     }
 
     /// The copy is sealed before the challenge; turning strict mode ON seals nothing.
@@ -96,6 +142,7 @@ final class StrictModeToggleTests: XCTestCase {
         _ = try await changeStrictMode(
             familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
             secretKey: nil,
+            unlockKeys: { true },
             sealRecoveryCopy: { order.append("seal"); return "sealed-copy" },
             challenge: challenge,
             apply: apply
@@ -107,6 +154,7 @@ final class StrictModeToggleTests: XCTestCase {
         _ = try await changeStrictMode(
             familyId: familyId, nextStrict: true, email: "pat@example.com", password: "right-password",
             secretKey: nil,
+            unlockKeys: { true },
             sealRecoveryCopy: { order.append("seal"); return "sealed-copy" },
             challenge: challenge,
             apply: apply
@@ -123,6 +171,7 @@ final class StrictModeToggleTests: XCTestCase {
         let out = try await changeStrictMode(
             familyId: familyId, nextStrict: true, email: "pat@example.com", password: "any-password",
             secretKey: nil,
+            unlockKeys: { true },
             sealRecoveryCopy: { XCTFail("turning strict mode on seals nothing"); return nil },
             challenge: { body in
                 sent.append(body)
@@ -149,6 +198,7 @@ final class StrictModeToggleTests: XCTestCase {
         _ = try await changeStrictMode(
             familyId: familyId, nextStrict: true, email: "pat@example.com", password: "any-password",
             secretKey: nil,
+            unlockKeys: { true },
             sealRecoveryCopy: { nil },
             challenge: { body in
                 sent.append(body)
@@ -194,6 +244,7 @@ final class StrictModeToggleTests: XCTestCase {
             _ = try await changeStrictMode(
                 familyId: familyId, nextStrict: true, email: "pat@example.com", password: "wrong-password",
                 secretKey: nil,
+                unlockKeys: { true },
                 sealRecoveryCopy: { nil },
                 challenge: { body in
                     sent.append(body)
@@ -226,6 +277,7 @@ final class StrictModeToggleTests: XCTestCase {
             _ = try await changeStrictMode(
                 familyId: familyId, nextStrict: true, email: "pat@example.com", password: "right-password",
                 secretKey: "DM3-AAAAAA-AAAAAA-AAAAAA-AAAAAA",
+                unlockKeys: { true },
                 sealRecoveryCopy: { nil },
                 challenge: { body in
                     StrictTnoOut(
@@ -253,6 +305,7 @@ final class StrictModeToggleTests: XCTestCase {
             _ = try await changeStrictMode(
                 familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
                 secretKey: nil,
+                unlockKeys: { true },
                 sealRecoveryCopy: { throw StrictModeRecoveryError(message: STRICT_RECOVERY_UNAVAILABLE) },
                 challenge: { body in
                     started = true
