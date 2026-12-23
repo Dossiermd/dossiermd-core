@@ -437,7 +437,7 @@ class JournalConflictTest {
 
     /** A password reset makes a new journal key; words sealed with the old one never open again. */
     @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         val day = today.toString()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, StoredJournalDraft.of(JournalDraft("Sealed"), null, "user-1", day))
         fun unreadable() = openJournalDrafts(runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }, "user-1").unreadable
