@@ -164,9 +164,9 @@ def test_the_scan_sees_a_new_host_however_it_is_written(line):
 
 
 def test_the_scan_accepts_an_assembled_name_only_when_its_tail_is_listed():
-    known = set(FIXED_HOSTS)
-    assert not _unknown("api-{region}.libreview.io", known)
-    assert _unknown("api-{region}.libreview.evil.io", known)
+    known = {"api-eu.example.com"}
+    assert not _unknown("api-{region}.example.com", known)
+    assert _unknown("api-{region}.example.evil.com", known)
 
 
 def test_the_two_lists_do_not_overlap():
@@ -202,12 +202,9 @@ def test_hosts_are_exact_lower_case_names():
 
 
 def test_hosts_that_no_url_in_the_code_spells_out_are_on_the_list():
-    """A library's own endpoint, and names the code assembles."""
-    from app.services import libreview, password_hibp
+    """Names the code keeps apart from their URL."""
+    from app.services import password_hibp
 
-    assert libreview._DEFAULT_HOST in FIXED_HOSTS
-    for region in outbound_hosts._LIBREVIEW_REGIONS:
-        assert libreview._host_for_region(region) in FIXED_HOSTS
     assert password_hibp._HOST in FIXED_HOSTS
 
 

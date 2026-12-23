@@ -1249,7 +1249,6 @@ def frozen_app_clock(monkeypatch):
         "app.api.assistant",
         "app.rag.structured",
         "app.services.oauth_health",
-        "app.services.libreview",
         "app.services.sleep",
         # The shared-hub reader defaults `now` to the real clock; left unfrozen, an event dated
         # on the frozen day fell outside "upcoming" the day after the fixture's date.

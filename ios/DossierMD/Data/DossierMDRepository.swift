@@ -3367,8 +3367,7 @@ final class DossierMDRepository: @unchecked Sendable {
     // --- On-device CGM (LibreView) sync -------------------------------------------------------
     // The pull runs here on the device (its own IP); the LibreView password stays sealed in the
     // Keychain ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
-    // /measurements/batch seam as HealthKit. This is the PRIMARY LibreView path; the
-    // server-pull connector (/integrations/libreview) remains as the web/no-companion fallback.
+    // /measurements/batch seam as HealthKit. This is the only LibreView live path.
 
     private struct IngestOutcome {
         let created: Int

@@ -75,7 +75,7 @@ and `workout-sessions`/`records`/`assessments`/`lab-panels`/`supplement-intakes`
 **Measurement chunk compaction (built — ADR-0026).**
 Device/health_app readings older than a watermark (`DM_MEASUREMENT_COMPACT_AFTER_DAYS`, default
 30 — beyond the connectors' 2-day incremental overlap; a full-lookback pull dedups against chunks
-too — LibreView via `open_chunk_reading_keys`, direct OAuth connectors via the source-scoped
+too — direct OAuth connectors via the source-scoped
 `connector_ingest.persist_pulled_samples`, `/measurements/batch` `overwrite` via
 `overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
 read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
@@ -615,7 +615,7 @@ own packed sample at that instant is replaced only when it differs. An API token
 A changed value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
 the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
-(`oauth_health.sync_oauth_integration` + `libreview.sync_integration`, mirrored on the
+(`oauth_health.sync_oauth_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work
 and again before persistence); `POST .../profile-sync` backfills currently readable history
 (idempotent), surfaced as Settings → "Your profile across units" (`ProfileSyncCard`,

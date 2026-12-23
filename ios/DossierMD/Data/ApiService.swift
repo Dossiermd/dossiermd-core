@@ -3386,10 +3386,6 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/integrations")
     }
 
-    func connectLibreview(_ familyId: String, _ body: LibreViewConnect) async throws -> IntegrationOut {
-        try await request("POST", "families/\(p(familyId))/integrations/libreview", body: body)
-    }
-
     /// OAuth wearable connectors (Withings/Oura/Fitbit/Dexcom). native=true → the vendor redirects
     /// to the dossiermd:// custom scheme so the connect finishes in-app.
     func oauthAuthorize(_ familyId: String, _ provider: String, memberId: String, native: Bool = true) async throws -> OAuthAuthorizeOut {

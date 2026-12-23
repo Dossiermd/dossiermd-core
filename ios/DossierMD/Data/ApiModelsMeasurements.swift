@@ -844,7 +844,7 @@ struct MeasurementUpdate: Codable, Hashable {
     }
 }
 
-// --- integrations (server-pulled sources, e.g. LibreView CGM) ------------
+// --- integrations (server-pulled sources, e.g. Withings) ------------
 
 struct IntegrationOut: Codable, Hashable, Identifiable {
     var id: String
@@ -858,13 +858,6 @@ struct IntegrationOut: Codable, Hashable, Identifiable {
     @DefaultZeroInt var reading_count: Int = 0
     @DefaultFalse var beta: Bool = false
     var unavailable: [String]? = nil
-}
-
-struct LibreViewConnect: Codable, Hashable {
-    var member_id: String
-    var email: String
-    var password: String
-    var region: String?
 }
 
 struct OAuthAuthorizeOut: Codable, Hashable {

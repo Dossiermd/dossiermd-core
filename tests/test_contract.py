@@ -744,7 +744,6 @@ def test_integration_endpoints_present_in_contract():
         "/measurements/batch",  # mobile-companion bulk ingest
         "/measurements/import",  # file import (CSV / platform exports)
         "/health-sources",  # connected-source registry
-        "/integrations/libreview",  # server-pulled CGM
         "/food-barcode/{barcode}",  # barcode-scan lookup
     ]
     for suffix in required_suffixes:
@@ -758,7 +757,6 @@ def test_integration_schemas_present_and_shaped():
         "MeasurementCreate",
         "MeasurementImportResult",
         "HealthSourceCreate",
-        "LibreViewConnect",
         "IntegrationOut",
     ):
         assert name in schemas, f"integration DTO missing from contract: {name}"
@@ -770,15 +768,6 @@ def test_integration_schemas_present_and_shaped():
     # Connected-source registration shape.
     source_props = set(schemas["HealthSourceCreate"]["properties"])
     assert {"member_id", "kind", "label"} <= source_props
-
-    # LibreView credentials are required, and the region stays charset-restricted
-    # (it is interpolated into a request host — an SSRF guard that must not regress).
-    llu = schemas["LibreViewConnect"]
-    assert {"email", "password"} <= set(llu.get("required", []))
-    # region is `str | None`, so OpenAPI nests the charset pattern under anyOf.
-    region = llu["properties"]["region"]
-    region_variants = region.get("anyOf", [region])
-    assert any("pattern" in v for v in region_variants), "region must keep its charset pattern"
 
     # Credentials must NEVER appear in the integration's response contract.
     integration_out = set(schemas["IntegrationOut"]["properties"])

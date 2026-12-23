@@ -402,7 +402,6 @@ A check inside the API process on the hosts it resolves and connects to. The wor
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_LIBREVIEW_ENABLED` | bool | `false` | Server-side LibreView glucose pull. It stores each user's LibreView password on the server and calls an unofficial API. The phone apps pull LibreView on the device instead. |
 | `DM_WITHINGS_CLIENT_ID`, `DM_WITHINGS_CLIENT_SECRET` | string | empty | Withings OAuth app. The connector is off until both are set. |
 | `DM_OURA_CLIENT_ID`, `DM_OURA_CLIENT_SECRET` | string | empty | Oura OAuth app. |
 | `DM_FITBIT_CLIENT_ID`, `DM_FITBIT_CLIENT_SECRET` | string | empty | Fitbit OAuth app. The connector uses Fitbit's legacy Web API, which Fitbit turned off on 30 October 2026. |

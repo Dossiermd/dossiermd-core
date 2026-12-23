@@ -6643,23 +6643,6 @@ class SupplementCatalogCreate(BaseModel):
     unii: str | None = Field(default=None, max_length=20)
 
 
-class LibreViewConnect(BaseModel):
-    """Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are
-    stored encrypted under the family DEK and never returned."""
-
-    member_id: uuid.UUID
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=200)
-    # Strict allowlist charset: this value is interpolated into the request host
-    # (api-{region}.libreview.io), so it must never carry path/authority separators.
-    region: str | None = Field(
-        default=None,
-        max_length=10,
-        pattern=r"^[a-z0-9]{2,10}$",
-        description="e.g. eu, us; auto-detected if omitted",
-    )
-
-
 class IntegrationOut(BaseModel):
     """A configured integration — never includes credentials."""
 

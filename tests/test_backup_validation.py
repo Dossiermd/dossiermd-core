@@ -187,8 +187,7 @@ async def test_null_login_authority_is_refused(backup_case, table, field):
         await backup_case.restore(manifest)
 
 
-@pytest.mark.parametrize("provider", ["oauth", "libreview"])
-async def test_disabled_provider_entry_preserves_callers_transaction(db_session, provider):
+async def test_disabled_provider_entry_preserves_callers_transaction(db_session):
     import uuid
 
     from sqlalchemy import select
@@ -196,7 +195,7 @@ async def test_disabled_provider_entry_preserves_callers_transaction(db_session,
 
     from app.models.family import Family
     from app.models.integration import Integration
-    from app.services import libreview, oauth_health
+    from app.services import oauth_health
 
     marker = uuid.uuid4()
     db_session.add(Family(id=marker, name="Uncommitted caller work"))
@@ -208,10 +207,7 @@ async def test_disabled_provider_entry_preserves_callers_transaction(db_session,
         status="disabled",
         credentials_ciphertext=b"",
     )
-    entry = (
-        oauth_health.sync_oauth_integration if provider == "oauth" else libreview.sync_integration
-    )
-    assert await entry(db_session, row, PRINCIPAL) == 0
+    assert await oauth_health.sync_oauth_integration(db_session, row, PRINCIPAL) == 0
     async with AsyncSession(db_session.bind) as observer:
         assert await observer.scalar(select(Family.id).where(Family.id == marker)) is None
     assert db_session.in_transaction()

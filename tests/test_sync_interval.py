@@ -215,33 +215,6 @@ async def test_connect_stamps_attempt_and_the_next_sweep_waits(client, monkeypat
     assert await worker.integrations_sync({"redis": AsyncMock()}) == 0
 
 
-async def test_libreview_connect_stamps_attempt(client, monkeypatch):
-    import app.db as app_db
-    from app.api import integrations as api
-    from app.config import get_settings
-    from app.services import libreview
-
-    token, unit, member = await _ctx(client, "interval-libre@example.com")
-    monkeypatch.setattr(get_settings(), "libreview_enabled", True)
-    monkeypatch.setattr(api, "integration_enabled_for", AsyncMock(return_value=True))
-    monkeypatch.setattr(libreview, "fetch_glucose", AsyncMock(return_value=([], "eu", "pat-1")))
-    response = await client.post(
-        f"/families/{unit}/integrations/libreview",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "email": "fixture@example.com",
-            "password": "fixture",
-            "member_id": member,
-            "region": "eu",
-        },
-    )
-    assert response.status_code == 201, response.text
-    async with app_db.SessionLocal() as session:
-        assert (
-            await session.get(Integration, uuid.UUID(response.json()["id"]))
-        ).last_attempt_at is not None
-
-
 async def test_inline_failure_does_not_abort_the_sweep(client, monkeypatch, caplog):
     """A failing inline sync waits its interval and later rows still run."""
     import app.db as app_db

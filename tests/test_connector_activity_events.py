@@ -31,9 +31,9 @@ def test_resources_follow_changed_rows_only(changed, expected):
 
 
 def test_recorded_resources_win_once_and_unrecorded_paths_keep_todays_rule():
-    libreview = Integration(provider="libreview")
-    assert oh.sync_resources(libreview, 4) == ("measurements", "integrations")
-    assert oh.sync_resources(libreview, 0) == ("integrations",)
+    unrecorded = Integration(provider="withings")
+    assert oh.sync_resources(unrecorded, 4) == ("measurements", "integrations")
+    assert oh.sync_resources(unrecorded, 0) == ("integrations",)
     oura = Integration(provider="oura")
     oh.record_sync_resources(oura, nights=1)
     assert oh.sync_resources(oura, 0) == ("sleep", "notifications", "integrations")

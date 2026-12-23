@@ -602,7 +602,6 @@ REFUSED_OUTSIDE_THE_GATES = (
     ("POST", "/families/{family_id}/documents/{document_id}/share-links"),
     ("POST", "/families/{family_id}/erase"),
     ("POST", "/families/{family_id}/exports/import"),
-    ("POST", "/families/{family_id}/integrations/libreview"),
     ("POST", "/families/{family_id}/integrations/oauth/{provider}/complete"),
     ("POST", "/families/{family_id}/integrations/{integration_id}/sync"),
     ("POST", "/families/{family_id}/measurements"),
