@@ -62,7 +62,9 @@ final class CycleDayConflictTests: XCTestCase {
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
         XCTAssertEqual(unsentDayChange(unsent, [], try day("light", "other", "r2")), asBefore)
         // Not read, or answered from an offline copy without that day: nothing is known yet.
-        XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], nil))
+        XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], nil, read: false))
+        // Sent, then the day was cleared elsewhere: never waits for a read that can't come.
+        XCTAssertEqual(unsentDayChange(unsent, [entry(confirmed: "c1")], nil), asBefore)
         // Discarded: it was never saved, so the change is made against the same day.
         XCTAssertEqual(unsentDayChange(unsent, [], before), asBefore)
         // A privacy the person chose is part of the day.

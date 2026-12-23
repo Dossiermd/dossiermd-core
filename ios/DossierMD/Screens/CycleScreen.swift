@@ -526,6 +526,8 @@ struct CycleScreen: View {
     private var reviewDay: OfflineQueue.PendingWrite? { reviewDayFor(reviewPick, memberId: memberId, date: date) }
     // An unsent save of this day opened with "Edit unsent save": the next save takes its place.
     @State private var unsentPick: UnsentCycleDay?
+    // The unsent save the last Save took the place of, for its Retry.
+    @State private var dayReplaces: String?
     private var unsentDay: UnsentCycleDay? {
         unsentPick.flatMap { $0.body.member_id == memberId && $0.body.logged_on == date ? $0 : nil }
     }
@@ -590,7 +592,8 @@ struct CycleScreen: View {
     /// The ONE sender for Save and Retry (a closure, so both resend this exact frozen day through
     /// the keyed wrapper). A reviewed, refused capture of this day is replaced by this new intent
     /// (its own key); it is never retried under the refused key. TWIN: Android CycleScreen dayWrite.
-    private var dispatchDay: (WriteSnapshot) -> Void { { proposal in
+    /// `replaces`: the unsent save this one takes the place of, as the editor showed it.
+    private var dispatchDay: (WriteSnapshot, String?) -> Void { { proposal, replaces in
         var write = submitStore[proposal.owner, row: Self.dayRow]
         guard formWriteCurrent(proposal, repo: repo), let frozen = write.begin(snapshot: proposal) else { return }
         submitStore[proposal.owner, row: Self.dayRow] = write
@@ -598,7 +601,6 @@ struct CycleScreen: View {
         // By the day being sent: the date on screen can move while its save is unresolved.
         let sent = try? frozen.decoded(CycleLogCreate.self)
         let unsent = unsentPick.flatMap { $0.body.member_id == sent?.member_id && $0.body.logged_on == sent?.logged_on ? $0 : nil }
-        let replaces = unsent.flatMap { save in captures.current(repo).writes.contains { $0.idempotencyKey == save.key && $0.willReplay } ? save.key : nil }
         let refused = sent.flatMap { reviewDayFor(reviewPick, memberId: $0.member_id, date: $0.logged_on) }
             ?? captures.current(repo).writes.first { [savedCapture?.key, unsent?.key].contains($0.idempotencyKey) && $0.failureStatus != nil }
         Task { @MainActor in
@@ -704,11 +706,11 @@ struct CycleScreen: View {
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
         // revision. The editor follows only a landed read.
-        let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current) }
+        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
+        let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current, read: dayLanded != nil) }
         let unsentSaves = self.unsentSaves()
         let dayHeld: String? = unsentDay != nil ? (unsentChange == nil ? CYCLE_DAY_BEING_SENT : nil)
             : (unsentSaves.isEmpty ? nil : CYCLE_DAY_SENDING)
-        let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
 
         ScreenColumn("Cycle") {
             if let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
@@ -800,7 +802,7 @@ struct CycleScreen: View {
                         clearingDay: current.map { actions.busy("day|\($0.id)") } == true,
                         error: dayError,
                         submit: daySubmit,
-                        onRetry: { if let snapshot = daySubmit.snapshot { dispatchDay(snapshot) } },
+                        onRetry: { if let snapshot = daySubmit.snapshot { dispatchDay(snapshot, dayReplaces) } },
                         onStartNew: { daySubmit.startNewAfterReview() },
                         onSelectDate: { selected in
                             guard !daySubmit.editsLocked else { return }
@@ -818,7 +820,8 @@ struct CycleScreen: View {
                             if unsentDay != nil { body.expected_updated_at = unsentChange?.revision }
                             guard let snapshot = try? formWriteSnapshot(body,
                                 owner: dayOwner(memberId), submit: daySubmit) else { return }
-                            dispatchDay(snapshot)
+                            dayReplaces = unsentChange?.replaces
+                            dispatchDay(snapshot, unsentChange?.replaces)
                         },
                         onClear: { seen in
                             if let c = current {
@@ -1365,19 +1368,20 @@ struct UnsentDayChange: Equatable {
 
 /// While the save waits, the change takes its place and names the revision it named, or, when a read
 /// already shows that very save (it arrived and only its answer was lost), the revision it created.
-/// Once it was sent, the change waits for the read that shows it: nil until then. A read showing
-/// anything else is a change made elsewhere, so the old revision is kept and DossierMD refuses the save
-/// for review, as it does when the unsent save itself was refused. One that was discarded was never
-/// saved, so the change is made against the same day.
+/// Once it was sent, the change waits for the read that shows it: nil until then (`read`: the last read
+/// of the day has landed). A read showing anything else, or no day any more, is a change made
+/// elsewhere, so the old revision is kept and DossierMD refuses the save for review, as it does when
+/// the unsent save itself was refused. One that was discarded was never saved, so the change is made
+/// against the same day.
 /// TWIN: Android `unsentDayChange`.
-func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingWrite], _ current: CycleLogOut?) -> UnsentDayChange? {
+func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingWrite], _ current: CycleLogOut?, read: Bool = true) -> UnsentDayChange? {
     let entry = pending.first { $0.idempotencyKey == unsent.key }
     let named = unsent.body.expected_updated_at
     let shown = current.flatMap { $0.updated_at != named && isSentCycleDay($0, unsent.body) ? $0 : nil }
     if entry?.willReplay == true { return UnsentDayChange(replaces: unsent.key, revision: shown != nil ? shown?.updated_at : named) }
     if let entry, entry.confirmedId == nil { return UnsentDayChange(replaces: nil, revision: named) }
     if let shown { return UnsentDayChange(replaces: nil, revision: shown.updated_at, landed: true) }
-    if entry != nil && (current == nil || current?.updated_at == named) { return nil }
+    if entry != nil, current == nil ? (!read || named == nil) : (current?.updated_at == named) { return nil }
     return UnsentDayChange(replaces: nil, revision: named)
 }
 
