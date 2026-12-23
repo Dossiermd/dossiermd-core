@@ -1095,6 +1095,12 @@ _LAB_LIMITS = {
 _LAB_GUIDE_RE = re.compile(
     r"\b(?:normal|ref|reference|range|interval|limits?|expected|target|goal|adults?)\b", re.I
 )
+# The report's own word that a result is usual.
+_LAB_NORMAL_RE = re.compile(
+    r"(?-i:\bN\b)|\b(?:normal|ok|(?:in|within) (?:\w+ )?(?:range|limits|interval))\b", re.I
+)
+# How a guide words its bands: "LDL > 4.9 mmol/L high". A result's marker is "H" or "HIGH".
+_LAB_BAND_RE = re.compile(r"\b(?:[Hh]igh|[Ll]ow|[Cc]rit[a-z]*|[Pp]anic|[Aa]bn[a-z]*)\b")
 # Whose range a line of its own holds: "Male: 13.5 - 17.5".
 _LAB_WHOSE_RE = re.compile(r"\b(?:(?:fe)?males?|(?:wo)?m[ae]n|(?-i:[MF]))\b", re.I)
 # One name for each unit with several, as `_lab_unit_key` compares them.
@@ -1277,6 +1283,8 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
         # "41" against "< 41" is outside, but our bounds are inclusive and would call it normal:
         # the limit says which side it is on, as a marker would.
         if strict and value in (low, high):
+            if _LAB_NORMAL_RE.search(tail):
+                return unread
             side = "low" if value == low else "high"
             return _LabTail(unit, low, high, side, strict=True, edge=True)
     if not _lab_flag_agrees(value, low, high, flag):
@@ -1311,13 +1319,23 @@ def _read_lab_limit(
     tail = _read_lab_tail(key, value, after)
     alone = len(limits) == 1
     explained = any(m["word"] or m["number"] for m in _LAB_TOKEN_RE.finditer(after))
-    if (tail.unread and (explained or alone)) or (alone and _LAB_GUIDE_RE.search(text)):
+    if (tail.unread and (explained or (alone and not tail.doubt))) or (
+        alone and _LAB_GUIDE_RE.search(text)
+    ):
         return None
+    if tail.unit is None:  # the catalogue's unit under another name
+        printed_unit = next((m[0] for m in _LAB_TOKEN_RE.finditer(after) if m["unit"]), None)
+        tail = replace(tail, unit=printed_unit)
     if tail.report_flag is None or tail.edge:
-        # "<25 25-50 >50" and "<5.7 5.7-6.4" are bands that follow each other.
+        # "<25 25-50 >50" and "<5.7 5.7-6.4" are bands that follow each other. In "TSH <0.4
+        # 0.4-4.0" the second one is the usual range.
         joined = "low" if sign in "<≤" else "high"
-        if len(limits) > 2 or (not alone and limits[1][joined] == first["bound"]):
+        if len(limits) > 2:
             return None
+        if not alone and limits[1][joined] == first["bound"]:
+            middle = (float(limits[1]["low"]) + float(limits[1]["high"])) / 2
+            if _lab_usual_side(key, middle, tail.unit):
+                return None
         # A marker we couldn't read: nothing else will show that the result is outside.
         marked = tail.doubt or _LAB_LEAD_MARKER_RE.search(name)
         if tail.edge or marked or _lab_cut_off(key, tail):
@@ -1325,7 +1343,7 @@ def _read_lab_limit(
     return key, name, value, f"{sign} {first['bound']}", tail
 
 
-def _lab_wrapped(text: str) -> set[str] | None:
+def _lab_wrapped(text: str, above: _LabTail) -> set[str] | None:
     """What a line that names no result holds for the result above it: a narrow column wraps, so
     its range or marker is printed underneath. None for a line about anything else."""
     text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))", ".", _LAB_WHOSE_RE.sub(" ", text))
@@ -1334,6 +1352,12 @@ def _lab_wrapped(text: str) -> set[str] | None:
         kind = str(m.lastgroup)
         if kind in ("word", "number") or (kind == "unit" and not _lab_is_unit(m[0])):
             return None
+        if kind == "range":
+            low, high = float(m["low"]), float(m["high"])
+            if re.fullmatch(r"(?:19|20)\d\d\D+(?:19|20)\d\d", m[0]):
+                return None  # "2024-2025" in a footer
+            if (low, high) == (above.ref_low, above.ref_high):
+                continue  # the same range again
         if kind == "flag":
             marker = str(lab_marker(m[0]))
             sides.add(marker.removeprefix("critical_"))
@@ -1343,6 +1367,8 @@ def _lab_wrapped(text: str) -> set[str] | None:
     # "H = High, L = Low" explains the markers and is none.
     if {"low", "high"} <= sides or re.search(r"(?<![<>])\s?=(?!\s?[<>])", text):
         return None
+    if above.edge and _LAB_NORMAL_RE.search(text):
+        kinds.add("flag")
     return kinds & {"range", "flag", "critical"}
 
 
@@ -1589,7 +1615,7 @@ def _extract_lab_results(
             continue
         text = _lab_line(line)
         if above is not None:
-            wrapped = _lab_wrapped(text)
+            wrapped = _lab_wrapped(text, above[-1][0])
             if wrapped is not None:
                 if wrapped:
                     under, printed_as, day, dated = above[-1]
@@ -1696,7 +1722,8 @@ def _extract_lab_results(
     for candidate, ((_, value, _), printed_lines) in zip(out, seen.items(), strict=True):
         _settle_lab(candidate, value, printed_lines)
     # Beside a number for the same test, a limit is that test's guide, unless its line prints
-    # what only a result has: a range, a marker or another visit's date.
+    # what only a result has: a range, a marker or another visit's date. A range on the line
+    # under it can be the guide's next band.
     numbers = {(c.analyte, c.collected_on) for c in out if c.value is not None}
     measured = {analyte for analyte, _ in numbers}
     return [
@@ -1705,8 +1732,8 @@ def _extract_lab_results(
         if c.value is not None
         or c.analyte not in measured
         or c.ref_text
-        or c.report_flag
-        or c.range_unread
+        or (c.report_flag and not _LAB_BAND_RE.search(c.context))
+        or (c.range_unread and any(ln[0].doubt for ln in printed_lines))
         or (printed_lines[0][3] and (c.analyte, c.collected_on) not in numbers)
     ]
 
