@@ -316,16 +316,19 @@ it("protects a live workout that only has its clock, and resumes it", () => {
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
-it("does not start a live workout while an unfinished one is waiting to be resumed", () => {
+it.each([
+  ["f", "Finish or discard the workout in progress first."],
+  ["g", "You have an unfinished workout in another family. Switch to that family to finish or discard it."],
+])("does not start a live workout in family %s while an unfinished one is waiting", (family, notice) => {
   const info = vi.spyOn(toast, "info");
   workout(true);
   const crashed = loadWorkoutDraft();
   expect(crashed?.exercises).toHaveLength(2);
   cleanup();
-  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
+  mount(<AddWorkoutDialog familyId={family} memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
     trigger={<button type="button">Start workout</button>} />);
   fireEvent.click(button("Start workout"));
-  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(info).toHaveBeenCalledWith(notice);
   expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
   expect(loadWorkoutDraft()).toEqual(crashed);
 });

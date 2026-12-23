@@ -431,9 +431,13 @@ export function AddWorkoutDialog({
         setMinimized(false);
         return;
       }
-      // One at a time, or the new one would take the unfinished one's draft. A draft in another
-      // family is not offered on this page, so it does not hold this one up.
-      if (liveMode && (open || liveWorkoutRunning() || loadWorkoutDraft()?.familyId === pageFamilyId)) {
+      // One at a time, or the new one would take the unfinished one's draft.
+      const unfinished = liveMode ? loadWorkoutDraft() : null;
+      if (unfinished && unfinished.familyId !== pageFamilyId) {
+        toast.info("You have an unfinished workout in another family. Switch to that family to finish or discard it.");
+        return;
+      }
+      if (liveMode && (open || unfinished || liveWorkoutRunning())) {
         toast.info("Finish or discard the workout in progress first.");
         return;
       }
