@@ -2541,7 +2541,8 @@ class DossierMDRepository(
                 try {
                     if (offline || !current()) return@launch
                     val pending = queue.snapshot().firstOrNull { it.idempotencyKey == idempotencyKey } ?: run {
-                        synced.set(true) // The replay drain held the lease and sent it first.
+                        // The replay drain held the lease and sent it first, unless it was discarded meanwhile.
+                        synced.set(queue.projectionSnapshot().any { it.idempotencyKey == idempotencyKey && it.confirmedId != null })
                         return@launch
                     }
                     pending.failureStatus?.let { status ->
