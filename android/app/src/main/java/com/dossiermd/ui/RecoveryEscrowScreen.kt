@@ -59,9 +59,8 @@ import kotlinx.coroutines.withContext
  * Test tags match the web test ids: `recovery.start`, `recovery.none`, `recovery.waiting`,
  * `recovery.ready`, `recovery.closed`, `recovery.signin`.
  *
- * Android has no in-app password reset (a reset link opens on the web), so the start section
- * takes the opened link pasted here; it is offered by the server's `recovery_escrow_enabled`
- * alone, because the per-family answer only comes with a reset ceremony (tracked as an issue).
+ * The start section is part of the reset screen (`ui/ResetPasswordScreen.kt`): it uses the opened
+ * link, and is offered only when a family in that reset can come back this way.
  */
 
 /** How often the waiting screen re-reads the clock (the label counts minutes at its finest). */
@@ -143,30 +142,32 @@ internal fun RecoveryWaitingNotice(device: RecoveryEscrowDevice, revision: Int, 
 }
 
 /**
- * Start a 72-hour recovery from an opened reset link (web: the `recovery.start` block inside the
- * reset form). The reset link is spent by a successful start; a refused start leaves it usable.
+ * Start a 72-hour recovery with the reset link this screen was opened with (web: the
+ * `recovery.start` block inside the reset form). A successful start spends the link; a refused
+ * one leaves it usable.
  */
 @Composable
 internal fun RecoveryStartSection(
     vm: MainViewModel,
     device: RecoveryEscrowDevice,
-    initialEmail: String,
+    email: String,
+    token: String,
+    families: List<com.dossiermd.data.ResetFamilyOut>,
+    busy: Boolean,
+    onBusy: (Boolean) -> Unit,
     onStarted: () -> Unit,
-    onRequestNewLink: () -> Unit,
+    onRequestNewLink: (() -> Unit)?,
 ) {
-    val retries = vm.authRetries
+    val retries = rememberAuthRetryState(token)
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    var email by remember { mutableStateOf(initialEmail) }
-    var link by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var newLink by remember { mutableStateOf(false) }
     // Unknown until read: offered unless the server says it doesn't run the recovery (web
     // `escrowServer !== false`).
     var serverEnabled by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(vm.apiEnv) {
+    LaunchedEffect(Unit) {
         serverEnabled = try {
             vm.repo.rawApi.vaultEpoch().recovery_escrow_enabled
         } catch (e: CancellationException) {
@@ -175,63 +176,55 @@ internal fun RecoveryStartSection(
             null
         }
     }
+    fun start() {
+        if (busy || !retries.canRetry("escrow")) return
+        onBusy(true)
+        error = null
+        newLink = false
+        scope.launch {
+            try {
+                withContext(Dispatchers.Default) { device.start(vm.repo.rawApi, email, token) }
+                onStarted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RecoveryStartUnconfirmed) {
+                // The server may have opened a hold: say so, keep the device key,
+                // and offer a new link (the retry reuses the same key).
+                e.cause?.let { retries.record("escrow", it) }
+                newLink = true
+                error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
+            } catch (e: Exception) {
+                if (!retries.record("escrow", e)) {
+                    newLink = com.dossiermd.security.recoveryEscrowRefusalOf(e)?.first?.outcome == RecoveryEscrowOutcome.NEW_LINK
+                    error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
+                }
+            } finally {
+                onBusy(false)
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         MutedText(RESET_NO_PHRASE_BODY)
-        if (serverEnabled != false) {
+        if (recoveryEscrowOffered(serverEnabled != false, families.map { it.recovery_escrow })) {
             Column(Modifier.fillMaxWidth().testTag("recovery.start"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(RecoveryEscrowCopy.start_title, style = MaterialTheme.typography.titleSmall)
                 MutedText(RecoveryEscrowCopy.entry_body)
                 RecoveryEscrowCopy.start_points.forEach { point -> MutedText("• $point") }
-                DossierTextField(email, label = "Email", onChange = { email = it; error = null }, enabled = !busy, keyboardType = KeyboardType.Email)
-                DossierTextField(link, label = RECOVERY_RESET_LINK_LABEL, onChange = { link = it; error = null; newLink = false }, enabled = !busy, keyboardType = KeyboardType.Uri)
-                WriteError(retries.message("recovery-escrow", retryNow) ?: error)
-                if (newLink) TextButton(onClick = { link = ""; newLink = false; error = null; onRequestNewLink() }) {
-                    Text(RESET_NEW_LINK)
-                }
+                WriteError(retries.message("escrow", retryNow) ?: error)
+                if (newLink && onRequestNewLink != null) TextButton(enabled = !busy, onClick = onRequestNewLink) { Text(RESET_NEW_LINK) }
                 OutlinedButton(
-                    enabled = !busy && email.isNotBlank() && link.isNotBlank() && retries.canRetry("recovery-escrow", retryNow),
-                    onClick = {
-                        if (!retries.canRetry("recovery-escrow")) return@OutlinedButton
-                        val token = resetTokenFromLink(link)
-                        if (token == null) {
-                            error = RECOVERY_RESET_LINK_INVALID
-                            return@OutlinedButton
-                        }
-                        busy = true
-                        error = null
-                        newLink = false
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.Default) { device.start(vm.repo.rawApi, email, token) }
-                                retries.clear("recovery-escrow")
-                                link = ""
-                                onStarted()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: RecoveryStartUnconfirmed) {
-                                // The server may have opened a hold: say so, keep the device key,
-                                // and offer a new link (the retry reuses the same key).
-                                e.cause?.let { retries.record("recovery-escrow", it) }
-                                newLink = true
-                                error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
-                            } catch (e: Exception) {
-                                if (!retries.record("recovery-escrow", e)) {
-                                    val refusal = com.dossiermd.security.recoveryEscrowRefusalOf(e)?.first
-                                    newLink = refusal?.outcome == RecoveryEscrowOutcome.NEW_LINK
-                                    error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
-                                }
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
+                    enabled = !busy && retries.canRetry("escrow", retryNow),
+                    onClick = ::start,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy) "Starting…" else retries.label("recovery-escrow", RecoveryEscrowCopy.start_button, retryNow)) }
+                ) { Text(retries.label("escrow", RecoveryEscrowCopy.start_button, retryNow)) }
             }
         } else {
             MutedText(RecoveryEscrowCopy.start_unavailable)
         }
-        TextButton(onClick = { runCatching { uriHandler.openUri(recoveryHelpUrl(vm.apiEnv)) } }) { Text(RecoveryEscrowCopy.help_link) }
+        // While someone is signed in the app opens nothing else from behind this screen.
+        if (vm.auth == AuthState.LoggedOut) TextButton(onClick = { runCatching { uriHandler.openUri(recoveryHelpUrl(vm.apiEnv)) } }) {
+            Text(RecoveryEscrowCopy.help_link)
+        }
     }
 }
 
@@ -252,6 +245,7 @@ internal fun RecoveryEscrowScreen(
     vm: MainViewModel,
     device: RecoveryEscrowDevice = RecoveryEscrowDevice.of(LocalContext.current),
     onBack: () -> Unit,
+    backLabel: String = "Back to sign in",
 ) {
     val retries = vm.authRetries
     val retryNow = authRetryNow()
@@ -314,17 +308,7 @@ internal fun RecoveryEscrowScreen(
         scope.launch {
             try {
                 withContext(Dispatchers.Default) {
-                    device.finish(vm.repo.rawApi, newPassword, verifyServer = {
-                        when (val pin = vm.repo.checkServerPin()) {
-                            is VaultCustody.ServerPinCheckResult.Verified -> Unit
-                            is VaultCustody.ServerPinCheckResult.Mismatch -> throw VaultCustody.ServerKeyPinMismatchException()
-                            is VaultCustody.ServerPinCheckResult.ConfirmationRequired -> {
-                                // Ask first; the finish runs again only once the keys are confirmed.
-                                withContext(Dispatchers.Main) { vm.promptServerPin(pin) { finish() } }
-                                throw ServerPinPromptPending()
-                            }
-                        }
-                    })
+                    device.finish(vm.repo.rawApi, newPassword, verifyServer = { vm.requireServerPin { finish() } })
                 }
                 retries.clear("recovery-finish")
                 password = ""
@@ -428,7 +412,7 @@ internal fun RecoveryEscrowScreen(
                 }
             }
         }
-        if (view != RecoveryView.Done) TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Back to sign in") }
+        if (view != RecoveryView.Done) TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(backLabel) }
     }
     if (forgetOpen) ConfirmDialog(
         title = RecoveryEscrowCopy.forget_button,
@@ -447,4 +431,17 @@ internal fun RecoveryEscrowScreen(
 }
 
 /** The server's keys need the person's confirmation first; the prompt resumes the finish. */
-private class ServerPinPromptPending : Exception()
+internal class ServerPinPromptPending : Exception()
+
+/** Throws unless this server's keys are the pinned ones; a first-use server asks first, and
+ *  [resume] runs once the person confirms. */
+internal suspend fun MainViewModel.requireServerPin(resume: () -> Unit) {
+    when (val pin = repo.checkServerPin()) {
+        is VaultCustody.ServerPinCheckResult.Verified -> Unit
+        is VaultCustody.ServerPinCheckResult.Mismatch -> throw VaultCustody.ServerKeyPinMismatchException()
+        is VaultCustody.ServerPinCheckResult.ConfirmationRequired -> {
+            withContext(Dispatchers.Main) { promptServerPin(pin, resume) }
+            throw ServerPinPromptPending()
+        }
+    }
+}

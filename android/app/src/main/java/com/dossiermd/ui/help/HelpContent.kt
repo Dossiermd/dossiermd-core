@@ -2625,8 +2625,8 @@ private val privacySecurity = listOf(
             Block.Para("If you own a family and nobody else can open its records, a password reset normally needs your recovery phrase. Without it, you may be able to use the 72-hour recovery, if the server runs it and it is switched on for your family."),
             Block.Steps(
                 listOf(
-                    "Ask for a reset link, and use it on the device you will finish on: open it in that browser, or copy it into the app.",
-                    "In a browser, enter your email and a new password, then choose I don't have my recovery phrase and Start the 72-hour recovery. In the app, choose I don't have my recovery phrase on the sign-in screen, enter your email, paste the reset link and choose Start the 72-hour recovery. Either way, the password that counts is the one you set when you finish.",
+                    "Ask for a reset link, and open it on the device you will finish on. If it opens in the browser and you want to use the app, copy the link and paste it on the app's sign-in screen.",
+                    "Enter your email and a new password, then choose I don't have my recovery phrase and Start the 72-hour recovery. The password that counts is the one you set when you finish.",
                     "Wait 72 hours. Keep the same browser or app: clearing its data, closing a private window or removing the app can lose the request on that device.",
                     "Open the recovery again (the sign-in page links to it) and set your new password.",
                 ),

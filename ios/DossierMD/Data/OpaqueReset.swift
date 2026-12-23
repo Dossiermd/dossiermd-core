@@ -2,9 +2,9 @@ import Foundation
 
 // Password reset for a login whose password is never sent to the server.
 // TWIN: web `web/src/lib/opaqueAccount.ts` `startOpaqueReset` / `bundleMatchesVault` and
-// `vaultCustody.ts` `buildOpaqueCredential` / `sealFamilyKeyToMember`. On iOS only the 72-hour
-// recovery's finish uses it (`Data/RecoveryEscrowDevice.swift`): the app has no reset-link screen
-// (reset links open on the web), so the `reset_token` authority is carried for parity only.
+// `vaultCustody.ts` `buildOpaqueCredential` / `sealFamilyKeyToMember`. Used with an opened reset
+// link (`Screens/ResetPasswordScreen.swift`) and by the 72-hour recovery's finish
+// (`Data/RecoveryEscrowDevice.swift`).
 
 /// The reset's authority: the mailed link's token, or a released 72-hour recovery's grant.
 enum ResetAuthority {
@@ -29,6 +29,16 @@ struct OpaqueResetRefusal: Error, LocalizedError {
 /// TWIN: web `opaqueAccount.ts` `bundleMatchesVault`.
 func bundleMatchesVault(_ bundle: Data, _ family: ResetFamilyOut) -> Bool {
     vaultSeedMatches(bundle, family.pub_vault)
+}
+
+/// This family's key bundle, opened on the device with its recovery phrase (Argon2id: call it off the
+/// main thread). TWIN: web `recoverFamilyBundleFromPhrase`.
+func recoverFamilyBundleFromPhrase(_ family: ResetFamilyOut, _ phrase: String) throws -> Data {
+    guard let served = family.recovery_wrapped, let wrapped = try? TnoCrypto.b64uDecode(served),
+          let bundle = try? TnoCrypto.unwrapRecoveryKeyV4(recoveryKey: phrase, familyId: family.family_id, blob: wrapped),
+          bundleMatchesVault(bundle, family)
+    else { throw OpaqueResetRefusal(message: RECOVERY_PHRASE_MISMATCH) }
+    return bundle
 }
 
 /// Whether a bundle's vault seed derives `pubVault` (base64url); false when there is none.
@@ -72,6 +82,17 @@ final class OpaqueResetCeremony {
 
     /// Wipe the keys built for this reset; nothing of it was sent.
     func discard() { credential = nil }
+
+    /// Recover each family's key with its typed phrase (family id → phrase), then finish.
+    func finish(phrases: [String: String]) async throws -> OpaqueResetOut {
+        var bundles: [String: Data] = [:]
+        for family in families {
+            let phrase = phrases[family.family_id] ?? ""
+            if phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            bundles[family.family_id] = try recoverFamilyBundleFromPhrase(family, phrase)
+        }
+        return try await finish(bundles)
+    }
 
     /// Finish with the family key bundles recovered so far (family id → raw bundle, 64 or 128
     /// bytes). A family left out stays "waiting for a family owner to share access", unless this

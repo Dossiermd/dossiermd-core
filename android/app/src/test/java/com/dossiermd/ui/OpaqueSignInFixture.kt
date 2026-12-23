@@ -59,6 +59,9 @@ internal class FakeOpaqueAccount(private val email: String, password: String, se
 
     private fun ascii(text: String): ByteArray = text.toByteArray(Charsets.US_ASCII)
 
+    /** What `auth/opaque/reset/start` answers for a new password's blinded element. */
+    fun evaluate(blinded: ByteArray): Pair<ByteArray, ByteArray> = multiply(oprfKey, blinded) to serverPub
+
     /** The server's `KE2` for the client's [ke1]. */
     fun ke2(ke1: ByteArray): ByteArray {
         require(ke1.size == TnoCrypto.OPAQUE_KE1_LEN) { "invalid KE1 length" }

@@ -233,8 +233,11 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   add, never delete first), `Data/OpaqueReset.swift` (the OPAQUE reset
   the finish runs with `recovery_grant`), `Screens/RecoveryEscrowScreen.swift` (opened from the
   sign-in screen's `RecoveryWaitingNotice`). The release is asked for only by Finish or Check again.
-  The start (`RecoveryEscrowStartSection`, under the sign-in screen's "I don't have my recovery
-  phrase") needs the pasted reset link (`resetTokenFromLink`): iOS has no native reset-link screen.
+  The start (`RecoveryEscrowStartSection`) is part of the reset screen below.
+- **Reset links** (twin Android, by name). `Screens/ResetPasswordScreen.swift` opens from
+  `PendingReset`: a universal link (`applinks:` in `project.yml`, checked again by
+  `resetLinkFromUrl`), or a link pasted on the sign-in screen (`resetTokenFromLink`), which is the
+  only way in on a self-hosted server. It covers the app lock and touches no session.
 - **Emergency keys only against approved settings** (twin web/Android by name).
   `OutwardSeal.checkEmergencyApproval` runs before any emergency key is made: a human save passes
   `submitted` to `OutwardShares.rekeyEmergencyGrant` (or edits through `editEmergencyGrant`, settings

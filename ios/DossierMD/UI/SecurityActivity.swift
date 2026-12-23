@@ -181,13 +181,16 @@ struct ResetHoldBanner: View {
     }
 
     var body: some View {
-        let banner = Self.banner(kind: kind, releaseAt: releaseAt)
-        SectionCard {
-            Text(banner?.text ?? "")
-            if !proving, let error { WriteErrorText(message: error) }
-            Button { error = nil; proving = true } label: { Text(banner?.button ?? RESET_HOLD_CANCEL).frame(maxWidth: .infinity) }
-                .buttonStyle(.bordered)
-                .disabled(busy || offline.offline)
+        Group {
+            if let banner = Self.banner(kind: kind, releaseAt: releaseAt) {
+                SectionCard {
+                    Text(banner.text)
+                    if !proving, let error { WriteErrorText(message: error) }
+                    Button { error = nil; proving = true } label: { Text(banner.button).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .disabled(busy || offline.offline)
+                }
+            }
         }
         .sheet(isPresented: $proving) {
             RecentAuthDialog(

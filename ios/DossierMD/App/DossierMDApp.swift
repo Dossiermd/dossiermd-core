@@ -70,6 +70,8 @@ struct DossierMDApp: App {
                     // dossiermd://oauth-callback?code=…&state=… — the OAuth wearable
                     // connect redirect (parity with MainActivity's intent handling).
                     if let cb = PendingOAuth.callback(from: url) { PendingOAuth.shared.deliver(cb.code, cb.state) }
+                    // A password-reset link from the email (universal link, ios/project.yml).
+                    if let link = resetLinkFromUrl(url.absoluteString) { PendingReset.shared.open(link) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in

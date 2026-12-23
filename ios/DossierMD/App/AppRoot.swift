@@ -8,6 +8,7 @@ struct AppRoot: View {
     @EnvironmentObject var vm: MainViewModel
     @State private var unreachableSignOut = false
     @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
+    @ObservedObject private var pendingReset = PendingReset.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// Signed out: there is no offline copy to view, so the blocking screen comes back.
@@ -29,6 +30,9 @@ struct AppRoot: View {
                 UpdateRequiredScreen(canViewOffline: vm.repo.canViewOfflineCopy()) { [repo = vm.repo] in
                     await repo.checkClientPolicy()
                 }
+            } else if let link = pendingReset.link {
+                // An opened reset link covers the app, the lock included: it reads nothing kept here.
+                ResetPasswordScreen(link: link, onClose: { pendingReset.close() }).id(link.id)
             } else if vm.locked {
                 LockScreen()
             } else {
@@ -433,8 +437,8 @@ struct LoginScreen: View {
     // device holds a request. `recoveryNoticeId` re-reads it when the screen closes.
     @State private var recoveryOpen = false
     @State private var recoveryNoticeId = UUID()
-    // "I don't have my recovery phrase": the start section, which takes the pasted reset link.
-    @State private var noPhraseOpen = false
+    @State private var resetLink = ""
+    @State private var resetLinkError: String?
     @State private var phraseRecoveryOpen = false
     @Environment(\.openURL) private var openURL
 
@@ -576,7 +580,7 @@ struct LoginScreen: View {
                                 resetRetry.clear(resetAction)
                                 priorSigninCode = ""; resetSucceeded = true
                                 resetMsg = "If that email has an account, we've sent a reset link. " +
-                                    "Open it on the web to choose a new password."
+                                    "Open it on this phone to choose a new password."
                             } catch {
                                 guard resetGeneration == revision, vm.repo.tokens.displayGeneration() == generation else { return }
                                 resetRetry.record(resetAction, error)
@@ -594,18 +598,19 @@ struct LoginScreen: View {
                             .font(.footnote)
                             .foregroundStyle(Color.brandMutedFg)
                     }
-                    // TWIN: Android AuthScreens.LoginScreen `noPhraseOpen` + `RecoveryStartSection`.
-                    Button(RESET_NO_PHRASE_TITLE) { noPhraseOpen.toggle() }
-                        .font(.footnote)
+                    // The link opens the app by itself on DossierMD's own servers; a self-hosted
+                    // server's link (or a copied one) is pasted here and opens the same screen.
+                    // TWIN: Android AuthScreens.LoginScreen `resetLink`.
+                    Field(RECOVERY_RESET_LINK_LABEL, text: $resetLink, keyboard: .URL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .disabled(vm.loggingIn)
-                    if noPhraseOpen {
-                        RecoveryEscrowStartSection(
-                            repo: vm.repo,
-                            initialEmail: email,
-                            onStarted: { noPhraseOpen = false; recoveryOpen = true },
-                            onRequestNewLink: { noPhraseOpen = false }
-                        )
+                        .onChange(of: resetLink) { _, _ in resetLinkError = nil }
+                    if let resetLinkError { WriteErrorText(message: resetLinkError) }
+                    Button(RESET_USE_LINK) {
+                        guard let token = resetTokenFromLink(resetLink) else { resetLinkError = RECOVERY_RESET_LINK_INVALID; return }
+                        PendingReset.shared.open(ResetLink(token: token, env: nil))
                     }
+                    .disabled(vm.loggingIn || resetLink.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
 
                 // TWIN: web `RecoveryWaitingNotice` on the sign-in and forgot-password pages.

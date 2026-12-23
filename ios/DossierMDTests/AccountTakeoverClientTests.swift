@@ -122,10 +122,6 @@ final class AccountTakeoverClientTests: XCTestCase {
         XCTAssertEqual(securityActivityLines(bare).count, 1)
     }
 
-    func testTheBannerSpeaksTheSpecCopy() {
-        XCTAssertEqual(resetHoldBanner("9 Nov 2026"), "A password reset is waiting. It takes effect on 9 Nov 2026. If this wasn't you, cancel it.")
-    }
-
     func testCancelReachesTheServerWithItsProof() async throws {
         // The cancel carries the password, or an older passkey's assertion, never both.
         await MainActor.run { fixture = VMFixture.make() }

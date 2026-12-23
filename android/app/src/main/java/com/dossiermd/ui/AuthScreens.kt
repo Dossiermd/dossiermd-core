@@ -334,38 +334,9 @@ private fun UnlockProgress(unlocking: Boolean) {
     }
 }
 
+/** "Verify server security keys", for the signed-out screens that ask a server to prove itself. */
 @Composable
-internal fun LoginScreen(
-    vm: MainViewModel,
-    onOpenRecovery: ((String) -> Unit)? = null,
-    passkeys: com.dossiermd.data.StepUpPasskeys =
-        androidx.compose.ui.platform.LocalContext.current.let { context -> remember(context) { com.dossiermd.data.StepUpPasskeys.platform(context) } },
-) {
-    val owner = vm.signinCode
-    val resetOwner = rememberSigninCodeState(vm.repo, "reset")
-    androidx.compose.runtime.DisposableEffect(owner) { onDispose { owner.clear() } }
-    val retries = vm.authRetries
-    val retryNow = authRetryNow()
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showSecretKey by remember { mutableStateOf(false) }
-    var secretKey by remember { mutableStateOf("") }
-    var resetMsg by remember { mutableStateOf<String?>(null) }
-    var resetSent by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    var recoveryOpen by remember { mutableStateOf(false) }
-    var recoveryMsg by remember { mutableStateOf<String?>(null) }
-    var resetOpen by remember { mutableStateOf(false) }
-    // The 72-hour recovery (ui/RecoveryEscrowScreen.kt): its screen, the start section in the
-    // reset area, and the sign-in notice, which re-reads the device record on each revision.
-    val recoveryDevice = com.dossiermd.security.RecoveryEscrowDevice.of(androidx.compose.ui.platform.LocalContext.current)
-    var recoveryScreenOpen by remember { mutableStateOf(false) }
-    var noPhraseOpen by remember { mutableStateOf(false) }
-    var recoveryRevision by remember { mutableStateOf(0) }
-    val resetting = resetOwner.busy
-    resetOwner.bind(email, "reset")
-    owner.bind(email, "primary")
+internal fun ServerPinPrompt(vm: MainViewModel) {
     vm.pendingServerPinCheck?.let { pinCheck ->
         FormDialog(
             onDismissRequest = vm::dismissPendingServerPin,
@@ -399,6 +370,42 @@ internal fun LoginScreen(
             dismissButton = { TextButton(onClick = vm::dismissPendingServerPin) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+internal fun LoginScreen(
+    vm: MainViewModel,
+    onOpenRecovery: ((String) -> Unit)? = null,
+    passkeys: com.dossiermd.data.StepUpPasskeys =
+        androidx.compose.ui.platform.LocalContext.current.let { context -> remember(context) { com.dossiermd.data.StepUpPasskeys.platform(context) } },
+) {
+    val owner = vm.signinCode
+    val resetOwner = rememberSigninCodeState(vm.repo, "reset")
+    androidx.compose.runtime.DisposableEffect(owner) { onDispose { owner.clear() } }
+    val retries = vm.authRetries
+    val retryNow = authRetryNow()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showSecretKey by remember { mutableStateOf(false) }
+    var secretKey by remember { mutableStateOf("") }
+    var resetMsg by remember { mutableStateOf<String?>(null) }
+    var resetSent by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var recoveryOpen by remember { mutableStateOf(false) }
+    var recoveryMsg by remember { mutableStateOf<String?>(null) }
+    var resetOpen by remember { mutableStateOf(false) }
+    // The 72-hour recovery (ui/RecoveryEscrowScreen.kt): its screen, and the sign-in notice, which
+    // re-reads the device record on each revision.
+    val recoveryDevice = com.dossiermd.security.RecoveryEscrowDevice.of(androidx.compose.ui.platform.LocalContext.current)
+    var recoveryScreenOpen by remember { mutableStateOf(false) }
+    var resetLink by remember { mutableStateOf("") }
+    var resetLinkError by remember { mutableStateOf<String?>(null) }
+    var recoveryRevision by remember { mutableStateOf(0) }
+    val resetting = resetOwner.busy
+    resetOwner.bind(email, "reset")
+    owner.bind(email, "primary")
+    ServerPinPrompt(vm)
     if (vm.signupOpen) {
         SignUpScreen(vm, onClose = vm::closeSignup)
         return
@@ -576,7 +583,7 @@ internal fun LoginScreen(
             Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || !(owner.ready || retries.canRetry("password", retryNow))) "Reset password" else "Forgot password?")
         }
         if (resetOpen) {
-            Text("Request an email link, then open it on the web to choose a new password.", style = MaterialTheme.typography.bodySmall)
+            Text("Request an email link, then open it on this phone to choose a new password.", style = MaterialTheme.typography.bodySmall)
             com.dossiermd.ui.design.DossierTextField(resetOwner.code, label = "Prior sign-in code (optional)", onChange = { resetOwner.code = it }, enabled = !resetting)
             val prior = resetOwner.code.takeIf { it.isNotBlank() }?.let(AuthMessages::normalizeSigninCode)
             val resetAction = if (prior != null) "owner-reset" else "reset"
@@ -596,7 +603,7 @@ internal fun LoginScreen(
                         if (resetOwner.finish(ticket)) {
                             resetOwner.clear()
                             resetSent = true
-                            resetMsg = "If that email has an account, we've sent a reset link. Open it on the web to choose a new password."
+                            resetMsg = "If that email has an account, we've sent a reset link. Open it on this phone to choose a new password."
                             retries.clear(resetAction)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -612,14 +619,14 @@ internal fun LoginScreen(
                 }
             }) { Text(if (resetting) "Requesting…" else if (prior != null) "Email me a new reset link" else retries.label("reset", "Send reset link", retryNow)) }
             if (resetting) TextButton(onClick = { resetOwner.clear(); resetMsg = null }) { Text("Cancel reset request") }
-            TextButton(enabled = !vm.loggingIn, onClick = { noPhraseOpen = !noPhraseOpen }) { Text(RESET_NO_PHRASE_TITLE) }
-            if (noPhraseOpen) RecoveryStartSection(
-                vm,
-                recoveryDevice,
-                initialEmail = email,
-                onStarted = { noPhraseOpen = false; recoveryScreenOpen = true },
-                onRequestNewLink = { noPhraseOpen = false },
-            )
+            // The link opens the app by itself on DossierMD's own servers; a self-hosted server's link
+            // (or a copied one) is pasted here and opens the same screen.
+            com.dossiermd.ui.design.DossierTextField(resetLink, label = RECOVERY_RESET_LINK_LABEL, onChange = { resetLink = it; resetLinkError = null }, enabled = !vm.loggingIn, keyboardType = KeyboardType.Uri)
+            com.dossiermd.ui.design.WriteError(resetLinkError)
+            TextButton(enabled = !vm.loggingIn && resetLink.isNotBlank(), onClick = {
+                val token = resetTokenFromLink(resetLink)
+                if (token == null) resetLinkError = RECOVERY_RESET_LINK_INVALID else PendingReset.open(ResetLink(token, env = null))
+            }) { Text(RESET_USE_LINK) }
         }
         RecoveryWaitingNotice(recoveryDevice, recoveryRevision, onContinue = { recoveryScreenOpen = true })
         resetMsg?.let {

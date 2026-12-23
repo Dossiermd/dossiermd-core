@@ -176,10 +176,6 @@ class AccountTakeoverClientTest {
         assertEquals(1, securityActivityLines(row(1).copy(ip = null, client = null)).size)
     }
 
-    @Test fun theBannerSpeaksTheSpecCopy() {
-        assertEquals("A password reset is waiting. It takes effect on 9 Nov 2026. If this wasn't you, cancel it.", resetHoldBanner("9 Nov 2026"))
-    }
-
     @Test fun cancelProvesItWithThePasswordThenRefreshesMe() {
         // The cancel carries the password; a body-less DELETE is refused.
         val bodies = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -192,7 +188,7 @@ class AccountTakeoverClientTest {
         val vm = legacySession()
         compose.renderScreen { if (vm.auth is AuthState.LoggedIn) ResetHoldBanner(vm, "2026-11-09T10:00:00Z") }
         val before = api.requests.count { it == "GET me" }
-        compose.onNodeWithText(RESET_HOLD_CANCEL).performClick()
+        compose.onNodeWithText("Cancel reset").performClick()
         compose.awaitText(RESET_HOLD_PROOF_REQUIRED)
         assertFalse("nothing is sent before the proof", api.requests.contains("DELETE auth/reset-hold"))
         compose.onNodeWithText("Current password").performTextInput("correct horse")
@@ -213,7 +209,7 @@ class AccountTakeoverClientTest {
         // is now OPAQUE, which marks the account password-never-sent and refuses this proof.
         val vm = legacySession()
         compose.renderScreen { if (vm.auth is AuthState.LoggedIn) ResetHoldBanner(vm, "2026-11-09T10:00:00Z") }
-        compose.onNodeWithText(RESET_HOLD_CANCEL).performClick()
+        compose.onNodeWithText("Cancel reset").performClick()
         compose.awaitText(RESET_HOLD_PROOF_REQUIRED)
         compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
         compose.onNodeWithText("Sign-in code", substring = false).performTextInput("00000000000000000000000001")
@@ -247,7 +243,7 @@ class AccountTakeoverClientTest {
         compose.renderScreen { if (vm.auth is AuthState.LoggedIn) ResetHoldBanner(vm, "2026-11-09T10:00:00Z", passkeys) }
         compose.runOnIdle { vm.login("person@example.test", "correct horse") }
         compose.waitForSessionCondition { vm.auth is AuthState.LoggedIn }
-        compose.onNodeWithText(RESET_HOLD_CANCEL).performClick()
+        compose.onNodeWithText("Cancel reset").performClick()
         compose.awaitText(RESET_HOLD_PROOF_REQUIRED)
         compose.onNodeWithText("Use a passkey").performClick()
         compose.awaitText(RESET_HOLD_PASSKEY_TOO_NEW)
