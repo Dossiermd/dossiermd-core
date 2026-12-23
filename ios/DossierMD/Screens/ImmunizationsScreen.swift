@@ -335,16 +335,16 @@ func doseDueOn(_ s: ScheduleDose, _ birthDate: String?) -> String? {
     return day
 }
 
-/// The one dose to have next: the earliest overdue one, else the earliest due, else the earliest
-/// upcoming one (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+/// The one dose to have next: the earliest one overdue or due, else the earliest upcoming one
+/// (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
 /// the order is only a guess. TWIN: web/Android `nextDose`.
 func nextDose(_ schedule: [ScheduleDose]) -> ScheduleDose? {
     let tooLate = schedule
         .filter { $0.vaccine.noLateStart && $0.dose.dose == 1 && $0.status == .OVERDUE }
         .map(\.vaccine.code)
     let left = schedule.filter { !tooLate.contains($0.vaccine.code) }
-    let tiers = [DoseStatus.OVERDUE, .DUE, .UPCOMING].map { status in left.filter { $0.status == status } }
-    let now = tiers.first { !$0.isEmpty } ?? []
+    let missing = left.filter { $0.status == .OVERDUE || $0.status == .DUE }
+    let now = missing.isEmpty ? left.filter { $0.status == .UPCOMING } : missing
     let dated = now.filter(datedByAge)
     let open = dated.isEmpty ? now : dated
     return open.min { $0.dose.months < $1.dose.months }

@@ -378,18 +378,16 @@ export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined)
   return s.previousOn && s.previousOn >= day ? null : day;
 }
 
-/** The one dose to have next: the earliest overdue one, else the earliest due, else the earliest
- *  upcoming one (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+/** The one dose to have next: the earliest one overdue or due, else the earliest upcoming one
+ *  (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
  *  the order is only a guess. TWIN: Android/iOS `nextDose`. */
 export function nextDose(schedule: ScheduleDose[]): ScheduleDose | null {
   const tooLate = schedule
     .filter((s) => s.vaccine.noLateStart && s.dose.dose === 1 && s.status === "overdue")
     .map((s) => s.vaccine.code);
   const left = schedule.filter((s) => !tooLate.includes(s.vaccine.code));
-  const now =
-    (["overdue", "due", "upcoming"] as const)
-      .map((status) => left.filter((s) => s.status === status))
-      .find((tier) => tier.length > 0) ?? [];
+  const missing = left.filter((s) => s.status === "overdue" || s.status === "due");
+  const now = missing.length ? missing : left.filter((s) => s.status === "upcoming");
   const dated = now.filter(datedByAge);
   const open = dated.length ? dated : now;
   return open.length ? open.reduce((a, b) => (b.dose.months < a.dose.months ? b : a)) : null;

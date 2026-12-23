@@ -362,17 +362,16 @@ fun doseDueOn(s: ScheduleDose, birthDate: String?): String? {
     return day.takeUnless { s.previousOn != null && s.previousOn >= it }
 }
 
-/** The one dose to have next: the earliest overdue one, else the earliest due, else the earliest
- *  upcoming one (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+/** The one dose to have next: the earliest one overdue or due, else the earliest upcoming one
+ *  (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
  *  the order is only a guess. TWIN: web/iOS `nextDose`. */
 fun nextDose(schedule: List<ScheduleDose>): ScheduleDose? {
     val tooLate = schedule
         .filter { it.vaccine.noLateStart && it.dose.dose == 1 && it.status == DoseStatus.OVERDUE }
         .map { it.vaccine.code }
     val left = schedule.filter { it.vaccine.code !in tooLate }
-    val open = listOf(DoseStatus.OVERDUE, DoseStatus.DUE, DoseStatus.UPCOMING)
-        .map { status -> left.filter { it.status == status } }
-        .firstOrNull { it.isNotEmpty() } ?: return null
+    val open = left.filter { it.status == DoseStatus.OVERDUE || it.status == DoseStatus.DUE }
+        .ifEmpty { left.filter { it.status == DoseStatus.UPCOMING } }
     return open.filter(::datedByAge).ifEmpty { open }.minByOrNull { it.dose.months }
 }
 
