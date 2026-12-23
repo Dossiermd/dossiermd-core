@@ -200,6 +200,8 @@ class OnboardingWizardShellTest {
     /** The flags the wizard sees; a test can switch one while it is open. */
     private val liveFlags = androidx.compose.runtime.mutableStateOf(emptyMap<String, Boolean>())
 
+    private val liveDocuments = androidx.compose.runtime.mutableStateOf<List<com.dossiermd.data.DocumentOut>?>(emptyList())
+
     private fun host(goals: List<String> = emptyList(), usage: com.dossiermd.data.UsageOut? = null, flags: Map<String, Boolean>? = null) {
         val vm = testViewModel(api.repository())
         val session = testSession(onboarding = emptyMap(), usage = usage).let { s ->
@@ -207,7 +209,7 @@ class OnboardingWizardShellTest {
         }
         liveFlags.value = flags ?: session.featureFlags
         val self = MemberDto("mem-1", "Robert Ellison", is_self = true)
-        compose.renderScreen { GettingStartedCard(vm, session.copy(featureFlags = liveFlags.value), true, listOf(self), emptyList(), emptyList(), emptyList()) }
+        compose.renderScreen { GettingStartedCard(vm, session.copy(featureFlags = liveFlags.value), true, listOf(self), emptyList(), emptyList(), liveDocuments.value) }
     }
 
     private fun skipBaseSteps() {
@@ -295,6 +297,17 @@ class OnboardingWizardShellTest {
         compose.waitForIdle()
         repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
         compose.awaitText("Upload a document")
+    }
+
+    @Test fun documentsSwitchedOnMidSetupNeverClosesTheWizardOrDropsTypedText() {
+        host(flags = TEST_FEATURE_FLAGS + ("documents" to false))
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        compose.onNodeWithText("Their name").performTextInput("Anna")
+        liveFlags.value = TEST_FEATURE_FLAGS
+        liveDocuments.value = null // the read has only just started
+        compose.waitForIdle()
+        compose.onNodeWithText("Anna").assertExists()
     }
 
     @Test fun targetsLeaveOutThePagesThatAreSwitchedOff() {

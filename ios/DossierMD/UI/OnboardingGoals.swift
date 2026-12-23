@@ -63,10 +63,9 @@ func normalizeGoals(_ raw: Any?) -> [String] {
     return GOAL_IDS.filter { strings.contains($0) }
 }
 
-/// The goals this user is offered: those that lead to at least one step. "family" is hidden on a
-/// one-person unit.
+/// The goals this user is offered. "family" is hidden on a one-person unit.
 func availableGoals(_ ctx: GoalContext) -> [String] {
-    GOAL_IDS.filter { !($0 == "family" && ctx.soloMembers) && !followUpKeys([$0], ctx).isEmpty }
+    GOAL_IDS.filter { !($0 == "family" && ctx.soloMembers) }
 }
 
 private func stepAllowed(_ key: String, _ ctx: GoalContext) -> Bool {

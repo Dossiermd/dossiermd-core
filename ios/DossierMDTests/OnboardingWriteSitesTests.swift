@@ -328,7 +328,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(form.contains("medicationsOn || $0.0 != \"medication\""), "Medication is offered while the feature is off")
         XCTAssertTrue(form.contains("draft.submit.clear(); medicationWrite.submit.clear(); draft.selection.clear()"),
                       "a refused attempt or a picked term outlives its type")
-        XCTAssertTrue(source.contains("let recordDone = !records.isEmpty || !medications.isEmpty"), "a medication no longer completes the record step")
+        XCTAssertTrue(source.contains("let recordDone = !records.isEmpty || !(medications ?? []).isEmpty"), "a medication no longer completes the record step")
         XCTAssertTrue(source.contains("recordDraft.submit.snapshot != nil || recordMedicationWrite.submit.snapshot != nil { return \"record\" }"),
                       "an unconfirmed medication no longer reopens on its own step")
         let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
@@ -353,7 +353,8 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains("if documentsOn {\n            baseSteps.append("), "the document step is always offered")
         XCTAssertTrue(source.contains("documentsEnabled: documentsOn"), "the goal steps ignore the documents flag")
         XCTAssertTrue(source.contains("if now > 0 && documentsPage == nil { documentsPage = documentsOn }"), "Documents switched off later takes the step away")
+        XCTAssertTrue(source.contains("if !begun && (documents == nil || medications == nil) { return nil }"), "a page switched on mid-setup closes the wizard")
         let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
-        XCTAssertTrue(host.contains("documents: session.flag(\"documents\") ? documents.value : []"), "the wizard waits for a read that is switched off")
+        XCTAssertTrue(host.contains("documents: session.flag(\"documents\") || session.flagResolution != .resolved ? documents.value : []"), "the wizard waits for a read that is switched off")
     }
 }

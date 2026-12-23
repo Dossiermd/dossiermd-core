@@ -27,7 +27,7 @@ import { Field } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useUnitCapabilities } from "@/lib/capabilities";
-import { useFeatureFlags } from "@/lib/featureFlags";
+import { useFeatureFlags, useFeatureFlagState } from "@/lib/featureFlags";
 import {
   availableGoals,
   followUpKeys,
@@ -229,15 +229,16 @@ export function useOnboardingState() {
     enabled: eligible,
   });
   const medications = useMedicationProbe(familyId, eligible);
-  // Switched off, neither documents read ever runs: that is an answer, not a wait.
-  const documentsOn = useFeatureFlags()("documents");
+  // Switched off, neither documents read ever runs: that is an answer, not a wait. Not knowing yet is a wait.
+  const flags = useFeatureFlagState();
+  const documentsOn = flags.flag("documents");
 
   const allLoaded =
     members.isSuccess &&
     records.isSuccess &&
     medications.known &&
     measurements.isSuccess &&
-    (!documentsOn || (documents.isSuccess && collections.isSuccess));
+    ((flags.status === "resolved" && !documentsOn) || (documents.isSuccess && collections.isSuccess));
   const self = members.data?.find((m) => m.is_self) ?? null;
   const hasRealActivity =
     (members.data?.length ?? 0) > 1 ||
@@ -1063,7 +1064,7 @@ export function GettingStartedWizard({
   const self = members.data?.find((m) => m.is_self);
   const caps = useUnitCapabilities();
   const solo = caps.soloMembers;
-  const flag = useFeatureFlags();
+  const { flag, status: flagStatus } = useFeatureFlagState();
   // Fixed once the welcome screen is left: the document step going away later would drop a chosen
   // file and move every screen after it.
   const [documentsPage, setDocumentsPage] = useState<boolean | null>(null);
@@ -1121,6 +1122,10 @@ export function GettingStartedWizard({
     setPin(null);
     setBaseScreen(n);
   }, []);
+  // Any way past the welcome screen counts (a resume skips "Get started"), but only a known flag.
+  useEffect(() => {
+    if (screen > 0 && documentsPage === null && flagStatus === "resolved") setDocumentsPage(flag("documents"));
+  });
   const resolved = useRef(false);
   // Reset to the welcome screen each time it opens (stored goals pre-ticked); arm the settle-on-close.
   useEffect(() => {
@@ -1313,7 +1318,7 @@ export function GettingStartedWizard({
             {/* Advance one step. "Skip step" (not done) skips just this step — never the whole
                 setup; "Next" (done) continues. The ✕ is the only exit-the-wizard control. */}
             {screen === 0 ? (
-              <Button disabled={pending} onClick={() => { setDocumentsPage(documentsOn); setScreen(1); }}>
+              <Button disabled={pending} onClick={() => setScreen(1)}>
                 Get started <ChevronRight />
               </Button>
             ) : current?.key === "document" && docState.chosen ? (

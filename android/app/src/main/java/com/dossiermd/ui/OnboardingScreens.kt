@@ -153,16 +153,18 @@ internal fun GettingStartedCard(
     if (session.me.disclaimer_acknowledged_at == null) return
 
     // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-    if (members == null || records == null || measurements == null || documents == null || medications == null) return
+    if (members == null || records == null || measurements == null) return
+    // A page switched on while the wizard is open starts a read: that must not close it.
+    if (!begun && (documents == null || medications == null)) return
 
     val self = members.firstOrNull { it.is_self }
     val profileDone = self != null && (self.has_photo || self.birth_year != null || self.sex != null)
     val membersDone = members.size > 1
     // The record step saves a medication as a real one, so a medication completes it too.
-    val recordDone = records.isNotEmpty() || medications.isNotEmpty()
+    val recordDone = records.isNotEmpty() || medications.orEmpty().isNotEmpty()
     val medicationsOn = session.flag("medications")
     val measurementDone = measurements.isNotEmpty()
-    val documentDone = documents.isNotEmpty()
+    val documentDone = documents.orEmpty().isNotEmpty()
 
     // An account with any real health activity is clearly already in use — auto-open is for
     // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay

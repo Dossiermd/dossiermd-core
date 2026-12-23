@@ -179,16 +179,18 @@ struct GettingStartedCard: View {
         if session.me.disclaimer_acknowledged_at == nil { return nil }
 
         // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-        guard let members, let records, let measurements, let documents, let medications else { return nil }
+        guard let members, let records, let measurements else { return nil }
+        // A page switched on while the wizard is open starts a read: that must not close it.
+        if !begun && (documents == nil || medications == nil) { return nil }
 
         let selfMember = members.first { $0.is_self }
         let profileDone = selfMember != nil
             && (selfMember!.has_photo || selfMember!.birth_year != nil || selfMember!.sex != nil)
         let membersDone = members.count > 1
         // The record step saves a medication as a real one, so a medication completes it too.
-        let recordDone = !records.isEmpty || !medications.isEmpty
+        let recordDone = !records.isEmpty || !(medications ?? []).isEmpty
         let measurementDone = !measurements.isEmpty
-        let documentDone = !documents.isEmpty
+        let documentDone = !(documents ?? []).isEmpty
 
         // An account with any real health activity is clearly already in use — auto-open is for
         // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay

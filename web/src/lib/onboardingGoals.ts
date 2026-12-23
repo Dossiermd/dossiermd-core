@@ -66,6 +66,11 @@ export function normalizeGoals(raw: unknown): GoalId[] {
   return GOAL_IDS.filter((id) => raw.includes(id));
 }
 
+/** The goals this user is offered. "family" is hidden on a one-person unit. */
+export function availableGoals(ctx: GoalContext): GoalId[] {
+  return GOAL_IDS.filter((id) => !(id === "family" && ctx.soloMembers));
+}
+
 function stepAllowed(key: FollowUpKey, ctx: GoalContext): boolean {
   switch (key) {
     case "medication":
@@ -83,12 +88,6 @@ function stepAllowed(key: FollowUpKey, ctx: GoalContext): boolean {
     default:
       return true;
   }
-}
-
-/** The goals this user is offered: those that lead to at least one step. "family" is hidden on a
- *  one-person unit. */
-export function availableGoals(ctx: GoalContext): GoalId[] {
-  return GOAL_IDS.filter((id) => !(id === "family" && ctx.soloMembers) && followUpKeys([id], ctx).length > 0);
 }
 
 /** The follow-up steps for the ticked goals: goal order, once each, minus steps this user can't do. */
