@@ -18,7 +18,8 @@ import UIKit
     }
 
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 {
+        // Ten seconds, as in DecimalFormHost.waitFor.
+        for _ in 0..<500 {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }

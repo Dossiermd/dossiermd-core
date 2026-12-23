@@ -141,6 +141,15 @@ import UIKit
         field.resignFirstResponder()
         try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
+        await backgroundCaughtUp()
+    }
+
+    /// Every edit leaves UIKit low-priority work. On a busy simulator that work starves, fills the
+    /// thread pool and then blocks the main thread, so a long test goes no faster than it drains.
+    private func backgroundCaughtUp() async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .background).async { done.resume() }
+        }
     }
 
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
