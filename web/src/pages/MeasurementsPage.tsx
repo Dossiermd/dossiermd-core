@@ -349,10 +349,12 @@ export function MeasurementsPage() {
   });
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
-  // A failed refresh of the index keeps the one on screen.
-  const indexError = measurements.data ? null : measurements.error;
-  const historyFailed = !!indexError || recentQuery.isError || !!chart.error;
-  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexError)
+  // A missing index hides nothing the selected series has read for itself. Counted, because the
+  // next try clears the error and an unread history must not look empty meanwhile.
+  const indexFailed = !measurements.data && measurements.errorUpdateCount > 0
+    && series.length === 0 && !recentQuery.data?.length;
+  const historyFailed = indexFailed || recentQuery.isError || !!chart.error;
+  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexFailed ? measurements.error : null)
     ?? readBudgetErrorMessage(recentQuery.error);
   const recent = (recentQuery.data ?? [])
     .filter((m) => seriesKey(m) === activeKey)

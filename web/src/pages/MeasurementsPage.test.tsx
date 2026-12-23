@@ -551,6 +551,24 @@ it("does not show no readings when the index failed but the selected series is e
   mount(qc, "/measurements/mem_self?metric=weight");
   expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
   expect(screen.queryByText("No readings for this metric")).toBeNull();
+
+  // Nor while the index is being asked again.
+  vi.spyOn(api, "getMeasurementIndex").mockReturnValueOnce(new Promise(() => {}));
+  act(() => { void qc.refetchQueries({ queryKey: ["measurements", "fam_demo", "mem_self"], exact: true }); });
+  await waitFor(() => expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("pending"));
+  expect(screen.getByText("Could not load measurement history")).toBeTruthy();
+});
+
+it("shows the selected series' own readings when the index is refused", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1, { metric_type: "weight", custom_metric: null, unit: "kg", value: 70 + i }));
+  serve(rows, { failure: "index" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["members", "fam_demo"], demoMembers);
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
+  mount(qc, "/measurements/mem_self?metric=weight");
+  expect(await screen.findByRole("img", { name: /^Weight over time\. \d+ points?/ })).toBeTruthy();
+  expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("error");
+  expect(screen.queryByText("Could not load measurement history")).toBeNull();
 });
 
 it("keeps the chart on screen when a refresh of the index is refused", async () => {
