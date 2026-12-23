@@ -102,6 +102,20 @@ describe("DicomSeriesViewer loading a long study", () => {
     expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
   });
 
+  it("loads a slice that failed ahead of time once the person scrolls to it", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1", "s2"));
+    let online = false;
+    vi.spyOn(api, "downloadDocument").mockImplementation(async (_f, id) => {
+      if (id === "s2" && !online) throw new NetworkError();
+      return bytes();
+    });
+    renderViewer();
+    await screen.findByRole("img", { name: "s1.dcm" });
+    online = true;
+    scrollTo(1);
+    expect(await screen.findByRole("img", { name: "s2.dcm" })).toBeTruthy();
+  });
+
   it("keeps a bounded number of images and releases the rest", async () => {
     vi.spyOn(api, "getCollection").mockResolvedValue(collection(...ids));
     vi.spyOn(api, "downloadDocument").mockImplementation(async () => bytes());

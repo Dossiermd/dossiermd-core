@@ -59,7 +59,7 @@ export function DicomSeriesViewer({
   const inflight = useRef<Map<string, AbortController>>(new Map());
   const scroll = useRef({ index: 0, direction: 1 });
   // Slices whose download failed. Kept apart from `cache` so a dropped connection is never
-  // reported as "Unsupported DICOM", and never cached for good: "Try again" clears them.
+  // reported as "Unsupported DICOM", and never cached for good: "Try again" and scrolling clear them.
   const failed = useRef<Set<string>>(new Set());
   // Bumped each time the dialog opens on a collection. "Download slice" saves the file only in
   // the generation that started it.
@@ -100,6 +100,8 @@ export function DicomSeriesViewer({
     const direction = index === 0 ? 1 : index === docs.length - 1 ? -1
       : index === last.index ? last.direction : Math.sign(index - last.index);
     scroll.current = { index, direction };
+    // Moving on tries failed slices again: a brief drop must not mark slices not yet reached.
+    if (index !== last.index) failed.current.clear();
     const wanted = [docs[index]];
     for (let i = 1; i <= SLICES_AHEAD; i++) wanted.push(docs[index + i * direction]);
     for (let i = 1; i <= SLICES_BEHIND; i++) wanted.push(docs[index - i * direction]);
@@ -151,7 +153,7 @@ export function DicomSeriesViewer({
     };
     for (const doc of wanted) {
       if (!doc || cache.current.has(doc.id) || inflight.current.has(doc.id)) continue;
-      if (failed.current.has(doc.id)) continue; // waits for "Try again", never re-fetched per render
+      if (failed.current.has(doc.id)) continue; // waits for "Try again" or a scroll, never re-fetched per render
       // The slice on screen never waits for the ones being loaded ahead of it.
       if (doc !== docs[index] && inflight.current.size >= LOADS_AT_ONCE) break;
       void load(doc);

@@ -165,6 +165,8 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null
     // JPEG's own frame header states exactly the (capped) Rows × Columns, since an embedded
     // JPEG declares its own size and could otherwise smuggle a decompression bomb past the cap.
     if (NATIVE_JPEG.has(transferSyntax) && el) {
+      // Browsers decode only 8-bit JPEG, and would show a MONOCHROME1 one as a negative.
+      if ((ds.uint16("x00280100") ?? 8) !== 8 || ds.string("x00280004") === "MONOCHROME1") return null;
       try {
         // An empty Basic Offset Table is common for a single image: all fragments are that image.
         const oneImage = !el.basicOffsetTable?.length && (ds.intString("x00280008") ?? 1) === 1;

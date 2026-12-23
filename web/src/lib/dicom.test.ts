@@ -69,7 +69,8 @@ function sofJpeg(rows: number, columns: number): Uint8Array {
     1, 1, 0x11, 0, 0xff, 0xd9]);
 }
 
-function jpegDicom(rows: number, columns: number, jpeg: Uint8Array, { offsetTable = true, frames = 1, pieces = 1 } = {}): ArrayBuffer {
+function jpegDicom(rows: number, columns: number, jpeg: Uint8Array, 
+  { offsetTable = true, frames = 1, pieces = 1, bits = 8, photometric = "MONOCHROME2 " } = {}): ArrayBuffer {
   const preamble = new Uint8Array(132);
   preamble.set(encoder.encode("DICM"), 128);
   const item = (tag: number, value: Uint8Array) => {
@@ -83,10 +84,11 @@ function jpegDicom(rows: number, columns: number, jpeg: Uint8Array, { offsetTabl
   const fields = [
     element(0x0002, 0x0010, "UI", encoder.encode("1.2.840.10008.1.2.4.50")),
     element(0x0028, 0x0002, "US", u16(1)),
+    element(0x0028, 0x0004, "CS", encoder.encode(photometric)),
     element(0x0028, 0x0008, "IS", encoder.encode(`${frames} `)),
     element(0x0028, 0x0010, "US", u16(rows)),
     element(0x0028, 0x0011, "US", u16(columns)),
-    element(0x0028, 0x0100, "US", u16(8)),
+    element(0x0028, 0x0100, "US", u16(bits)),
     // Pixel Data, undefined length: the Basic Offset Table, the fragments, the delimiter.
     Uint8Array.from([...u16(0x7fe0), ...u16(0x0010), ...encoder.encode("OB"), 0, 0, 0xff, 0xff, 0xff, 0xff]),
     item(0xe000, offsetTable ? u32(0) : new Uint8Array(0)), ...fragments.map((part) => item(0xe000, part)), Uint8Array.from([...u16(0xfffe), ...u16(0xe0dd), ...u32(0)]),
@@ -119,6 +121,15 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
     const image = await renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), options));
     expect(image?.type).toBe("image/jpeg");
     expect(new Uint8Array(await image!.arrayBuffer())).toEqual(Uint8Array.from([...sofJpeg(2, 2), 0]));
+  });
+
+  it.each([
+    { label: "12-bit", options: { bits: 16 } },
+    { label: "inverted (MONOCHROME1)", options: { photometric: "MONOCHROME1 " } },
+  ])("refuses a JPEG the browser would draw wrongly: $label", async ({ options }) => {
+    for (const offsetTable of [true, false]) {
+      await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), { offsetTable, ...options }))).resolves.toBeNull();
+    }
   });
 
   it("leaves several images without an offset table to the advanced viewer", async () => {
