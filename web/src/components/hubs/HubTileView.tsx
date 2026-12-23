@@ -35,7 +35,7 @@ import type { HubTile as HubTileConfig, TileResult } from "@/lib/hubTypes";
 import { egressSummaryState } from "@/lib/measurementSummary";
 import { RAW_TIR_DAYS } from "@/lib/rollup";
 import { screeningPlan, SCREENINGS } from "@/lib/screening";
-import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
+import { isReminderEvent } from "@/lib/schedule";
 import { adherenceOver, regimenDay, rowSchedule } from "@/lib/supplements";
 import type { CalendarEvent } from "@/lib/types";
 import { formatDate, formatDateTime, today } from "@/lib/utils";
@@ -84,7 +84,7 @@ function staticContent(tile: HubTileConfig, result: TileResult, subject?: Screen
     case "compare": return result.compare ? true : null;
     case "sleep": return result.sleep_entries ? result.sleep_entries.length > 0 : null;
     case "mood": return result.mood_points ? result.mood_points.some((p) => typeof p.mood === "number") : null;
-    case "appointments": return result.events ? result.events.some((e) => !(REMINDER_EVENT_TYPES as string[]).includes(e.event_type)) : null;
+    case "appointments": return result.events ? result.events.some((e) => !isReminderEvent(e)) : null;
     case "adherence": return result.supplements && result.intakes ? result.supplements.length > 0 : null;
     case "note": return !!tile.text.trim();
     case "glucose": return result.glucose_summary ? result.glucose_summary.n > 0 : null;

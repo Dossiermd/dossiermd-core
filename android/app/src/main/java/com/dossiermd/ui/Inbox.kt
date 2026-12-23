@@ -105,8 +105,14 @@ fun proposalKindLabel(kind: String): String = when (kind) {
 /** TWIN: web/src/lib/inbox.ts ↔ this file ↔ ios/DossierMD/UI/Inbox.swift. */
 fun proposalZoneNote(tz: String?, accountTz: String?): String? {
     if (tz.isNullOrBlank() || accountTz.isNullOrBlank() || tz == accountTz) return null
-    return "${tz.substringAfterLast('/').replace('_', ' ')} time"
+    return "${zoneCity(tz)} time"
 }
+
+private fun zoneCity(tz: String): String = tz.substringAfterLast('/').replace('_', ' ')
+
+/** The editor's switch that gives a reminder without a zone the account's.
+ *  TWIN: web/src/lib/zoneNote.ts ↔ iOS UI/Inbox.swift. */
+fun adoptZoneLabel(accountTz: String): String = "Use ${zoneCity(accountTz)} time"
 
 /** The "N forwarded emails to file" line; null when nothing is waiting. */
 fun homeInboxLine(n: Int): String? = when {

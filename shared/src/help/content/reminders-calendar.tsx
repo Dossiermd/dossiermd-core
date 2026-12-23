@@ -74,14 +74,15 @@ export const articles: HelpArticle[] = [
         <p>
           A reminder is a repeating event that nudges you to <strong>log something regularly</strong> —
           a blood-pressure reading, a daily supplement, or last night's sleep. The{" "}
-          <HelpLink to="/reminders">Reminders</HelpLink> tab collects all of yours in one agenda.
+          <HelpLink to="/reminders">Reminders</HelpLink> tab collects all of yours in one agenda, with
+          your coming appointments.
         </p>
         <Steps>
           {[
             <p>
-              Open <HelpLink to="/reminders">Reminders</HelpLink> (or add an event from the{" "}
-              <HelpLink to="/calendar">calendar</HelpLink>) and choose what you want to be reminded
-              about and for whom.
+              Open <HelpLink to="/reminders">Reminders</HelpLink>, press <strong>Add reminder</strong>{" "}
+              and choose for whom and what it is for: a medication, an appointment, a measurement or
+              something custom. A medication opens its own schedule, where you set its dose times.
             </p>,
             <p>
               Set the <strong>repeat</strong>: every N days, weeks, months or years. For weekly
@@ -99,7 +100,8 @@ export const articles: HelpArticle[] = [
           due. Logging the thing it's about — a reading, a supplement dose — never resolves or advances
           the reminder itself: that day's reminder clears on its own once the day's reading (or all of
           the day's doses) is logged, and the reminder moves on to its next due day by itself, so
-          you rarely have to dismiss anything by hand.
+          you rarely have to dismiss anything by hand. A custom reminder has nothing to log, so mark
+          it done yourself.
         </p>
         <Callout kind="note">
           <p>

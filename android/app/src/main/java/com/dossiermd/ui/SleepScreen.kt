@@ -1889,7 +1889,7 @@ private fun nextMatchingDate(weekdays: Set<Int>): String {
 
 /** Human-readable schedule line for an existing sleep reminder. */
 private fun sleepReminderLine(e: EventOut): String {
-    val time = e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) }
+    val time = eventTimeLabel(e)
     val days = e.recurrence_weekdays
         ?.split(",")
         ?.mapNotNull { it.trim().toIntOrNull() }
@@ -2019,6 +2019,7 @@ private fun SleepReminderCard(
                                 event_type = "sleep",
                                 scheduled_for = nextMatchingDate(days),
                                 scheduled_time = time.trim(),
+                                timezone = eventTimezone(time),
                                 title = "Log your sleep",
                                 recurrence_interval = 1,
                                 // Every day → daily recurrence; specific days → weekly + CSV weekdays.

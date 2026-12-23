@@ -2109,13 +2109,11 @@ async def prune_import_runs_job(ctx: dict[str, Any]) -> int:
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
     """Daily 04:25: expire unfiled mail and prune old dedup tombstones."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.inbound_mail.actions import purge_inbound_blobs
     from app.services.inbound_mail.retention import prune_inbound_messages
 
     async with SessionLocal() as session:
         n = await prune_inbound_messages(session, now=datetime.datetime.now(tz=datetime.UTC))
         await session.commit()
-        await purge_inbound_blobs(session)
         return n
 
 
@@ -2291,7 +2289,7 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     try:
         from app.services.blob_mutation import drain_scheduled_settlements
 
-        # Background deletes of replaced/abandoned blob refs scheduled after commits.
+        # Background deletes of abandoned blob refs scheduled after rollbacks.
         await drain_scheduled_settlements()
     except Exception as exc:  # noqa: BLE001 - class-only log; shutdown carries on
         logging.getLogger("mm.worker").warning(
@@ -2392,6 +2390,13 @@ async def erasure_effects_sweep(ctx: dict[str, Any]) -> int:
     return await run_due_side_effects()
 
 
+async def blob_delete_sweep(ctx: dict[str, Any]) -> int:
+    """Every minute: delete the stored files whose rows are gone."""
+    from app.services.blob_mutation import run_due_blob_deletes
+
+    return await run_due_blob_deletes()
+
+
 async def inbound_imap_poll(ctx: dict[str, Any]) -> int:
     """Every minute: pull self-host Email in when the IMAP entry point is configured."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
@@ -2464,6 +2469,7 @@ class WorkerSettings:
         # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
         cron(instrument(erasure_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(erasure_effects_sweep), minute=set(range(60))),  # type: ignore[arg-type]
+        cron(instrument(blob_delete_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(ledger_fence_resume), minute=set(range(60))),  # type: ignore[arg-type]
         cron(
             instrument(deliver_security_notices_job),  # type: ignore[arg-type]

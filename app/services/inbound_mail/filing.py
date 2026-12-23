@@ -73,12 +73,12 @@ from app.services.members import get_member
 from app.services.processing_names import processing_name
 from app.services.quota import ensure_storage, get_family
 from app.services.schedule import (  # _encrypt_into: the one event-encryption helper, reused
-    SELF_LOG_REMINDER_TYPES,
     EventContent,
     _encrypt_into,
     canonical_event_content,
     create_event,
     decrypt_event,
+    is_reminder_event,
     public_event_filters,
     update_reminder_timing,
 )
@@ -554,8 +554,7 @@ async def file_item(
             if event.treatment_cycle_id is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, TREATMENT_APPOINTMENT)
             if event.supplement_id is not None or (
-                event.event_type in SELF_LOG_REMINDER_TYPES
-                and event.recurrence_interval is not None
+                is_reminder_event(event) and event.recurrence_interval is not None
             ):
                 raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
     # Record targets: one table at a time — claims, expenses, medications — each the
@@ -763,6 +762,7 @@ async def file_item(
                 event_type=EventType.appointment,
                 scheduled_for=appt.date,
                 scheduled_time=appt.time,
+                timezone=current.user.timezone if appt.time else None,
                 content=EventContent(
                     title=appt.title.strip() or "Appointment", notes=None, location=appt.location
                 ),

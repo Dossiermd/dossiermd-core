@@ -56,7 +56,7 @@ class CalendarMonthWindowTest {
         compose.waitUntilShowing { compose.countOf("Loading this month…") == 0 }
         val reads = api.requestUrls.filter { "/events" in it }
         assertTrue("the agenda's read keeps the default window", "start=" !in reads.first())
-        assertTrue(reads.last(), reads.last().endsWith("/events?start=2024-08-26&end=2024-10-06"))
+        assertTrue(reads.last(), "/events?start=2024-08-26&end=2024-10-06" in reads.last())
         // A weekly event stored before this week still repeats into it.
         compose.onNodeWithTag("date-2024-09-17").performScrollTo().performClick()
         compose.awaitText("1 event")

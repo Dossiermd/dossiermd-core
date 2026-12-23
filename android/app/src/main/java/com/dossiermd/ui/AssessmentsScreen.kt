@@ -417,7 +417,7 @@ private fun ScopedAssessmentsScreen(
                     val request = eventRequest(event.id, event.questionnaire_key, sn, cadence)
                     selectedCadence = cadence.label
                     write.run("Could not save reminder. Your schedule is still here. Try again.",
-                        write = { repo.api.updateEvent(fid, event.id, request) }, onSuccess = ::saved)
+                        write = { repo.api.updateEvent(fid, event.id, request.toUpdateBody()) }, onSuccess = ::saved)
                 },
                 onRemove = { event ->
                     selectedCadence = null

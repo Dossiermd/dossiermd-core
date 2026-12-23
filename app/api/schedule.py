@@ -14,13 +14,14 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import ColumnElement, and_, not_, or_, select
+from sqlalchemy import ColumnElement, and_, delete, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import CurrentUser, get_redis, require_family_access, require_family_member
+from app.localization import is_valid_timezone
 from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.family import FamilyMember
@@ -48,7 +49,7 @@ from app.services import questionnaire_catalog as qcatalog
 from app.services.assessment import satisfied_assessment_days
 from app.services.checkin import satisfied_checkin_days
 from app.services.cycle import satisfied_cycle_days
-from app.services.dose_schedule import effective_schedule, local_today
+from app.services.dose_schedule import effective_schedule
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
@@ -61,11 +62,14 @@ from app.services.schedule import (
     canonical_event_content,
     create_event,
     decrypt_event,
+    event_local_day,
     has_reminder_notifications,
+    is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
     public_event_filters,
     recurs_from,
+    reminder_due,
     resolve_event,
     roll_reminder_forward,
     update_reminder_timing,
@@ -118,7 +122,17 @@ async def _effective_private(session: AsyncSession, event: CalendarEvent) -> boo
     )
 
 
-def _out(event: CalendarEvent, content: EventContent, effective_private: bool = False) -> EventOut:
+def _out(
+    event: CalendarEvent,
+    content: EventContent,
+    effective_private: bool = False,
+    *,
+    zone: str | None,
+) -> EventOut:
+    """``zone`` reads the clock time of an event that has none of its own."""
+    due_at, due_on = (
+        reminder_due(event, zone) if event.status == EventStatus.scheduled else (None, None)
+    )
     return EventOut(
         id=event.id,
         member_id=event.member_id,
@@ -128,8 +142,10 @@ def _out(event: CalendarEvent, content: EventContent, effective_private: bool = 
         exclude_from_processing=event.exclude_from_processing,
         effective_private=effective_private,
         event_type=event.event_type,
+        is_reminder=is_reminder_event(event),
         scheduled_for=event.scheduled_for,
         scheduled_time=event.scheduled_time,
+        timezone=event.timezone,
         status=event.status,
         completed_on=event.completed_on,
         recurrence_interval=event.recurrence_interval,
@@ -146,6 +162,8 @@ def _out(event: CalendarEvent, content: EventContent, effective_private: bool = 
         questionnaire_key=event.questionnaire_key,
         document_id=event.document_id,
         external_uid_hash=event.external_uid_hash,
+        reminder_due_at=due_at,
+        reminder_due_on=due_on,
         created_at=event.created_at,
     )
 
@@ -166,6 +184,7 @@ async def _read_event(
     principal: Principal,
     *,
     exclude_private: bool = False,
+    zone: str | None,
 ) -> EventOut:
     """One event as it stands now, decrypted through the boundary and audited as a read —
     what a create or resolve retry answers with."""
@@ -197,7 +216,7 @@ async def _read_event(
         family_id=family_id,
         resource=str(event.id),
     )
-    return _out(event, content, await _effective_private(session, event))
+    return _out(event, content, await _effective_private(session, event), zone=zone)
 
 
 # User-scoped security bell rows: the alert kinds plus the projected account notices
@@ -251,6 +270,8 @@ async def _create_calendar_event(
     *,
     exclude_private: bool = False,
 ) -> EventOut:
+    # Read before the reservation: losing it may expire the loaded user.
+    zone = current.user.timezone
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await get_member(session, family_id, req.member_id)
     if req.recurrence_interval and req.recurrence_unit is None:
@@ -268,6 +289,7 @@ async def _create_calendar_event(
             reservation.resource_id,
             current.principal,
             exclude_private=exclude_private,
+            zone=zone,
         )
 
     await validate_record_link(session, family_id, req.record_id, exclude_private=exclude_private)
@@ -288,12 +310,21 @@ async def _create_calendar_event(
         event_type=req.event_type,
         scheduled_for=req.scheduled_for,
         scheduled_time=req.scheduled_time,
+        # A reminder for a whole day belongs to the account's day, not the UTC one.
+        timezone=req.timezone
+        or (
+            zone
+            if not req.scheduled_time
+            and (req.is_reminder or req.event_type in SELF_LOG_REMINDER_TYPES)
+            else None
+        ),
         content=content,
         recurrence_interval=req.recurrence_interval,
         recurrence_unit=req.recurrence_unit,
         recurrence_weekdays=req.recurrence_weekdays,
         recurrence_until=req.recurrence_until,
         recurrence_count=req.recurrence_count,
+        is_reminder=bool(req.is_reminder),
         reminder_days_before=req.reminder_days_before,
         record_id=req.record_id,
         metric_type=req.metric_type,
@@ -305,7 +336,7 @@ async def _create_calendar_event(
         reservation.resource_id = event.id
     await session.commit()
     await publish_change(redis, family_id, "events")
-    return _out(event, content, await _effective_private(session, event))
+    return _out(event, content, await _effective_private(session, event), zone=zone)
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -316,6 +347,12 @@ async def list_calendar_events(
     start: datetime.date | None = Query(default=None, description="Events on/after this date."),
     end: datetime.date | None = Query(default=None, description="Events on/before this date."),
     limit: int | None = Query(default=None, ge=1, le=2000, description="Most recent N events."),
+    viewer_tz: str | None = Query(
+        default=None,
+        max_length=64,
+        description="The device's IANA timezone, used for `reminder_due_at` when neither the "
+        "event nor the account has one. A name the server doesn't know is ignored.",
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
@@ -328,6 +365,7 @@ async def list_calendar_events(
         limit=limit,
         current=current,
         session=session,
+        viewer_tz=viewer_tz,
     )
 
 
@@ -342,6 +380,7 @@ async def _list_calendar_events(
     current: CurrentUser,
     session: AsyncSession,
     exclude_private: bool = False,
+    viewer_tz: str | None = None,
 ) -> list[EventOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -368,14 +407,25 @@ async def _list_calendar_events(
         stmt = stmt.where(CalendarEvent.scheduled_for <= end)
     if limit is not None:
         # Most recent N: take them descending in SQL, then restore ascending order.
-        stmt = stmt.order_by(CalendarEvent.scheduled_for.desc()).limit(limit)
+        stmt = stmt.order_by(
+            CalendarEvent.scheduled_for.desc(),
+            CalendarEvent.scheduled_time.desc().nulls_first(),
+            CalendarEvent.id.desc(),
+        ).limit(limit)
     else:
-        stmt = stmt.order_by(CalendarEvent.scheduled_for.asc())
+        stmt = stmt.order_by(
+            CalendarEvent.scheduled_for,
+            CalendarEvent.scheduled_time.asc().nulls_last(),
+            CalendarEvent.id,
+        )
     rows = list((await session.execute(stmt)).tuples())
     private = {event.id: bool(flag) for event, flag in rows}
     events = [event for event, _ in rows]
     if limit is not None:
-        events.sort(key=lambda e: e.scheduled_for)  # response stays ascending
+        events.reverse()  # response stays ascending
+    zone = current.user.timezone
+    if not zone and viewer_tz and is_valid_timezone(viewer_tz):
+        zone = viewer_tz
 
     out: list[EventOut] = []
     if events:
@@ -384,7 +434,7 @@ async def _list_calendar_events(
         ) as cipher:
             for e in events:
                 try:
-                    out.append(_out(e, decrypt_event(cipher, e), private[e.id]))
+                    out.append(_out(e, decrypt_event(cipher, e), private[e.id], zone=zone))
                 except PrivateSlotUnavailableError:
                     if cipher._dk_private is None:
                         continue
@@ -559,7 +609,7 @@ async def update_calendar_event(
         event,
         scheduled_for=data.get("scheduled_for", event.scheduled_for),
         scheduled_time=data.get("scheduled_time", event.scheduled_time),
-        timezone=event.timezone,
+        timezone=data.get("timezone", event.timezone),
         reminder_days_before=data.get("reminder_days_before", event.reminder_days_before),
         status=data.get("status", event.status),
     )
@@ -575,6 +625,9 @@ async def update_calendar_event(
     ):
         if field in data:
             setattr(event, field, data[field])
+    event.is_reminder = event.event_type == EventType.other and data.get(
+        "is_reminder", event.is_reminder
+    )
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
@@ -632,7 +685,9 @@ async def update_calendar_event(
     await publish_change(redis, family_id, "events")
     if notifications_changed:
         await publish_change(redis, family_id, "notifications")
-    return _out(event, new_content, await _effective_private(session, event))
+    return _out(
+        event, new_content, await _effective_private(session, event), zone=current.user.timezone
+    )
 
 
 #: How far back a living reminder's passed occurrence can still be resolved (a late "taken").
@@ -674,6 +729,8 @@ async def _resolve(
     request: Request,
 ) -> EventOut:
     new_status = req.status
+    # Read before the reservation: losing it may expire the loaded user.
+    zone = current.user.timezone
     # The occurrence the client saw. The row may have moved since: another resolve, the
     # worker's roll of an overdue reminder, or an edit.
     occurrence_day = req.scheduled_for
@@ -689,16 +746,14 @@ async def _resolve(
     # and the dose's own record of it (``reminder_event_id``, ``reminder_on``) tell a repeat
     # from a new resolve, so it can never log or silence the next occurrence.
     #
-    # Self-logging *recurring* reminders (supplement doses / measurement readings) are a
+    # *Recurring* reminders (supplement doses, measurement readings, custom ones) are a
     # living schedule, never "consumed": completing a supplement reminder logs a dose for
     # its occurrence day, then any outcome rolls the single row forward so the nudge
     # re-appears next occurrence (no spawned per-day rows, no cross-day completion).
     # Explicitly resolving the last occurrence records its outcome instead of rolling.
     # Per-day doneness is computed from the logged data elsewhere. One-off events (and
     # appointments/tests) fall through to the normal resolve path that spawns/marks done.
-    is_living = (
-        event.event_type in SELF_LOG_REMINDER_TYPES and event.recurrence_interval is not None
-    )
+    is_living = is_reminder_event(event) and event.recurrence_interval is not None
     reservation = await reserve(
         session,
         request,
@@ -719,7 +774,13 @@ async def _resolve(
                 raise HTTPException(
                     status.HTTP_409_CONFLICT, "Idempotency-Key reused for another event"
                 )
-        return await _read_event(session, family_id, reservation.resource_id, current.principal)
+        return await _read_event(
+            session,
+            family_id,
+            reservation.resource_id,
+            current.principal,
+            zone=zone,
+        )
     is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
     # A day this reminder already logged a dose for is a repeat, even if the row has moved in a
     # way its recurrence no longer explains.
@@ -741,6 +802,8 @@ async def _resolve(
             status.HTTP_409_CONFLICT,
             "This event has moved to another date. Refresh and check it before trying again.",
         )
+    # The day it is where the event happens; the UTC day for one without a zone.
+    event_day = event_local_day(event.timezone, _today(), _now())
     notifications_changed = is_open and await has_reminder_notifications(session, event)
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
@@ -794,14 +857,14 @@ async def _resolve(
             ):
                 # The last occurrence was recorded as missed or cancelled, then taken.
                 event.status = EventStatus.completed
-                event.completed_on = _today()
+                event.completed_on = event_day
         # An occurrence the row has already left, or whose outcome is recorded, rolls nothing.
         if is_open:
             if not roll_reminder_forward(
-                event, max(occurrence_day + datetime.timedelta(days=1), _today())
+                event, max(occurrence_day + datetime.timedelta(days=1), event_day)
             ):
                 event.status = new_status
-                event.completed_on = _today() if new_status == EventStatus.completed else None
+                event.completed_on = event_day if new_status == EventStatus.completed else None
             await record_audit(
                 session,
                 actor_type=current.principal.actor_type,
@@ -811,11 +874,21 @@ async def _resolve(
                 resource=str(event.id),
                 reason=new_status.value,
             )
+        if event.event_type == EventType.other:
+            # Nothing logged will hide a custom reminder's answered day, so its nudge goes now.
+            await session.execute(
+                delete(Notification).where(
+                    Notification.family_id == family_id,
+                    Notification.event_id == event.id,
+                    Notification.kind == "reminder",
+                    Notification.due_on == occurrence_day,
+                )
+            )
         result = event
     else:
         result = (
             await resolve_event(
-                session, event, current.principal, status=new_status, today=_today()
+                session, event, current.principal, status=new_status, today=event_day
             )
             or event
         )
@@ -838,7 +911,7 @@ async def _resolve(
         await publish_change(redis, family_id, "notifications")
     if is_supplement:
         await publish_change(redis, family_id, "supplements")
-    return _out(result, content, await _effective_private(session, result))
+    return _out(result, content, await _effective_private(session, result), zone=zone)
 
 
 @router.post(
@@ -1338,7 +1411,7 @@ async def _surfacing_reminders(
     day is past or already covered by the logged data, and any resolved event's reminder.
     Assessment reminders with non-null unknown/unavailable questionnaire keys
     stay dormant; key-less reminders keep their
-    legacy behaviour. A timed row (``due_at`` set) judges "past" by its event's local date,
+    legacy behaviour. An event with a timezone judges "past" by its local date,
     so a 21:00 Los Angeles dose survives UTC midnight.
     Plain Tier-0 reads: no decryption, no cipher."""
     reminders = [n for n in reminders if n.member_id not in deceased]
@@ -1366,13 +1439,16 @@ async def _surfacing_reminders(
         and ev.event_type == EventType.supplement
         and ev.supplement_id is not None
     }
-    meas_triples = {
-        (ev.member_id, ev.metric_type, ev.custom_metric, n.due_on)
-        for n in reminders
-        if (ev := events.get(n.event_id)) is not None
-        and ev.event_type == EventType.measurement
-        and ev.metric_type is not None
-    }
+    # A reading's day is judged in the reminder's own zone, so keep the zones apart.
+    meas_by_zone: dict[
+        str | None, set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]
+    ] = {}
+    for n in reminders:
+        ev = events.get(n.event_id)
+        if ev is not None and ev.event_type == EventType.measurement and ev.metric_type is not None:
+            meas_by_zone.setdefault(ev.timezone, set()).add(
+                (ev.member_id, ev.metric_type, ev.custom_metric, n.due_on)
+            )
     sleep_pairs = {
         (ev.member_id, n.due_on)
         for n in reminders
@@ -1401,7 +1477,10 @@ async def _surfacing_reminders(
         and ev.questionnaire_key is not None
     }
     satisfied_supp = await satisfied_supplement_days(session, supp_pairs)
-    satisfied_meas = await satisfied_measurement_days(session, meas_triples, family_id=family_id)
+    satisfied_meas = {
+        zone: await satisfied_measurement_days(session, quads, family_id=family_id, tz=zone)
+        for zone, quads in meas_by_zone.items()
+    }
     satisfied_sleep = await satisfied_sleep_days(session, sleep_pairs)
     satisfied_journal = await satisfied_journal_days(session, journal_pairs)
     satisfied_cycle = await satisfied_cycle_days(session, cycle_pairs)
@@ -1426,7 +1505,7 @@ async def _surfacing_reminders(
         event = events.get(n.event_id)
         if event is None:
             continue
-        past = n.due_on < (local_today(event.timezone, now) if n.due_at is not None else today)
+        past = n.due_on < event_local_day(event.timezone, today, now)
         if event.event_type == EventType.supplement and event.supplement_id is not None:
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
@@ -1434,7 +1513,7 @@ async def _surfacing_reminders(
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)
-            if past or meas_key in satisfied_meas:
+            if past or meas_key in satisfied_meas[event.timezone]:
                 continue
         if event.event_type == EventType.sleep:
             if past or (event.member_id, n.due_on) in satisfied_sleep:
@@ -1455,6 +1534,8 @@ async def _surfacing_reminders(
             asmt_key = (event.member_id, event.questionnaire_key, n.due_on)
             if past or asmt_key in satisfied_assessment:
                 continue
+        if event.is_reminder and event.recurrence_interval is not None and past:
+            continue
         live.append((n, event))
     return live
 
