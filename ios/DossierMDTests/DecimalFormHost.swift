@@ -118,6 +118,9 @@ import UIKit
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
         // A form that has just saved keeps its fields locked until the answer is applied.
         try await waitFor(file: file, line: line) { field.isEnabled }
+        // Some forms focus a field as they open. Put that keyboard away first.
+        window.endEditing(true)
+        try await settle()
         // The field is told what the keyboard would tell it, but never becomes first responder:
         // on a shared CI simulator the system keyboard can hang for minutes.
         let delegate = field.delegate
