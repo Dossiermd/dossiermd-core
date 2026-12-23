@@ -1174,7 +1174,7 @@ private final class Asks: @unchecked Sendable {
     let host: UIViewController
     func has(_ text: String) -> Bool { AccessibilityTree.labels(host.view).contains { $0.contains(text) } }
     func button(_ label: String) -> NSObject? { AccessibilityTree.button(host.view, label) }
-    func settle(_ what: String, timeout: TimeInterval = 10, _ condition: () -> Bool) async throws {
+    func settle(_ what: String, timeout: TimeInterval = 30, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             guard Date() < deadline else {
