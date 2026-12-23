@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { Member } from "@/lib/types";
@@ -30,7 +32,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
-import { loadWorkoutDraft, saveWorkoutDraft } from "./LiveWorkoutShell";
+import { loadWorkoutDraft } from "./LiveWorkoutShell";
 import { emptySet } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
@@ -321,29 +323,10 @@ it("a live workout with nothing logged leaves another workout's draft alone", ()
   cleanup();
   editor({ live: true, initialActivity: "yoga", onOpenChange: vi.fn() });
   expect(loadWorkoutDraft()).toEqual(crashed);
+  expect(screen.getByText(/^An earlier unfinished workout is still saved/)).toBeTruthy();
   fireEvent.click(button("Cancel"));
   fireEvent.click(button("Discard workout"));
   expect(loadWorkoutDraft()).toEqual(crashed);
-});
-
-it("a live workout a minute in replaces an earlier draft's clock, never its exercises", () => {
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: Date.now() });
-  let warned = false;
-  const aMinuteOfYoga = () => {
-    editor({ live: true, initialActivity: "yoga" });
-    act(() => vi.advanceTimersByTime(61_000));
-    warned = !!screen.queryByText(/^An earlier unfinished workout is still saved/);
-    cleanup();
-    return loadWorkoutDraft()!;
-  };
-  workout(true);
-  const lifted = loadWorkoutDraft()!;
-  cleanup();
-  expect(aMinuteOfYoga()).toEqual(lifted);
-  expect(warned).toBe(true);
-  saveWorkoutDraft({ ...lifted, exercises: [] });
-  expect(aMinuteOfYoga()).toMatchObject({ activity: "yoga", exercises: [] });
-  expect(warned).toBe(false);
 });
 
 it("removing the last exercise keeps the live workout and asks before discarding it", () => {
@@ -370,4 +353,42 @@ it("the start button goes back to a minimized workout instead of starting over",
   fireEvent.click(button("Start workout"));
   expect(button("Finish workout")).toBeTruthy();
   expect(loadWorkoutDraft()!.startedAtMs).toBe(draft.startedAtMs);
+});
+
+it("a minimized workout stays with the person and day it was started for", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  const trigger = <button type="button">Start workout</button>;
+  // The page's person and day pickers, which stay in reach of a minimized workout.
+  function Page() {
+    const [[person, day], move] = useState(["m", "2026-10-01"]);
+    return <>
+      <button type="button" onClick={() => move(["other", "2026-09-30"])}>Move</button>
+      <AddWorkoutDialog familyId="f" memberId={person} loggedOn={day} live initialActivity="yoga" trigger={trigger} />
+    </>;
+  }
+  mount(<Page />);
+  fireEvent.click(button("Start workout"));
+  const started = loadWorkoutDraft()!;
+  fireEvent.click(button("Minimize workout"));
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  fireEvent.click(button("Move"));
+  fireEvent.click(button("Start workout"));
+  expect(loadWorkoutDraft()).toMatchObject({ memberId: "m", loggedOn: "2026-10-01", startedAtMs: started.startedAtMs });
+  await waitFor(() => expect(button("Finish workout").disabled).toBe(false), { timeout: 2000 });
+  fireEvent.click(button("Finish workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ member_id: "m", performed_on: "2026-10-01" });
+});
+
+it("does not start a second live workout beside a running one", () => {
+  const info = vi.spyOn(toast, "info");
+  const start = (name: string) => <AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live
+    initialActivity="yoga" trigger={<button type="button">{name}</button>} />;
+  mount(<>{start("First")}{start("Second")}</>);
+  fireEvent.click(button("First"));
+  fireEvent.click(button("Minimize workout"));
+  fireEvent.click(button("Second"));
+  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
 });

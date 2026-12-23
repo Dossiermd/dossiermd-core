@@ -99,6 +99,7 @@ import {
   workoutSaveRequirement,
 } from "@/lib/workouts";
 import { DECIMAL_HINT, parseNumber, formatDecimalInput, cn, today as todayIso } from "@/lib/utils";
+import { liveWorkoutRunning } from "@/lib/liveWorkout";
 import { useAuth } from "@/providers/AuthProvider";
 
 /** A routine replacement whose copy is stored but whose original DossierMD refused to delete.
@@ -158,11 +159,11 @@ function sessionDurationInputW(durationMin: number | null | undefined): string {
  *  template (`routineEdit`), or resume a persisted live draft (`draft`). Live mode is a
  *  full-screen, non-scrim-dismissible surface with draft persistence + wake lock. */
 export function AddWorkoutDialog({
-  familyId,
-  memberId,
-  loggedOn,
+  familyId: pageFamilyId,
+  memberId: pageMemberId,
+  loggedOn: pageLoggedOn,
   session,
-  priorSessions,
+  priorSessions: pagePriorSessions,
   initialExercises,
   initialActivity,
   initialTitle,
@@ -208,6 +209,12 @@ export function AddWorkoutDialog({
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const liveMode = !!live && !routineEdit;
+  // A live workout belongs to the person and day it was started for: the page can move to another
+  // one while it is minimized, and that person's history is not this one's either.
+  const pageOwner = { familyId: pageFamilyId, memberId: pageMemberId, loggedOn: pageLoggedOn };
+  const [startedFor, setStartedFor] = useState(pageOwner);
+  const { familyId, memberId, loggedOn } = liveMode && open ? startedFor : pageOwner;
+  const priorSessions = memberId === pageMemberId ? pagePriorSessions : undefined;
 
   function closeDialog() {
     setMinimized(false);
@@ -383,6 +390,7 @@ export function AddWorkoutDialog({
     setDismissedHints(new Set());
     setStartedAtMs(liveMode ? (draft?.startedAtMs ?? Date.now()) : null);
     ownsDraftRef.current = !!draft;
+    setStartedFor(pageOwner);
     setFavs(getFavExercises());
   }
 
@@ -393,12 +401,9 @@ export function AddWorkoutDialog({
   // Once drafted it stays protected even when emptied, until it is saved or discarded.
   const dirty =
     exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
-  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
-  // A clock alone never replaces an earlier draft's logged exercises, and one opened by accident
-  // replaces nothing: that draft stays for the resume banner.
-  const earlier = open && liveMode && !ownsDraftRef.current && exercises.length === 0 ? loadWorkoutDraft() : null;
-  const earlierLogged = !!earlier && earlier.exercises.length > 0;
-  const keepsEarlier = earlierLogged || (!!earlier && elapsed < 60);
+  // A clock alone never replaces an earlier unfinished workout, which stays for the resume banner.
+  const keepsEarlier =
+    open && liveMode && !ownsDraftRef.current && exercises.length === 0 && loadWorkoutDraft() !== null;
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
@@ -426,6 +431,10 @@ export function AddWorkoutDialog({
       // The page's start button stays in reach of a minimized workout: it goes back to it.
       if (open) {
         setMinimized(false);
+        return;
+      }
+      if (liveMode && liveWorkoutRunning()) {
+        toast.info("Finish or discard the workout in progress first.");
         return;
       }
       reset();
@@ -773,6 +782,7 @@ export function AddWorkoutDialog({
   const logErrorId = useId();
   const customErrorId = useId();
   const requirementId = useId();
+  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
   const setCounts = exercises.map((ex) => ex.sets.length);
   const saveRequirement = invalidDraft
     ? "Correct the highlighted numbers before saving."
@@ -1259,7 +1269,7 @@ export function AddWorkoutDialog({
                     </>
                   )}
                 </div>
-                {earlierLogged && dirty && (
+                {keepsEarlier && dirty && (
                   <p className="mt-2 text-right text-sm text-muted-foreground">
                     An earlier unfinished workout is still saved, so this one is lost if you leave the page before finishing it.
                   </p>
