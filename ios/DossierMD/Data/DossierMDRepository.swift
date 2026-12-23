@@ -556,7 +556,8 @@ final class DossierMDRepository: @unchecked Sendable {
         return try await opaqueLogin(
             email: cleanEmail,
             password: password,
-            secretKey: (cleanSk?.isEmpty == false) ? cleanSk : nil
+            secretKey: (cleanSk?.isEmpty == false) ? cleanSk : nil,
+            proof: proof
         )
     }
 
@@ -961,12 +962,11 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
-    private func opaqueLogin(email: String, password: String, secretKey: String?) async throws -> LoginOutcome {
+    private func opaqueLogin(email: String, password: String, secretKey: String?, proof: SigninAttemptProof?) async throws -> LoginOutcome {
         let login = tokens.loginGeneration()
         let state = try OpaqueAccount.startLogin(email: email.lowercased(), password: password, secretKey: secretKey)
-        let startOut = try await rawApi.opaqueLoginStart(
-            OpaqueLoginStartIn(email: email, ke1: TnoCrypto.b64uEncode(state.ke1))
-        )
+        let start = OpaqueLoginStartIn(email: email, ke1: TnoCrypto.b64uEncode(state.ke1))
+        let startOut = try await rawApi.opaqueLoginStart(proof?.applying(to: start) ?? start)
         let fin = try TnoCrypto.opaqueClientFinishLogin(state, ke2: try TnoCrypto.b64uDecode(startOut.ke2))
         let r = try await rawApi.opaqueLoginFinish(
             OpaqueLoginFinishIn(ceremony_id: startOut.ceremony_id, ke3: TnoCrypto.b64uEncode(fin.ke3))
