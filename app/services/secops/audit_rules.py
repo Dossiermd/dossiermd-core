@@ -23,6 +23,7 @@ import asyncio
 import datetime
 import hashlib
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -49,9 +50,15 @@ logger = logging.getLogger(__name__)
 
 LOCK_KEY = "security_detect:lock"
 LOCK_SECONDS = 120
+# A run starts no new rule or alert after this, so the next minute's run finds the lock free and
+# takes what is left: an alert not attempted has not spent its cool-down.
+RUN_BUDGET_SECONDS = 45
+# The job's own limit, for one step that hangs. Inside the lock, so two runs never overlap.
+JOB_TIMEOUT_SECONDS = 110
 COOL_DOWN_SECONDS = 3600
 OWNER_MAIL_COOL_DOWN_SECONDS = 86400  # failed-sign-in mail to the owner, per account
 GROUP_CAP = 100
+_clock = time.monotonic
 
 ACCOUNT_FAILURES = 10
 ACCOUNT_WINDOW = datetime.timedelta(minutes=15)
@@ -314,14 +321,19 @@ async def run_audit_rules(
     *,
     now: datetime.datetime | None = None,
 ) -> int:
-    """Run every rule; returns the alerts raised. A failing rule logs and the rest still run."""
+    """Run every rule; returns the alerts raised. A failing rule logs and the rest still run.
+    Past ``RUN_BUDGET_SECONDS`` it stops and leaves the rest to the next run."""
     now = now if now is not None else datetime.datetime.now(datetime.UTC)
     fired = 0
     posts: list[asyncio.Task[None]] = []
     async with single_flight(redis, LOCK_KEY, LOCK_SECONDS) as acquired:
         if not acquired:
             return 0
+        deadline = _clock() + RUN_BUDGET_SECONDS
         for name, rule in _RULES.items():
+            if _clock() >= deadline:
+                logger.warning("security rules stopped at the run budget before %s", name)
+                break
             try:
                 async with session_factory() as session:
                     if session.get_bind().dialect.name == "postgresql":
@@ -331,7 +343,9 @@ async def run_audit_rules(
                 logger.warning("security rule failed: %s %s", name, type(exc).__name__)
                 continue
             raised = [
-                finding for finding in findings if await _alert(session_factory, redis, finding)
+                finding
+                for finding in findings
+                if _clock() < deadline and await _alert(session_factory, redis, finding)
             ]
             # After each rule: its cool-downs are spent, so a restart must not lose them all. Not
             # awaited here: a dead webhook must not hold back the rules that follow.
