@@ -179,6 +179,13 @@ class ResetPasswordScreenTest {
         assertEquals(ApiEnv.PROD_US, (pasted as PastedResetLink.Ready).link.env)
     }
 
+    @Test fun aPastedLinkForAnotherPortIsAnotherServer() {
+        val own = "https://nas.example.org:9443/api/"
+        val refused = pastedResetLink("https://nas.example.org:8443/reset#token=abc", own) as PastedResetLink.Refused
+        assertEquals(resetWrongServer("nas.example.org:8443"), refused.message)
+        assertEquals("abc", (pastedResetLink("https://NAS.example.org:9443/reset#token=abc", own) as PastedResetLink.Ready).link.token)
+    }
+
     @Test fun aLostAnswerNeverSaysToTryTheNewPassword() {
         onReset()
         api.onMethodResponse("auth/opaque/reset/finish", "POST") { json(502, "bad gateway") }

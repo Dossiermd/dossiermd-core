@@ -151,19 +151,14 @@ internal fun RecoveryWaitingNotice(device: RecoveryEscrowDevice, revision: Int, 
 internal fun RecoveryStartSection(
     vm: MainViewModel,
     device: RecoveryEscrowDevice,
-    email: String,
-    token: String,
+    link: ResetLink,
     families: List<com.dossiermd.data.ResetFamilyOut>,
-    busy: Boolean,
-    onBusy: (Boolean) -> Unit,
     onStarted: () -> Unit,
     onRequestNewLink: (() -> Unit)?,
 ) {
-    val retries = rememberAuthRetryState(token)
+    val retries = link.retries
     val retryNow = authRetryNow()
     val uriHandler = LocalUriHandler.current
-    var error by remember { mutableStateOf<String?>(null) }
-    var newLink by remember { mutableStateOf(false) }
     // Unknown until read: offered unless the server says it doesn't run the recovery (web
     // `escrowServer !== false`).
     var serverEnabled by remember { mutableStateOf<Boolean?>(null) }
@@ -177,14 +172,14 @@ internal fun RecoveryStartSection(
         }
     }
     fun start() {
-        if (busy || !retries.canRetry("escrow")) return
-        onBusy(true)
-        error = null
-        newLink = false
+        if (link.busy || !retries.canRetry("escrow")) return
+        link.busy = true
+        link.recoveryError = null
+        link.recoveryNewLink = false
         // Not this screen's scope: turning the phone must not drop the answer.
         vm.viewModelScope.launch {
             try {
-                withContext(Dispatchers.Default) { device.start(vm.repo.rawApi, email, token) }
+                withContext(Dispatchers.Default) { device.start(vm.repo.rawApi, link.email, link.token) }
                 onStarted()
             } catch (e: CancellationException) {
                 throw e
@@ -192,15 +187,15 @@ internal fun RecoveryStartSection(
                 // The server may have opened a hold: say so, keep the device key,
                 // and offer a new link (the retry reuses the same key).
                 e.cause?.let { retries.record("escrow", it) }
-                newLink = true
-                error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
+                link.recoveryNewLink = true
+                link.recoveryError = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
             } catch (e: Exception) {
                 if (!retries.record("escrow", e)) {
-                    newLink = com.dossiermd.security.recoveryEscrowRefusalOf(e)?.first?.outcome == RecoveryEscrowOutcome.NEW_LINK
-                    error = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
+                    link.recoveryNewLink = com.dossiermd.security.recoveryEscrowRefusalOf(e)?.first?.outcome == RecoveryEscrowOutcome.NEW_LINK
+                    link.recoveryError = recoveryEscrowErrorMessage(e, RECOVERY_NO_ANSWER)
                 }
             } finally {
-                onBusy(false)
+                link.busy = false
             }
         }
     }
@@ -211,10 +206,10 @@ internal fun RecoveryStartSection(
                 Text(RecoveryEscrowCopy.start_title, style = MaterialTheme.typography.titleSmall)
                 MutedText(RecoveryEscrowCopy.entry_body)
                 RecoveryEscrowCopy.start_points.forEach { point -> MutedText("• $point") }
-                WriteError(retries.message("escrow", retryNow) ?: error)
-                if (newLink && onRequestNewLink != null) TextButton(enabled = !busy, onClick = onRequestNewLink) { Text(RESET_NEW_LINK) }
+                WriteError(retries.message("escrow", retryNow) ?: link.recoveryError)
+                if (link.recoveryNewLink && onRequestNewLink != null) TextButton(enabled = !link.busy, onClick = onRequestNewLink) { Text(RESET_NEW_LINK) }
                 OutlinedButton(
-                    enabled = !busy && retries.canRetry("escrow", retryNow),
+                    enabled = !link.busy && retries.canRetry("escrow", retryNow),
                     onClick = ::start,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(retries.label("escrow", RecoveryEscrowCopy.start_button, retryNow)) }

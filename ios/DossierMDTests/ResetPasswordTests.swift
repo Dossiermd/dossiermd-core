@@ -59,6 +59,8 @@ import XCTest
         guard case .ready(let mine) = pastedResetLink("https://health.example.org/reset#token=abc", serverUrl: own) else { return XCTFail("refused") }
         XCTAssertEqual(mine.token, "abc")
         XCTAssertNil(mine.env)
+        XCTAssertEqual(pastedResetLink("https://health.example.org:8443/reset#token=abc", serverUrl: own),
+                       .refused(resetWrongServer("health.example.org:8443")))
         XCTAssertEqual(pastedResetLink("two words", serverUrl: own), .refused(RECOVERY_RESET_LINK_INVALID))
     }
 

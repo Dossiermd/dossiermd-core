@@ -84,6 +84,13 @@ func resetLinkFromUrl(_ url: String) -> ResetLink? {
     return ResetLink(token: token, env: env)
 }
 
+/// The host of an address, with its port unless that is https's own.
+private func serverOf(_ url: String) -> String? {
+    guard let parts = URLComponents(string: url), let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
+    guard let port = parts.port, port != 443 else { return host }
+    return "\(host):\(port)"
+}
+
 /// A link pasted on the sign-in screen: ready to open, or why not. TWIN: Android `pastedResetLink`.
 enum PastedResetLink: Equatable {
     case ready(ResetLink)
@@ -97,8 +104,8 @@ func pastedResetLink(_ text: String, serverUrl: String) -> PastedResetLink {
     if let link = resetLinkFromUrl(raw) { return .ready(link) }
     guard let token = resetTokenFromLink(raw) else { return .refused(RECOVERY_RESET_LINK_INVALID) }
     if raw.contains("://") {
-        guard let host = URLComponents(string: raw)?.host, !host.isEmpty else { return .refused(RECOVERY_RESET_LINK_INVALID) }
-        if host.lowercased() != URLComponents(string: serverUrl)?.host?.lowercased() { return .refused(resetWrongServer(host)) }
+        guard let named = serverOf(raw) else { return .refused(RECOVERY_RESET_LINK_INVALID) }
+        if named != serverOf(serverUrl) { return .refused(resetWrongServer(named)) }
     }
     return .ready(ResetLink(token: token, env: nil))
 }

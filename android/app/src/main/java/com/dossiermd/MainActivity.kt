@@ -94,6 +94,13 @@ class MainActivity : FragmentActivity() {
         window.setSecure(PendingReset.link != null || runBlocking { TokenStore(applicationContext).secureScreenEnabled() })
     }
 
+    override fun onDestroy() {
+        // Closed for good, not turned: a reset under way must not come back later with its phrase
+        // on screen, however long a background service keeps the process alive.
+        if (isFinishing && PendingReset.link?.started == true) PendingReset.close()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

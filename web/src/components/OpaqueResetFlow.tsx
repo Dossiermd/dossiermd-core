@@ -221,7 +221,7 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
 
   const finishFailed = (err: unknown) => {
     if (retry.record("finish", err)) return;
-    const message = refusalMessage(err, byPhrase ? passwordResetError(err) : RESET_OUTCOME_UNKNOWN);
+    const message = refusalMessage(err, byPhrase ? passwordResetError(err, true) : RESET_OUTCOME_UNKNOWN);
     const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
     // A reset that can no longer finish goes back to the first step with the reason.
     if (code === "stale_credential_version" || code === "reset_unavailable") restart(message);

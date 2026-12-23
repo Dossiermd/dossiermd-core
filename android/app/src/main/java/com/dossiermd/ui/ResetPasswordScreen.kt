@@ -98,6 +98,9 @@ internal class ResetLink(val token: String, val env: ApiEnv?) {
     var openInBrowser by mutableStateOf(false)
     var done by mutableStateOf<ResetDone?>(null)
     var recovering by mutableStateOf(false)
+    /** Why starting the 72-hour recovery with this link failed, and whether it needs a new link. */
+    var recoveryError by mutableStateOf<String?>(null)
+    var recoveryNewLink by mutableStateOf(false)
 
     /** Under way, and not over: a newer link must not replace it. */
     val started: Boolean get() = busy || ceremony != null
@@ -108,6 +111,8 @@ internal class ResetLink(val token: String, val env: ApiEnv?) {
         ceremony = null
         password = ""
         phrases.clear()
+        recoveryError = null
+        recoveryNewLink = false
     }
 
     override fun toString() = "ResetLink(redacted)"
@@ -147,6 +152,13 @@ internal fun resetLinkFromUrl(url: String?): ResetLink? {
     return if (RESET_LINK_TOKEN.matches(token)) ResetLink(token, env) else null
 }
 
+/** The host of an address, with its port unless that is https's own. */
+private fun serverOf(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return null
+    return if (uri.port == -1 || uri.port == 443) host else "$host:${uri.port}"
+}
+
 /** A link pasted on the sign-in screen: ready to open, or why not. TWIN: iOS `pastedResetLink`. */
 internal sealed interface PastedResetLink {
     class Ready(val link: ResetLink) : PastedResetLink
@@ -160,9 +172,8 @@ internal fun pastedResetLink(text: String, serverUrl: String): PastedResetLink {
     resetLinkFromUrl(raw)?.let { return PastedResetLink.Ready(it) }
     val token = resetTokenFromLink(raw) ?: return PastedResetLink.Refused(RECOVERY_RESET_LINK_INVALID)
     if (raw.contains("://")) {
-        val host = runCatching { java.net.URI(raw).host }.getOrNull() ?: return PastedResetLink.Refused(RECOVERY_RESET_LINK_INVALID)
-        val chosen = runCatching { java.net.URI(serverUrl).host }.getOrNull()
-        if (!host.equals(chosen, ignoreCase = true)) return PastedResetLink.Refused(resetWrongServer(host))
+        val named = serverOf(raw) ?: return PastedResetLink.Refused(RECOVERY_RESET_LINK_INVALID)
+        if (named != serverOf(serverUrl)) return PastedResetLink.Refused(resetWrongServer(named))
     }
     return PastedResetLink.Ready(ResetLink(token, env = null))
 }
@@ -281,7 +292,7 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
         view.filterTouchesWhenObscured = true
         onDispose { view.filterTouchesWhenObscured = before }
     }
-    val signedOut = vm.auth == AuthState.LoggedOut
+    val signedOut = vm.auth == AuthState.LoggedOut && !vm.locked
     val retries = link.retries
     val retryNow = authRetryNow()
 
@@ -358,11 +369,8 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
                 if (link.noPhrase) RecoveryStartSection(
                     vm,
                     RecoveryEscrowDevice.of(LocalContext.current),
-                    email = link.email,
-                    token = link.token,
+                    link,
                     families = current.families,
-                    busy = link.busy,
-                    onBusy = { link.busy = it },
                     onStarted = {
                         // The recovery replaces this reset, of which nothing was sent.
                         link.wipe()
