@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import json
 import re
@@ -173,6 +174,7 @@ async def test_a_put_failure_leaves_rows_and_chain_and_the_next_run_continues(cl
 
 
 async def test_a_missing_boto3_is_a_counted_failure_not_a_crash(client, enabled, monkeypatch):
+    @functools.cache
     def unavailable():
         raise RuntimeError("needs boto3")
 
@@ -468,3 +470,23 @@ async def test_the_sink_client_is_built_once_and_off_the_event_loop(client, enab
         audit_sink._s3_client.cache_clear()
     assert len(built_on) == 1
     assert built_on[0] != threading.get_ident()
+
+
+async def test_a_failed_put_builds_a_new_client(client, enabled, monkeypatch):
+    """boto3 looks for a role's credentials once, when it builds the client."""
+
+    class WithoutCredentials:
+        def put_object(self, **_):
+            raise RuntimeError("no credentials")
+
+    s3 = FakeS3()
+    clients = iter([WithoutCredentials(), s3])
+    monkeypatch.setattr("boto3.client", lambda *args, **kwargs: next(clients))
+    audit_sink._s3_client.cache_clear()
+    try:
+        await _write()
+        assert await audit_sink.flush_audit_sink(db.SessionLocal, None, now=NOW) == 0
+        assert await audit_sink.flush_audit_sink(db.SessionLocal, None, now=NOW) == 1
+    finally:
+        audit_sink._s3_client.cache_clear()
+    assert len(s3.objects) == 1

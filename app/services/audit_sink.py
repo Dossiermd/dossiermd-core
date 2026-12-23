@@ -153,7 +153,8 @@ def _build_object(rows: Sequence[Any], *, seq: int, prev: str, now: datetime.dat
 @functools.cache
 def _s3_client() -> Any:
     """The blob store's client style, with short timeouts for a one-minute job. Built once per
-    process, and off the event loop: loading boto3 and its service model blocks."""
+    process, and off the event loop: loading boto3 and its service model blocks. A failed PUT
+    drops it: a client built before its credentials were available never looks for them again."""
     try:
         import boto3
         from botocore.config import Config
@@ -273,6 +274,7 @@ async def _copy_batch(
         target = client if client is not None else await asyncio.to_thread(_s3_client)
         await _put(target, stored, settings, now)
     except Exception as exc:  # noqa: BLE001 - the rows stay pending for the next minute
+        _s3_client.cache_clear()
         METRICS.incr("audit_sink_failed")
         logger.warning("audit sink put failed: %s", type(exc).__name__)
         return 0
