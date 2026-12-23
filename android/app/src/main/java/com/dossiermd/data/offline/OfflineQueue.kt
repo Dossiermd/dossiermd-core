@@ -12,6 +12,12 @@ import java.io.IOException
 /** The one line shown wherever the queue is read while it cannot be opened. TWIN: iOS, byte-identical. */
 const val QUEUE_CANNOT_OPEN_MESSAGE = "Entries waiting to be sent can't be opened on this device right now. They are kept."
 
+/** What a form says when nothing can be saved here, because `vault.key` will never open again
+ *  ([QueueOpen.KeyDamaged]). The shell's notice offers the way out. Android only. */
+const val VAULT_KEY_DAMAGED_MESSAGE =
+    "This entry can't be saved, because the offline copy on this device can't be opened any more. " +
+        "Use the notice at the top to discard that copy, then save again. Your details are still here."
+
 /**
  * What opening the persisted queue found. "Cannot open" is never "empty": the file is there and
  * this build cannot read it (it fails its authentication check, its JSON does not parse, an entry
@@ -26,6 +32,9 @@ sealed interface QueueOpen {
         val unreadable: List<UnreadableEntry> = emptyList(),
     ) : QueueOpen
     data object Empty : QueueOpen
+    /** Nothing is waiting, but `vault.key` will never open again, so no new entry can be saved until
+     *  the person discards it. Android only: on iOS the Keychain item is the vault key itself. */
+    data object KeyDamaged : QueueOpen
     /** [damage] is null when the file may open later: the key cannot be had right now, or a newer
      *  build wrote it. Nothing may offer to discard it then. */
     data class CannotOpen(val damage: QueueDamage? = null) : QueueOpen
@@ -42,6 +51,9 @@ enum class QueueDamage {
 
     /** `vault.key` does not open under this device's key, and the file is sealed under it. */
     KEY,
+
+    /** `vault.key` alone, with nothing waiting to be sent ([QueueOpen.KeyDamaged]). */
+    KEY_ONLY,
 }
 
 /** What an entry this build cannot read still says about itself; null for what it does not.
@@ -50,6 +62,9 @@ data class UnreadableEntry(val kind: String?, val capturedAtEpochMs: Long?)
 
 /** The sign-out confirm's line for the same state: there "They are kept." would be false. TWIN: iOS. */
 const val QUEUE_CANNOT_OPEN_SIGN_OUT = "Entries waiting to be sent can't be opened on this device right now. Signing out deletes them."
+
+/** A new entry was refused in the state [QueueOpen.KeyDamaged], which the shell's notice shows. */
+class VaultKeyDamagedException(cause: Throwable) : IOException(VAULT_KEY_DAMAGED_MESSAGE, cause)
 
 /** `queue.bin` is present and cannot be read. The file stays byte-for-byte where it is and
  *  nothing is written over it: every queue operation throws this, and each access reads again. Not a
@@ -362,7 +377,11 @@ class OfflineQueue(
                 publish(entries.map { if (it.idempotencyKey == entry.idempotencyKey) it.copy(failureStatus = null, failureBody = null, serverFailures = 0) else it })
             }
         } else {
-            publish(entries + entry)
+            try { publish(entries + entry) } catch (error: VaultKeyCannotOpenException) {
+                if (!onlyKeyDamaged()) throw error
+                changes.value++ // The shell reads again and offers the way out ([QueueOpen.KeyDamaged]).
+                throw VaultKeyDamagedException(error)
+            }
             observeAge(entry)
         }
     }
@@ -482,12 +501,22 @@ class OfflineQueue(
             ensureLoaded()
             val live = entries.filter { it.confirmedId == null }
             if (live.isNotEmpty() || undecodable.isNotEmpty()) QueueOpen.Entries(live, undecodable.map(::describe))
+            else if (onlyKeyDamaged()) QueueOpen.KeyDamaged
             else QueueOpen.Empty
         } catch (error: QueueCannotOpenException) {
             QueueOpen.CannotOpen(error.damage)
         } catch (_: Exception) {
             QueueOpen.CannotOpen()
         }
+    }
+
+    /** Nothing is waiting and `vault.key` will never open again. A key store that did not answer, a
+     *  newer build's key and an absent key are not damage. Call under [lock], once loaded. */
+    private fun onlyKeyDamaged(): Boolean {
+        if (entries.isNotEmpty() || undecodable.isNotEmpty() || file.exists()) return false
+        return try { dataKey.get(mintIfAbsent = false); false }
+        catch (error: VaultKeyCannotOpenException) { !error.newer }
+        catch (_: Exception) { false }
     }
 
     /**
@@ -507,7 +536,7 @@ class OfflineQueue(
             if (!loaded) dataKey.drop()
             val found = try {
                 ensureLoaded()
-                if (undecodable.isEmpty()) null else QueueDamage.ENTRIES
+                if (undecodable.isNotEmpty()) QueueDamage.ENTRIES else if (onlyKeyDamaged()) QueueDamage.KEY_ONLY else null
             } catch (error: QueueCannotOpenException) {
                 error.damage
             }
@@ -518,6 +547,7 @@ class OfflineQueue(
                 try { publish(entries.toList()) } catch (error: Exception) { undecodable.addAll(raw); throw error }
                 return true
             }
+            if (shown == QueueDamage.KEY_ONLY) return dataKey.deleteIfUnreadable()
             if (shown == QueueDamage.KEY && !dataKey.deleteIfUnreadable()) return false
             if (!file.delete()) throw IOException("Could not remove the unreadable queue")
             true

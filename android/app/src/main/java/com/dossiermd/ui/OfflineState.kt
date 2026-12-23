@@ -334,7 +334,7 @@ fun rememberQueuedWriteCount(queue: OfflineQueue?): QueuedWriteCount {
         value = when (opened) {
             // An entry this build cannot read has not been sent either, and a sign-out deletes it.
             is QueueOpen.Entries -> QueuedWriteCount(read = true, count = opened.entries.size + opened.unreadable.size)
-            QueueOpen.Empty -> QueuedWriteCount(read = true, count = 0)
+            QueueOpen.Empty, QueueOpen.KeyDamaged -> QueuedWriteCount(read = true, count = 0)
             is QueueOpen.CannotOpen -> QueuedWriteCount(read = true, count = value.count, cannotOpen = true)
             null -> QueuedWriteCount(read = true, count = value.count)
         }
@@ -381,6 +381,7 @@ fun rememberQueuedWrites(queue: OfflineQueue?): QueuedWrites {
                     damage = if (opened.unreadable.isEmpty()) null else com.dossiermd.data.offline.QueueDamage.ENTRIES,
                 )
                 QueueOpen.Empty -> QueuedWrites()
+                QueueOpen.KeyDamaged -> QueuedWrites(damage = com.dossiermd.data.offline.QueueDamage.KEY_ONLY)
                 is QueueOpen.CannotOpen -> QueuedWrites(cannotOpen = true, damage = opened.damage)
             }
         }

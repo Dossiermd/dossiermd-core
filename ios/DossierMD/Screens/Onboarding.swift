@@ -101,6 +101,13 @@ struct GettingStartedCard: View {
     /// Both of the record step's forms start over.
     private func resetRecordStep() { recordDraft.reset(); recordMedicationWrite.submit.clear() }
 
+    // Fixed once the first screen is left: the document step going away later would drop a chosen
+    // file and move every screen after it. TWIN: Android `documentsPage`.
+    @State private var documentsPage: Bool?
+    private var documentsOn: Bool { documentsPage ?? session.flag("documents") }
+    private func fixDocumentsPage() {
+        if step > 0 && documentsPage == nil && session.flagResolution == .resolved { documentsPage = documentsOn }
+    }
     // Fixed once the goal question is left: a page switched off later must not take away a step the
     // person is typing in, or one that holds an unconfirmed save. TWIN: Android `stepCtx`.
     @State private var stepCtx: GoalContext?
@@ -111,7 +118,8 @@ struct GettingStartedCard: View {
             soloUsers: soloUsers(session.usage),
             emailInEnabled: session.flag("email_in"),
             medicationsEnabled: session.flag("medications"),
-            labsEnabled: session.flag("labs")
+            labsEnabled: session.flag("labs"),
+            documentsEnabled: documentsOn
         )
     }
     private var effectiveGoals: [String] {
@@ -174,16 +182,18 @@ struct GettingStartedCard: View {
         if session.me.disclaimer_acknowledged_at == nil { return nil }
 
         // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-        guard let members, let records, let measurements, let documents, let medications else { return nil }
+        guard let members, let records, let measurements else { return nil }
+        // A page switched on while the wizard is open starts a read: that must not close it.
+        if !begun && (documents == nil || medications == nil) { return nil }
 
         let selfMember = members.first { $0.is_self }
         let profileDone = selfMember != nil
             && (selfMember!.has_photo || selfMember!.birth_year != nil || selfMember!.sex != nil)
         let membersDone = members.count > 1
         // The record step saves a medication as a real one, so a medication completes it too.
-        let recordDone = !records.isEmpty || !medications.isEmpty
+        let recordDone = !records.isEmpty || !(medications ?? []).isEmpty
         let measurementDone = !measurements.isEmpty
-        let documentDone = !documents.isEmpty
+        let documentDone = !(documents ?? []).isEmpty
 
         // An account with any real health activity is clearly already in use — auto-open is for
         // *fresh* accounts only, so retire the wizard even if the checklist isn't 100%. "Replay
@@ -226,13 +236,17 @@ struct GettingStartedCard: View {
                 blurb: "Weight, blood pressure, glucose — start a trend.",
                 done: measurementDone, cta: "Log a reading"
             ),
-            StartStep(
-                key: "document",
-                title: "Upload a document",
-                blurb: "A lab report, prescription or scan, kept encrypted.",
-                done: documentDone, cta: "Upload"
-            ),
         ])
+        if documentsOn {
+            baseSteps.append(
+                StartStep(
+                    key: "document",
+                    title: "Upload a document",
+                    blurb: "A lab report, prescription or scan, kept encrypted.",
+                    done: documentDone, cta: "Upload"
+                )
+            )
+        }
         let doneCount = baseSteps.filter(\.done).count
         // Nothing left to do — quietly retire it (unless replaying, where the recap still shows).
         if !forceOpen && !begun && doneCount == baseSteps.count { return nil }
@@ -311,9 +325,12 @@ struct GettingStartedCard: View {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
                     leaving = false; pendingDiscard = nil
                     if followUpWrites.allSatisfy({ $0.submit.snapshot == nil }) { stepCtx = nil }
+                    if heldStep == nil { documentsPage = nil }
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
+            .onChange(of: step) { _, _ in fixDocumentsPage() }
+            .onChange(of: session.flagResolution) { _, _ in fixDocumentsPage() }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
