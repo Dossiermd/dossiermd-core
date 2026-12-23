@@ -1433,9 +1433,13 @@ struct OpaqueRegisterFinishIn: Codable, Hashable {
     var email_code: String? = nil
 }
 
+/// `attempt_grant` + `preauth_nonce`: a mailed code's admission for this one attempt. It replaces
+/// the account's wait, never the password or the second factor.
 struct OpaqueLoginStartIn: Codable, Hashable {
     var email: String
     var ke1: String
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
 }
 
 struct OpaqueLoginStartOut: Codable, Hashable {

@@ -672,19 +672,41 @@ async def claim_attempt_grant(
         return _owner(record, reservation)
 
 
+def owner_ceremony(owner: OwnerAttempt) -> dict[str, Any]:
+    """What a stored two-step sign-in keeps of the claimed attempt, for ``resume_owner``."""
+    return {
+        "id": owner.id,
+        "user_id": str(owner.user_id),
+        "nonce_hash": owner.nonce_hash,
+        "stage": owner.stage,
+        "session_key": owner.session_key or "",
+        "credential_epoch": owner.credential_epoch,
+        "expires_at": owner.expires_at,
+    }
+
+
+async def resume_owner(redis: Any, record: dict[str, Any], *, account_key: str) -> OwnerAttempt:
+    """The second step of a sign-in whose first step claimed the grant. The one-use ceremony
+    that holds ``record`` is already spent, so an attempt is resumed at most once, and never
+    past the grant's own expiry. Waiting cannot help a refused one: it reads as expired."""
+    reservation = AuthReservation(
+        record["id"],
+        account_key,
+        "login",
+        protected=True,
+        credential_epoch=record["credential_epoch"],
+        authority_expires_at=record["expires_at"],
+    )
+    decision = await admission._reserve_auth(redis, reservation, continuation=False)
+    if decision.reservation is None:
+        raise unavailable()
+    return _owner(record, reservation)
+
+
 async def advance_owner_factor(redis: Any, owner: OwnerAttempt, jti: str, expires_at: int) -> None:
     async with auth_store_transaction():
         account = owner.reservation.account_key
-        record = {
-            "id": owner.id,
-            "account_key": account,
-            "user_id": str(owner.user_id),
-            "nonce_hash": owner.nonce_hash,
-            "stage": owner.stage,
-            "session_key": owner.session_key or "",
-            "credential_epoch": owner.credential_epoch,
-            "expires_at": owner.expires_at,
-        }
+        record = {**owner_ceremony(owner), "account_key": account}
         result = await _state(
             redis,
             account,

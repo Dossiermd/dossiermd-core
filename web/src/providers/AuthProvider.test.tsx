@@ -346,6 +346,8 @@ function renderApp() {
   );
 }
 
+const MAILED_CODE = { preauth_nonce: "nonce", attempt_grant: "grant" };
+
 /** Drives the provider's sign-in calls and shows what the rest of the app would see. */
 function SignInHarness() {
   const { user, sessionUnverified, login, completeTwofa, completePasskeyFactor, loginWithPasskey, logout } = useAuth();
@@ -364,6 +366,9 @@ function SignInHarness() {
       <p data-testid="result">{result}</p>
       <button type="button" onClick={() => settle(login("a@example.com", "pw"))}>
         sign in
+      </button>
+      <button type="button" onClick={() => settle(login("a@example.com", "pw", MAILED_CODE))}>
+        sign in with a code
       </button>
       <button type="button" onClick={() => settle(completePasskeyFactor!("factor-1"))}>
         passkey factor
@@ -447,6 +452,14 @@ describe("a sign-in whose /me could not reach DossierMD", () => {
     expect(JSON.parse(screen.getByTestId("result").textContent!)).toEqual({ passkey: "factor-1" });
     expect(storedSession()).toBeNull();
     expect(api.login).not.toHaveBeenCalled();
+  });
+
+  it("aMailedCodesGrantGoesWithThePasswordSignIn", async () => {
+    vi.mocked(api.opaqueLogin).mockResolvedValue({ passkey_required: true, challenge: "factor-1" });
+    render(<AuthProvider><SignInHarness /></AuthProvider>);
+    fireEvent.click(screen.getByText("sign in with a code"));
+    await waitFor(() => expect(screen.getByTestId("outcome").textContent).toBe("resolved"));
+    expect(api.opaqueLogin).toHaveBeenCalledWith({ email: "a@example.com", password: "pw", proof: MAILED_CODE });
   });
 
   it("thePasskeyFactorRunsTheCeremonyThenLoadsMeLikeTheOtherSignIns", async () => {
