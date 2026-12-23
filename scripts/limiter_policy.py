@@ -1845,7 +1845,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     ):
         purpose_bindings(
             "credential_change",
-            (handler, "app.api.auth.prepare_second_factor", "app.api.auth.admit_authenticated"),
+            (handler, "app.api.auth.check_second_factor", "app.api.auth.admit_authenticated"),
             tno_node,
         )
     for purpose, handler in public:

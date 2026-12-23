@@ -117,7 +117,7 @@ class MemoryAuthPolicy:
             state = self.failures.get(account, {"count": 0, "ready": 0})
             pending = self.pending.get(pending_account, {})
             if account:
-                if a["failures"] and state["ready"] > self.now:
+                if a["waits"] and state["ready"] > self.now:
                     return [0, state["ready"] - self.now]
                 cap = 1 if a["failures"] and state["count"] >= 5 else 5
                 if len(pending) >= cap:
@@ -139,7 +139,7 @@ class MemoryAuthPolicy:
             self.reservations[a["id"]] = {**a, "expires": expiry}
             if account:
                 self.pending.setdefault(pending_account, {})[a["id"]] = expiry
-                if a["failures"] and state["count"] >= 5:
+                if a["waits"] and state["count"] >= 5:
                     state["ready"] = self.now + r.auth_delay_seconds(state["count"]) * 1000
             if ceremony:
                 ceremony_expiry = self.now + a["ceremony_ttl"] * 1000

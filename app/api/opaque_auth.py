@@ -1442,20 +1442,11 @@ async def configure_strict_tno(
     proof also needs the enrolled second factor: the KE3 proves the password only."""
     await require_settled_device(session, current)
     rebind_start = req.rebind_blinded_element is not None or req.rebind_ke1 is not None
-    factor = (
-        await auth_api.prepare_second_factor(
-            redis,
-            current,
-            request,
-            session,
-            "credential_change",
-            req.totp_code,
-            auth_api.reauth_passkey(req),
-        )
-        if not rebind_start and _strict_needs_opaque_proof(req, current.user)
-        else None
+    needs_opaque_proof = not rebind_start and _strict_needs_opaque_proof(req, current.user)
+    factor = None
+    reservation = await admit_authenticated(
+        redis, current, request, "credential_change", charged_at_start=needs_opaque_proof
     )
-    reservation = await admit_authenticated(redis, current, request, "credential_change")
     reservation_finished = False
     try:
         membership = await session.scalar(
@@ -1527,7 +1518,6 @@ async def configure_strict_tno(
         # escrow blob is supplied, ``validate_escrow`` (recovery service); and when strict mode
         # turns on or the credential advances, ``cancel_user_holds_or_503`` (recovery service),
         # which must stay before the commit so a failed cancel rolls the change back.
-        needs_opaque_proof = _strict_needs_opaque_proof(req, current.user)
         proven_version: int | None = None
         if needs_opaque_proof:
             if not req.rebind_ceremony_id or not req.rebind_ke3:
@@ -1549,6 +1539,15 @@ async def configure_strict_tno(
                 if not finished:
                     raise security_store_unavailable()
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid current credentials")
+            factor = await auth_api.check_second_factor(
+                redis,
+                current,
+                request,
+                session,
+                reservation,
+                req.totp_code,
+                auth_api.reauth_passkey(req),
+            )
             # A valid current-credential proof clears the attempt its start charged, whatever
             # this request does next (a 409 or 422 below must not leave it charged).
             if not await auth_finish(redis, reservation, outcome="complete"):
@@ -2730,7 +2729,9 @@ async def opaque_reauth_finish(
     """Settle a proof that was used only on the device (unlocking the keys in place, sharing
     a family key): the start charged one attempt, and a valid ``KE3`` clears it. It grants
     nothing and changes nothing else; the ceremony is spent either way."""
-    reservation = await admit_authenticated(redis, current, request, "reauth")
+    reservation = await admit_authenticated(
+        redis, current, request, "reauth", charged_at_start=True
+    )
     settled = False
     try:
         valid = await check_credential_proof(
@@ -2854,16 +2855,9 @@ async def opaque_change_password_finish(
 
     The enrolled second factor rides this step: the KE3 proves the password only. Like
     ``/auth/change-password`` it is not held on a new device, so an owner can always respond."""
-    factor = await auth_api.prepare_second_factor(
-        redis,
-        current,
-        request,
-        session,
-        "credential_change",
-        req.totp_code,
-        auth_api.reauth_passkey(req),
+    reservation = await admit_authenticated(
+        redis, current, request, "credential_change", charged_at_start=True
     )
-    reservation = await admit_authenticated(redis, current, request, "credential_change")
     settled = False
     try:
         if current.user.opaque_record is None:
@@ -2884,12 +2878,21 @@ async def opaque_change_password_finish(
         valid = await check_credential_proof(
             redis, current.user, req.ceremony_id, req.ke3, prefix="pwchange"
         )
-        # Charged once, at /start. A valid proof clears the account's ledger.
-        if not await auth_finish(redis, reservation, outcome="complete" if valid else "cancelled"):
+        if not valid:  # charged once, at /start
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is incorrect")
+        factor = await auth_api.check_second_factor(
+            redis,
+            current,
+            request,
+            session,
+            reservation,
+            req.totp_code,
+            auth_api.reauth_passkey(req),
+        )
+        # The whole proof is valid: clear the account's ledger.
+        if not await auth_finish(redis, reservation, outcome="complete"):
             raise security_store_unavailable()
         settled = True
-        if not valid:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is incorrect")
         if req.cred_version != snapshot[1] + 1:
             raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
     except BaseException:
