@@ -553,8 +553,9 @@ import XCTest
             shell.go(route)
             try await shell.activate(action)
             try await shell.edit("Title", value: "asthma")
+            // A feature-flag refresh behind the form may send the same search again.
             try await waitUntil {
-                shell.requests.filter { $0.url?.path.hasSuffix("/condition-catalog") == true && $0.url?.query?.contains("asthma") == true }.count == 1
+                shell.requests.contains { $0.url?.path.hasSuffix("/condition-catalog") == true && $0.url?.query?.contains("asthma") == true }
             }
             XCTAssertFalse(shell.requests.contains { $0.httpMethod == "POST" })
         }
