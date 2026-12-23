@@ -679,6 +679,7 @@ export const unmapped = {
   app: {
     "__init__.py": "package marker",
     "CLAUDE.md": "contributor guidance",
+    guide: "contributor guidance, one file per subject; left out of the image",
   },
   // Compose `depends_on` pairs with no relation above.
   dependsOn: {

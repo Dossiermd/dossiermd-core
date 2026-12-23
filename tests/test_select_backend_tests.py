@@ -130,3 +130,7 @@ def test_every_test_naming_a_client_path_is_selected():
 )
 def test_known_client_readers_are_selected(known):
     assert known in (select(["android/app/src/main/java/A.kt"]) or [])
+
+
+def test_a_new_guide_selects_the_index_check():
+    assert "tests/test_guidance_index.py" in select(["app/guide/not-listed-anywhere.md"])

@@ -13,7 +13,8 @@ Input: the changed paths on stdin, one per line. Output on stdout:
 
 Markdown files ride along because tests can only READ them: a client pull request often also
 edits a Markdown doc, and that alone used to cost the whole suite. A changed Markdown
-file selects the tests that name its file name.
+file selects the tests that name its file name. A guide in ``app/guide/`` also selects the tests
+that name that folder, because the index check reads the whole of it.
 
 CI files (``.github/``) ride along the same way: a changed one selects the tests that name its file
 name or read ``.github`` at all (the workflow guards glob the whole folder). The exceptions run
@@ -117,6 +118,8 @@ def select(changed: list[str], root: Path = ROOT) -> list[str] | None:
     patterns = [re.escape(Path(path).name) for path in changed if not is_client_path(path)]
     if any(is_ci_path(path) for path in changed):
         patterns.append(r"\.github")
+    if any(path.startswith("app/guide/") for path in changed):
+        patterns.append("app/guide")
     if any(is_client_path(path) for path in changed):
         patterns.append(READS_CLIENT.pattern)
     return readers(re.compile("|".join(sorted(set(patterns)))), root)
