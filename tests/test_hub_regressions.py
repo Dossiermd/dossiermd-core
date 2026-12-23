@@ -156,9 +156,9 @@ async def _seed_chunk(fid, me):
 
     import app.db as db
     from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement_codec import ChunkSample, pack_samples
+    from tests.device_transport import open_family_cipher
 
     base = (NOW - datetime.timedelta(days=20)).replace(hour=0, minute=0, second=0, microsecond=0)
     samples = [ChunkSample(base + datetime.timedelta(hours=i), 60.0 + i, None) for i in range(10)]
@@ -383,9 +383,9 @@ async def test_private_appointments_do_not_consume_the_public_event_cap(client, 
 
     import app.db as db
     from app.models.schedule import CalendarEvent, EventType
-    from app.security.boundary import open_family_cipher
     from app.security.envelope import FamilyCipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
     from tests.hub_helpers import add_condition, auth
 
     token, fid, me = await ctx(client, "public-appointments@example.com")

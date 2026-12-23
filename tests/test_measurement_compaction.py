@@ -101,9 +101,9 @@ async def _compact(unit_id: str, *, mode: str = "on"):
 async def test_compaction_and_chunk_mutations_keep_per_sample_unit_provenance(client):
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import decode_chunk, extract_chunk_reading, rewrite_chunk
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "compact-unit-provenance@example.com")
     day = _day(120)
@@ -1171,8 +1171,8 @@ async def _corrupted_history(client, kind):
 
     import app.db as db
     from app.models.measurement import MeasurementChunk
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, member = await _ctx(client, f"corrupt-{kind}@example.com")
     day = _day(40)
@@ -1335,12 +1335,12 @@ async def test_corrupt_chunk_uses_public_api_error_contract(client):
 @pytest.mark.parametrize("consumer", ["report", "triggers"])
 async def test_corrupt_chunk_refuses_derived_consumers(client, consumer):
     import app.db as db
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
     from app.services.measurement import MeasurementDataUnreadable
     from app.services.report_share import assemble_report
     from app.services.triggers import compute_triggers
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, member, day, chunk_id = await _corrupted_history(client, "v2")
     family_id, member_id = uuid.UUID(unit_id), uuid.UUID(member)
@@ -1407,13 +1407,13 @@ async def test_every_rewrite_keeps_v1_pending_and_complete_current_lanes(client,
 
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import (
         _measurement_chunk_sample,
         decode_chunk,
         decrypt_measurement,
     )
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, f"canonical-rewrite-{operation}@example.com")
     day = _day(120)

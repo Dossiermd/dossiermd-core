@@ -292,9 +292,9 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     from app.models.family_key import FamilyKey
     from app.models.measurement import HealthDataSource, Measurement
     from app.security import boundary
-    from app.security.boundary import open_family_cipher
     from app.security.kms import LocalKMS
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
     from tests.import_issue_fixtures import ROW_8_CSV
     from tests.recent_auth_cases import proof_headers
     from tests.test_import_issue_flow import ROW_8_ISSUE, _commit, _scripted, _upload

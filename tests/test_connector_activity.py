@@ -11,7 +11,6 @@ from app.models.audit import AuditLog
 from app.models.exercise import WorkoutSession
 from app.models.integration import Integration
 from app.models.sleep import SleepEntry
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.connector_activity import (
     PulledNight,
@@ -27,6 +26,7 @@ from app.services.profile_sync import lock_profile_families
 from app.services.route_import import MAX_ROUTE_POINTS
 from app.services.sleep import list_sleep_entries, update_sleep_entry
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import open_family_cipher
 from tests.test_oauth_sync import _creator_user_id
 from tests.test_sleep import _auth, _ctx, _night
 from tests.test_workout_route import _ROUTE

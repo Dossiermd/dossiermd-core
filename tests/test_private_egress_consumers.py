@@ -270,7 +270,7 @@ async def test_report_triggers_never_select_private_cycle(
 
     from app.models.cycle import CycleLog
     from app.models.episode import Episode
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
     from tests.private_egress_helpers import source_row
     from tests.test_share_links import _ctx
 

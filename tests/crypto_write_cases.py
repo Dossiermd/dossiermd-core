@@ -1299,8 +1299,8 @@ async def prepare_tracked_supplement(session, seed):
 
 async def write_stock_event(session, seed):
     from app.models.supplement import Supplement
-    from app.security.boundary import open_family_cipher
     from app.services.supply import record_stock_event
+    from tests.device_transport import open_family_cipher
 
     supp = await session.get(Supplement, seed.rows["supplement"])
     async with open_family_cipher(

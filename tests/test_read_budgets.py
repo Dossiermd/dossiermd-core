@@ -332,8 +332,8 @@ async def test_legacy_oversized_immunization_text_still_reads(client):
     from app.db import get_session
     from app.main import app
     from app.models.immunization import Immunization
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     headers, unit, me = await _person(client, "imm-legacy@example.com")
     legacy = {
@@ -638,8 +638,8 @@ async def test_default_history_pages_before_decrypt(client):
     # Restore it so the full walk can read every row.
     async with db.SessionLocal() as session:
         row = await session.get(NewbornLog, ordered[100])
-        from app.security.boundary import open_family_cipher
         from app.security.principal import Principal
+        from tests.device_transport import open_family_cipher
 
         async with open_family_cipher(session, unit, Principal.worker("t"), reason="t") as c:
             row.payload_ciphertext = c.encrypt_str(

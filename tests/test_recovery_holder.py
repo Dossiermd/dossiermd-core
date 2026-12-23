@@ -146,8 +146,8 @@ async def test_holder_mismatch_and_wrong_phrase_do_the_same_kdf_work(
     client, monkeypatch, framing, *, mail
 ):
     from app.security import recovery
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     holder, holder_id, family_id, _, other_id = await _owners(client, mail=mail)
     if framing == "legacy":

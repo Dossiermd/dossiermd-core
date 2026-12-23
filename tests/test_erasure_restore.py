@@ -12,12 +12,12 @@ from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.family import Family, FamilyMember
 from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.erasure.guard import ErasedFamilyError
 from app.services.erasure.ledger import read_mirror
 from app.services.erasure.restore import recovery_scope
 from app.services.erasure.sweep import sweep_family
+from tests.device_transport import open_family_cipher
 from tests.erasure_helpers import _add_member, _add_record, _auth, _backup_then_erase, _register
 from tests.recent_auth_cases import proof_headers
 from tests.restore_helpers import replay_restored

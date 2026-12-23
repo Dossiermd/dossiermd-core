@@ -12,8 +12,8 @@ from sqlalchemy.orm import undefer
 import app.db as db
 from app.models.document import Document, ParseStatus
 from app.schemas.record_explanations import SourceRef
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from tests.device_transport import open_family_cipher
 from tests.restore_helpers import restore_in_scope
 from tests.test_documents import _auth, _ctx, _upload_bytes
 from tests.test_record_explanation_sources import _load

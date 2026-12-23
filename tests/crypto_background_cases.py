@@ -17,10 +17,10 @@ from app.models.record_explanation import RecordExplanation
 from app.models.user import User
 from app.schemas.inbound_mail import InboundSummary
 from app.schemas.record_explanations import ExplanationCreate, ExplanationResult, SourceSnapshot
-from app.security.boundary import open_family_cipher
 from app.services.inbound_mail import addresses, process, receive
 from app.services.record_explanations import lifecycle
 from app.services.records import create_record
+from tests.device_transport import open_family_cipher
 
 RAW_MAIL = (
     b"From: synthetic@example.com\r\nSubject: Synthetic source\r\n\r\nSynthetic mail body\r\n"

@@ -425,9 +425,9 @@ async def test_late_pending_slice_discards_the_partial_collection(file_world, mo
 
 async def test_inbox_legacy_accepted_active_attachment_stays_unavailable(client, monkeypatch):
     from app.models.inbound_mail import InboundMessage
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.inbound_mail.process import load_summary
+    from tests.device_transport import open_family_cipher
     from tests.file_safety_helpers import fixture_mail
     from tests.inbound_mail_helpers import auth
     from tests.test_inbox_filing import _ready
@@ -466,8 +466,8 @@ async def test_inbox_legacy_accepted_active_attachment_stays_unavailable(client,
 @pytest.mark.parametrize("valid", [False, True])
 async def test_meal_photo_validates_bytes_even_for_matching_etag(file_world, valid):
     from app.models.nutrition import Meal, MealPhoto
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     world = file_world
     raw = (CORPUS / "control.jpg").read_bytes() if valid else SVG_WITH_SCRIPT
@@ -563,8 +563,8 @@ def test_viewer_missing_scan_verdict_is_not_promoted():
 @pytest.mark.parametrize("size", [0, len(SVG_WITH_SCRIPT)])
 async def test_legacy_photo_original_survives_archive_as_bin(file_world, size):
     from app.models.family import FamilyMember
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     world = file_world
     await seed_photo(world)

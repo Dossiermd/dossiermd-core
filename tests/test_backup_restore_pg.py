@@ -19,8 +19,8 @@ from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
 from app.security import recovery
-from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
+from tests.device_transport import open_family_cipher
 from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]

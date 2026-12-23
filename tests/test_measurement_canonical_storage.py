@@ -450,8 +450,8 @@ def test_legacy_chunk_without_provenance_lane_uses_only_its_header(fmt, original
 
 @pytest.mark.parametrize("finish", ["commit", "rollback"])
 async def test_restore_refuses_a_retired_transaction(db_session, finish):
-    from app.security.boundary import open_family_cipher
     from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
+    from tests.device_transport import open_family_cipher
 
     seed = await seed_crypto_family(db_session)
     await db_session.commit()
@@ -469,8 +469,8 @@ async def test_restore_refuses_a_retired_transaction(db_session, finish):
 
 
 async def test_restore_refuses_a_read_only_lease(db_session):
-    from app.security.boundary import open_family_cipher
     from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
+    from tests.device_transport import open_family_cipher
 
     seed = await seed_crypto_family(db_session)
     m = row()

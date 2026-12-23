@@ -28,7 +28,6 @@ from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
 from app.models.user import User
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.recovery import registry
 from app.services.recovery.registry import (
@@ -38,6 +37,7 @@ from app.services.recovery.registry import (
     invalidate_restored_authority,
     unclassified,
 )
+from tests.device_transport import open_family_cipher
 from tests.erasure_helpers import _add_member, _add_record, _auth, _ctx
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.security_foundation]

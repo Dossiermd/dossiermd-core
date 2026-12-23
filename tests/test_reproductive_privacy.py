@@ -210,8 +210,8 @@ async def _legacy_reminder_titles(unit_id, user_id, item, *, unreadable=False):
 
     from app.db import SessionLocal
     from app.models.schedule import CalendarEvent
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     async with SessionLocal() as session:
         events = (
@@ -420,8 +420,8 @@ async def test_backup_restore_normalizes_private_reminders_before_commit(client,
     import app.db as db
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from app.models.schedule import CalendarEvent
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
     from tests.test_scaling_backup import _ctx as backup_ctx
 
     token, fid, mid, recovery = await backup_ctx(client, "reminder-restore@example.com")
@@ -463,9 +463,9 @@ async def test_linked_event_creation_uses_current_regimen_title(client, private)
 
     from app.db import SessionLocal
     from app.models.schedule import EventType
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.schedule import EventContent, create_event, decrypt_event
+    from tests.device_transport import open_family_cipher
 
     token, fid, mid, uid = await _ctx(client, f"reminder-service-create-{private}@example.com")
     item = await _reminder_item(client, token, fid, mid, private=private)
@@ -541,10 +541,10 @@ async def test_forwarded_mail_edit_cannot_restore_private_reminder_name(client):
     from app.db import SessionLocal
     from app.models.schedule import CalendarEvent
     from app.schemas.inbound_mail import InboxFileAppointment, InboxProposalOut
-    from app.security.boundary import open_family_cipher
     from app.security.locks import acquire_family_crypto_lock
     from app.security.principal import Principal
     from app.services.inbound_mail.filing import _apply_appointments
+    from tests.device_transport import open_family_cipher
 
     token, fid, mid, uid = await _ctx(client, "reminder-email-edit@example.com")
     item = await _reminder_item(client, token, fid, mid, private=True)

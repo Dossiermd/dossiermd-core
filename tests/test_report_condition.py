@@ -561,7 +561,7 @@ async def test_report_renders_med_change_before_after(client):
     import json as _json
 
     from app.models.measurement import Measurement, MetricType
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, self_id = await _ctx(client, "reportmed@example.com")
     fid, mid = uuid.UUID(unit_id), uuid.UUID(self_id)

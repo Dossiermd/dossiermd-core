@@ -502,8 +502,8 @@ async def _lab_on_document(fid, me, *, document: str | None, result: dict) -> No
     from app import db
     from app.models.document import ScanStatus
     from app.models.lab import LabPanel, LabResult
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as s:
         async with open_family_cipher(s, fid, Principal.worker("test"), reason="seed") as cipher:

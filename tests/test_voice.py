@@ -1763,8 +1763,8 @@ async def test_voice_core_refusal_has_no_success_receipt_and_valid_apply_is_cano
     from app import db
     from app.models.idempotency import IdempotencyKey
     from app.models.measurement import Measurement
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _unit(client, "voice-canonical@example.com")
     action = {
@@ -2204,8 +2204,8 @@ async def test_voice_legacy_nonfinite_dose_has_sanitized_refusal(client, monkeyp
     from app import db
     from app.api import voice
     from app.models.supplement import Supplement
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _unit(client, "voice-nonfinite-dose@example.com")
     supplement = await _add_supplement(

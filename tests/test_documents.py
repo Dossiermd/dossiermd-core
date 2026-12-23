@@ -213,11 +213,11 @@ async def test_parser_persistence_refreshes_key_rotated_during_extraction(
     import app.db as db
     from app.models.document import Document, ParseStatus
     from app.models.family_key import FamilyKey
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.security.rotation import purge_rotation_blobs, rotate_family_dek
     from app.services import documents, extract_llm
     from app.services.extract import LabCandidate
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, member_id = await _ctx(client, "parser-rotation@example.com")
     response = await _upload_bytes(
@@ -1092,9 +1092,9 @@ async def test_extract_merges_stored_second_reader_candidates(client):
 
     from app.db import SessionLocal
     from app.models.document import Document
-    from app.security.boundary import open_family_cipher
     from app.services.extract import Candidate
     from app.tasks import DOCUMENT_PARSER_PRINCIPAL
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, self_id = await _ctx(client, "secondreader@example.com")
     body = b"Glucose 5.4 mmol/L\n"
@@ -1202,9 +1202,9 @@ async def test_lab_extract_withholds_llm_only_candidates(client):
 
     from app.db import SessionLocal
     from app.models.document import Document
-    from app.security.boundary import open_family_cipher
     from app.services.extract import LabCandidate
     from app.tasks import DOCUMENT_PARSER_PRINCIPAL
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, self_id = await _ctx(client, "labllm@example.com")
     body = b"Haemoglobin 14.2 g/dL (13.0 - 17.0)\n"
@@ -2058,8 +2058,8 @@ async def test_stored_empty_extraction_is_a_valid_empty_preview(client, monkeypa
 
     import app.db as db
     from app.models.document import Document, ParseStatus
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, family_id, member_id = await _ctx(client, f"empty-{stored}-{route}@example.com")
     uploaded = await _upload_bytes(

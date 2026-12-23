@@ -19,7 +19,6 @@ from app.models.lab import LabResult
 from app.models.record import MedicalRecord
 from app.models.user import User
 from app.schemas.record_explanations import ExplanationCreate, SourceRef
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.record_explanations.generation import basic_result
 from app.services.record_explanations.sources import (
@@ -27,6 +26,7 @@ from app.services.record_explanations.sources import (
     load_source,
     prepare_evidence,
 )
+from tests.device_transport import open_family_cipher
 from tests.restore_helpers import replay_restored, restore_in_scope
 from tests.test_record_explanation_sources import _create
 from tests.test_scaling_backup import _auth, _ctx

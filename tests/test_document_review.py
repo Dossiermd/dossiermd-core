@@ -346,10 +346,10 @@ def pause_parsers(monkeypatch):
 async def test_cached_parser_replacement_advances_current_version_and_clears_review(
     client, monkeypatch, complete_between
 ):
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import documents
     from app.services.sandbox import ParsedDocument
+    from tests.device_transport import open_family_cipher
 
     token, family, _, document_id = await review_document(client)
     url = f"/families/{family}/documents/{document_id}"
@@ -402,9 +402,9 @@ async def test_cached_parser_replacement_advances_current_version_and_clears_rev
 async def test_overlapping_parser_preserves_current_generation_and_review(
     client, monkeypatch, complete_between
 ):
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import documents
+    from tests.device_transport import open_family_cipher
 
     token, family, _, document_id = await review_document(client)
     url = f"/families/{family}/documents/{document_id}"

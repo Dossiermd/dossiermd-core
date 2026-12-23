@@ -643,10 +643,10 @@ async def test_legacy_note_edit_is_unknown_and_device_patient_edit_is_reported(c
 
     from app import db
     from app.models.sleep import SleepEntry
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.connector_activity import upsert_pulled_night
     from app.services.sleep import decrypt_sleep
+    from tests.device_transport import open_family_cipher
     from tests.test_connector_activity import ids, night
 
     token, family, member = await _ctx(client, "sleep-edit-legacy@example.com")
@@ -759,10 +759,10 @@ async def test_cloud_night_without_a_basis_stays_unknown_across_non_total_edits(
 
     from app import db
     from app.models.sleep import SleepEntry
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.connector_activity import upsert_pulled_night
     from app.services.sleep import decrypt_sleep
+    from tests.device_transport import open_family_cipher
     from tests.test_connector_activity import ids, night
 
     principal = Principal.worker("sleep-test")
@@ -811,9 +811,9 @@ async def test_archive_creation_defers_flush_and_per_night_audit(client):
 
     from app import db
     from app.models.audit import AuditAction, AuditLog
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.sleep import create_sleep_entry
+    from tests.device_transport import open_family_cipher
 
     _, family, member = await _ctx(client, "sleep-archive-batch@example.com")
     fid, principal = uuid.UUID(family), Principal.worker("archive-test")
@@ -1010,8 +1010,8 @@ async def test_patch_unreadable_sleep_is_409_and_preserves_ciphertext(client, co
     from app import db
     from app.models.audit import AuditAction, AuditLog
     from app.models.sleep import SleepEntry
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, f"sleep-patch-unreadable-{corruption}@example.com")
     root, h = f"/families/{family}/sleep-entries", _auth(token)

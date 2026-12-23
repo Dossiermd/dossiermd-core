@@ -11,13 +11,13 @@ from sqlalchemy import select
 
 from app import db
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, explode_chunk, write_measurement_value
 from app.services.measurement_compaction import compact_family
 from app.services.measurement_window import parse_measurement_window
 from tests.capability_client import open_capability
 from tests.capability_helpers import link_token
+from tests.device_transport import open_family_cipher
 from tests.measurement_window_cases import VECTORS, as_utc
 from tests.recent_auth_cases import proof_headers
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture

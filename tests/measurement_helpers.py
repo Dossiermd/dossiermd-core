@@ -6,9 +6,9 @@ import uuid
 
 from app import db
 from app.models.measurement import Measurement, MetricType, ObservationSource
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import decrypt_measurement
+from tests.device_transport import open_family_cipher
 
 ROLLUP_PRINCIPAL = Principal.worker("test-rollups")
 AT = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)

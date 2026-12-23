@@ -53,9 +53,9 @@ async def _add_invalid_original(family: str, member: str) -> None:
     import would store it (canonical status `unconvertible`): kept, counted, never computed."""
     from app import db
     from app.models.measurement import Measurement, MetricType, ObservationSource
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import MeasurementValue, write_measurement_value
+    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         async with open_family_cipher(

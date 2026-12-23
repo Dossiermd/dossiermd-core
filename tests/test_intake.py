@@ -923,8 +923,8 @@ async def test_pending_regimen_refusal_keeps_submission_pending(client, malforme
     import json
     import uuid
 
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, fid, person = await _ctx(client, "intake-pending-refusal@example.com")
     existing = await client.post(

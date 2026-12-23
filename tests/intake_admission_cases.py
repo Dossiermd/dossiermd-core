@@ -18,8 +18,8 @@ import app.db as db
 from app.models.family import Membership, Role
 from app.models.intake import IntakeLink, IntakeSubmission
 from app.models.user import User
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from tests.device_transport import open_family_cipher
 
 SEED_PRINCIPAL = Principal.worker("test-intake-seed")
 FIXTURE_TIME = datetime.datetime(2026, 10, 16, 12, 0, tzinfo=datetime.UTC)

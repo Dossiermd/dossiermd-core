@@ -23,7 +23,6 @@ from app.schemas.hubs import (
     SeriesRef,
     TileResult,
 )
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.hubs.archive import (
     HUB_DATA_KEY,
@@ -34,6 +33,7 @@ from app.services.hubs.archive import (
 )
 from app.services.hubs.store import decrypt_payload
 from tests.account_acceptance import valid_acceptance
+from tests.device_transport import open_family_cipher
 from tests.hub_helpers import add_condition, add_supplement, auth, ctx, enable_flag
 from tests.recent_auth_cases import proof_headers
 from tests.restore_helpers import replay_restored, restore_in_scope

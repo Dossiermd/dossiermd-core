@@ -22,7 +22,6 @@ from app.models.measurement import (
     MeasurementRollupState,
     MetricType,
 )
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
@@ -36,6 +35,7 @@ from app.services.measurement import (
 )
 from app.tasks import InlineDispatcher
 from tests.archive_helpers import archive_manifest
+from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import ROLLUP_PRINCIPAL, seed_readings
 from tests.quota_cases import family_owner
 from tests.restore_helpers import restore_in_scope

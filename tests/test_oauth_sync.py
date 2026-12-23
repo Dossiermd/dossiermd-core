@@ -481,7 +481,7 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
     assert unwraps == (3 if empty else 4)
 
     from app.models.measurement import Measurement
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
 
     async with _appdb.SessionLocal() as session:
         if matching_source:

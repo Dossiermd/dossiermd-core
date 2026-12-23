@@ -130,8 +130,8 @@ async def test_lab_values_are_canonical_and_children_change_revision(client):
         unset = {k for k in ("ref_source", "report_flag") if result[k] is None}
         assert by[result["analyte"]] == {k: v for k, v in result.items() if k not in unset}
     assert snapshot.revision == (await _load(client, ctx, "lab_panel", original["id"])).revision
-    from app.security.boundary import open_family_cipher
     from app.services.lab import decrypt_result
+    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         row = (
@@ -160,8 +160,8 @@ async def test_lab_values_are_canonical_and_children_change_revision(client):
 async def test_regimen_fields_spans_and_child_revision_without_intakes(client, kind):
     import json
 
-    from app.security.boundary import open_family_cipher
     from app.services.supplement import decrypt_payload
+    from tests.device_transport import open_family_cipher
 
     ctx = await _ctx(client, "regimen@example.com")
     original = await _create(client, ctx, "supplement", kind=kind, name="Vitamin D")
@@ -426,9 +426,9 @@ async def test_legacy_regimen_food_and_lab_flags_match_live_reads(client):
     import json
 
     from app.models.supplement import Supplement
-    from app.security.boundary import open_family_cipher
     from app.services.lab import decrypt_result
     from app.services.supplement import decrypt_payload
+    from tests.device_transport import open_family_cipher
 
     ctx = await _ctx(client, "legacy@example.com")
     regimen = await _create(client, ctx, "supplement")

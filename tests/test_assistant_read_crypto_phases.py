@@ -10,12 +10,12 @@ from app.models.assistant import AssistantMessage, AssistantThread
 from app.models.supplement import Supplement
 from app.models.user import User
 from app.rag.structured import gather_structured_context
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
 from app.services.assistant_threads import record_thread_dependencies
 from tests.crypto_additional_cases import prepare_assistant
 from tests.crypto_write_cases import PRINCIPAL, prepare_supplement, seed_crypto_family
+from tests.device_transport import open_family_cipher
 
 pytestmark = pytest.mark.security_foundation
 

@@ -205,10 +205,10 @@ def test_correlation_line_follows_the_converted_axes():
 
 @pytest.mark.asyncio
 async def test_the_archive_hub_data_uses_the_exporters_units(client):
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.hubs.archive import build_hub_data
     from app.services.hubs.display import principal_display_prefs
+    from tests.device_transport import open_family_cipher
 
     email = "hub-units-archive@example.com"
     token, fid, me = await ctx(client, email)

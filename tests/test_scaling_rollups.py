@@ -132,8 +132,8 @@ async def test_logging_builds_rollup_with_correct_aggregate(rclient):
         GRAIN_HOUR,
         MeasurementDailyRollup,
     )
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     fam = uuid.UUID(unit_id)
     async with _db.SessionLocal() as s:

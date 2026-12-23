@@ -13,7 +13,6 @@ from app import db
 from app.config import get_settings
 from app.models.family_key import FamilyKey
 from app.models.secops import SecopsAlert, SecopsEvent
-from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher, generate_dek
 from app.services.secops import detectors, pseudonym, state
 from app.services.secops.detectors import TickContext, Window
@@ -22,6 +21,7 @@ from app.services.secops.rules import RULE_BY_ID
 from app.services.secops.sensors import SensorReading
 from app.services.secops.signals import SignalKind
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
+from tests.device_transport import open_family_cipher
 from tests.secops_helpers import alerts, flusher_alive, tick_now
 
 pytestmark = pytest.mark.usefixtures("secops_on")

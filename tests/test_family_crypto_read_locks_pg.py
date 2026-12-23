@@ -15,12 +15,12 @@ import pytest
 from sqlalchemy import select, text
 
 from app.models.record import MedicalRecord
-from app.security.boundary import open_family_cipher
 from app.security.locks import (
     acquire_family_crypto_lock,
     acquire_family_crypto_read_lock,
 )
 from app.security.principal import Principal
+from tests.device_transport import open_family_cipher
 from tests.hub_helpers import add_condition, add_reading, add_supplement, auth, ctx
 
 pytestmark = [

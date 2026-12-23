@@ -112,8 +112,8 @@ async def test_supplement_processing_list_batches_eligibility(client, record_pro
     import json
 
     from app.models.supplement import Supplement
-    from app.security.boundary import open_family_cipher
     from app.services.supplement import list_supplements
+    from tests.device_transport import open_family_cipher
 
     _, fid, mid, _ = await seeded_records(client, count=0)
     async with db.SessionLocal() as session:

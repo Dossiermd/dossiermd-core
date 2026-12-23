@@ -37,7 +37,6 @@ from app.models.measurement import (
     MetricType,
     ObservationSource,
 )
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import measurement_export
 from app.services.measurement import (
@@ -49,6 +48,7 @@ from app.services.measurement import (
     write_measurement_value,
 )
 from app.services.measurement_units import measurement_original_unit
+from tests.device_transport import open_family_cipher
 from tests.recent_auth_cases import proof_headers
 from tests.test_clinical_correctness import CLINICAL_BOUNDS, FIXTURE
 from tests.test_measurement_export import _auth, _ctx

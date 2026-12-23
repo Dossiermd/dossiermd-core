@@ -26,11 +26,11 @@ from app.models.record import MedicalRecord, RecordType
 from app.rag.indexer import reindex_family
 from app.rag.retrieval import retrieve
 from app.rag.vecmath import pack_vector, unpack_vector
-from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.kms import get_kms
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.device_transport import open_family_cipher
 
 PW = "correct horse battery staple"
 _P = Principal.worker("rag-test")

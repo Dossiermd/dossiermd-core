@@ -607,7 +607,7 @@ async def test_legacy_share_without_onset_reads_unknown(client):
 
     [entry] = (await client.get(history_url, headers=_auth(recipient))).json()["entries"]
     owner_id = (await client.get("/me", headers=_auth(owner))).json()["id"]
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
 
     # Rewrite the share as a pre-onset payload (what an older server wrote).
     async with db.SessionLocal() as session:

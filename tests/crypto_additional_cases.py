@@ -227,9 +227,9 @@ async def portable_import(session, seed):
 async def prepare_assistant(session, seed, *, existing=False):
     from app.models.assistant import AssistantThread, AssistantThreadSubject
     from app.models.feature_flag import FeatureFlag
-    from app.security.boundary import open_family_cipher
     from tests.crypto_route_cases import _actor
     from tests.crypto_write_cases import PRINCIPAL, _cell
+    from tests.device_transport import open_family_cipher
 
     await _actor(session, seed)
     flag = await session.scalar(select(FeatureFlag).where(FeatureFlag.key == "assistant"))

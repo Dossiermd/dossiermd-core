@@ -455,8 +455,8 @@ async def test_fs_photo_survives_portable_archive_and_backup_restore(
 
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from app.export.portable import build_portable_archive
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     principal = Principal.user((await client.get("/me", headers=_auth(token))).json()["id"])
     fam_uuid = uuid.UUID(unit_id)

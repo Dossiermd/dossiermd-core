@@ -11,9 +11,9 @@ from app import db
 from app.main import app
 from app.models.measurement import Measurement, MeasurementChunk
 from app.schemas import MeasurementCreate, MeasurementOut, MeasurementUpdate
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import decrypt_measurement
+from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import derived_pair
 from tests.test_api_v1 import _mint
 from tests.test_api_v1 import fake_redis as fake_redis

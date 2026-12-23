@@ -13,9 +13,9 @@ from app import db
 from app.api import care_team as api
 from app.models.care_provider import CareProvider
 from app.models.family import FamilyMember
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from tests.device_transport import open_family_cipher
 from tests.test_care_team_links import _auth, _ctx
 
 

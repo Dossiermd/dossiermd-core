@@ -136,8 +136,8 @@ async def test_connect_stores_readings_and_never_returns_credentials(client, mon
 
     from app import db
     from app.models.measurement import Measurement
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         async with open_family_cipher(
@@ -467,8 +467,8 @@ async def test_phone_mgdl_replay_replaces_packed_mmol_minute_without_duplicates(
 
     from app import db
     from app.models.measurement import Measurement
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
     from tests.test_measurement_compaction import (
         _at,
         _compact,

@@ -84,8 +84,8 @@ def _cgm_values(n: int, *, seed: int) -> list[float]:
 @pytest.mark.asyncio
 async def test_buckets_reproduce_the_raw_readings_exactly(rclient):
     import app.db as _db
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
+    from tests.device_transport import open_family_cipher
 
     token, unit_id, self_id = await _ctx(rclient, "fidelity@example.com")
     # Two days, several readings per hour, at hours that are NOT contiguous — so an

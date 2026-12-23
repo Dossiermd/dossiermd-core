@@ -744,10 +744,10 @@ async def test_basic_create_read_discovery_and_cache_do_not_resolve_sidecar(clie
 async def test_worker_rejects_related_only_saved_selection_before_inference(
     client, model_transport
 ):
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.ai_queue import process_next_ai_job
     from app.services.record_explanations.lifecycle import load_request
+    from tests.device_transport import open_family_cipher
     from tests.test_record_explanation_sources import _create
 
     ctx, uid, ref = await _setup(client)

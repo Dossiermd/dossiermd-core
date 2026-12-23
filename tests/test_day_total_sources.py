@@ -16,7 +16,6 @@ import app.db as db
 from app.export.viewer import daily_buckets
 from app.models.integration import Integration
 from app.schemas.hubs import SeriesRef
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import triggers
 from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
@@ -35,6 +34,7 @@ from app.services.measurement_summary import _whole_days, summarise_with_cipher
 from app.services.measurement_window import MeasurementWindow, measurement_report_window
 from app.services.oauth_health import PROVIDER_LABELS, map_oura_activity
 from app.services.report_share import _by_day_source, assemble_report
+from tests.device_transport import open_family_cipher
 from tests.hub_helpers import auth, ctx, hub_data
 from tests.test_oauth_sync import _creator_user_id, _make_integration
 

@@ -10,9 +10,9 @@ import zstandard
 
 import app.db as db
 from app.models.measurement import MeasurementChunk, MetricType, ObservationSource
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement_codec import ChunkSample, pack_samples
+from tests.device_transport import open_family_cipher
 from tests.hub_helpers import (
     GENERAL_BP,
     accept_range,

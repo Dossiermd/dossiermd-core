@@ -535,11 +535,11 @@ async def test_csv_refuses_corruption_before_streaming_and_closes_spool(
 
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import measurement_export
     from app.services.measurement import MeasurementValue, write_measurement_value
     from app.services.measurement_codec import ChunkSample
+    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "csv-corruption@example.com")
     at = datetime.datetime(2026, 10, 16, 8, tzinfo=datetime.UTC)
@@ -621,10 +621,10 @@ async def test_excluded_row_owns_csv_and_archive_before_chunk_exclusion(client):
 
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import MeasurementValue, write_measurement_value
     from app.services.measurement_codec import ChunkSample
+    from tests.device_transport import open_family_cipher
     from tests.test_portable import (
         fixed_measurement_archive,
         measurement_archive_entries,

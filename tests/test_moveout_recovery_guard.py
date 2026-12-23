@@ -36,10 +36,10 @@ async def test_moveout_refuses_a_source_changed_during_archive_preparation(
     client, monkeypatch, mail
 ):
     from app.models.record import MedicalRecord, RecordType
-    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import moveout
     from app.services.records import create_record
+    from tests.device_transport import open_family_cipher
 
     owner, unit, _ = await _ctx(client, "move-source-fence@example.com")
     _, member = await _login_member(

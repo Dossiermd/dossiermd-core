@@ -14,10 +14,10 @@ from app.models.record import MedicalRecord
 from app.models.user import User
 from app.rag.embeddings import StubEmbedder
 from app.security import recovery
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL
+from tests.device_transport import open_family_cipher
 from tests.test_lifecycle_crypto_preparation_pg import _account
 
 CHAT_EMBEDDING_CASES = tuple(

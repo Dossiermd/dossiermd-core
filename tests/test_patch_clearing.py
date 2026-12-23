@@ -8,9 +8,9 @@ import pytest
 from app import db
 from app.models.lab import LabPanel
 from app.models.supplement import Supplement
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.lab import decrypt_panel
+from tests.device_transport import open_family_cipher
 from tests.test_labs import _auth, _ctx
 from tests.test_privacy_archive import _document
 from tests.test_supplement_schedule import _events

@@ -16,7 +16,6 @@ from sqlalchemy import select
 
 from app import db
 from app.models.measurement import Measurement, MetricType
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import health_import as hi
 from app.services import oauth_health as oh
@@ -26,6 +25,7 @@ from app.services.measurement_units import (
     measurement_ingest_unit,
     prepare_measurement_value,
 )
+from tests.device_transport import open_family_cipher
 from tests.edition import hosted, hosted_cases
 from tests.test_health_import import (
     APPLE_XML,

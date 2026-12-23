@@ -20,13 +20,13 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
 from app.models.measurement import Measurement
 from app.models.report import ReportSchedule
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import report_share
 from app.services.report_schedule import next_run_after, send_due_report_schedules
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.device_transport import open_family_cipher
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,

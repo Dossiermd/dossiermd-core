@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.models.ai_job import AiJob
 from app.models.audit import AuditAction, AuditLog
 from app.models.document import Document, ParseStatus
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.services import documents, file_scan
 from app.services.blob_codec import decompress_blob
@@ -19,6 +18,7 @@ from app.services.sandbox import ExtractionCoverage
 from app.tasks import InlineDispatcher
 from tests import file_crypto_phase_cases as file_cases
 from tests.crypto_write_cases import PRINCIPAL
+from tests.device_transport import open_family_cipher
 from tests.file_crypto_phase_cases import (
     run_legacy_parse_job,
     run_parked_document_preparation,

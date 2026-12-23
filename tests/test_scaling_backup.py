@@ -64,7 +64,6 @@ from app.models.sleep import SleepEntry
 from app.models.sse_ticket import SseTicket
 from app.models.supplement import Supplement
 from app.models.user import User
-from app.security.boundary import open_family_cipher
 from app.security.field_aad import field_aad
 from app.security.principal import Principal
 from app.services.feature_flags import PolicyActor
@@ -75,6 +74,7 @@ from tests.account_security_artifacts import (
     assert_no_account_state,
     seed_account_security,
 )
+from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import derived_pair
 from tests.recent_auth_cases import proof_headers
 from tests.restore_helpers import (

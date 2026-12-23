@@ -198,8 +198,8 @@ async def test_saved_questions_roundtrip_keep_historical_identity_and_remapped_c
     from sqlalchemy import select
 
     from app.export.portable import import_portable_archive
-    from app.security.boundary import open_family_cipher
     from app.services.record_explanations import generation
+    from tests.device_transport import open_family_cipher
     from tests.test_record_explanation_portability import _archive, _dataset
     from tests.test_scaling_backup import _ctx
 
@@ -270,7 +270,7 @@ async def test_raw_encrypted_backup_restores_saved_question_indices(
     import json
 
     from app.backup.archive import create_backup_archive, restore_backup_archive
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
 
     ctx, uid, ref, id = await generated(client)
     response = await client.put(

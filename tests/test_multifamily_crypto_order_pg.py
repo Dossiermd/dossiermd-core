@@ -12,7 +12,6 @@ from app.models.measurement import Measurement, MetricType
 from app.models.record import MedicalRecord
 from app.models.share import SharedRecord
 from app.security import locks
-from app.security.boundary import open_family_cipher
 from app.services.measurement import MeasurementValue, create_measurement
 from app.services.profile_sync import (
     acquire_member_mirror_crypto_locks,
@@ -31,6 +30,7 @@ from tests.crypto_write_cases import (
     write_record,
     writer_ordering_observer,
 )
+from tests.device_transport import open_family_cipher
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.pg, pytest.mark.pg_race]
 

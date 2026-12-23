@@ -666,7 +666,7 @@ async def test_feature_changes_do_not_paywall_intake_or_existing_archive(client)
 async def test_backup_restores_all_intake_ciphertext_and_answers(client, db_session):
     from app.backup.archive import restore_backup_archive
     from app.models.intake import IntakeSubmission
-    from app.security.boundary import open_family_cipher
+    from tests.device_transport import open_family_cipher
 
     case = await intake_egress_case(client, "owner")
     async with db.SessionLocal() as session:
