@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
+import type { UploadLimits } from "@/lib/useUploadLimits";
 import type { DocumentMeta, Member } from "@/lib/types";
 import { UploadCollectionDialog } from "./UploadCollectionDialog";
 import { UploadDocumentDialog } from "./UploadDocumentDialog";
@@ -16,7 +17,6 @@ import { UploadDocumentDialog } from "./UploadDocumentDialog";
 const state = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   uploadCollection: vi.fn(),
-  listImportRuns: vi.fn(),
   unitUsage: vi.fn(),
 }));
 
@@ -38,7 +38,6 @@ vi.mock("@/lib/api", () => ({
   api: {
     uploadDocument: state.uploadDocument,
     uploadCollection: state.uploadCollection,
-    listImportRuns: state.listImportRuns,
     unitUsage: state.unitUsage,
   },
 }));
@@ -46,9 +45,8 @@ vi.mock("@/lib/api", () => ({
 const members = [{ id: "person-1", display_name: "Alice", is_self: true }] as Member[];
 const MB = 1024 * 1024;
 const fileOf = (name: string, bytes: number) => new File([new Uint8Array(bytes)], name);
-const capOf = (mb: number) => ({
-  runs: [],
-  limits: { max_import_rows: 10000, max_parse_rows: 20000, max_upload_mb: mb },
+const usageWith = (limits: Partial<UploadLimits> = {}) => ({
+  default_private: false, upload_limits: { file_bytes: 25 * MB, total_bytes: 100 * MB, files: 200, ...limits },
 });
 
 function renderWith(
@@ -79,8 +77,7 @@ const uploadDocument = (dialog: HTMLElement) => fireEvent.submit(dialog.querySel
 beforeEach(() => {
   state.uploadDocument.mockReset();
   state.uploadCollection.mockReset();
-  state.listImportRuns.mockReset();
-  state.unitUsage.mockReset().mockResolvedValue({ default_private: false });
+  state.unitUsage.mockReset().mockResolvedValue(usageWith());
   vi.mocked(toast.error).mockClear();
 });
 
@@ -108,7 +105,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   const retry = () => fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
   it("aDocumentRetryAfterANetworkErrorReusesTheKey", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -128,7 +124,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   });
 
   it("sendsTheOptionalNameAndOmitsItWhenBlank", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -154,7 +149,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     // Replaying the first file's receipt for a second, different file would report the second
     // one as uploaded while only the first is stored — so the file is locked until the attempt
     // is resolved, and a different file is a deliberate new upload after leaving.
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockRejectedValue(new Error("offline"));
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -182,7 +176,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   });
 
   it("aNewDocumentAfterAnUploadGetsANewKey", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -205,7 +198,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   it("aDefinitiveAnswerDropsTheKey", async () => {
     // A 404 is a replay of a document deleted since (409: the key belongs elsewhere): no Retry of
     // that key is offered; after review a new entry uploads under a fresh key.
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true)).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -229,7 +221,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   it("a429KeepsTheUploadKey", async () => {
     // A rate-limit (or an edge 429) is answered before the key is reserved; after a lost first
     // attempt that may have stored the file, a fresh key would store it a second time.
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument
       .mockRejectedValueOnce(new Error("offline"))
       .mockRejectedValueOnce(new ApiError(429, "slow down"))
@@ -257,7 +248,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   it("aPasswordRefusalIsCorrectedUnderTheSameKey", async () => {
     // A definite 422 stored nothing: the password field unlocks and the corrected upload carries
     // the original key with the same file.
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockRejectedValueOnce(new ApiError(422, "password_required")).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -280,7 +270,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   // A definite pre-write refusal stored nothing, so the form reopens
   // for a correction under the same key instead of locking with a Retry of the same bad input.
   it("aWrongZipPasswordIsCorrectedUnderTheSameKey", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument
       .mockRejectedValueOnce(new ApiError(400, "zip", { code: "zip_password_invalid", message: "Wrong ZIP password" }, true))
       .mockResolvedValue([]);
@@ -303,7 +292,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   });
 
   it.each([400, 413, 415])("aDefinite%sRefusalUnlocksTheFileUnderTheSameKey", async (status) => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument
       .mockRejectedValueOnce(new ApiError(status, "Fictional refusal", { code: "unreadable", message: "Fictional refusal" }, true))
       .mockResolvedValue([]);
@@ -328,7 +316,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
   // A gateway's (non-JSON) 400/413 is not DossierMD's refusal and
   // proves nothing about the write, so the upload stays locked with Retry of the same file and key.
   it.each([400, 413])("aNonJson%sKeepsTheUploadLocked", async (status) => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockRejectedValueOnce(new ApiError(status, "Gateway page", undefined, false)).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -354,7 +341,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
       defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
     });
     queryClient.setQueryData<DocumentMeta[]>(["documents", "family-1"], [doc]);
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockResolvedValue([doc]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />, queryClient);
 
@@ -370,7 +356,6 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
 
 describe("UploadCollectionDialog definite refusal", () => {
   it("aRefusedStudyReopensForANewFileUnderTheSameKey", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadCollection
       .mockRejectedValueOnce(new ApiError(415, "Fictional type refusal", { code: "unsupported", message: "Fictional type refusal" }, true))
       .mockResolvedValue({ id: "col-1", name: "Fictional scans", document_count: 1, documents: [] });
@@ -411,7 +396,6 @@ describe("Keep private while the family's default loads", () => {
     return state.uploadDocument.mock.calls[0][1].exclude_from_processing;
   };
   beforeEach(() => {
-    state.listImportRuns.mockResolvedValue(capOf(25));
     state.uploadDocument.mockResolvedValue([]);
   });
 
@@ -525,9 +509,15 @@ describe("Keep private while the family's default loads", () => {
 });
 
 describe("upload size pre-check", () => {
+  /** The page frame has read the family's usage; the dialogs only watch it. */
+  const withLimits = (limits: Partial<UploadLimits>) => {
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+    qc.setQueryData(["usage", "family-1"], usageWith(limits));
+    return qc;
+  };
+
   it("anOversizedDocumentIsRefusedBeforeItIsSent", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(1));
-    renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
+    renderWith(<UploadDocumentDialog familyId="family-1" members={members} />, withLimits({ file_bytes: MB }));
 
     const dialog = openDocument();
     await settle();
@@ -540,7 +530,6 @@ describe("upload size pre-check", () => {
   });
 
   it("anUnknownCapLeavesTheServerToDecide", async () => {
-    state.listImportRuns.mockRejectedValue(new Error("offline"));
     state.uploadDocument.mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
@@ -553,8 +542,7 @@ describe("upload size pre-check", () => {
   });
 
   it("anOversizedSliceIsRefusedBeforeTheStudyIsSent", async () => {
-    state.listImportRuns.mockResolvedValue(capOf(1));
-    renderWith(<UploadCollectionDialog familyId="family-1" members={members} />);
+    renderWith(<UploadCollectionDialog familyId="family-1" members={members} />, withLimits({ file_bytes: MB }));
 
     fireEvent.click(screen.getByRole("button", { name: /upload scan/i }));
     const dialog = screen.getByRole("dialog");
@@ -564,6 +552,24 @@ describe("upload size pre-check", () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(String(vi.mocked(toast.error).mock.calls[0][0])).toMatch(/slice2\.dcm/);
+    expect(state.uploadCollection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ files: 2 }, ["1.dcm", "2.dcm", "3.dcm"], /3 files.*up to 2\./],
+    [{ total_bytes: 2 * MB }, ["1.dcm", "2.dcm", "3.dcm"], /3\.0 MB together.*up to 2\.0 MB/],
+  ])("aStudyOverTheWholeUploadLimitIsRefusedBeforeItIsSent: %o", async (limits, names, message) => {
+    renderWith(<UploadCollectionDialog familyId="family-1" members={members} />, withLimits(limits));
+
+    fireEvent.click(screen.getByRole("button", { name: /upload scan/i }));
+    const dialog = screen.getByRole("dialog");
+    await settle();
+    // The server skips an empty file, so it counts towards neither limit.
+    pick(dialog, "#col-files", [...names.map((name) => fileOf(name, MB)), fileOf("empty.txt", 0)]);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^upload/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toMatch(message);
     expect(state.uploadCollection).not.toHaveBeenCalled();
   });
 });

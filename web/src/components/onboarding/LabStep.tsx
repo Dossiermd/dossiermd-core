@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -38,14 +38,6 @@ export function LabStep({ familyId, self, onDone }: FollowUpProps) {
   const [unit, setUnit] = useState("");
   const [unitTouched, setUnitTouched] = useState(false);
   const setDirty = useReportDirty(name.trim() !== "" || value.trim() !== "" || unit.trim() !== "");
-  // "Keep private" defaults from the space's setting for a new item, as the Add dialog does. Until
-  // that read has answered (or if it fails) the item is saved private: this step has no toggle to
-  // fix it afterwards, and a medical value must never be exposed by default (Android fails closed).
-  const usage = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId),
-    enabled: !!familyId,
-  });
   // The catalogue only helps (suggestions, unit, reference range); a name it lacks still saves.
   const catalog = useFeatureQuery(["labs"], {
     queryKey: ["lab-catalog", familyId],
@@ -84,13 +76,13 @@ export function LabStep({ familyId, self, onDone }: FollowUpProps) {
       ? "text-ochre"
       : "text-success";
 
+  // This step has no "Keep private" and sends none: the server applies the family's setting.
   const buildBody = (): PanelBody => ({
     member_id: self.id,
     panel_type: "custom",
     panel_name: entry?.label ?? typed,
     collected_on: today(),
     fasting: false,
-    exclude_from_processing: usage.data?.default_private ?? true,
     results: [{
       analyte: entry?.key ?? slug(typed),
       value: number,

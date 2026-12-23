@@ -373,6 +373,8 @@ final class ReminderPollFixture {
 
     func viewModel() async -> MainViewModel {
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        // On a loaded simulator an unlock's token request can miss the app's 4 s, which opens it offline.
+        vm.deadlines.session = 30
         models.append(vm)
         await loggedIn(vm)
         return vm

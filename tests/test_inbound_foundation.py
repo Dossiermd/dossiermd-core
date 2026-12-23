@@ -390,7 +390,7 @@ def test_calendar_event_and_document_type_additions() -> None:
 
 def test_file_request_defaults_and_limits() -> None:
     req = InboxFileRequest(member_id=uuid.uuid4())
-    assert req.keep_email is True and req.private is False
+    assert req.keep_email is True and req.private is None
     assert req.parts == [] and req.appointments == []
     assert InboxFilePart(part_id="2").document_type is DocumentType.letter
     assert InboxFilePart(part_id="2").password is None

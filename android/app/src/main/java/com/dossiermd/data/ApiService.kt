@@ -1377,6 +1377,14 @@ interface ApiService {
         @Body body: BreakGlassRequestCreate,
     ): BreakGlassRequestOut
 
+    /** Replace a lost one-time link: same scope and expiry, and the old link stops working. */
+    @POST("connections/{connectionId}/break-glass/{requestId}/reissue")
+    suspend fun reissueBreakGlass(
+        @Path("connectionId") connectionId: String,
+        @Path("requestId") requestId: String,
+        @Header("X-Step-Up-Token") stepUpToken: String? = null,
+    ): BreakGlassRequestOut
+
     // --- device-sealed outward sharing (ADR-0061; app/api/outward.py) ---
     // prepare → seal on this device → upload → activate. Never queued offline: a share needs the
     // server now. The link key and password are never in any request; the X-Vault-Grant the auth

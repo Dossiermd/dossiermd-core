@@ -306,11 +306,11 @@ final class OnboardingWriteSitesTests: XCTestCase {
         }
     }
 
-    /// Medication and lab keep the space's private default; the relatives step carries the person and
+    /// Medication and lab leave the private default to the server; the relatives step carries the person and
     /// the link in ONE request; the person limit becomes its plain sentence.
     func testTheStepsKeepTheirDocumentedBodiesAndTheLimitSentence() throws {
-        XCTAssertTrue(try Self.step("MedicationStep").contains("keepPrivate: scope.session.usage?.default_private"), "medication ignores the private default")
-        XCTAssertTrue(try Self.step("LabStep").contains("keepPrivate: scope.session.usage?.default_private"), "lab ignores the private default")
+        XCTAssertFalse(try Self.step("MedicationStep").contains("default_private"), "the server applies the private default, never a session's older copy")
+        XCTAssertFalse(try Self.step("LabStep").contains("default_private"), "the server applies the private default, never a session's older copy")
         let relatives = try Self.step("RelativesStep")
         XCTAssertFalse(relatives.contains("createRelationship("), "the relative's link must ride the person's request")
         XCTAssertTrue(relatives.contains("peopleLimitRefusal(error, billing: billing)"), "the person limit is no longer mapped to its sentence")

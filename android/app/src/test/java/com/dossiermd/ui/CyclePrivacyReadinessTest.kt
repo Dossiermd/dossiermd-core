@@ -28,13 +28,13 @@ class CyclePrivacyReadinessTest {
         api.onMethod("$base/cycle-logs", "POST", """{"id":"new","member_id":"mem-1","logged_on":"2026-08-30","flow":"light","exclude_from_processing":true}""")
     }
     @After fun cleanup() { release.complete(Unit); api.stop(); ActivePerson.memberId = null }
-    private fun open() {
+    private fun open(defaultPrivate: Boolean = true) {
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
             override suspend fun usage(familyId: String): UsageOut {
                 release.await()
-                return UsageOut(default_private = true)
+                return UsageOut(default_private = defaultPrivate)
             }
         })
         val vm = testViewModel(repo)
@@ -55,5 +55,16 @@ class CyclePrivacyReadinessTest {
         val body = JsonParser.parseString(api.requestBodies.last { it.first == "POST" }.third).asJsonObject
         Assert.assertTrue(body["exclude_from_processing"].asBoolean)
         Assert.assertEquals("light", body["flow"].asString)
+    }
+    /** An "off" nobody chose is left out, so the server applies the setting as it is at save time. */
+    @Test fun anOffNobodyChoseIsLeftToTheServer() {
+        release.complete(Unit)
+        open(defaultPrivate = false)
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Save day") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Keep this day private").assertIsOff()
+        compose.onNodeWithText("Save day").performScrollTo().performClick()
+        compose.waitUntil(5000) { api.requestBodies.any { it.first == "POST" && it.second == "$base/cycle-logs" } }
+        val body = JsonParser.parseString(api.requestBodies.last { it.first == "POST" }.third).asJsonObject
+        Assert.assertFalse(body.has("exclude_from_processing"))
     }
 }

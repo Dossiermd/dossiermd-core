@@ -41,7 +41,7 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
             followingPatches: ["/me": Context.me],
-            prepare: [.tap("Next"), .tap("Skip step")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
+            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
             // A saved record moves setup on to its measurement step.
             successLabel: "Log a measurement",
             view: { onboarding($0) }),
@@ -217,7 +217,7 @@ import SwiftUI
             view: { AnyView(StandTestPanel(repo: $0.repo, session: $0.session, fid: "family-1", memberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardMeasurementForm:logMeasurement:2"],
             group: "tracking", endpoint: "/measurements", response: marker, responseStatus: 200,
-            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
+            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy"), .tap("Skip step"), .see("Log a measurement")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
             // A saved reading moves setup on to its document step.
             successLabel: "Upload a document", view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:2"], group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
@@ -581,7 +581,8 @@ import SwiftUI
             fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:dispatch:uploadDocument:1"],
             group: "exercise_uploads", endpoint: "/documents", response: "[\(document)]",
-            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step"), .tap("Skip step"), .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save",
+            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy"), .tap("Skip step"), .see("Log a measurement"), .tap("Skip step"), .see("Upload a document"),
+                .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save",
             // A saved document moves setup on to its goals screen.
             successLabel: "What do you want to use DossierMD for?", view: { onboarding($0) }),
         Spec(ids: [

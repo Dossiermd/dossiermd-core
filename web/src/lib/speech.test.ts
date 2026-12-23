@@ -124,22 +124,29 @@ describe("on-device worker recovery", () => {
 /** Stands in for the whisper worker: records what it was sent and answers only when told to. */
 class FakeWorker extends EventTarget {
   static made: FakeWorker[] = [];
-  posted: { id: number }[] = [];
+  posted: { type: string; id?: number; pcm?: Float32Array }[] = [];
   terminated = false;
   constructor() {
     super();
     FakeWorker.made.push(this);
   }
-  postMessage(msg: { id: number }) {
+  postMessage(msg: { type: string; id?: number }) {
     this.posted.push(msg);
   }
   terminate() {
     this.terminated = true;
   }
-  /** Post a worker → page message about the most recent request. */
+  /** Post a worker → page message: about the model until a clip was sent, then about that clip. */
   say(data: Record<string, unknown>) {
     const id = this.posted[this.posted.length - 1].id;
-    this.dispatchEvent(new MessageEvent("message", { data: { id, ...data } }));
+    this.dispatchEvent(new MessageEvent("message", { data: id === undefined ? data : { id, ...data } }));
+  }
+  /** The model is loaded, so the page sends its clip. */
+  ready() {
+    this.say({ type: "ready" });
+  }
+  clips() {
+    return this.posted.filter((m) => m.type === "clip");
   }
 }
 
@@ -236,6 +243,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     await vi.advanceTimersByTimeAsync(0);
     // Reusing the old worker would join its forever-pending pipeline promise.
     expect(FakeWorker.made).toHaveLength(2);
+    FakeWorker.made[1].ready();
     FakeWorker.made[1].say({ type: "done", text: " weight is 82 kilos " });
     await vi.advanceTimersByTimeAsync(0);
     expect(next.state).toBe("resolved");
@@ -251,6 +259,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
       worker.say({ type: "progress", status: "downloading", pct, fetching: true });
       await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_STALL_MS - 5_000);
     }
+    worker.ready();
     worker.say({ type: "progress", status: "transcribing" });
     await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_STALL_MS - 5_000);
     worker.say({ type: "done", text: "slept 7 hours" });
@@ -283,6 +292,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     await vi.advanceTimersByTimeAsync(3 * speech.LOCAL_SPEECH_STALL_MS);
     expect(result.state).toBe("pending");
 
+    worker.ready();
     worker.say({ type: "progress", status: "transcribing" });
     worker.say({ type: "done", text: "pulse 64" });
     await vi.advanceTimersByTimeAsync(0);
@@ -297,6 +307,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     const worker = FakeWorker.made[0];
     // Whisper pads every clip to a 30 s window and the first WebGPU run compiles its shaders:
     // on a slow GPU that is well past the stall window, with the worker saying nothing.
+    worker.ready();
     worker.say({ type: "progress", status: "transcribing" });
     await vi.advanceTimersByTimeAsync(3 * speech.LOCAL_SPEECH_STALL_MS);
     expect(result.state).toBe("pending");
@@ -312,6 +323,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     const speech = await loadSpeech();
     const result = track(speech.transcribeLocally(clip));
     await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].ready();
     FakeWorker.made[0].say({ type: "progress", status: "transcribing" });
 
     await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_COMPUTE_MS - 1_000);
@@ -325,6 +337,7 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     const speech = await loadSpeech();
     const result = track(speech.transcribeLocally(clip));
     await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].ready();
 
     // Closing the voice dialog releases the worker; `terminate()` itself fires no event.
     speech.releaseLocalSpeech();
@@ -333,6 +346,86 @@ describe("transcribeLocally — a stalled on-device tier", () => {
     expect(FakeWorker.made[0].terminated).toBe(true);
     expect(result.state).toBe("rejected");
   });
+  const downloading = (pct: number) => ({ type: "progress", status: "downloading", pct, fetching: true });
+
+  it("closingMidDownloadKeepsTheDownloadAndDropsTheClip", async () => {
+    const speech = await loadSpeech();
+    const result = track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    const worker = FakeWorker.made[0];
+    worker.say(downloading(43));
+
+    speech.releaseLocalSpeech();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.state).toBe("rejected");
+    expect(worker.terminated).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_STALL_MS - 1_000);
+    worker.say(downloading(80));
+    await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_STALL_MS - 1_000);
+    expect(worker.terminated).toBe(false);
+    // Every file is cached now: the weights are not kept in memory, and nobody's audio was sent.
+    worker.ready();
+    expect(worker.terminated).toBe(true);
+    expect(worker.clips()).toHaveLength(0);
+  });
+
+  it("aDownloadThatStallsAfterClosingEndsTheWorker", async () => {
+    const speech = await loadSpeech();
+    track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].say(downloading(43));
+    speech.releaseLocalSpeech();
+    await vi.advanceTimersByTimeAsync(speech.LOCAL_SPEECH_STALL_MS);
+    expect(FakeWorker.made[0].terminated).toBe(true);
+  });
+
+  it("aClipAfterReopeningJoinsTheRunningDownload", async () => {
+    const speech = await loadSpeech();
+    track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    const worker = FakeWorker.made[0];
+    worker.say(downloading(43));
+    speech.releaseLocalSpeech();
+
+    const progress = vi.fn();
+    const result = track(speech.transcribeLocally(clip, progress));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWorker.made).toHaveLength(1);
+    worker.say(downloading(60));
+    expect(progress).toHaveBeenLastCalledWith({ status: "downloading", pct: 60 });
+    worker.ready();
+    expect(worker.terminated).toBe(false);
+    expect(worker.clips()).toHaveLength(1);
+    worker.say({ type: "done", text: "pulse 64" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.value).toBe("pulse 64");
+  });
+
+  it("aWorkerThatDiesWhileLoadingIsReplacedForTheNextClip", async () => {
+    const speech = await loadSpeech();
+    const result = track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.state).toBe("rejected");
+    speech.releaseLocalSpeech();
+    track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWorker.made).toHaveLength(2);
+  });
+
+  it("aFailedLoadLeavesNothingToKeepOnClose", async () => {
+    const speech = await loadSpeech();
+    const result = track(speech.transcribeLocally(clip));
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWorker.made[0].say({ type: "load-error", error: "on-device speech unavailable" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.state).toBe("rejected");
+    speech.releaseLocalSpeech();
+    expect(FakeWorker.made[0].terminated).toBe(true);
+  });
+
 });
 
 });

@@ -182,7 +182,7 @@ class InboxFilingTest {
         )
         assertEquals("m1", req.member_id)
         assertTrue(req.keep_email)
-        assertFalse(req.`private`)
+        assertEquals(false, req.`private`)
         assertEquals(listOf(InboxFilePart("1", true, "letter"), InboxFilePart("2", false, "letter")), req.parts)
         assertEquals(
             listOf(
@@ -892,6 +892,18 @@ class InboxScreenTest {
         compose.onNodeWithText("File", substring = false).assertIsEnabled()
         val req = com.google.gson.JsonParser.parseString(api.requestBodies.first { it.first == "POST" }.third).asJsonObject
         assertEquals("fake-password", req["parts"].asJsonArray.single().asJsonObject["password"].asString)
+    }
+
+    @Test fun `a refusal shows the family's setting when it was turned on meanwhile`() {
+        setupDetail()
+        api.onMethod("$path/file", "POST", """{"detail":"A private item can't add or change appointments."}""", statusCode = 422)
+        render(done = {})
+        compose.awaitText("File")
+        api.on("$base/usage", """{"default_private":true}""")
+        compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("Keep private") and isOn()).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun filingFailure(status: Int, body: String, expected: String) {
@@ -1965,6 +1977,7 @@ class InboxScreenTest {
         compose.onNodeWithText("$LINKED_FILE_LABEL: $KEEP_FILE_LABEL").assertExists()
         compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
         compose.waitUntil(5_000) { done }
+        assertFalse("an \"off\" nobody chose is left to the server", filedBody().has("private"))
         val claims = filedBody()["claims"].asJsonArray.map { it.asJsonObject }
         assertEquals("part-1", claims[0]["file"].asString)
         assertEquals("c1", claims[1]["claim_id"].asString)

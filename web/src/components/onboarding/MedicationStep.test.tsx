@@ -11,7 +11,6 @@ import { MedicationStep } from "./MedicationStep";
 const api = vi.hoisted(() => ({
   addSupplement: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  unitUsage: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -29,7 +28,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-04T12:00:00Z"));
   for (const fn of Object.values(api)) fn.mockReset();
   api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
-  api.unitUsage.mockResolvedValue({ default_private: false });
   api.addSupplement.mockResolvedValue({ id: "med-1" });
 });
 afterEach(() => {
@@ -76,7 +74,6 @@ describe("MedicationStep", () => {
 
   it("creates a real medication for the signed-in person with the chosen schedule", async () => {
     const { onDone, recap, dirty } = renderStep();
-    await waitFor(() => expect(api.unitUsage).toHaveBeenCalled());
     await settle();
     fireEvent.change(nameInput(), { target: { value: "  Metformin " } });
     fireEvent.change(screen.getByLabelText("How often"), { target: { value: "twice" } });
@@ -124,32 +121,17 @@ describe("MedicationStep", () => {
       is_course: false,
       ended_on: null,
       storage: null,
-      exclude_from_processing: false,
     });
     expect(recap).toHaveBeenCalledWith({ kind: "medication", id: "med-1", label: "Metformin", href: "/medications" });
     expect(dirty).toHaveBeenLastCalledWith(false);
   });
 
-  it("saves as hidden from processing when the space's default could not be read (fails closed)", async () => {
-    api.unitUsage.mockRejectedValue(new Error("offline"));
+  it("leaves 'Keep private' to the server", async () => {
     const { onDone } = renderStep();
-    await waitFor(() => expect(api.unitUsage).toHaveBeenCalled());
-    await settle();
     fireEvent.change(nameInput(), { target: { value: "Ramipril" } });
     fireEvent.click(save());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.addSupplement.mock.calls[0][1].exclude_from_processing).toBe(true);
-  });
-
-  it("keeps a new medication private when the space's default is private", async () => {
-    api.unitUsage.mockResolvedValue({ default_private: true });
-    const { onDone } = renderStep();
-    await waitFor(() => expect(api.unitUsage).toHaveBeenCalled());
-    await settle();
-    fireEvent.change(nameInput(), { target: { value: "Ramipril" } });
-    fireEvent.click(save());
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.addSupplement.mock.calls[0][1].exclude_from_processing).toBe(true);
+    expect(api.addSupplement.mock.calls[0][1]).not.toHaveProperty("exclude_from_processing");
   });
 
   it("carries a picked catalogue item's dose, form, class and code", async () => {

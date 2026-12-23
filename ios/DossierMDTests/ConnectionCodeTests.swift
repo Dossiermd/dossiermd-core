@@ -222,7 +222,7 @@ final class ConnectionCodeTests: XCTestCase {
         return elements(root).first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
     }
     private func activate(_ label: String, in host: UIViewController) async throws {
-        try await settle { self.button(label, in: host) != nil }
+        try await settle { self.button(label, in: host)?.accessibilityTraits.contains(.notEnabled) == false }
         let target = try XCTUnwrap(button(label, in: host))
         XCTAssertFalse(target.accessibilityTraits.contains(.notEnabled), label)
         if let control = target as? UIControl { control.sendActions(for: .touchUpInside) }
@@ -251,8 +251,8 @@ final class ConnectionCodeTests: XCTestCase {
                 server.failure = failure; server.holdRead = true
                 let reads = server.reads
                 try await self.confirmCodeAction("Replace code", in: host)
-                try await self.settle { server.reads > reads }
-                XCTAssertTrue(self.elements(host.view).contains { $0.accessibilityLabel == UNCONFIRMED_WRITE_MESSAGE })
+                // The read starts before the message is drawn, so wait for both.
+                try await self.settle { server.reads > reads && self.elements(host.view).contains { $0.accessibilityLabel == UNCONFIRMED_WRITE_MESSAGE } }
                 XCTAssertFalse(self.elements(host.view).contains { $0.accessibilityLabel == self.issued.code })
                 XCTAssertTrue(try XCTUnwrap(self.button("Replace code", in: host)).accessibilityTraits.contains(.notEnabled))
                 XCTAssertTrue(try XCTUnwrap(self.button("Stop sharing this code", in: host)).accessibilityTraits.contains(.notEnabled))

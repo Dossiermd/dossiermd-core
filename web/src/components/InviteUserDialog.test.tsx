@@ -110,6 +110,16 @@ describe("InviteUserDialog", () => {
     expect(second[2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
   });
 
+  it("a replayed answer names the person the saved invitation is for", async () => {
+    vi.mocked(api.inviteMember).mockResolvedValue(invitation({ member_id: "mem_robin", email: "robin@example.com" }));
+    openDialog([jamie, { ...jamie, id: "mem_robin", display_name: "Robin Doe" }]);
+    await submitExisting(jamie);
+
+    await screen.findByText(LINK());
+    expect(screen.getByText(/share it with Robin Doe/)).toBeTruthy();
+    expect(screen.queryByText(/share it with Jamie/)).toBeNull();
+  });
+
   it("uses the canonical role labels and keeps their API values", () => {
     openDialog();
     expect(screen.getByRole("option", { name: "View only" }).getAttribute("value")).toBe("viewer");

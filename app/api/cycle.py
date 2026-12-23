@@ -142,7 +142,11 @@ async def log_cycle(
             payload=payload,
             principal=current.principal,
             expected_updated_at=req.expected_updated_at,
-            exclude_from_processing=req.exclude_from_processing,
+            exclude_from_processing=(
+                req.exclude_from_processing
+                if "exclude_from_processing" in req.model_fields_set
+                else None
+            ),
         )
     except CycleDayConflictError:
         raise _conflict() from None
