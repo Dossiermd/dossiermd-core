@@ -429,6 +429,8 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
             "member_id": mom_id,
             "record_type": "condition",
             "title": "Breast cancer",
+            "code_system": "icd10",
+            "code": "C50",
             "is_hereditary": True,
         },
         headers=_auth(token),
@@ -441,6 +443,8 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
         )
     ).json()
     assert any(i["relative_name"] == "Maria Smith" for i in owner)
+    # The code lets the clients count one condition under two titles once.
+    assert [(i["code_system"], i["code"]) for i in owner] == [("icd10", "C50")]
 
     # Physician report: relationship + condition kept, name dropped.
     link = (
@@ -457,6 +461,7 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
     assert items, "expected a hereditary item in the report"
     item = next(i for i in items if i["title"] == "Breast cancer")
     assert item["relative_name"] is None  # name dropped on egress
+    assert item["code_system"] is None and item["code"] is None
     assert item["relation"]  # relationship retained (clinically useful)
     # No relative name leaks anywhere in the section.
     assert all(i["relative_name"] is None for i in items)

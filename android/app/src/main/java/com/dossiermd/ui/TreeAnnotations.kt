@@ -23,23 +23,24 @@ internal fun localAnnotationNodes(familyId: String, tree: TreeResponse?, connect
 internal fun connectedAnnotationNodes(tree: ConnectedTreeResponse?): List<TreeAnnotationNode> =
     tree?.nodes.orEmpty().map { n -> TreeAnnotationNode(n.logical_id, n.representations.map { TreePersonIdentity(it.family_id, it.member_id) }.toSet()) }
 
-/** A flag is one normalized condition title on one explicitly identified logical person.
+/** A flag is one condition (ui/ConditionIdentity.kt: its code, else its title) on one explicitly identified logical person.
  * Different source records of that same condition do not inflate the count. An unidentified
  * shared record stays separate by shared_id; no title/name match ever assigns it to a person.
  * These are recorded facts, including a partner's own history, not inferred familial risk. */
 internal fun treeAnnotations(familyId: String, nodes: List<TreeAnnotationNode>, records: List<RecordOut>, history: List<FamilyHistoryEntry>): TreeAnnotationProjection {
     val candidates = nodes.flatMap { node -> node.identities.map { it to node.id } }.groupBy({ it.first }, { it.second })
     val targets = candidates.mapNotNull { (identity, ids) -> ids.distinct().singleOrNull()?.let { identity to it } }.toMap()
-    val flags = linkedSetOf<Pair<String, String>>()
-    fun add(identity: TreePersonIdentity?, recordKey: String, title: String) {
+    val conditions = linkedMapOf<String, MutableList<ConditionKey>>()
+    fun add(identity: TreePersonIdentity?, recordKey: String, condition: ConditionKey) {
         val target = identity?.let(targets::get)
         val key = if (target != null) "node:$target" else identity?.let { "unassigned:${it.familyId}/${it.memberId}" } ?: "unassigned:$recordKey"
-        flags += key to title.trim().lowercase().ifBlank { recordKey }
+        conditions.getOrPut(key) { mutableListOf() } += condition
     }
-    records.filter { it.is_hereditary }.forEach { add(TreePersonIdentity(familyId, it.member_id), "record:${it.id}", it.title) }
+    records.filter { it.is_hereditary }.forEach { add(TreePersonIdentity(familyId, it.member_id), "record:${it.id}", conditionKey(it.title, it.code_system, it.code)) }
     history.forEach { share ->
         val identity = if (!share.owner_family_id.isNullOrBlank() && !share.source_member_id.isNullOrBlank()) TreePersonIdentity(share.owner_family_id, share.source_member_id) else null
-        add(identity, "share:${share.shared_id}", share.title)
+        add(identity, "share:${share.shared_id}", conditionKey(share.title, null, null))
     }
-    return TreeAnnotationProjection(nodes.associate { n -> n.id to flags.count { it.first == "node:${n.id}" } }, flags.count { it.first.startsWith("unassigned:") })
+    val flags = conditions.mapValues { (_, keys) -> conditionGroups(keys.map(::listOf)).distinct().size }
+    return TreeAnnotationProjection(nodes.associate { n -> n.id to (flags["node:${n.id}"] ?: 0) }, flags.filterKeys { it.startsWith("unassigned:") }.values.sum())
 }

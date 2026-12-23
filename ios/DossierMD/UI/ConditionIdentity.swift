@@ -8,7 +8,7 @@ import Foundation
 // Identity is the catalogue code when BOTH records carry one in the same system, else the
 // normalised name (lowercased, trimmed, whitespace collapsed).
 
-struct ConditionKey: Equatable {
+struct ConditionKey: Hashable {
     let name: String
     let codeSystem: String?
     let code: String?
@@ -39,6 +39,27 @@ func conditionKey(_ title: String, codeSystem: String?, code: String?) -> Condit
 func sameCondition(_ a: ConditionKey, _ b: ConditionKey) -> Bool {
     if let ac = a.code, let bc = b.code, a.codeSystem == b.codeSystem { return ac == bc }
     return !a.name.isEmpty && a.name == b.name
+}
+
+/// Groups ONE person's condition records: for each key, the index of the first key that is the same
+/// condition. Coded records are placed first, so an uncoded title joins the coded group that holds
+/// it whatever the order, and two different codes in one system never share a group.
+/// TWIN: web lib/conditionIdentity.ts <-> Android ui/ConditionIdentity.kt, pinned on
+/// `condition_groups` in tests/fixtures/family_history_v1.json.
+func conditionGroups(_ keys: [ConditionKey]) -> [Int] {
+    func conflicts(_ a: ConditionKey, _ b: ConditionKey) -> Bool {
+        a.code != nil && b.code != nil && a.codeSystem == b.codeSystem && a.code != b.code
+    }
+    var groups: [[Int]] = []
+    for i in keys.indices.filter({ keys[$0].code != nil }) + keys.indices.filter({ keys[$0].code == nil }) {
+        let home = groups.firstIndex { group in
+            group.contains { sameCondition(keys[i], keys[$0]) } && !group.contains { conflicts(keys[i], keys[$0]) }
+        }
+        if let home { groups[home].append(i) } else { groups.append([i]) }
+    }
+    var first = Array(keys.indices)
+    for group in groups { for i in group { first[i] = group.min() ?? i } }
+    return first
 }
 
 /// The local calendar day as ISO, for the "ending in the future is still active" rule.

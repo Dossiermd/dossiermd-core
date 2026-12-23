@@ -1,8 +1,7 @@
 import SwiftUI
 
-// Port of the Family-history slice of android ui/Screens.kt — FamilyHistoryScreen +
-// HereditaryRow + its file-local helpers (toHereditaryRow / rowSubtitle /
-// HereditaryDetailDialog). The rest of Screens.kt is ported in its own files.
+// Port of the Family-history slice of android ui/Screens.kt — FamilyHistoryScreen and its detail
+// dialog; the rows are UI/FamilyHistory.swift. The rest of Screens.kt is ported in its own files.
 
 // --- Family history (read-only) -------------------------------------------
 
@@ -45,44 +44,37 @@ struct FamilyHistoryScreen: View {
         return members.value?.first { $0.id == id }?.display_name
     }
 
-    private var nameById: [String: String] {
-        Dictionary(
-            (members.value ?? []).map { ($0.id, $0.display_name) },
-            uniquingKeysWith: { _, b in b }
-        )
+    /// Names a condition shared about the subject themself.
+    private var subjectLabel: String {
+        subjectId == nil || subjectId == session.selfMemberId ? "You" : subjectName ?? "This person"
     }
 
-    private var degreeById: [String: Int] {
-        Dictionary(
-            (tree.value?.nodes ?? []).compactMap { n in n.degree.map { (n.id, $0) } },
-            uniquingKeysWith: { _, b in b }
-        )
-    }
-
-    /// Every hereditary condition in your blood relatives (degree ≥ 1), from shared
-    /// family-history plus locally-recorded hereditary records.
+    /// Every hereditary condition in the subject's blood relatives (degree ≥ 1), from shared
+    /// family history plus locally recorded hereditary records.
     private var exposures: [HereditaryRow] {
-        var rows: [HereditaryRow] = []
-        for h in history.value ?? [] where h.inheritance_pattern != nil {
-            rows.append(h.toHereditaryRow())
-        }
-        let names = nameById
-        let degrees = degreeById
-        // Local records keep their own identity (two relatives called Alex stay two rows).
-        let local = (records.value ?? []).compactMap { r -> HereditaryRow? in
-            guard r.is_hereditary, let deg = degrees[r.member_id], deg >= 1 else { return nil }
-            return recordHereditaryRow(r, who: names[r.member_id] ?? "Relative", degree: deg)
-        }
-        rows = local + rows
-        // Local rows first, so a duplicate keeps the local row and its onset; identity, never a name.
-        var seen = Set<String>()
-        return rows.filter { seen.insert($0.id).inserted }
-            .enumerated()
-            .sorted { a, b in
-                let da = a.element.degree ?? 99, db = b.element.degree ?? 99
-                return da != db ? da < db : a.offset < b.offset
+        hereditaryRows(history: history.value ?? [], records: records.value ?? [], members: members.value ?? [], tree: tree.value)
+    }
+
+    @ViewBuilder private var exposureList: some View {
+        let exposures = self.exposures
+        let failed = history.error != nil || records.error != nil || tree.error != nil
+        if history.isLoading || records.isLoading || tree.isLoading {
+            MutedText("Checking family history…")
+        } else if failed && exposures.isEmpty {
+            // Never "No hereditary conditions" while a read failed: that would be a false all-clear.
+            ReadFactSectionError(message: emergencySectionError("the hereditary conditions in this family"), retryLabel: "Try again", onRetry: { refresh += 1 })
+        } else {
+            if failed {
+                ReadFactSectionError(message: "Some family records could not be loaded. The summary may be incomplete.", retryLabel: "Try again", onRetry: { refresh += 1 })
             }
-            .map { $0.element }
+            if exposures.isEmpty {
+                MutedText("No hereditary conditions among your blood relatives yet.")
+            } else {
+                ForEach(exposures) { row in
+                    FamilyHistoryConditionRow(row: row, onClick: { detail = row })
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -93,12 +85,9 @@ struct FamilyHistoryScreen: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(members.value == nil)
             }
-            if !session.flag("family_history") || history.isLoading || records.isLoading || tree.isLoading {
+            if !session.flag("family_history") {
                 MutedText("Checking family history…")
-            } else if history.error != nil || records.error != nil || tree.error != nil {
-                ReadFactSectionError(message: emergencySectionError("family history"), retryLabel: "Try again", onRetry: { refresh += 1 })
             } else {
-
                 MutedText("Hereditary conditions relatives have shared with this family, for you and your clinicians.")
 
                 // "Your hereditary risk" comes first — the actionable summary. Every hereditary
@@ -109,40 +98,28 @@ struct FamilyHistoryScreen: View {
                         "Every hereditary condition among your blood relatives. Flag a relative's " +
                         "condition as hereditary when you record it, and it appears here."
                     )
-                    let exposures = self.exposures
-                    if exposures.isEmpty {
-                        MutedText("No hereditary conditions among your blood relatives yet.")
-                    } else {
-                        ForEach(exposures) { row in
-                            FamilyHistoryConditionRow(row: row, onClick: { detail = row })
-                        }
-                    }
+                    exposureList
                 }
 
                 if let resp = tree.value {
                     let relatives = TreeResponse(root_member_id: resp.root_member_id, nodes: resp.nodes.filter { $0.id != resp.root_member_id }, edges: resp.edges)
                     TreeList(repo: repo, familyId: fid, resp: relatives, onOpenPerson: { onOpenRelative($0, subjectId) })
+                } else if tree.error != nil {
+                    ReadFactSectionError(message: emergencySectionError("the family tree"), retryLabel: "Try again", onRetry: { refresh += 1 })
                 }
 
-                // The shared-history feed as a dated timeline (newest first; dates in the gutter).
+                // The shared-history feed as a dated timeline (newest first; the condition's year in the gutter).
                 SectionCard("Shared family history") {
                     ListState(state: history, empty: "No shared family history yet.", onRetry: { refresh += 1 }) { list in
-                        // Newest first (stable, like Kotlin sortedByDescending).
-                        let sorted = list.enumerated()
-                            .sorted { a, b in
-                                let ka = a.element.sortKey
-                                let kb = b.element.sortKey
-                                return ka != kb ? ka > kb : a.offset < b.offset
-                            }
-                            .map { $0.element }
-                        ForEach(sorted) { h in
-                            let row = h.toHereditaryRow()
+                        ForEach(sortSharedTimeline(list)) { h in
+                            let row = h.toTimelineRow(subjectLabel: subjectLabel)
                             HStack(alignment: .top, spacing: 8) {
-                                Text(h.toHereditaryRow().dateLabel ?? "")
+                                Text(timelineYear(h) ?? "—")
                                     .font(.caption2)
                                     .foregroundStyle(Color.brandMutedFg)
                                     .frame(width: 60, alignment: .trailing)
                                     .padding(.top, 12)
+                                    .accessibilityHidden(true) // the row says the date, or that it is unknown
                                 FamilyHistoryConditionRow(row: row, onClick: { detail = row })
                                     .padding(.leading, 10)
                                     .overlay(alignment: .leading) {
@@ -194,81 +171,12 @@ struct FamilyHistoryScreen: View {
     }
 }
 
-/// A hereditary-condition row, shared by both Family-history sections. The inline row
-/// stays terse (who · degree · date); the inheritance pattern and notes only surface in
-/// the expanded detail dialog.
-struct HereditaryRow: Hashable, Identifiable {
-    let title: String
-    let who: String
-    let degree: Int?
-    let dateLabel: String? // the formatted canonical record date (UI/Records.swift), else the shared date
-    let inheritancePattern: String?
-    let body: String?
-    // Identity, never a display name (Android HereditaryRow.memberIdentity/recordIdentity).
-    var memberIdentity: String? = nil
-    var recordIdentity: String? = nil
-    // Typed age at onset, independent of the date (never derived from it or from a DOB).
-    var onsetYears: Int? = nil
-    var onsetPrecision: String? = nil
-
-    var id: String { "\(title.lowercased())|\(memberIdentity ?? recordIdentity ?? who)" }
-}
-
-/// A local hereditary record as a row. Twin: Android `recordHereditaryRow`.
-func recordHereditaryRow(_ record: RecordOut, who: String, degree: Int?) -> HereditaryRow {
-    HereditaryRow(
-        title: record.title, who: who, degree: degree,
-        dateLabel: recordDateGroup(record) == .unknown ? nil : recordDateLabel(record),
-        inheritancePattern: record.inheritance_pattern, body: record.body,
-        memberIdentity: "local/\(record.member_id)", recordIdentity: record.id,
-        onsetYears: record.onset_age_years, onsetPrecision: record.onset_age_precision
-    )
-}
-
-/// The one condition row both Family-history sections render (title + who · degree · date · onset).
+/// The one condition row both Family-history sections render (title + who · relation · source · date · onset).
+/// The inheritance pattern and notes only surface in the detail dialog.
 struct FamilyHistoryConditionRow: View {
     let row: HereditaryRow
     let onClick: () -> Void
     var body: some View { RowItem(title: row.title, subtitle: row.rowSubtitle(), onClick: onClick) }
-}
-
-extension FamilyHistoryEntry {
-    /// Newest first across precisions: a day, a bare "YYYY" for a year, else the shared date.
-    var sortKey: String {
-        switch recordDateGroup(precision: date_precision, year: occurred_year, day: occurred_on) {
-        case .day(let day): return day
-        case .year(let year): return String(format: "%04d", year)
-        case .unknown: return shared_at ?? ""
-        }
-    }
-    func toHereditaryRow() -> HereditaryRow {
-        HereditaryRow(
-            title: title,
-            who: source_member_name ?? "Relative",
-            degree: degree,
-            dateLabel: recordDateGroup(precision: date_precision, year: occurred_year, day: occurred_on) == .unknown
-                ? shared_at.map { fmtDate($0) }
-                : recordDateLabel(precision: date_precision, year: occurred_year, day: occurred_on, approximate: occurred_on_approximate),
-            inheritancePattern: inheritance_pattern,
-            body: body,
-            memberIdentity: owner_family_id.flatMap { o in source_member_id.map { "\(o)/\($0)" } },
-            recordIdentity: shared_id,
-            onsetYears: onset_age_years,
-            onsetPrecision: onset_age_precision
-        )
-    }
-}
-
-extension HereditaryRow {
-    /// Row subtitle: who, degree, a DATE and the onset age — never the inheritance-pattern pill.
-    func rowSubtitle() -> String {
-        [
-            who.isEmpty ? "Relative" : who,
-            degree.map { "\($0)° relative" },
-            (dateLabel?.isEmpty == false) ? dateLabel : nil,
-            onsetAgeLabel(onsetYears, onsetPrecision),
-        ].compactMap { $0 }.joined(separator: " · ")
-    }
 }
 
 private func inheritanceLabel(_ value: String) -> String {
@@ -288,16 +196,11 @@ private struct HereditaryDetailDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 4) {
-                        MutedText({
-                            let joined = [
-                                row.who.isEmpty ? nil : row.who,
-                                row.degree.map { "\($0)° relative" },
-                            ].compactMap { $0 }.joined(separator: " · ")
-                            return joined.isEmpty ? "Relative" : joined
-                        }())
-                        if let label = row.dateLabel, !label.isEmpty {
-                            MutedText("Date: \(label)")
-                        }
+                        MutedText([row.who, row.relationLabel ?? row.degree.map(relatedDegreeLabel), row.source]
+                            .compactMap { $0 }.joined(separator: " · "))
+                        if let also = alsoRecordedAsLabel(row.alsoRecordedAs) { MutedText(also) }
+                        if let label = row.dateLabel { MutedText("Date: \(label)") }
+                        if let undated = row.undatedLabel { MutedText(undated) }
                         MutedText(onsetAgeLabel(row.onsetYears, row.onsetPrecision))
                         MutedText("Inheritance: " + (row.inheritancePattern.map(inheritanceLabel) ?? "Unknown"))
                         if let body = row.body, !body.isEmpty {

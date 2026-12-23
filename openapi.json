@@ -15134,6 +15134,28 @@
       "HereditaryRiskItem": {
         "description": "A hereditary condition present in one of a person's blood relatives \u2014 what they\nmay be predisposed to. Shown on the person's profile.",
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "code_system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code System"
+          },
           "date_precision": {
             "anyOf": [
               {

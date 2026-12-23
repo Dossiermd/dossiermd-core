@@ -1,0 +1,121 @@
+{
+  "note": "Family history on every client: web lib/familyHistory.ts + lib/conditionIdentity.ts, Android ui/FamilyHistory.kt + ui/ConditionIdentity.kt, iOS UI/FamilyHistory.swift + UI/ConditionIdentity.swift. Omitted keys are absent from the payload. {shared} in a date label is shared_at in the account's date format.",
+  "condition_groups": [
+    { "name": "one code, two titles", "keys": [["Breast cancer", "icd10", "C50"], ["Breast cancer (BRCA2 positive)", "icd10", "c50"]], "first": [0, 0] },
+    { "name": "one title, two codes in one system", "keys": [["Diabetes", "icd10", "E10"], ["Diabetes", "icd10", "E11"]], "first": [0, 1] },
+    { "name": "uncoded records group by normalised title", "keys": [["Gout", null, null], ["  GOUT ", null, null], ["Asthma", null, null]], "first": [0, 0, 2] },
+    { "name": "an uncoded title joins the coded group that holds it, whatever the order", "keys": [["Heart attack", null, null], ["Myocardial infarction", "icd10", "I21"], ["Heart attack", "icd10", "I21"]], "first": [0, 0, 0] },
+    { "name": "a shared title never bridges two codes", "keys": [["Diabetes", null, null], ["Diabetes", "icd10", "E10"], ["Diabetes", "icd10", "E11"]], "first": [0, 0, 2] },
+    { "name": "codes in different systems fall back to the title", "keys": [["Asthma", "icd10", "J45"], ["Asthma", "snomed", "195967001"], ["Wheeze", "snomed", "J45"]], "first": [0, 0, 2] },
+    { "name": "blank titles never match", "keys": [["", null, null], ["", null, null]], "first": [0, 1] }
+  ],
+  "merge": [
+    {
+      "name": "one relative, one code, two titles is one row naming both",
+      "local": [
+        { "title": "Breast cancer", "code_system": "icd10", "code": "C50", "relative_id": "tom", "relative_name": "Tom", "relation": "Father", "degree": 1 },
+        { "title": "Breast cancer (BRCA2 positive)", "code_system": "icd10", "code": "C50", "relative_id": "tom", "relative_name": "Tom", "relation": "Father", "degree": 1, "inheritance_pattern": "autosomal_dominant", "date_precision": "year", "occurred_year": 2011, "onset_age_years": 42, "onset_age_precision": "years" }
+      ],
+      "shared": [],
+      "rows": [
+        { "title": "Breast cancer", "also": ["Breast cancer (BRCA2 positive)"], "who": "Father · Tom", "degree": 1, "source": "Recorded here", "pattern": "autosomal_dominant", "date": { "date_precision": "year", "occurred_year": 2011 }, "onset_age_years": 42 }
+      ]
+    },
+    {
+      "name": "two relatives with the same name stay two rows",
+      "local": [
+        { "title": "Gout", "relative_id": "alex_a", "relative_name": "Alex", "degree": 2 },
+        { "title": "Gout", "relative_id": "alex_b", "relative_name": "Alex", "degree": 2 }
+      ],
+      "shared": [],
+      "rows": [
+        { "title": "Gout", "who": "Alex", "degree": 2, "source": "Recorded here" },
+        { "title": "Gout", "who": "Alex", "degree": 2, "source": "Recorded here" }
+      ]
+    },
+    {
+      "name": "a linked share joins the local row, which keeps its wording, takes the closer degree and an onset is never spliced in",
+      "local": [
+        { "title": "Type 2 diabetes", "code_system": "icd10", "code": "E11", "relative_id": "nora", "relative_name": "Nora", "relation": "Grandmother", "degree": 3 }
+      ],
+      "shared": [
+        { "shared_id": "s1", "owner_family_id": "smith", "owner_family_name": "the Smiths", "source_member_id": "src", "source_member_name": "Nora Smith", "linked_member_id": "nora", "degree": 2, "relatedness_known": true, "record_type": "condition", "title": "  type 2 DIABETES ", "body": "Tablets since 2019.", "occurred_on": "2019-03-12", "occurred_on_approximate": true, "onset_age_years": 50, "onset_age_precision": "years", "shared_at": "2024-02-03T10:00:00Z" }
+      ],
+      "rows": [
+        { "title": "Type 2 diabetes", "who": "Grandmother · Nora", "degree": 2, "source": "Recorded here · Shared by the Smiths", "body": "Tablets since 2019.", "date": { "occurred_on": "2019-03-12", "occurred_on_approximate": true }, "onset_age_years": null }
+      ]
+    },
+    {
+      "name": "an unlinked share of a same-named relative stays apart; no inheritance pattern still lists; a share date is never the date",
+      "local": [
+        { "title": "Type 2 diabetes", "relative_id": "nora", "relative_name": "Nora", "degree": 2 }
+      ],
+      "shared": [
+        { "shared_id": "s1", "owner_family_id": "smith", "owner_family_name": "the Smiths", "source_member_id": "src", "source_member_name": "Nora", "degree": 3, "relatedness_known": true, "record_type": "condition", "title": "Type 2 diabetes", "shared_at": "2024-02-03T10:00:00Z" }
+      ],
+      "rows": [
+        { "title": "Type 2 diabetes", "who": "Nora", "degree": 2, "source": "Recorded here" },
+        { "title": "Type 2 diabetes", "who": "Nora", "degree": 3, "source": "Shared by the Smiths" }
+      ]
+    },
+    {
+      "name": "the subject's own condition and a known non-blood relative are left out; unknown relatedness stays, last and labelled",
+      "local": [
+        { "title": "Gout", "relative_id": "bob", "relative_name": "Bob", "degree": 1 }
+      ],
+      "shared": [
+        { "shared_id": "own", "owner_family_id": "smith", "source_member_id": "s0", "degree": 0, "relatedness_known": true, "record_type": "condition", "title": "Own", "shared_at": "2024-02-03T10:00:00Z" },
+        { "shared_id": "inlaw", "owner_family_id": "smith", "source_member_id": "s1", "degree": null, "relatedness_known": true, "record_type": "condition", "title": "In-law", "shared_at": "2024-02-03T10:00:00Z" },
+        { "shared_id": "unknown", "owner_family_id": "smith", "source_member_id": "s2", "source_member_name": "Zoe", "degree": null, "relatedness_known": false, "record_type": "condition", "title": "Asthma", "shared_at": "2024-02-03T10:00:00Z" },
+        { "shared_id": "absent", "owner_family_id": "smith", "source_member_id": "s3", "record_type": "condition", "title": "Aardvark fever", "shared_at": "2024-02-03T10:00:00Z" }
+      ],
+      "rows": [
+        { "title": "Gout", "who": "Bob", "degree": 1, "source": "Recorded here" },
+        { "title": "Aardvark fever", "who": "A relative", "degree": null, "source": "Shared by a connected family · relationship unknown" },
+        { "title": "Asthma", "who": "Zoe", "degree": null, "source": "Shared by a connected family · relationship unknown" }
+      ]
+    },
+    {
+      "name": "two shares of one person's condition merge and keep both notes",
+      "local": [],
+      "shared": [
+        { "shared_id": "s1", "owner_family_id": "smith", "owner_family_name": "the Smiths", "source_member_id": "src", "source_member_name": "Nora", "degree": 1, "record_type": "condition", "title": "Glaucoma", "body": "Left eye.", "shared_at": "2024-02-03T10:00:00Z" },
+        { "shared_id": "s2", "owner_family_id": "smith", "owner_family_name": "the Smiths", "source_member_id": "src", "source_member_name": "Nora", "degree": 1, "record_type": "condition", "title": "glaucoma", "body": "Right eye.", "shared_at": "2024-02-03T10:00:00Z" }
+      ],
+      "rows": [
+        { "title": "Glaucoma", "who": "Nora", "degree": 1, "source": "Shared by the Smiths", "body": "Left eye.\n\nRight eye." }
+      ]
+    }
+  ],
+  "also_recorded_as": [
+    { "titles": [], "label": null },
+    { "titles": ["Breast cancer (BRCA2 positive)"], "label": "Also recorded as Breast cancer (BRCA2 positive)" },
+    { "titles": ["A", "B"], "label": "Also recorded as A, B" }
+  ],
+  "timeline": {
+    "entries": [
+      { "shared_id": "undated-old", "shared_at": "2023-01-01T00:00:00Z" },
+      { "shared_id": "year-2019", "date_precision": "year", "occurred_year": 2019, "shared_at": "2020-01-01T00:00:00Z" },
+      { "shared_id": "dated-2010", "occurred_on": "2010-05-01", "shared_at": "2025-01-01T00:00:00Z" },
+      { "shared_id": "undated-empty", "shared_at": "" },
+      { "shared_id": "undated-new", "shared_at": "2026-06-01T00:00:00Z" },
+      { "shared_id": "dated-2019", "occurred_on": "2019-03-12", "shared_at": "2020-01-01T00:00:00Z" }
+    ],
+    "order": ["dated-2019", "year-2019", "dated-2010", "undated-new", "undated-old", "undated-empty"]
+  },
+  "date_labels": [
+    { "entry": { "occurred_on": "2019-03-12", "shared_at": "2024-02-03T10:00:00Z" }, "label": null },
+    { "entry": { "date_precision": "year", "occurred_year": 2019, "shared_at": "2024-02-03T10:00:00Z" }, "label": null },
+    { "entry": { "shared_at": "2024-02-03T10:00:00Z" }, "label": "Date unknown · shared {shared}" },
+    { "entry": { "shared_at": "" }, "label": "Date unknown" },
+    { "entry": { "shared_at": "not a date" }, "label": "Date unknown" }
+  ],
+  "relation_labels": [
+    { "entry": { "degree": 1, "relatedness_known": true }, "label": "1st degree" },
+    { "entry": { "degree": 2, "relatedness_known": true }, "label": "2nd degree" },
+    { "entry": { "degree": 4, "relatedness_known": true }, "label": "4th degree" },
+    { "entry": { "degree": null, "relatedness_known": true }, "label": "Not a close blood relative" },
+    { "entry": { "degree": null, "relatedness_known": false }, "label": "Relationship unknown" },
+    { "entry": {}, "label": "Relationship unknown" }
+  ]
+}

@@ -40,6 +40,28 @@ internal fun sameCondition(a: ConditionKey, b: ConditionKey): Boolean {
     return a.name.isNotEmpty() && a.name == b.name
 }
 
+/**
+ * Groups condition records: for each item, the index of the first item that is the same condition.
+ * Coded items are placed first, so an uncoded title joins the coded group that holds it whatever
+ * the order, and two different codes in one system never share a group. An item is the keys of one
+ * record, or of records already merged. TWIN: web `lib/conditionIdentity.ts` <-> iOS
+ * `UI/ConditionIdentity.swift`, pinned on `condition_groups` in `tests/fixtures/family_history_v1.json`.
+ */
+internal fun conditionGroups(items: List<List<ConditionKey>>): List<Int> {
+    fun conflicts(a: ConditionKey, b: ConditionKey) =
+        a.code != null && b.code != null && a.codeSystem == b.codeSystem && a.code != b.code
+    val (coded, uncoded) = items.indices.partition { i -> items[i].any { it.code != null } }
+    val groups = mutableListOf<MutableList<Int>>()
+    for (i in coded + uncoded) {
+        val group = groups.find { g ->
+            val held = g.flatMap { items[it] }
+            items[i].any { key -> held.any { sameCondition(key, it) } } && items[i].none { key -> held.any { conflicts(key, it) } }
+        }
+        if (group != null) group += i else groups += mutableListOf(i)
+    }
+    return items.indices.map { i -> groups.first { i in it }.min() }
+}
+
 /** Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`. */
 internal fun isActiveCondition(endedOn: String?, today: String = todayDate().toString()): Boolean =
     endedOn.isNullOrEmpty() || endedOn > today

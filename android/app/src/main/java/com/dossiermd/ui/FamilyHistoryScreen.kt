@@ -22,8 +22,10 @@ import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.ListDetailLayout
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ScreenTitleVariant
+import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.isTwoPane
+import com.dossiermd.ui.design.sectionReadError
 import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -201,13 +203,23 @@ private fun FamilyHistoryContent(
     var sharedOpen by remember { mutableStateOf(false) }
     val loading = history == null || records == null || members == null || tree == null
     val partial = listOf(history, records, members, tree).any { it?.isFailure == true }
+    // The reads the hereditary list is made of; the roster only names people.
+    val evidenceFailure = listOf(history, records, tree).firstNotNullOfOrNull { it?.exceptionOrNull() }
+    // The validated subject's name (shown only when it is not the caller).
+    val otherSubjectId = subjectId?.takeIf { it != session.selfMemberId }
+    val subjectName = otherSubjectId?.let { id -> members?.getOrNull()?.find { it.id == id }?.display_name }
+    val subjectLabel = if (otherSubjectId == null) "You" else subjectName ?: "This person"
     // Read-safe: a failed read marks the summary as partial.
-    val rows = hereditaryRows(fid, history?.getOrNull().orEmpty(), records?.getOrNull().orEmpty(),
+    val rows = hereditaryRows(history?.getOrNull().orEmpty(), records?.getOrNull().orEmpty(),
         members?.getOrNull().orEmpty(), tree?.getOrNull())
-    val conditionGroups = rows.groupBy { conditionGroupKey(it.title) }
-    val conditions = conditionGroups.values.toList()
-    val selectedRows = selectedConditionKey?.let(conditionGroups::get)
-    LaunchedEffect(loading, conditionGroups.keys, selectedConditionKey) {
+    // One card per condition, holding one row per relative.
+    val firstOf = conditionGroups(rows.map { it.conditions })
+    val conditions = rows.indices.groupBy { firstOf[it] }.values.map { group -> group.map(rows::get) }
+    val cards = conditions.associateBy(::conditionGroupKey)
+    // A timeline entry opens on its own: one that is no blood relative's has no card.
+    val timeline = history?.getOrNull().orEmpty().associate { "$TIMELINE_KEY${it.shared_id}" to listOf(it.toTimelineRow(subjectLabel)) }
+    val selectedRows = selectedConditionKey?.let { cards[it] ?: timeline[it] }
+    LaunchedEffect(loading, cards.keys, timeline.keys, selectedConditionKey) {
         if (!loading && selectedConditionKey != null && selectedRows == null) {
             selectedConditionKey = null
         }
@@ -218,8 +230,6 @@ private fun FamilyHistoryContent(
         add("${conditions.size} hereditary ${if (conditions.size == 1) "condition" else "conditions"} in ${if (partial) "available" else "recorded"} history")
     }.joinToString(" · ")
     val twoPane = isTwoPane()
-    // The validated subject's name (shown only when it is not the caller).
-    val subjectName = subjectId?.takeIf { it != session.selfMemberId }?.let { id -> members?.getOrNull()?.find { it.id == id }?.display_name }
     val roster = members?.getOrNull()
     captureRoster?.takeIf { editable }?.let { opened ->
         key(session.me.id, fid, subjectId) {
@@ -233,7 +243,8 @@ private fun FamilyHistoryContent(
             if (editable) Button(onClick = { captureRoster = roster }, enabled = roster != null, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(FamilyHistoryCopy.ADD_RELATIVE) }
             OutlinedButton(onClick = onOpenTree, shape = RoundedCornerShape(12.dp)) { Text("Tree") }
         }) {
-            if (partial) {
+            // Nothing to show and a failed read is that section's own error below, never two messages.
+            if (partial && (conditions.isNotEmpty() || evidenceFailure == null)) {
                 MutedText("Some family records could not be loaded. The summary may be incomplete.")
                 TextButton(onClick = {
                     selectedConditionKey = null
@@ -242,9 +253,16 @@ private fun FamilyHistoryContent(
             }
             SectionLabel("Carried in this family")
             if (loading) MutedText("Checking shared and recorded conditions…")
+            else if (conditions.isEmpty() && evidenceFailure != null) SectionReadError(
+                sectionReadError("the hereditary conditions in this family"),
+                onRetry = { refresh++ },
+                failure = readFailure(evidenceFailure),
+                includeReason = true,
+                retryLabel = "Try again",
+            )
             else if (conditions.isEmpty()) MutedText(if (partial) "No conditions in the available records." else "No hereditary conditions recorded in blood relatives yet.")
             conditions.forEach { group ->
-                val groupKey = conditionGroupKey(group.first().title)
+                val groupKey = conditionGroupKey(group)
                 val count = group.mapNotNull { it.memberIdentity }.distinct().size
                 val allIdentified = group.all { it.memberIdentity != null }
                 val label = if (allIdentified) "$count ${if (count == 1) "relative" else "relatives"}" else "${group.size} records"
@@ -255,6 +273,15 @@ private fun FamilyHistoryContent(
                     RowItem(group.first().title, group.map { it.who }.distinct().joinToString(", "),
                         trailing = { StatusTag(label, if (count > 1) Tone.OCHRE else Tone.PLUM) }, showDivider = false)
                 }
+            }
+            tree?.exceptionOrNull()?.let { error ->
+                SectionReadError(
+                    sectionReadError("the family tree"),
+                    onRetry = { refresh++ },
+                    failure = readFailure(error),
+                    includeReason = true,
+                    retryLabel = "Try again",
+                )
             }
             tree?.getOrNull()?.let { response ->
                 val relatives = response.copy(nodes = response.nodes.filter { it.id != response.root_member_id })
@@ -268,15 +295,11 @@ private fun FamilyHistoryContent(
             }
             TextButton(onClick = { sharedOpen = !sharedOpen }) { Text(if (sharedOpen) "Hide shared history" else "Shared family history") }
             if (sharedOpen) {
-                ListState(history, empty = "No shared family history yet.") { list ->
+                ListState(history, empty = "No shared family history yet.", onRetry = { refresh++ }) { list ->
                     SectionCard("Shared family history") {
-                        list.sortedByDescending { entry ->
-                            recordDateGroup(entry.date_precision, entry.occurred_year, entry.occurred_on).let { g ->
-                                when (g) { is RecordDateGroup.Day -> g.date; is RecordDateGroup.Year -> g.year.toString().padStart(4, '0'); RecordDateGroup.Unknown -> entry.shared_at }
-                            }
-                        }.forEach { entry ->
-                            val row = entry.toHereditaryRow()
-                            val groupKey = conditionGroupKey(row.title)
+                        sortSharedTimeline(list).forEach { entry ->
+                            val row = entry.toTimelineRow(subjectLabel)
+                            val groupKey = "$TIMELINE_KEY${entry.shared_id}"
                             RowItem(
                                 row.title,
                                 row.rowSubtitle(),
@@ -319,60 +342,16 @@ private fun FamilyHistoryContent(
     }
 }
 
-private fun conditionGroupKey(title: String) = title.trim().lowercase()
+/** One card's identity: its first row's own condition, so two codes under one title stay apart. */
+private fun conditionGroupKey(rows: List<HereditaryRow>) =
+    rows.first().conditions.first().let { "${it.codeSystem}|${it.code}|${it.name}" }
 
-/** Keep identity separate from display name: two relatives can have exactly the same name. */
-data class HereditaryRow(
-    // [date] is the already-formatted canonical record date (ui/Records.kt), null when unknown.
-    val title: String, val who: String, val degree: Int?, val date: String?,
-    val inheritancePattern: String?, val body: String?,
-    val memberIdentity: String? = null, val recordIdentity: String? = null,
-    // Typed age at onset, independent of the date (never derived from it or from a DOB).
-    val onsetYears: Int? = null, val onsetPrecision: String? = null,
-)
+private const val TIMELINE_KEY = "share:"
 
-internal fun hereditaryRows(
-    familyId: String, history: List<FamilyHistoryEntry>, records: List<RecordOut>,
-    members: List<MemberDto>, tree: TreeResponse?,
-): List<HereditaryRow> {
-    val names = members.associate { it.id to it.display_name }
-    val degrees = tree?.nodes.orEmpty().associate { it.id to it.degree }
-    // Whose SIDE a condition runs on is the point of this card — a name forces the reader to
-    // cross-reference the tree. Prefer the derived kinship relation (as TreeScreen's own row does).
-    val relations = tree?.nodes.orEmpty().associate { it.id to (it.relation ?: it.relationship_label) }
-    return buildList {
-        // Local records first, so a duplicate keeps the local row — and its onset, explicit unknown
-        // included — over a connected copy. The endpoint already restricts shares to hereditary
-        // records. Unknown inheritance or an unlinked relationship must not hide a returned record.
-        records.filter { it.is_hereditary && (degrees[it.member_id] ?: 0) >= 1 }.forEach { r ->
-            add(recordHereditaryRow(familyId, r, relations[r.member_id] ?: names[r.member_id] ?: "Relative", degrees[r.member_id]))
-        }
-        history.forEach { add(it.toHereditaryRow()) }
-    }.distinctBy { it.title.trim().lowercase() to (it.memberIdentity ?: it.recordIdentity) }
-        .sortedWith(compareBy<HereditaryRow> { it.degree ?: Int.MAX_VALUE }.thenBy { it.title })
-}
-
-/** A local hereditary record as a row. Twin: iOS `recordHereditaryRow`. */
-internal fun recordHereditaryRow(familyId: String, r: RecordOut, who: String, degree: Int?) = HereditaryRow(
-    r.title, who, degree,
-    recordDateLabel(r).takeIf { recordDateGroup(r) != RecordDateGroup.Unknown },
-    r.inheritance_pattern, r.body, "$familyId/${r.member_id}", r.id,
-    r.onset_age_years, r.onset_age_precision,
-)
-
-/** A connected family-history entry as a row. Twin: iOS `FamilyHistoryEntry.toHereditaryRow`. */
-internal fun FamilyHistoryEntry.toHereditaryRow() = HereditaryRow(
-    title, source_member_name ?: "Relative", degree,
-    if (recordDateGroup(date_precision, occurred_year, occurred_on) != RecordDateGroup.Unknown)
-        recordDateLabel(date_precision, occurred_year, occurred_on, occurred_on_approximate)
-    else shared_at?.let(::fmtDate),
-    inheritance_pattern, body,
-    if (owner_family_id != null && source_member_id != null) "$owner_family_id/$source_member_id" else null,
-    shared_id,
-    onset_age_years, onset_age_precision,
-)
-private fun HereditaryRow.rowSubtitle() =
-    listOfNotNull(who, degree?.let { "$it° relative" }, date, onsetAgeLabel(onsetYears, onsetPrecision)).joinToString(" · ")
+/** A row's own titles, where the heading above it names the condition differently. */
+private fun recordedAsLine(row: HereditaryRow, heading: String): String? =
+    if (normaliseConditionName(row.title) == normaliseConditionName(heading)) alsoRecordedAsLabel(row.alsoRecordedAs)
+    else "Recorded as ${(listOf(row.title) + row.alsoRecordedAs).joinToString(", ")}"
 
 @Composable
 internal fun HereditaryDetailBody(
@@ -384,6 +363,7 @@ internal fun HereditaryDetailBody(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.who, style = MaterialTheme.typography.titleMedium)
                 MutedText(row.rowSubtitle())
+                recordedAsLine(row, rows.first().title)?.let { MutedText(it) }
                 MutedText("Inheritance: ${row.inheritancePattern?.replace('_', ' ') ?: "Unknown"}")
                 row.body?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
             }

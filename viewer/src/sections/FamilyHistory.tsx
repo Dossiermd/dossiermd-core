@@ -18,6 +18,8 @@
 import { HereditaryConditions, type HereditaryItem } from "@/components/HereditaryConditions";
 import { EmptyState } from "@/components/ui/feedback";
 import type { Relationship } from "@/lib/types";
+import { conditionKey } from "@/lib/conditionIdentity";
+import { groupExposures, type ExposureInput } from "@/lib/familyHistory";
 import { degreeLabel } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Heart } from "lucide-react";
@@ -152,14 +154,15 @@ function hereditaryItems(
 ): HereditaryItem[] {
   const tree = buildTreeResponse(members, relationships as Relationship[], root.id);
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
-  return records
+  const inputs = records
     .filter(isListedHereditary)
     // No degree = not a blood relative (a partner, an in-law) or not in the tree at all.
     .filter((r) => !bloodOnly || nodes.get(r.member_id)?.degree != null)
-    .map((r) => {
+    .map((r): ExposureInput => {
       const node = nodes.get(r.member_id);
       return {
-        key: r.id,
+        person: r.member_id,
+        condition: conditionKey(r.title, r.code_system, r.code),
         title: r.title,
         relativeName:
           r.member_id === root.id
@@ -182,7 +185,10 @@ function hereditaryItems(
         // Opening a relative keeps whose history this is.
         href: `/person/${encodeURIComponent(r.member_id)}?historySubject=${encodeURIComponent(root.id)}`,
       };
-    })
+    });
+  // One row per person and condition, as in the app.
+  return groupExposures(inputs)
+    .map(({ item, sources }) => ({ ...item, source: sources.join(" · ") }))
     // Blood relatives first (a degree at all), then closest, then by name.
     .sort(
       (a, b) =>

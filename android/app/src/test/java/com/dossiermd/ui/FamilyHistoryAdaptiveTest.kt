@@ -215,7 +215,7 @@ class FamilyHistoryAdaptiveTest {
         conditionRow(FIRST_TITLE).assertIsSelected()
         compose.onNodeWithText(CURRENT_BODY, substring = false).assertExists()
         compose.shows(CURRENT_RELATIVE)
-        compose.onNodeWithText("2° relative", substring = true).assertExists()
+        compose.onNodeWithText("2nd degree", substring = true).assertExists()
         compose.onNodeWithText(FIRST_BODY, substring = false).assertDoesNotExist()
         compose.onNodeWithText(FIRST_SECOND_BODY, substring = false).assertDoesNotExist()
         compose.onNodeWithText(FIRST_RELATIVE, substring = false).assertDoesNotExist()

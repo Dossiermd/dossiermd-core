@@ -36,6 +36,30 @@ export function sameCondition(a: ConditionKey, b: ConditionKey): boolean {
   return a.name !== "" && a.name === b.name;
 }
 
+/**
+ * Groups ONE person's condition records: for each key, the index of the first key that is the same
+ * condition. Coded records are placed first, so an uncoded title joins the coded group that holds
+ * it whatever the order, and two different codes in one system never share a group.
+ * TWIN: Android `ui/ConditionIdentity.kt` <-> iOS `UI/ConditionIdentity.swift`, pinned on
+ * `condition_groups` in `tests/fixtures/family_history_v1.json`.
+ */
+export function conditionGroups(keys: readonly ConditionKey[]): number[] {
+  const conflicts = (a: ConditionKey, b: ConditionKey) =>
+    a.code !== null && b.code !== null && a.codeSystem === b.codeSystem && a.code !== b.code;
+  const all = keys.map((_, i) => i);
+  const groups: number[][] = [];
+  for (const i of [...all.filter((n) => keys[n].code !== null), ...all.filter((n) => keys[n].code === null)]) {
+    const group = groups.find(
+      (g) => g.some((j) => sameCondition(keys[i], keys[j])) && !g.some((j) => conflicts(keys[i], keys[j])),
+    );
+    if (group) group.push(i);
+    else groups.push([i]);
+  }
+  const first = [...all];
+  for (const g of groups) for (const i of g) first[i] = Math.min(...g);
+  return first;
+}
+
 /** The local calendar day as ISO, for the "ending in the future is still active" rule. */
 export function localIsoDay(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");

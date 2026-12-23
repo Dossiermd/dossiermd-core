@@ -2118,7 +2118,10 @@ data class FamilyHistoryEntry(
     val owner_family_name: String? = null,
     val source_member_id: String? = null,
     val source_member_name: String? = null,
+    val linked_member_id: String? = null, // the person here this is identity-linked to
     val degree: Int? = null,
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    val relatedness_known: Boolean? = null,
     val record_type: String,
     val title: String,
     val body: String? = null,

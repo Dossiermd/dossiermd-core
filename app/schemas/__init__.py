@@ -2383,6 +2383,10 @@ class HereditaryRiskItem(BaseModel):
     may be predisposed to. Shown on the person's profile."""
 
     title: str
+    # The record's catalogue code, so clients can group two titles of one condition. Null when
+    # uncoded and on the physician report, which needs only the title.
+    code_system: str | None = None
+    code: str | None = None
     relative_id: uuid.UUID
     # Null on the physician report — a third-party relative's name is dropped on egress
     # (data minimisation). Present in the authenticated owner view.

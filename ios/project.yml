@@ -158,6 +158,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/record_dates_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/family_history_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/document_review_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/document_extraction_note_v1.json
