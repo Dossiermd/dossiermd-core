@@ -287,6 +287,11 @@ final class CreateFormWriteRetryTests: XCTestCase {
         "/insurance-policies", "/insurance-claims", "/medical-expenses", "/immunizations",
         "/assessments", "/pregnancies", "/measurement-annotations",
     ]
+    /// A refusal the person can correct is on screen, without a Retry of the refused body.
+    @MainActor private func refusedForCorrection(_ message: String, in window: UIWindow) async throws {
+        try await waitFor { self.accessible(window).contains { ($0.accessibilityLabel ?? "").contains(message) } }
+        XCTAssertFalse(accessible(window).contains { $0.accessibilityLabel == "Retry" }, "Retry would resend the refused body")
+    }
     @MainActor func testClinicalRefusalsPreserveDraftAndLogin() async throws {
         executionTimeAllowance = Self.groupAllowance
         for spec in CreateRetryFixtures.specs where Self.clinicalEndpoints.contains(spec.endpoint) && spec.initialRejections == 0 {
@@ -295,7 +300,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
                     let owner = repo.tokens.refreshOwner()
                     site.failNext(status); try await site.submitRaw()
                     try await self.waitFor { site.wire().count == 1 }
-                    try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == (status == 404 || status == 409 ? "Start a new entry" : "Retry") } }
+                    // A travel vaccine is one tap with nothing to correct, so its Retry stays.
+                    let correctable = status == 422 && !spec.ids[0].contains("TravelScreen")
+                    if correctable { try await self.refusedForCorrection("Fixture definite refusal", in: window) }
+                    else { try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == (status == 404 || status == 409 ? "Start a new entry" : "Retry") } } }
                     XCTAssertEqual(site.savedCount(), 0, spec.endpoint)
                     XCTAssertEqual(repo.tokens.refreshOwner(), owner, "A resource refusal must not clear the session")
                     if status == 404 || status == 409 {
@@ -303,6 +311,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
                         try await self.activate("Start a new entry", in: window)
                         try await self.activate("Start new entry", in: window)
                         XCTAssertEqual(site.wire().count, 1, "Review never sends a replacement")
+                    } else if correctable {
+                        // The form's own button sends it again, under the same key.
+                        try await site.submitRaw()
+                        defer { site.releaseResponse() }
+                        try await self.waitFor { site.savedCount() == 1 }
+                        XCTAssertEqual(site.wire().first?.key, site.wire().last?.key)
                     } else {
                         try await site.retry()
                         XCTAssertEqual(site.wire().first, site.wire().last)
@@ -319,7 +333,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             endpoints.insert(spec.endpoint)
             try await runCase(journey: { window, _, site in
                 site.failNext(422); try await site.submitRaw()
-                try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+                try await self.refusedForCorrection("Fixture definite refusal", in: window)
                 if case let .text(label, value) = edit {
                     let corrected = Double(value) == nil ? value + " corrected" : "4"
                     try await CreateRetryFixtures.perform([.text(label, corrected)], in: window)
@@ -810,7 +824,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 return .init(status: 404, contentType: "application/json", body: "{}")
             }
             try await self.activate("Save", in: window)
-            try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            try await self.refusedForCorrection("recurrence_interval must be positive", in: window)
             let status = self.accessible(window).compactMap(\.accessibilityLabel)
             XCTAssertTrue(status.contains("Booked for \(afterAcknowledgement ? 1 : 0) of 2"))
             XCTAssertTrue(status.contains("Fixture Person: \(afterAcknowledgement ? "Booked" : "Not confirmed")"))
@@ -924,7 +938,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 return .init(status: 404, contentType: "application/json", body: "{}")
             }
             try await self.activate("Save", in: window)
-            try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            try await self.refusedForCorrection("Correct the relationship", in: window)
             try await self.activate("Son", in: window)
             try await self.activate("Save", in: window)
             try await self.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/members", method: "POST").count == 2 }

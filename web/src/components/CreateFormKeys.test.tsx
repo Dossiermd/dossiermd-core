@@ -236,7 +236,9 @@ describe("AddRecordDialog", () => {
     open();
     submitDialog();
     await calledTimes(creates.createRecord, 1);
-    await clickRetry();
+    await screen.findByRole("alert");
+    // A 422 unlocked the form, so its own button sends it again.
+    if (status === 422) submitDialog(); else await clickRetry();
     await calledTimes(creates.createRecord, 2);
     const [first, retry] = keysOf(creates.createRecord);
     expect(first).toMatch(/^[A-Za-z0-9_-]{8,64}$/);

@@ -297,7 +297,7 @@ export function VoiceAssistantDialog({
         }) };
       } catch (err) {
         // The whole batch was refused and no receipt was spent. Each send reads the day and seals
-        // the note onto it again, so Retry adds it to what is saved now.
+        // the note onto it again, so confirming again adds it to what is saved now.
         if ((err as { detail?: { code?: unknown } | null }).detail?.code === "journal_entry_unreadable")
           throw new LocalWriteRefusal(JOURNAL_UNREADABLE_COPY.refused);
         if (isJournalConflict(err)) throw new LocalWriteRefusal("The journal entry changed on another device. Nothing was saved.");

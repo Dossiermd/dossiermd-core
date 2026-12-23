@@ -83,7 +83,7 @@ internal class RouteImportState(
     fun Recovery() {
         readError?.let { androidx.compose.material3.Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         FormActionMessage(write.error?.let { if (write.phase == WritePhase.FAILED) "Could not import this route. $it" else it },
-            onRetry = write.retryAction, failureRevision = write.failureRevision,
+            onRetry = write.replayAction, failureRevision = write.failureRevision,
             onStartNewAfterReview = write.startNewAction)
     }
 }

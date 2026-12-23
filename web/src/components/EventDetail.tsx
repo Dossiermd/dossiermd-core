@@ -44,7 +44,7 @@ import { IconTile, type Tone } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
-import { newIdempotencyKey } from "@/lib/idempotency";
+import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -106,7 +106,7 @@ type Outcome = "completed" | "cancelled" | "missed";
 // retried answer the NEXT occurrence's resolve as a replay (nothing logged, "Marked attended").
 //   event id → the key of a resolve not yet confirmed, and the occurrence its first attempt was
 //   made on.
-const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome }>();
+const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome; uncertain?: boolean }>();
 window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => { pendingResolveKeys.clear(); });
 
 /**
@@ -145,7 +145,7 @@ export async function resolveEventKeyed(
     const ownsAttempt = createKey === pending.key;
     const sameOccurrence = event.scheduled_for === pending.day;
     if (!ownsAttempt && !sameOccurrence && today() > pending.on) pending = undefined;
-    else if (!ownsAttempt && (!sameOccurrence || status !== pending.status)) {
+    else if ((!ownsAttempt && !sameOccurrence) || status !== pending.status) {
       throw new ApiError(409, "Check saved history before starting a different resolve.", undefined, true);
     }
   }
@@ -153,7 +153,17 @@ export async function resolveEventKeyed(
     pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status };
     pendingResolveKeys.set(scope, pending);
   }
-  const next = await api.resolveEvent(familyId, event.id, pending.status, pending.day, { idempotencyKey: pending.key });
+  let next: CalendarEvent;
+  try {
+    next = await api.resolveEvent(familyId, event.id, pending.status, pending.day, { idempotencyKey: pending.key });
+  } catch (error) {
+    // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
+    // After an answer that was lost, the first outcome stays: it may have been recorded.
+    if (createOutcomeUnknown(error)) pending.uncertain = true;
+    else if (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)
+      && pendingResolveKeys.get(scope) === pending) pendingResolveKeys.delete(scope);
+    throw error;
+  }
   if (pendingResolveKeys.get(scope)?.key === pending.key) pendingResolveKeys.delete(scope);
   return next;
 }

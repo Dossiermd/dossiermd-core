@@ -160,7 +160,7 @@ export function TriggersPanel({
         </div>
       )}
 
-      <FormWriteError id={logAttackErrorId} write={logAttack} onRetry={logAttack.retry} onStartNewAfterReview={logAttack.startNewAfterReview} />
+      <FormWriteError id={logAttackErrorId} nothingToCorrect write={logAttack} onRetry={logAttack.retry} onStartNewAfterReview={logAttack.startNewAfterReview} />
       <FormWriteError id="checkin-reminder-error" write={reminderWrite} onRetry={reminderWrite.retry} onStartNewAfterReview={reminderWrite.startNewAfterReview} />
       {analysis.isLoading ? (
         <div className="flex justify-center py-6">
