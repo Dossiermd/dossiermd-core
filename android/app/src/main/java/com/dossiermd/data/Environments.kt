@@ -49,6 +49,10 @@ enum class ApiEnv(val id: String, val label: String, private val fixedUrl: Strin
         else -> true
     }
 
+    /** The service runs its own servers and backups, so the app leaves out advice only someone who
+     *  runs a server can act on. TWIN: web `eeWeb.managedService`. */
+    val isManagedService: Boolean get() = this != CUSTOM && this != DEV
+
     companion object {
         /** The two production regions — the visible data-residency choice on the auth screens. */
         val REGIONS: List<ApiEnv> = listOf(PROD_EU, PROD_US)

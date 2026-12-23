@@ -2207,7 +2207,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     const unverified = await api.opaqueLogin(credentials).catch((e: unknown) => e);
     expect(unverified).toBeInstanceOf(ApiError);
     expect((unverified as ApiError).message).toBe(SERVER_KEYS_UNVERIFIED_MESSAGE);
-    expect(SERVER_KEYS_UNVERIFIED_MESSAGE).toBe("Couldn't verify this server's security keys. Try again.");
+    expect(SERVER_KEYS_UNVERIFIED_MESSAGE).toBe("Couldn't check that this is the right DossierMD server. Try again.");
     expect(pathsFetched()).toEqual(["/auth/vault-epoch"]);
 
     // 2. A first-use prompt the person declines.

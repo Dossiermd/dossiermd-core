@@ -659,6 +659,14 @@ final class TnoCryptoTwinTests: XCTestCase {
         } else {
             XCTFail("Expected .needsConfirmation for unpinned host, got \(initial)")
         }
+        // Without a recovery key it shows what web and the server-fingerprint command show.
+        if case .needsConfirmation(_, let fp, _, _, _) = try VaultCustody.evaluateServerKeys(
+            issuerPublicKey: issuerPubA, pubRecovery: nil, baseURL: customUrl
+        ) {
+            XCTAssertEqual(fp, TnoCrypto.b64uEncode(issuerPubA))
+        } else {
+            XCTFail("Expected .needsConfirmation without a recovery key")
+        }
         XCTAssertThrowsError(try VaultCustody.verifyRecoveryKeyAgainstPin(recPubA, baseURL: customUrl))
 
         // Confirm pin -> verified
@@ -1987,7 +1995,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         func assertRefused(_ epoch: TnoCrypto.SignedGrantEpochWire?, _ why: String) {
             XCTAssertThrowsError(try VaultCustody.storeBundles([bundle], epoch: epoch, appLockEnabled: true, baseURL: baseUrl), why) { error in
                 XCTAssertEqual(error as? VaultCustody.ServerKeyUnverifiedError, VaultCustody.ServerKeyUnverifiedError())
-                XCTAssertEqual(error.localizedDescription, "Couldn't verify this server's security keys. Try again.")
+                XCTAssertEqual(error.localizedDescription, "Couldn't check that this is the right DossierMD server. Try again.")
             }
             XCTAssertFalse(VaultCustody.hasBundle(fid), why)
             XCTAssertNil(VaultCustody.currentEpochForTest(), why)
@@ -2299,14 +2307,15 @@ final class TnoCryptoTwinTests: XCTestCase {
     func testTheServerKeyPromptShowsTheFingerprintAndWhatToCompareItWith() async {
         XCTAssertEqual(
             MainViewModel.serverKeyCompareCopy,
-            "Ask the person who runs this server for its security key fingerprint and check that it matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel."
+            "Ask the person who runs the server for its security key fingerprint. If you run it yourself, its server-fingerprint command prints it. It must match the one below exactly. If it doesn't, or you can't check it, choose Cancel."
         )
         XCTAssertEqual(
             MainViewModel.serverKeyPromptMessage(origin: "https://health.example.org", fingerprint: "ABCD-EF01-2345"),
-            "DossierMD hasn't confirmed the security keys of https://health.example.org on this device yet. " +
-                "Check them before it sends your encrypted vault keys.\n\n" +
-                "Ask the person who runs this server for its security key fingerprint and check that it matches the one below exactly. " +
-                "If it doesn't match, or you can't check it, choose Cancel.\n\nABCD-EF01-2345"
+            "This device hasn't checked https://health.example.org yet. " +
+                "Before it sends your encryption keys, make sure this really is your server.\n\n" +
+                "Ask the person who runs the server for its security key fingerprint. If you run it yourself, " +
+                "its server-fingerprint command prints it. It must match the one below exactly. " +
+                "If it doesn't, or you can't check it, choose Cancel.\n\nABCD-EF01-2345"
         )
     }
 

@@ -139,7 +139,7 @@ let LAB_LATER_NOTE = "You can add the full report later from Labs."
 
 let PEOPLE_LIMIT_COPY = "Your plan has reached its limit for people. You can remove someone or upgrade from Settings."
 /// A server that sells no plans has nothing to upgrade to.
-let PEOPLE_LIMIT_NO_BILLING_COPY = "This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit."
+let PEOPLE_LIMIT_NO_BILLING_COPY = "This family has reached its limit for people. You can remove someone, or ask for the limit to be raised."
 
 /// A close relative the step offers: the new person's sex, and the stored edge relative to the user.
 struct RelativeChoice: Equatable {

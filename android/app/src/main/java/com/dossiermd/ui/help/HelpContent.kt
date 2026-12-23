@@ -152,9 +152,9 @@ private val gettingStarted = listOf(
                 listOf(
                     "Open the sign-up page in the web app and enter your email, a strong password (at least 12 characters), your name, and the country where you live.",
                     "Give your family a name. A \"family\" is your private space — even if it's just you. You can invite others later if your plan allows it.",
-                    "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the server provides them), and \"I explicitly consent to the operator of this server storing and processing my health data to provide the record-keeping features I choose to use.\" Create account stays disabled until all three are ticked.",
+                    "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the service provides them), and \"I explicitly consent to … storing and processing my health data to provide the record-keeping features I choose to use.\" (the form names who runs the service). Create account stays disabled until all three are ticked.",
                     "After you sign up we email you a 6-digit code (and a link). Enter the code, or open the link and enter your password, to finish creating your account. Your recovery phrase is shown after that step.",
-                    "Save your recovery phrase. Write it down — with it you can reset a forgotten password without losing your records, and it restores your data from a backup or onto a new server.",
+                    "Save your recovery phrase. Write it down — with it you can reset a forgotten password without losing your records.",
                 ),
             ),
             Block.Callout(
@@ -174,8 +174,8 @@ private val gettingStarted = listOf(
             Block.Para(
                 "When you register, DossierMD shows a 24-word recovery phrase. Because your " +
                     "data is encrypted, this phrase is how you reset a forgotten password without " +
-                    "losing your records when you have no other signed-in device. It also " +
-                    "restores your data from a backup or onto a new server.",
+                    "losing your records when you have no other signed-in device. If you " +
+                    "run your own server, it also restores your data from a backup or onto a new one.",
             ),
             Block.Bullets(
                 listOf(

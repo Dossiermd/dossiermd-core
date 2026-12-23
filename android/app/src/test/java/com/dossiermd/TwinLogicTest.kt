@@ -7878,12 +7878,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     // password, name and country, so nothing explained the disabled button.
 
     /** The statements the forms show under the default policy — `current_account_policy()` in
-     *  `app/services/account_acceptance.py` with the default settings (age 18, controller
-     *  "the operator of this server"). Change these with that wording. */
+     *  `app/services/account_acceptance.py` with the default settings (age 18). The
+     *  article leaves out the controller's name, which each service sets. Change these with that wording. */
     private val accountPolicyStatements = listOf(
         "I confirm that I am 18 or older.",
         "I agree to the Terms of Service and acknowledge the Privacy Policy.",
-        "I explicitly consent to the operator of this server storing and processing my health data to provide the " +
+        "I explicitly consent to … storing and processing my health data to provide the " +
             "record-keeping features I choose to use.",
     )
 

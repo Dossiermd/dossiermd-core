@@ -371,6 +371,9 @@ class CustodyHardeningTest {
         assertTrue(firstCheck is VaultCustody.ServerPinCheckResult.ConfirmationRequired)
         val confirm = firstCheck as VaultCustody.ServerPinCheckResult.ConfirmationRequired
         assertEquals(TnoCrypto.serverKeyFingerprint(issuerPub1, pubRec1), confirm.fingerprint)
+        // Without a recovery key it shows what web and the server-fingerprint command show.
+        val noRecovery = VaultCustody.checkServerKeyPin(customOrigin, ep1, null, app)
+        assertEquals(TnoCrypto.b64uEncode(issuerPub1), (noRecovery as VaultCustody.ServerPinCheckResult.ConfirmationRequired).fingerprint)
 
         VaultCustody.confirmServerKeyPin(customOrigin, confirm.issuerPkB64u, confirm.pubRecoveryB64u, app)
         assertTrue(

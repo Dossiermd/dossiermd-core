@@ -5,6 +5,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { eeWeb } from "#extension/web";
 import { RecoveryReveal } from "./RecoveryReveal";
 
 const PHRASE = "zebra mosaic lantern orbit velvet quartz";
@@ -26,6 +27,24 @@ describe("RecoveryReveal", () => {
       screen.getByText(/If you forget your password and have no other signed-in device, you need this phrase to reset it and keep your records\./),
     ).toBeTruthy();
     expect(screen.queryByText(/by email/i)).toBeNull();
+  });
+
+  it("mentions backups and new servers only to someone who runs their own", () => {
+    const shipped = eeWeb.managedService;
+    try {
+      eeWeb.managedService = false;
+      const own = render(<RecoveryReveal code={PHRASE} onContinue={() => {}} />);
+      expect(own.container.textContent).toContain(
+        "keep your records. It also restores your data from a backup or onto a new server. We can’t see it",
+      );
+      own.unmount();
+      eeWeb.managedService = true;
+      const managed = render(<RecoveryReveal code={PHRASE} onContinue={() => {}} />);
+      expect(managed.container.textContent).toContain("keep your records. We can’t see it or recover it for you");
+      expect(managed.container.textContent).not.toMatch(/backup|server/);
+    } finally {
+      eeWeb.managedService = shipped;
+    }
   });
 
   it("a refused copy never says Copied and tells the user to write the words down", async () => {

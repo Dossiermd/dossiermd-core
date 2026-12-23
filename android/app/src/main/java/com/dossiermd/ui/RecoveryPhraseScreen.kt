@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.data.ApiEnvironment
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
@@ -156,6 +157,13 @@ internal fun ReissueRecoveryDialog(
     )
 }
 
+/** Why to keep the phrase. TWIN: web `components/RecoveryReveal.tsx`: backups and new servers only
+ *  concern someone who runs their own. */
+internal fun recoveryPhraseIntro(wordCount: Int): String =
+    "Write these $wordCount words down in order. If you forget your password and " +
+        "have no other signed-in device, you need this phrase to reset it and keep your records." +
+        if (ApiEnvironment.current.isManagedService) "" else " It also restores your data from a backup or onto a new server."
+
 /**
  * Canonical shown-once recovery result. It deliberately cannot be dismissed with Back or by
  * tapping outside: acknowledging the phrase is the only exit, matching the prior security guard.
@@ -196,9 +204,7 @@ internal fun RecoveryPhraseResultDialog(
                 SectionLabel("Recovery phrase")
                 Text(title, style = MaterialTheme.typography.displaySmall)
                 Text(
-                    intro ?: "Write these ${words.size} words down in order. If you forget your password and " +
-                        "have no other signed-in device, you need this phrase to reset it and keep your records. It also restores your data " +
-                        "from a backup or onto a new server.",
+                    intro ?: recoveryPhraseIntro(words.size),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
