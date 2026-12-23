@@ -256,7 +256,7 @@ class OnboardingWizardShellTest {
         compose.awaitText(RECAP_NOTHING_SAVED)
     }
 
-    @Test fun anUnconfirmedSaveKeepsItsGoalStepWhenThePageIsSwitchedOff() {
+    @Test fun aPageSwitchedOffLaterKeepsItsStepItsRetryAndTheNextStep() {
         api.on("$base/supplement-catalog", "[]")
             .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Family tonic"}""", statusCode = 201)
             .loseResponses("$base/supplements")
@@ -271,7 +271,8 @@ class OnboardingWizardShellTest {
         compose.waitForIdle()
         compose.onNodeWithText("Add a medication").assertExists()
         compose.retryUnknownWrite()
-        compose.waitUntilShowing(10_000) { posts("supplements").size == 2 }
+        compose.awaitText("Add a lab result")
+        assertEquals(2, posts("supplements").size)
         assertEquals(1, posts("supplements").distinct().size)
         assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
     }

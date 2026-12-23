@@ -101,15 +101,17 @@ struct GettingStartedCard: View {
     /// Both of the record step's forms start over.
     private func resetRecordStep() { recordDraft.reset(); recordMedicationWrite.submit.clear() }
 
+    // Fixed once the goal question is left: a page switched off later must not take away a step the
+    // person is typing in, or one that holds an unconfirmed save. TWIN: Android `stepCtx`.
+    @State private var stepCtx: GoalContext?
     private var goalCtx: GoalContext {
-        GoalContext(
+        stepCtx ?? GoalContext(
             canManage: session.canManage,
             soloMembers: soloMembers(session.usage),
             soloUsers: soloUsers(session.usage),
             emailInEnabled: session.flag("email_in"),
-            // An unconfirmed save keeps its step, so its Retry stays reachable if the page is switched off.
-            medicationsEnabled: session.flag("medications") || medicationWrite.submit.snapshot != nil,
-            labsEnabled: session.flag("labs") || labWrite.submit.snapshot != nil
+            medicationsEnabled: session.flag("medications"),
+            labsEnabled: session.flag("labs")
         )
     }
     private var effectiveGoals: [String] {
@@ -267,6 +269,7 @@ struct GettingStartedCard: View {
 
     /// After a step's inline save (or an explicit skip), move on — or finish the whole flow.
     private func advance() {
+        if currentKey == GOAL_GATE_KEY { stepCtx = goalCtx }
         if let steps = wizard?.steps, step < steps.count - 1 {
             step += 1
         } else {
@@ -307,6 +310,7 @@ struct GettingStartedCard: View {
                 if force {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
                     leaving = false; pendingDiscard = nil
+                    if followUpWrites.allSatisfy({ $0.submit.snapshot == nil }) { stepCtx = nil }
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }

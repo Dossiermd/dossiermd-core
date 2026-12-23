@@ -1016,6 +1016,25 @@ describe("GettingStartedWizard goal gate", () => {
     expect(screen.queryByText(hidden)).toBeNull();
   });
 
+  it("keeps the goal steps and typed input when a page is switched off after they started", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["condition"];
+    const flags = { documents: true, medications: true, labs: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 5; i++) skipStep();
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    fireEvent.change(await screen.findByLabelText("Medication"), { target: { value: "Metformin" } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...flags, medications: false }); });
+    expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");
+    expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
+    qc.clear();
+  });
+
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {
     await openAtGate();
     fireEvent.click(dialog().getByLabelText(/Track everyday health/));
