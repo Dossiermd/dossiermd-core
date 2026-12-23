@@ -1710,7 +1710,7 @@ async def test_a_refused_stock_request_starts_no_lookup_or_decrypt(client, monke
     for name in (
         "acquire_family_crypto_lock",
         "user_can_write",
-        "_get_supplement",
+        "get_supplement",
         "get_member",
         "reserve",
         "open_family_cipher",
@@ -1773,7 +1773,7 @@ async def test_supply_stock_admission(pg_client, monkeypatch):
             async def forbidden(*_args, **_kwargs):
                 pytest.fail("work started after admission refused")
 
-            for name in ("_get_supplement", "open_family_cipher", "acquire_family_crypto_lock"):
+            for name in ("get_supplement", "open_family_cipher", "acquire_family_crypto_lock"):
                 monkeypatch.setattr(supplement_api, name, forbidden)
             for method, url, body in (
                 ("GET", _stock_url(unit_id, sid), None),

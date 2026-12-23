@@ -1371,6 +1371,7 @@
         "app.api.opaque_auth.OpaqueLoginStartOut",
         "app.api.opaque_auth._ceremony_proof_state",
         "app.api.opaque_auth._decode_b64_exact",
+        "app.api.opaque_auth._dummy_user_ref",
         "app.api.opaque_auth._save_ceremony",
         "app.api.opaque_auth.opaque_dummy_seed",
         "app.security.khs_client.get_khs_client",
@@ -4249,9 +4250,7 @@
         "app.audit.log.record_audit",
         "app.security.boundary.open_family_cipher",
         "app.services.members.get_member",
-        "app.services.records.decrypt_concept",
-        "app.services.records.decrypt_details",
-        "app.services.records.record_out"
+        "app.services.records.decrypted_record_out"
       ],
       "endpoint": "app.api.records.list_records",
       "middleware": 0,
@@ -4689,7 +4688,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.schedule.list_calendar_events > app.api.schedule._list_calendar_events > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.schedule.list_calendar_events > app.api.schedule.read_calendar_events > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.schedule.list_calendar_events > app.deps.require_family_access",
@@ -4699,7 +4698,7 @@
         "app.api.schedule.list_calendar_events > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.schedule._list_calendar_events"
+        "app.api.schedule.read_calendar_events"
       ],
       "endpoint": "app.api.schedule.list_calendar_events",
       "middleware": 0,
@@ -4880,8 +4879,8 @@
       "direct_calls": [
         "app.api.measurement._held_copies",
         "app.api.measurement._out",
-        "app.api.measurement._publish_member_families",
         "app.api.measurement._refresh_replaced_mirrors",
+        "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
@@ -4931,8 +4930,8 @@
         "app.api.measurement._bump_source",
         "app.api.measurement._held_copies",
         "app.api.measurement._out",
-        "app.api.measurement._publish_member_families",
         "app.api.measurement._refresh_replaced_mirrors",
+        "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.realtime.publish_change",
@@ -5517,9 +5516,9 @@
         "app.api.measurement._health_source",
         "app.api.measurement._health_write_families",
         "app.api.measurement._import_dedup_refusal",
-        "app.api.measurement._publish_member_families",
         "app.api.measurement._read_health_import",
         "app.api.measurement._require_member",
+        "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
         "app.models.measurement.ObservationSource",
@@ -5558,7 +5557,7 @@
         "app.api.measurement.sync_profile > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.measurement._publish_member_families",
+        "app.api.measurement.publish_member_families",
         "app.deps.refresh_current_user",
         "app.realtime.publish_change",
         "app.services.profile_sync.backfill_user_measurements",
@@ -5618,7 +5617,7 @@
       "direct_calls": [
         "app.api.measurement._bump_source",
         "app.api.measurement._import_dedup_refusal",
-        "app.api.measurement._publish_member_families",
+        "app.api.measurement.publish_member_families",
         "app.audit.log.record_audit",
         "app.deps.refresh_current_user",
         "app.deps.require_family_member",
@@ -9389,8 +9388,8 @@
       ],
       "direct_calls": [
         "app.api.supplement._find_out",
-        "app.api.supplement._get_supplement",
         "app.api.supplement._now",
+        "app.api.supplement.get_supplement",
         "app.deps.user_can_write",
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
@@ -9425,8 +9424,8 @@
       ],
       "direct_calls": [
         "app.api.supplement._find_out",
-        "app.api.supplement._get_supplement",
         "app.api.supplement._now",
+        "app.api.supplement.get_supplement",
         "app.deps.user_can_write",
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
@@ -9451,7 +9450,7 @@
         "app.api.supplement.delete_supplement > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.supplement._get_supplement",
+        "app.api.supplement.get_supplement",
         "app.audit.log.record_audit",
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
@@ -9475,7 +9474,7 @@
         "app.api.supplement.list_supply_stock > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.supplement._get_supplement",
+        "app.api.supplement.get_supplement",
         "app.security.boundary.open_family_cipher",
         "app.services.cost_admission.admit_supply_stock",
         "app.services.supply.list_stock_events"
@@ -9499,8 +9498,8 @@
       ],
       "direct_calls": [
         "app.api.supplement._find_out",
-        "app.api.supplement._get_supplement",
         "app.api.supplement._now",
+        "app.api.supplement.get_supplement",
         "app.deps.user_can_write",
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
@@ -9531,8 +9530,8 @@
       ],
       "direct_calls": [
         "app.api.supplement._find_out",
-        "app.api.supplement._get_supplement",
         "app.api.supplement._now",
+        "app.api.supplement.get_supplement",
         "app.deps.user_can_write",
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
@@ -9559,8 +9558,8 @@
         "app.api.supplement.log_supplement > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.supplement._get_supplement",
         "app.api.supplement._now",
+        "app.api.supplement.get_supplement",
         "app.realtime.publish_change",
         "app.services.idempotency.queue_endpoint",
         "app.services.idempotency.reserve_idempotent",
@@ -11000,7 +10999,7 @@
         "app.api.documents.list_documents > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.documents._list_documents"
+        "app.api.documents.read_documents"
       ],
       "endpoint": "app.api.documents.list_documents",
       "middleware": 0,
@@ -14422,7 +14421,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.v1.records.list_records > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.v1.records.list_records > app.services.records.read_records_for_egress > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.v1.records.list_records > app.deps.require_scope.<locals>._dep(scope='records:read')",
@@ -14432,14 +14431,9 @@
         "app.api.v1.records.list_records > app.db.get_session"
       ],
       "direct_calls": [
-        "app.audit.log.record_audit",
         "app.deps.require_scope",
-        "app.security.boundary.open_family_cipher",
         "app.services.members.get_member",
-        "app.services.private_egress.source_predicate",
-        "app.services.records.decrypt_concept",
-        "app.services.records.decrypt_details",
-        "app.services.records.record_out"
+        "app.services.records.read_records_for_egress"
       ],
       "endpoint": "app.api.v1.records.list_records",
       "middleware": 1,
@@ -14488,7 +14482,7 @@
         "app.api.v1.supplements.log_supplement_v1 > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.supplement._get_supplement",
+        "app.api.supplement.get_supplement",
         "app.api.v1.state.get_v1_redis",
         "app.api.v1.supplements._now",
         "app.api.v1.supplements._replayed_intake",
@@ -14512,7 +14506,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.v1.events.list_events > app.api.schedule._list_calendar_events > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.v1.events.list_events > app.api.schedule.read_calendar_events > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.v1.events.list_events > app.deps.require_scope.<locals>._dep(scope='events:read')",
@@ -14522,7 +14516,7 @@
         "app.api.v1.events.list_events > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.schedule._list_calendar_events",
+        "app.api.schedule.read_calendar_events",
         "app.deps.require_scope"
       ],
       "endpoint": "app.api.v1.events.list_events",
@@ -14565,7 +14559,7 @@
         "app.api.v1.documents.list_documents > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.documents._list_documents",
+        "app.api.documents.read_documents",
         "app.deps.require_scope"
       ],
       "endpoint": "app.api.v1.documents.list_documents",

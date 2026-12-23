@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
 import org.junit.*
@@ -51,7 +51,7 @@ class NewbornWriteRetryTest {
         api.onMethod(base, "POST", """{"id":"b1","member_id":"mem-1","kind":"bottle","started_at":"2026-08-30T12:00:00Z","ended_at":"2026-08-30T12:00:00Z","volume_ml":120}""", 200, 1200)
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Log a bottle or pumping session").fetchSemanticsNodes().isEmpty() }
         val rows = writes("POST")
@@ -79,7 +79,7 @@ class NewbornWriteRetryTest {
         api.on(base, "[]")
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("Nothing logged yet")
         val rows = writes("PATCH")
         Assert.assertEquals(2, rows.size)

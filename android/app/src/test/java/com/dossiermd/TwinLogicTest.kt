@@ -3,6 +3,8 @@ package com.dossiermd
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.canonicalReadingFixture
 import com.dossiermd.ui.NightWindow
 import com.dossiermd.ui.metricValueOrNull

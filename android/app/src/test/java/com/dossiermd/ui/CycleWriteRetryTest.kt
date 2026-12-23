@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
 import org.junit.*
@@ -82,7 +82,7 @@ class CycleWriteRetryTest {
         // The unknown attempt is locked: Retry (not Update day) resends the same frozen day.
         compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Close day editor").assertIsNotEnabled()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Close day editor").fetchSemanticsNodes().isEmpty() }
         assertSame("POST", "cycle-logs")
@@ -284,7 +284,7 @@ class CycleWriteRetryTest {
         api.on("$base/events", "[$event]")
         compose.onNodeWithText("Retry").performScrollTo().performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Hide cycle tools").assertIsNotEnabled()
         compose.awaitText("Daily at ${fmtTime("20:00")}")
         assertSame("POST", "events")
@@ -346,7 +346,7 @@ class CycleWriteRetryTest {
         api.onMethod("$base/cycle-preference", "PUT", """{"member_id":"mem-1","expected_cycle_length":31,"expected_period_length":5,"suppresses_ovulation":false}""", 200, 1200)
         compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Saving…").fetchSemanticsNodes().isEmpty() }
         assertSame("PUT", "cycle-preference")
     }

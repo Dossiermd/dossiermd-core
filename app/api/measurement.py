@@ -374,7 +374,7 @@ async def _source_labels(
     return {sid: label for sid, label in rows}
 
 
-async def _publish_member_families(
+async def publish_member_families(
     session: AsyncSession,
     redis,
     user_id: uuid.UUID | None,
@@ -652,7 +652,7 @@ async def log_measurement(
     # model — doneness is computed from readings), so refresh the bell.
     await publish_change(redis, family_id, "notifications")
     if mirrored:
-        await _publish_member_families(
+        await publish_member_families(
             session, redis, member.user_id, "measurements", skip=family_id
         )
     return _out(measurement, reading)
@@ -962,7 +962,7 @@ async def batch_log_measurements(
     await publish_change(redis, family_id, "measurements")
     if mirrored:
         # Only the acting user's own readings mirror, so theirs are the units to refresh.
-        await _publish_member_families(
+        await publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id
         )
     if report_skipped_cloud or report_rejections:
@@ -2728,7 +2728,7 @@ async def import_measurements(
     if created:
         await publish_change(redis, family_id, "measurements")
     if mirrored:
-        await _publish_member_families(
+        await publish_member_families(
             session, redis, member.user_id, "measurements", skip=family_id
         )
     return MeasurementImportResult(
@@ -2766,7 +2766,7 @@ async def sync_profile(
     await session.commit()
     if mirrored:
         await publish_change(redis, family_id, "measurements")
-        await _publish_member_families(
+        await publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id
         )
     return {"mirrored": mirrored}
@@ -2985,7 +2985,7 @@ async def commit_measurement_import(
     if result.created:
         await publish_change(redis, family_id, "measurements")
     if result.mirrored:
-        await _publish_member_families(
+        await publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id
         )
     # Always — history gained a row whatever the counts were. The hyphen matches the GET

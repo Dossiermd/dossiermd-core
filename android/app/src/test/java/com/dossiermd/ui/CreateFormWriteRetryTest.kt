@@ -857,7 +857,7 @@ class CreateFormWriteRetryTest {
         val site = cases().single { it.id == source("SleepScreen", "ScopedSleepScreen", "createEvent") }
         site.mount(); site.fill(); site.lossAfterCommit(); site.submit()
         val original = site.wire().single()
-        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Retry reminder").assertIsNotEnabled()
         site.assertFieldsLocked(); site.retry()
         Assert.assertEquals(listOf(original, original), site.wire())

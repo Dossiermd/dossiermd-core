@@ -5,8 +5,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.*
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*

@@ -363,6 +363,9 @@ final class DossierMDRepository: @unchecked Sendable {
         vault?.onSummariesRetired = { [weak self] _, familyId in
             Task.detached { _ = self?.retireWidgetPolicyStatus(familyId) }
         }
+        vault?.hasUnsentWork = { WorkoutDraftStore.isStored }
+        vault?.keepUnsentWork = WorkoutDraftStore.keep(at:)
+        vault?.returnUnsentWork = WorkoutDraftStore.restore(from:)
         (api as? OfflineFallbackApi)?.setHubPublication { [weak self] in
             guard let self else { return nil }
             return self.withSweepState { self.vaultPublication }
@@ -684,11 +687,10 @@ final class DossierMDRepository: @unchecked Sendable {
     /// The vault could not be unlocked after DossierMD accepted the sign-in: the key bundle could
     /// not be fetched, failed verification, or the second factor outlived the key it waited for.
     /// Carries the cause for classification only (reachable or not) — never key material, and
-    /// nothing here is logged. `login` is the one the sign-in saved, to give up; nil when it saved
-    /// none. TWIN: Android DossierMDRepository.kt.
+    /// nothing here is logged. The session it saved is given up already.
+    /// TWIN: Android DossierMDRepository.kt.
     struct VaultUnlockError: Error {
         let underlying: Error?
-        var login: Int?
     }
 
     #if DEBUG
@@ -721,8 +723,11 @@ final class DossierMDRepository: @unchecked Sendable {
                 )
             }
         } catch {
+            // Whatever ended it, a timeout or a cancel included: the session just saved could open
+            // nothing, so it is given up. TWIN: Android `unlockVaultAfterSignIn`.
+            abandonSignIn(login)
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-            throw VaultUnlockError(underlying: error, login: login)
+            throw VaultUnlockError(underlying: error)
         }
         onVaultUnlocked()
         resealRecoveryCopiesInBackground(keys, login: login)
@@ -1067,6 +1072,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
             onVaultUnlocked()
         }
+        let login = tokens.loginGeneration()
         let flagsRequest = background ? currentFlagRequest() : beginFlagRequest()
         let order = nextReadOrder()
         let preferenceGeneration = tokens.displayGeneration()
@@ -1088,7 +1094,7 @@ final class DossierMDRepository: @unchecked Sendable {
         VaultUnlockPrompt.shared.keepOnly(me.units.map(\.id))
         // First, whatever [refreshVault] says: data held for a signed-out user is claimed or wiped
         // before anything arms the scope for this one (`refreshVaultSoon` does). Twin: Android.
-        let held = reconcileHeldVault(me.id)
+        let held = reconcileHeldVault(me.id, login: login)
         // Only the decoded live /me above can revoke a vault, never an unreachable read or
         // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
         // TWIN: android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt `loadSession`.
@@ -1206,6 +1212,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Deliberately no `usage` fetch: seat capabilities only declutter the UI, and a nil usage
     /// already means "not solo", so nothing is hidden by its absence (UI/Capabilities.swift).
     func loadSessionOffline() async -> Session? {
+        let login = tokens.loginGeneration()
         if !(tokens.biometricEnabled() || tokens.pinLockEnabled()) {
             VaultCustody.restoreHardwareBackgroundWrap()
         }
@@ -1228,6 +1235,7 @@ final class DossierMDRepository: @unchecked Sendable {
             flags = legacy.map(legacyOfflineFeatureFlags)
         }
         guard me.id == scope.user, v.scopeStamp() == stamp, flagRequestCurrent(flagsRequest) else { return nil }
+        restoreUnsentWork(v, scope.user, login)
         let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
         guard accepted, tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { return nil }
         // The banner: "not connected — showing saved data from <t>".
@@ -1311,7 +1319,7 @@ final class DossierMDRepository: @unchecked Sendable {
         return await refreshAccess() == .ok
     }
 
-    func beginReauthentication() async throws -> Bool {
+    func beginReauthentication(leaveUnkept: Bool = false) async throws -> Bool {
         guard let owner = tokens.refreshOwner(), let reservation = try tokens.reserveReauthentication(owner) else { return false }
         defer { tokens.releaseEnding(reservation) }
         let publication = withSweepState { vaultPublication }
@@ -1320,7 +1328,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if let vault {
             let stamp = vault.scopeStamp()
             _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
-                retained = try vault.retainForReauthentication(expected: stamp)
+                retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
                 if retained { retainedStamp = vault.scopeStamp() }
             }
         }
@@ -2036,7 +2044,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// sign-in form may say entries are kept (`MainViewModel.sessionExpiredKeepsEntries`). A hold
     /// that could not record its marker wiped instead (`OfflineVault.hold`). Asked after the hold,
     /// never inferred from the refusal. Twin: Android `holdsOfflineDataForSignIn`.
-    func holdsOfflineDataForSignIn() -> Bool { vault?.heldUser() != nil }
+    func holdsOfflineDataForSignIn() -> Bool { vault.map { $0.heldUser() != nil && !$0.unsentWorkLost } ?? false }
 
     /// The wipe every non-expiry sign-out does — unless data is held for a signed-out user, which is
     /// theirs to claim at their next sign-in and not this caller's to destroy. A hold naming the ACTIVE
@@ -2053,16 +2061,37 @@ final class DossierMDRepository: @unchecked Sendable {
     enum HeldVault { case none, resumed, discarded }
 
     /// [userId] just signed in: claim the data held for them, or wipe data held for someone else
-    /// (silently). Twin: Android `reconcileHeldVault`.
-    func reconcileHeldVault(_ userId: String) -> HeldVault {
-        guard let v = vault, let heldUser = v.heldUser() else { return .none }
-        guard heldUser == userId else {
-            wipeOfflineVault()
-            return .discarded
+    /// (silently). `login` is the one that signed in: nothing is put back once it ended.
+    /// Twin: Android `reconcileHeldVault`.
+    func reconcileHeldVault(_ userId: String, login: Int? = nil) -> HeldVault {
+        guard let v = vault else { return .none }
+        let login = login ?? tokens.loginGeneration()
+        var released = false
+        if let heldUser = v.heldUser() {
+            guard heldUser == userId else {
+                wipeOfflineVault()
+                return .discarded
+            }
+            guard tokens.loginGeneration() == login else { return .none }
+            released = v.release(userId)
+            if released { withSweepState { claimedHold = userId } }
         }
-        guard v.release(userId) else { return .none }
-        withSweepState { claimedHold = userId }
-        return .resumed
+        // Whether or not anything was held: a draft that could not be given back is tried again at the next start.
+        restoreUnsentWork(v, userId, login)
+        return released ? .resumed : .none
+    }
+
+    /// The login ``restoreUnsentWork(_:_:_:)`` ran for: once per app start or sign-in, before a screen
+    /// can hold a workout of its own. Twin: Android `unsentWorkReturnedTo`.
+    var unsentWorkReturnedTo: Int?
+
+    private func restoreUnsentWork(_ v: OfflineVault, _ userId: String, _ login: Int) {
+        guard let kept = v.unsentWork(of: userId) else { return }
+        let first = withSweepState { () -> Bool in
+            defer { unsentWorkReturnedTo = login }
+            return unsentWorkReturnedTo != login
+        }
+        if first { try? tokens.withLogin(login) { WorkoutDraftStore.restore(from: kept) } }
     }
 
     /// Asks the replay worker to send a held queue its owner just claimed. A property so a test can

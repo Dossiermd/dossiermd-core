@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.google.gson.Gson
 import org.junit.*
@@ -73,7 +73,7 @@ class FormWriteIntegrationTest {
         api.on("$base/measurements","[]",bodyDelayMs=700)
         api.onMethod("$base/measurements","POST","""{"id":"saved","idempotent_replay":true}""")
         compose.onNodeWithText("Retry", substring = false).performClick()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.waitUntil(5000) { readingDone == 1 }
         Assert.assertEquals(2,writes("measurements").size)
         Assert.assertEquals(original,writes("measurements").last().third)
@@ -133,7 +133,7 @@ class FormWriteIntegrationTest {
         // While the frozen attempt is on the wire the button reads "Saving…" (text, so a screen reader
         // announces it) and is disabled, so a second tap cannot send a second write.
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…",substring=false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…",substring=false).assertIsNotEnabled().tapEvenIfDisabled()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Saving…",substring=false).fetchSemanticsNodes().isEmpty() }
         Assert.assertEquals(2,writes("records").size)
         Assert.assertEquals(original,writes("records").last().third)

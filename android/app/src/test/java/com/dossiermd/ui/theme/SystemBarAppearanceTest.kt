@@ -3,7 +3,7 @@ package com.dossiermd.ui.theme
 import android.view.View
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.view.WindowCompat
 import org.junit.Assert.assertEquals
 import org.junit.Rule

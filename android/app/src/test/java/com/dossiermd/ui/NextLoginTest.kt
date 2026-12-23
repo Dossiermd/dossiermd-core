@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.ApiService
+import com.dossiermd.data.CredentialLoadState
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.OpaqueRegisterFinishIn
@@ -237,6 +238,74 @@ class NextLoginTest {
 
         assertFalse(failing.hasSession())
         assertFalse(TokenStore(app).hasSession())
+    }
+
+    /** The stored credential of a sign-in that was given up could not be removed: the session stays
+     *  closed, and the next read of the store finishes the removal instead of opening it.
+     *  TWIN: iOS testAGivenUpSignInThatCannotBeRemovedNeverOpens. */
+    @Test fun aGivenUpSignInThatCannotBeRemovedNeverOpens() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        for (failedSave in listOf(false, true)) {
+            val store = TokenStore(app, afterCredentialWrite = { if (failedSave) throw IOException("fixture") })
+            store.beforeCredentialRemoval = { throw IOException("fixture") }
+
+            if (failedSave) assertTrue(runCatching { store.save(TokenPair("next-access", "next-refresh")) }.isFailure)
+            else assertTrue(runCatching { store.clearLogin(store.save(TokenPair("next-access", "next-refresh"))) }.isFailure)
+            assertTrue(store.credentialState() is CredentialLoadState.Absent)
+            assertTrue(store.loadCredentials() is CredentialLoadState.Absent)
+            assertFalse(store.hasSession())
+            val restarted = TokenStore(app).also { it.beforeCredentialRemoval = { throw IOException("fixture") } }
+            assertTrue("a restart opened it", restarted.loadCredentials() is CredentialLoadState.Absent)
+
+            store.beforeCredentialRemoval = {}
+            assertTrue(store.credentialState() is CredentialLoadState.Absent)
+            assertTrue(TokenStore(app).loadCredentials() is CredentialLoadState.Absent)
+        }
+    }
+
+    @Test fun aNewSignInReplacesOneThatCouldNotBeRemoved() = runBlocking {
+        tokens.save(TokenPair("first-access", "first-refresh"))
+        tokens.beforeCredentialRemoval = { throw IOException("fixture") }
+        assertTrue(runCatching { tokens.clear() }.isFailure)
+
+        tokens.save(TokenPair("next-access", "next-refresh"))
+        tokens.beforeCredentialRemoval = {}
+
+        assertTrue(tokens.credentialState() is CredentialLoadState.Present)
+        assertEquals("next-access", tokens.accessToken())
+    }
+
+    /** The app stopped after the new session was stored and before the note about the old one went. */
+    /** The ended session could not even be read, so the note names no session: storing the next one renames it. */
+    @Test fun aNoteThatNamesNoSessionNeverRemovesTheNextOne() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val note = java.io.File(app.noBackupFilesDir, "session_removal_pending")
+        var duringWrite: String? = null
+        val store = TokenStore(app, beforeCredentialWrite = { duringWrite = note.takeIf { it.exists() }?.readText() })
+        store.save(TokenPair("first-access", "first-refresh"))
+        note.writeText("any")
+
+        store.save(TokenPair("next-access", "next-refresh"))
+
+        assertTrue(duringWrite.orEmpty().length > 3)
+        assertFalse(note.exists())
+    }
+
+    @Test fun aNoteAboutAnEarlierSessionNeverRemovesTheNextOne() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val note = java.io.File(app.noBackupFilesDir, "session_removal_pending")
+        val store = TokenStore(app)
+        store.save(TokenPair("first-access", "first-refresh"))
+        store.beforeCredentialRemoval = { throw IOException("fixture") }
+        assertTrue(runCatching { store.clear() }.isFailure)
+        val left = note.readText()
+        store.save(TokenPair("next-access", "next-refresh"))
+        note.writeText(left)
+
+        assertTrue("the load at start failed", TokenStore(app).hasSession())
+        note.writeText(left)
+        assertTrue(TokenStore(app).loadCredentials() is CredentialLoadState.Present)
+        assertFalse(note.exists())
     }
 
     /** A phone whose clock is wrong learns the server's time in the check before a sign-in; the save
