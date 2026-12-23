@@ -33,6 +33,7 @@ of the boundary or stash it on long-lived state.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import hashlib
 import logging
 import uuid
@@ -112,6 +113,8 @@ FOLD_ROW_ERROR_COUNT = 0
 FOLD_MAX_FAILURES = 3
 _FOLD_FAILURES: dict[uuid.UUID, int] = {}
 _FOLD_FAILURES_MAX_ENTRIES = 10_000
+#: Rows of one transaction share its start time; the slack is for databases that stamp each row.
+_SAME_ARRIVAL = datetime.timedelta(minutes=1)
 #: Pending one-way batches a family may hold before a keyless writer is refused with 428
 #: ``vault_pending_batches`` (unlock to fold them). Each open loads every capsule (~1.1 KB),
 #: so the set must stay bounded. Generous: weeks of 15-minute background syncs. Any keyed
@@ -1701,18 +1704,26 @@ async def _fold_vault_batches_with_cipher(
             )
         ).scalars()
     )
+    down: set[str] = set()  # each try on a dead store waits out its timeouts under the lock
     for msg in offloaded_msgs:
-        try:
-            raw_blob = await load_raw_ciphertext(session, msg)
-            if raw_blob is None:
-                raise LookupError("the stored email is missing")
-        except Exception as exc:  # noqa: BLE001 — an unreadable file must not lose its batch
-            # Only the file names its batch, so keep every batch forwarded mail could have used.
-            outsider_ids = tuple(b.id for b in batches if b.outsider)
-            still_referenced_batch_ids.update(outsider_ids)
-            _note_fold_failure(
-                "InboundMessage.raw_storage_ref", msg.id, family_id, outsider_ids, exc
+        raw_blob = None
+        error: Exception = LookupError("the stored email is missing or its store is down")
+        if msg.raw_storage_backend not in down:
+            try:
+                raw_blob = await load_raw_ciphertext(session, msg)
+            except Exception as exc:  # noqa: BLE001 — an unreadable file must not lose its batch
+                down.add(msg.raw_storage_backend)
+                error = exc
+        if raw_blob is None:
+            # Only the file names its batch. An email and its batch are stored in one
+            # transaction, so keep the outsider batches opened when it arrived.
+            possible = tuple(
+                b.id
+                for b in batches
+                if b.outsider and abs(b.created_at - msg.created_at) <= _SAME_ARRIVAL
             )
+            still_referenced_batch_ids.update(possible)
+            _note_fold_failure("InboundMessage.raw_storage_ref", msg.id, family_id, possible, error)
             continue
         bid = _v3_batch_uuid(raw_blob)
         if bid is None:

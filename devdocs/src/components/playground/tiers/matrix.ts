@@ -341,7 +341,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
   cites: [
     { path: "app/models/record.py", from: 109, to: 145, contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", from: 334, to: 338, contains: "if not self.strict_versioned:" },
-    { path: "app/security/boundary.py", from: 1174, to: 1180, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
+    { path: "app/security/boundary.py", from: 1177, to: 1183, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
     { path: "app/security/grant_context.py", from: 725, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 54, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 547, contains: "allow_private is restricted exclusively to export jobs" },

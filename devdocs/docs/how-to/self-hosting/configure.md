@@ -217,7 +217,10 @@ ciphertext goes:
 | `s3` | An S3-compatible bucket. | `DM_BLOB_S3_BUCKET`, `DM_BLOB_S3_ENDPOINT_URL`, `DM_BLOB_S3_REGION`, `DM_BLOB_S3_ACCESS_KEY`, `DM_BLOB_S3_SECRET_KEY`. |
 
 A change applies to new files. Existing files stay where they were written, so keep the earlier
-store available and its settings in place.
+store available and its settings in place. The erasure ledger does move with the setting: stop
+`api` and `worker`, copy the `erasure-ledger/` and `erasure-ledger-index/` folders from the earlier
+store (with `db`, from `DM_ERASURE_LEDGER_DIR`) to the new one, then change the setting. Without
+them the API refuses to start.
 
 `DM_MAX_UPLOAD_MB` (default 25) caps an upload. The parser runner reads at most 25 MB of one
 document whatever this says.

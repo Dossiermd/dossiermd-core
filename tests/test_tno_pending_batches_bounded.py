@@ -117,14 +117,16 @@ async def test_an_unfoldable_batch_stops_triggering_the_inline_fold(client, monk
     assert await _batch_count(fid) == 1
 
 
-async def _forwarded_email(uid, fid):
+async def _forwarded_email(uid, fid, tag="a"):
     """One forwarded email sealed one-way, in the active store: (message id, file ref)."""
     async with _db.SessionLocal() as s:
-        address = InboundAddress(
-            user_id=uid, family_id=fid, token_hash="t" * 64, token_wrapped="w", slug="inbox"
-        )
-        s.add(address)
-        await s.flush()
+        address = await s.scalar(select(InboundAddress).where(InboundAddress.user_id == uid))
+        if address is None:
+            address = InboundAddress(
+                user_id=uid, family_id=fid, token_hash="t" * 64, token_wrapped="w", slug="inbox"
+            )
+            s.add(address)
+            await s.flush()
         now = datetime.datetime.now(datetime.UTC)
         msg = InboundMessage(
             family_id=fid,
@@ -133,7 +135,7 @@ async def _forwarded_email(uid, fid):
             received_at=now,
             expires_at=now + datetime.timedelta(days=30),
             via=InboundVia.cli,
-            dedup_hash="a" * 64,
+            dedup_hash=tag * 64,
         )
         s.add(msg)
         await s.flush()
@@ -254,22 +256,30 @@ async def test_a_forwarded_email_that_cannot_be_read_keeps_its_batch(
     monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
     _boundary._FOLD_FAILURES.clear()
     msg_id, _ref = await _forwarded_email(uid, fid)
+    second_id, _ref = await _forwarded_email(uid, fid, tag="b")
     async with _db.SessionLocal() as s:
+        email_batches = set(await s.scalars(select(VaultBatch.id)))
+        # The family's own sync, and an outsider's intake answers on another day.
         async with open_public_family_cipher(s, fid, member_id=mid):
             pass
+        async with open_public_family_cipher(s, fid, outsider=True) as intake:
+            intake._vault_batch.created_at -= datetime.timedelta(days=1)
         await s.commit()
+    reads = []
 
     async def unreadable(ref):
+        reads.append(ref)
         raise BlobNotFound(ref) if failure == "missing" else OSError("store down")
 
     with monkeypatch.context() as during:
         during.setattr(store, "get", unreadable)
         with pytest.raises((LookupError, OSError)):
             await _open_and_read(uid, fid, dk_std, vault_kp, msg_id)
+    # The fold gives a store that is down one try, not one per email; the last read is ours.
+    assert len(reads) == (3 if failure == "missing" else 2)
     async with _db.SessionLocal() as s:
-        kept = list(await s.scalars(select(VaultBatch).where(VaultBatch.family_id == fid)))
-    # The family's own batch is folded; only the one the email may need stays.
-    assert [batch.outsider for batch in kept] == [True]
+        assert set(await s.scalars(select(VaultBatch.id))) == email_batches
 
-    assert await _open_and_read(uid, fid, dk_std, vault_kp, msg_id) == b"mail"
+    for each in (msg_id, second_id):
+        assert await _open_and_read(uid, fid, dk_std, vault_kp, each) == b"mail"
     assert await _batch_count(fid) == 0
