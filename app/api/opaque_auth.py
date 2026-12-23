@@ -441,6 +441,8 @@ class VaultEpochOut(BaseModel):
 
 
 def _is_an_email(value: str) -> str:
+    if "<" in value:  # "Ann <ann@example.com>" is valid to the parser and is no address
+        raise ValueError("enter only the email address")
     TypeAdapter(NormalizedEmail).validate_python(value.strip())
     return value
 

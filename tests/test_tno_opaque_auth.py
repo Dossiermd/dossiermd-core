@@ -1012,7 +1012,7 @@ async def test_strict_tno_needs_the_enrolled_second_factor(client):
     assert done.json()["strict_tno"] is True
 
 
-@pytest.mark.parametrize("email", ["abc", "   ", "a@b", "x y@example.com"])
+@pytest.mark.parametrize("email", ["abc", "   ", "a@b", "x y@example.com", "Ann <ann@example.com>"])
 async def test_an_address_that_is_not_an_email_is_a_bad_request_not_a_crash(client, email):
     ke1 = b64u_encode(opaque_client_start_login("Any-Password-1!", user_identity="a").ke1)
     login = await client.post("/auth/opaque/login/start", json={"email": email, "ke1": ke1})
