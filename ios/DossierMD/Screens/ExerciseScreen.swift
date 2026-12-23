@@ -436,7 +436,7 @@ struct ExerciseScreen: View {
             Button { openFreshEditor(liveSession: true, exActivity: c.defaultActivity, from: startAnchor) } label: {
                 Text(c.currentView == "classes" ? "Start class" : "Start workout").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .focusReturnTarget(startAnchor)
             HStack(spacing: 8) {
                 Button { openFreshEditor(liveSession: false, exActivity: c.defaultActivity, from: logAnchor) } label: {
@@ -521,7 +521,7 @@ struct ExerciseScreen: View {
                     } label: {
                         Text("Resume").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .focusReturnTarget(resumeAnchor)
                     Button {
                         WorkoutDraftStore.clear()

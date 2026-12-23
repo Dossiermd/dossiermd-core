@@ -774,7 +774,7 @@ struct ShareLinkDialog: View {
                             Text(retries.label(CREATE_LINK_ACTION, "Create link (14 days)"))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(busy || activateUnconfirmed || !retries.canRetry(CREATE_LINK_ACTION)
                                   || (sealed && (shownFiles.value ?? []).isEmpty))
                         // The full URL + generated password are shown ONCE, right after creation.

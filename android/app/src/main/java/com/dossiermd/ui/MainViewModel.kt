@@ -2413,6 +2413,8 @@ class MainViewModel(
         // A sign-in in flight belongs to the previous server. Stopping it BEFORE the switch clears
         // the tokens also means its POST cannot answer afterwards and save them against the new one.
         cancelSignIn()
+        // So does the question about its keys, which would resume that sign-in against the new one.
+        dismissPendingServerPin()
     }
 
     private suspend fun switchServer(env: ApiEnv, customBaseUrl: String?) {
@@ -2511,9 +2513,12 @@ class MainViewModel(
     /** The clear-up after a round [cancelSignIn] abandoned. The next round waits for it. */
     private var signInCleanup: Job? = null
 
-    fun login(email: String, password: String, secretKey: String? = null) {
-        if (loggingIn || signinCode.busy || (!signinCode.ready && !authRetries.canRetry("password"))) return
-        val proof = signinCode.takeProof()
+    /** [unsent]: a mailed code's proof taken by a round that stopped, before sending anything, to
+     *  have the server's keys confirmed. */
+    fun login(email: String, password: String, secretKey: String? = null, unsent: SigninAttemptProof? = null) {
+        if (loggingIn || signinCode.busy ||
+            (unsent == null && !signinCode.ready && !authRetries.canRetry("password"))) return
+        val proof = unsent ?: signinCode.takeProof()
         val action = if (proof != null) "owner-password" else "password"
         startSignIn { heldBefore ->
             // (fail closed): this server's keys are authenticated BEFORE anything is sent to it.
@@ -2538,7 +2543,7 @@ class MainViewModel(
                 }
                 is com.dossiermd.security.VaultCustody.ServerPinCheckResult.ConfirmationRequired -> {
                     pendingServerPinCheck = pinCheck
-                    pendingServerPinContinue = { login(email, password, secretKey) }
+                    pendingServerPinContinue = { login(email, password, secretKey, proof) }
                     return@startSignIn
                 }
                 is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Verified -> Unit
@@ -2563,7 +2568,10 @@ class MainViewModel(
             } catch (error: Exception) {
                 signinCode.clear()
                 authRetries.record(action, error)
-                signInFailed(heldBefore, error, error.message.takeIf { error !is com.google.gson.JsonParseException } ?: "Could not sign in.")
+                // A mailed code that is no longer valid is refused with its own sentence.
+                val refused = (error as? retrofit2.HttpException)?.takeIf { it.code() == 400 }?.let(::authDetail)
+                    ?: error.message.takeIf { error !is com.google.gson.JsonParseException }
+                signInFailed(heldBefore, error, refused ?: "Could not sign in.")
                 return@startSignIn
             }
             when (outcome) {

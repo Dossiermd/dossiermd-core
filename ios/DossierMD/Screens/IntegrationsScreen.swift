@@ -319,7 +319,7 @@ private struct CgmOnDeviceCard: View {
                 } label: {
                     Text("Connect on this device").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
             if let message = vm.cgmMessage {
                 Text(message)
@@ -760,7 +760,7 @@ private struct ConnectLibreViewDialog: View {
                 } label: {
                     Text("Connect").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(memberId.isEmpty || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             }
             .padding(16)

@@ -66,11 +66,11 @@ enum Brand {
     static let card = Color(hsl: 40, 0.60, 0.98)
     /// surface-2 — chips, segmented controls, headers read as a distinct surface (web --muted).
     static let muted = Color(hsl: 40, 0.32, 0.89)
-    static let mutedFg = Color(hsl: 42, 0.08, 0.40)
+    static let mutedFg = Color(hsl: 42, 0.08, 0.38)
     static let accent = Color(hsl: 165, 0.25, 0.91)
     static let accentFg = Color(hsl: 174, 0.74, 0.25)
-    static let destructive = Color(hsl: 7, 0.50, 0.46)
-    static let success = Color(hsl: 104, 0.27, 0.43)
+    static let destructive = Color(hsl: 7, 0.50, 0.43)
+    static let success = Color(hsl: 104, 0.27, 0.34)
     static let border = Color(hsl: 40, 0.26, 0.87)
 
     // Dark (web .dark)
@@ -84,18 +84,19 @@ enum Brand {
     static let dAccent = Color(hsl: 170, 0.41, 0.15)
     static let dAccentFg = Color(hsl: 169, 0.53, 0.53)
     static let dDestructive = Color(hsl: 8, 0.70, 0.67)
+    static let dDestructiveFg = Color(hsl: 30, 0.21, 0.07)
     static let dSuccess = Color(hsl: 96, 0.31, 0.66)
     static let dBorder = Color(hsl: 30, 0.12, 0.19)
 
     // Editorial accent set (web --ink-3/--sage/--clay/--ochre/--plum/--steel + tints), used
     // for category/status dots, badges, charts and tinted icon tiles. See Tone / toneColor().
-    static let ink3 = Color(hsl: 39, 0.09, 0.57)
-    static let sage = Color(hsl: 104, 0.27, 0.43); static let sageTint = Color(hsl: 92, 0.35, 0.90)
-    static let clay = Color(hsl: 16, 0.45, 0.52); static let clayTint = Color(hsl: 23, 0.51, 0.91)
-    static let ochre = Color(hsl: 38, 0.49, 0.49); static let ochreTint = Color(hsl: 42, 0.60, 0.88)
-    static let plum = Color(hsl: 306, 0.14, 0.43); static let plumTint = Color(hsl: 305, 0.24, 0.91)
-    static let steel = Color(hsl: 210, 0.26, 0.45); static let steelTint = Color(hsl: 208, 0.32, 0.91)
-    static let dInk3 = Color(hsl: 36, 0.10, 0.47)
+    static let ink3 = Color(hsl: 39, 0.09, 0.38)
+    static let sage = Color(hsl: 104, 0.30, 0.34); static let sageTint = Color(hsl: 92, 0.35, 0.90)
+    static let clay = Color(hsl: 16, 0.45, 0.42); static let clayTint = Color(hsl: 23, 0.51, 0.91)
+    static let ochre = Color(hsl: 38, 0.52, 0.33); static let ochreTint = Color(hsl: 42, 0.60, 0.88)
+    static let plum = Color(hsl: 306, 0.14, 0.42); static let plumTint = Color(hsl: 305, 0.24, 0.91)
+    static let steel = Color(hsl: 210, 0.26, 0.41); static let steelTint = Color(hsl: 208, 0.32, 0.91)
+    static let dInk3 = Color(hsl: 36, 0.10, 0.55)
     static let dSage = Color(hsl: 96, 0.31, 0.66); static let dSageTint = Color(hsl: 103, 0.27, 0.13)
     static let dClay = Color(hsl: 18, 0.61, 0.66); static let dClayTint = Color(hsl: 20, 0.38, 0.14)
     static let dOchre = Color(hsl: 41, 0.64, 0.64); static let dOchreTint = Color(hsl: 42, 0.42, 0.13)
@@ -152,8 +153,11 @@ extension Color {
         }
         return UIColor(traits.userInterfaceStyle == .dark ? a.dPrimary : a.primary)
     })
-    /// Text/icon on primary (Compose `onPrimary`).
-    static let brandPrimaryFg = dynamicBrand(light: Brand.primaryFg, dark: Brand.dPrimaryFg)
+    /// Accent-aware text/icon on primary (Compose `onPrimary`).
+    static let brandPrimaryFg = Color(uiColor: UIColor { traits in
+        let a = accentColors(ThemeSettings.currentAccent)
+        return UIColor(traits.userInterfaceStyle == .dark ? a.dPrimaryFg : Brand.primaryFg)
+    })
     /// Page background (Compose `background`).
     static let brandBackground = dynamicBrand(light: Brand.background, dark: Brand.dBackground)
     /// Ink (Compose `onSurface`/`onBackground`) — pure black/white under high contrast.
@@ -182,6 +186,8 @@ extension Color {
     })
     /// Errors/destructive actions (Compose `error`).
     static let brandDestructive = dynamicBrand(light: Brand.destructive, dark: Brand.dDestructive)
+    /// Text/icon on destructive (Compose `onError`).
+    static let brandDestructiveFg = dynamicBrand(light: .white, dark: Brand.dDestructiveFg)
     /// Success (not a Material role on Android either — see `successColor`).
     static let brandSuccess = dynamicBrand(light: Brand.success, dark: Brand.dSuccess)
     /// Hairline borders (Compose `outline`/`outlineVariant`) — darker/lighter under high contrast.
@@ -197,11 +203,33 @@ let successColor: Color = .brandSuccess
 /// Recessed shade for adjacent-month calendar cells (web --calendar-outside).
 let calendarOutsideColor: Color = dynamicBrand(light: Brand.calendarOutside, dark: Brand.dCalendarOutside)
 
-/// Today's calendar number keeps its normal white ink; HC uses the primary's paired ink.
-let calendarTodayNumberColor: Color = dynamicBrand(
-    light: .white, dark: .white,
-    lightHC: Brand.primaryFg, darkHC: Brand.dPrimaryFg
-)
+// MARK: - Filled buttons
+
+/// The app's one filled button. `.borderedProminent` always draws a white label, which can't be
+/// read on the light accents of the dark theme; this gives it the accent's paired ink. A disabled
+/// or destructive button keeps the system's own colours.
+struct BrandProminentButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: { configuration.trigger() }) {
+            BrandProminentLabel(label: configuration.label, destructive: configuration.role == .destructive)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
+
+private struct BrandProminentLabel<Label: View>: View {
+    let label: Label
+    let destructive: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        label.foregroundStyle(isEnabled && !destructive ? AnyShapeStyle(Color.brandPrimaryFg) : AnyShapeStyle(.foreground))
+    }
+}
+
+extension PrimitiveButtonStyle where Self == BrandProminentButtonStyle {
+    static var brandProminent: BrandProminentButtonStyle { BrandProminentButtonStyle() }
+}
 
 // MARK: - Tones
 
@@ -251,6 +279,8 @@ struct AccentColors {
     let accentFg: Color
     let dAccent: Color
     let dAccentFg: Color
+    /// Violet and rose are too light in dark theme for the teal-tinted default.
+    var dPrimaryFg: Color = Brand.dPrimaryFg
 }
 
 func accentColors(_ a: Accent) -> AccentColors {
@@ -261,27 +291,29 @@ func accentColors(_ a: Accent) -> AccentColors {
         dAccent: Color(hsl: 170, 0.41, 0.15), dAccentFg: Color(hsl: 169, 0.53, 0.53)
     )
     case .GREEN: return AccentColors(
-        primary: Color(hsl: 142, 0.64, 0.34), dPrimary: Color(hsl: 142, 0.52, 0.46),
+        primary: Color(hsl: 142, 0.64, 0.27), dPrimary: Color(hsl: 142, 0.52, 0.49),
         accent: Color(hsl: 142, 0.50, 0.94), accentFg: Color(hsl: 142, 0.64, 0.22),
         dAccent: Color(hsl: 142, 0.34, 0.20), dAccentFg: Color(hsl: 142, 0.56, 0.70)
     )
     case .BLUE: return AccentColors(
-        primary: Color(hsl: 217, 0.78, 0.48), dPrimary: Color(hsl: 213, 0.80, 0.60),
+        primary: Color(hsl: 217, 0.78, 0.45), dPrimary: Color(hsl: 213, 0.80, 0.66),
         accent: Color(hsl: 217, 0.60, 0.95), accentFg: Color(hsl: 217, 0.78, 0.32),
         dAccent: Color(hsl: 217, 0.40, 0.22), dAccentFg: Color(hsl: 213, 0.80, 0.76)
     )
     case .VIOLET: return AccentColors(
-        primary: Color(hsl: 263, 0.62, 0.52), dPrimary: Color(hsl: 263, 0.70, 0.66),
+        primary: Color(hsl: 263, 0.62, 0.52), dPrimary: Color(hsl: 263, 0.70, 0.74),
         accent: Color(hsl: 263, 0.56, 0.95), accentFg: Color(hsl: 263, 0.62, 0.36),
-        dAccent: Color(hsl: 263, 0.36, 0.24), dAccentFg: Color(hsl: 263, 0.70, 0.80)
+        dAccent: Color(hsl: 263, 0.36, 0.24), dAccentFg: Color(hsl: 263, 0.70, 0.80),
+        dPrimaryFg: Color(hsl: 263, 0.32, 0.10)
     )
     case .ROSE: return AccentColors(
-        primary: Color(hsl: 346, 0.70, 0.48), dPrimary: Color(hsl: 346, 0.74, 0.60),
+        primary: Color(hsl: 346, 0.70, 0.43), dPrimary: Color(hsl: 346, 0.74, 0.71),
         accent: Color(hsl: 346, 0.70, 0.95), accentFg: Color(hsl: 346, 0.70, 0.34),
-        dAccent: Color(hsl: 346, 0.40, 0.24), dAccentFg: Color(hsl: 346, 0.74, 0.78)
+        dAccent: Color(hsl: 346, 0.40, 0.24), dAccentFg: Color(hsl: 346, 0.74, 0.78),
+        dPrimaryFg: Color(hsl: 346, 0.32, 0.10)
     )
     case .ORANGE: return AccentColors(
-        primary: Color(hsl: 24, 0.80, 0.46), dPrimary: Color(hsl: 28, 0.84, 0.56),
+        primary: Color(hsl: 24, 0.80, 0.35), dPrimary: Color(hsl: 28, 0.84, 0.58),
         accent: Color(hsl: 28, 0.80, 0.94), accentFg: Color(hsl: 24, 0.80, 0.32),
         dAccent: Color(hsl: 26, 0.44, 0.22), dAccentFg: Color(hsl: 30, 0.84, 0.74)
     )

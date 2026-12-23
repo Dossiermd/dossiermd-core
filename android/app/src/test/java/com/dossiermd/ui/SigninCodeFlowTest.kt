@@ -96,15 +96,14 @@ class SigninCodeFlowTest {
         Assert.assertTrue(api.requests.none { it.startsWith("POST auth/opaque/login/") || it == "POST auth/login" })
         compose.onNodeWithText("Sign in", substring = false).performScrollTo().performClick()
         compose.awaitText("Authentication code")
-        // Sign-in is OPAQUE-only, and the OPAQUE contract (`OpaqueLoginStartIn` = email + ke1,
-        // `OpaqueLoginFinishIn` = ceremony_id + ke3) has no field for the owner proof that the old
-        // `auth/login` body carried as `attempt_grant` + `preauth_nonce`. The accepted code still lifts
-        // the on-device wait (asserted above), but the grant is not sent to the server by this
-        // sign-in, on any client. That is a contract gap (tracked as an issue), not a
-        // decision; these assertions describe the wire as it is and change when the contract does.
+        // The grant goes with the first step of the sign-in only: the server's ceremony carries the
+        // admission on to the finish.
         Assert.assertTrue(api.requests.none { it == "POST auth/login" })
         val start = JsonParser.parseString(api.requestBodies.single { it.second == "auth/opaque/login/start" }.third).asJsonObject
-        Assert.assertEquals(setOf("email", "ke1"), start.keySet())
+        Assert.assertEquals(setOf("email", "ke1", "preauth_nonce", "attempt_grant"), start.keySet())
+        val exchanged = JsonParser.parseString(api.requestBodies.single { it.second == "auth/signin-link/exchange" }.third).asJsonObject
+        Assert.assertEquals("grant", start["attempt_grant"].asString)
+        Assert.assertEquals(exchanged["preauth_nonce"].asString, start["preauth_nonce"].asString)
         Assert.assertEquals("person@example.test", start["email"].asString)
         val finish = JsonParser.parseString(api.requestBodies.single { it.second == "auth/opaque/login/finish" }.third).asJsonObject
         Assert.assertEquals(setOf("ceremony_id", "ke3"), finish.keySet())
@@ -128,6 +127,27 @@ class SigninCodeFlowTest {
         compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); vm.auth is AuthState.LoggedIn && !vm.loggingIn }
         Assert.assertFalse(vm.signinCode.ready)
         Assert.assertNull(vm.twofaChallenge)
+    }
+
+    @Test fun acceptedCodeSurvivesTheServerKeyPromptAndARefusedOneSaysWhy() {
+        api.onOpaqueSignIn("pw", "{}")
+        com.dossiermd.security.VaultCustody.resetPinsForTest() // a phone that never saw this server
+        api.onMethodResponse("auth/opaque/login/start", "POST") {
+            okhttp3.mockwebserver.MockResponse().setResponseCode(400).setHeader("Content-Type", "application/json")
+                .setBody("""{"detail":"This sign-in proof is invalid or has expired."}""")
+        }
+        val vm = loggedOutModel()
+        vm.authRetries.recordRetry("password", parseAuthRetry("120", null, System.currentTimeMillis() / 1_000.0))
+        vm.signinCode.bind("person@example.test", "primary")
+        vm.signinCode.accept(requireNotNull(vm.signinCode.begin()), com.dossiermd.data.AttemptGrantOut("grant", 300))
+        vm.login("person@example.test", "pw")
+        compose.waitForSessionCondition { vm.pendingServerPinCheck != null && !vm.loggingIn }
+        Assert.assertTrue(api.requests.none { it == "POST auth/opaque/login/start" })
+        vm.confirmPendingServerPin()
+        compose.waitForSessionCondition { vm.loginError != null && !vm.loggingIn }
+        val start = JsonParser.parseString(api.requestBodies.single { it.second == "auth/opaque/login/start" }.third).asJsonObject
+        Assert.assertEquals("grant", start["attempt_grant"].asString)
+        Assert.assertEquals("This sign-in proof is invalid or has expired.", vm.loginError)
     }
 
     @Test fun resetUsesPriorCodeOnlyInExplicitResetBody() {

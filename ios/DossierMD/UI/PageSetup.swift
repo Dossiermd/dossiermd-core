@@ -49,7 +49,7 @@ struct PageSetup: View {
                         Text(primaryLabel)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     Button("Skip for now", action: onSkip)
                         .buttonStyle(.plain)
                         .font(.subheadline)

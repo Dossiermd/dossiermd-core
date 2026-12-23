@@ -254,7 +254,7 @@ struct MedicalHistoryScreen: View {
                 } label: {
                     Text("Add a record").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
             if memberId == nil {
                 MutedText("Add a person to start tracking.")

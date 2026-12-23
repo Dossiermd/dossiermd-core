@@ -1144,7 +1144,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                             } label: {
                                 Text(busy ? "Saving…" : "Confirm change").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.brandProminent)
                             .disabled(
                                 busy || strictConfirmPassword.isEmpty || factorMissing ||
                                     (vk.has_secret_key && strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -1281,7 +1281,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         } label: {
                             Text(busy ? "Activating…" : "Activate Secret Key").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(
                             busy || confirmPassword.isEmpty || factorMissing ||
                                 (vk.has_secret_key && currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

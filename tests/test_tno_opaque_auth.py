@@ -430,6 +430,16 @@ async def test_opaque_dummy_seed_follows_the_server_secret(monkeypatch: pytest.M
         )
 
 
+async def test_a_sign_in_that_expired_is_refused_not_an_error(client):
+    """The ceremony lasts two minutes: a finish after that names no account at all."""
+    late = await client.post(
+        "/auth/opaque/login/finish",
+        json={"ceremony_id": "x" * 22, "ke3": b64u_encode(b"\x00" * 32)},
+    )
+    assert late.status_code == 401, late.text
+    assert late.json()["detail"] == "invalid credentials"
+
+
 async def test_opaque_anti_enumeration_and_ke3_only_failure_ledger(client):
     await _opaque_register_helper(
         client, email="victim@example.com", password="Victim-Strong-Password-12!"

@@ -28,7 +28,7 @@ struct SharingScreen: View {
                 } label: {
                     Text(DoctorSharingCopy.ENTRY).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .accessibilityIdentifier("doctor.entry")
             }
             AccessKindNote(key: "schedules")

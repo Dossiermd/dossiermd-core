@@ -191,7 +191,7 @@ struct SleepScreen: View {
                     Text("Log sleep")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(memberId == nil)
             }
 
@@ -1607,7 +1607,7 @@ struct SleepReminderCard: View {
                 Text(saving ? "Saving…" : "Set reminder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(!canCreate || saving || write?.editsLocked == true)
             .padding(.top, 12)
             FormActionMessage(error: write?.error,

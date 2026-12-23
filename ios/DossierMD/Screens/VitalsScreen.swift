@@ -131,7 +131,7 @@ struct HealthKitSyncCard: View {
                     Text("Sync now").frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(vm.syncing || session.selfMemberId == nil)
             Button {
                 vm.resyncHealth(session: session)

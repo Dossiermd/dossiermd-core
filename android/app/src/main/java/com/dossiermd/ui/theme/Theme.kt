@@ -26,11 +26,11 @@ object Brand {
     val card = Color.hsl(40f, 0.60f, 0.98f)
     // surface-2 — chips, segmented controls, headers read as a distinct surface (web --muted).
     val muted = Color.hsl(40f, 0.32f, 0.89f)
-    val mutedFg = Color.hsl(42f, 0.08f, 0.40f)
+    val mutedFg = Color.hsl(42f, 0.08f, 0.38f)
     val accent = Color.hsl(165f, 0.25f, 0.91f)
     val accentFg = Color.hsl(174f, 0.74f, 0.25f)
-    val destructive = Color.hsl(7f, 0.50f, 0.46f)
-    val success = Color.hsl(104f, 0.27f, 0.43f)
+    val destructive = Color.hsl(7f, 0.50f, 0.43f)
+    val success = Color.hsl(104f, 0.27f, 0.34f)
     val border = Color.hsl(40f, 0.26f, 0.87f)
 
     // Dark (web .dark)
@@ -44,18 +44,19 @@ object Brand {
     val dAccent = Color.hsl(170f, 0.41f, 0.15f)
     val dAccentFg = Color.hsl(169f, 0.53f, 0.53f)
     val dDestructive = Color.hsl(8f, 0.70f, 0.67f)
+    val dDestructiveFg = Color.hsl(30f, 0.21f, 0.07f)
     val dSuccess = Color.hsl(96f, 0.31f, 0.66f)
     val dBorder = Color.hsl(30f, 0.12f, 0.19f)
 
     // Editorial accent set (web --ink-3/--sage/--clay/--ochre/--plum/--steel + tints), used
     // for category/status dots, badges, charts and tinted icon tiles. See Tone / toneColor().
-    val ink3 = Color.hsl(39f, 0.09f, 0.57f)
-    val sage = Color.hsl(104f, 0.27f, 0.43f); val sageTint = Color.hsl(92f, 0.35f, 0.90f)
-    val clay = Color.hsl(16f, 0.45f, 0.52f); val clayTint = Color.hsl(23f, 0.51f, 0.91f)
-    val ochre = Color.hsl(38f, 0.49f, 0.49f); val ochreTint = Color.hsl(42f, 0.60f, 0.88f)
-    val plum = Color.hsl(306f, 0.14f, 0.43f); val plumTint = Color.hsl(305f, 0.24f, 0.91f)
-    val steel = Color.hsl(210f, 0.26f, 0.45f); val steelTint = Color.hsl(208f, 0.32f, 0.91f)
-    val dInk3 = Color.hsl(36f, 0.10f, 0.47f)
+    val ink3 = Color.hsl(39f, 0.09f, 0.38f)
+    val sage = Color.hsl(104f, 0.30f, 0.34f); val sageTint = Color.hsl(92f, 0.35f, 0.90f)
+    val clay = Color.hsl(16f, 0.45f, 0.42f); val clayTint = Color.hsl(23f, 0.51f, 0.91f)
+    val ochre = Color.hsl(38f, 0.52f, 0.33f); val ochreTint = Color.hsl(42f, 0.60f, 0.88f)
+    val plum = Color.hsl(306f, 0.14f, 0.42f); val plumTint = Color.hsl(305f, 0.24f, 0.91f)
+    val steel = Color.hsl(210f, 0.26f, 0.41f); val steelTint = Color.hsl(208f, 0.32f, 0.91f)
+    val dInk3 = Color.hsl(36f, 0.10f, 0.55f)
     val dSage = Color.hsl(96f, 0.31f, 0.66f); val dSageTint = Color.hsl(103f, 0.27f, 0.13f)
     val dClay = Color.hsl(18f, 0.61f, 0.66f); val dClayTint = Color.hsl(20f, 0.38f, 0.14f)
     val dOchre = Color.hsl(41f, 0.64f, 0.64f); val dOchreTint = Color.hsl(42f, 0.42f, 0.13f)
@@ -167,7 +168,7 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Brand.dMuted,
     onSurfaceVariant = Brand.dMutedFg,
     error = Brand.dDestructive,
-    onError = Color.White,
+    onError = Brand.dDestructiveFg,
     outline = Brand.dBorder,
     outlineVariant = Brand.dBorder,
 )
@@ -201,6 +202,8 @@ private data class AccentColors(
     val accentFg: Color,
     val dAccent: Color,
     val dAccentFg: Color,
+    /** Violet and rose are too light in dark theme for the teal-tinted default. */
+    val dPrimaryFg: Color = Brand.dPrimaryFg,
 )
 
 private fun accentColors(a: Accent): AccentColors = when (a) {
@@ -210,27 +213,29 @@ private fun accentColors(a: Accent): AccentColors = when (a) {
         Color.hsl(170f, 0.41f, 0.15f), Color.hsl(169f, 0.53f, 0.53f),
     )
     Accent.GREEN -> AccentColors(
-        Color.hsl(142f, 0.64f, 0.34f), Color.hsl(142f, 0.52f, 0.46f),
+        Color.hsl(142f, 0.64f, 0.27f), Color.hsl(142f, 0.52f, 0.49f),
         Color.hsl(142f, 0.50f, 0.94f), Color.hsl(142f, 0.64f, 0.22f),
         Color.hsl(142f, 0.34f, 0.20f), Color.hsl(142f, 0.56f, 0.70f),
     )
     Accent.BLUE -> AccentColors(
-        Color.hsl(217f, 0.78f, 0.48f), Color.hsl(213f, 0.80f, 0.60f),
+        Color.hsl(217f, 0.78f, 0.45f), Color.hsl(213f, 0.80f, 0.66f),
         Color.hsl(217f, 0.60f, 0.95f), Color.hsl(217f, 0.78f, 0.32f),
         Color.hsl(217f, 0.40f, 0.22f), Color.hsl(213f, 0.80f, 0.76f),
     )
     Accent.VIOLET -> AccentColors(
-        Color.hsl(263f, 0.62f, 0.52f), Color.hsl(263f, 0.70f, 0.66f),
+        Color.hsl(263f, 0.62f, 0.52f), Color.hsl(263f, 0.70f, 0.74f),
         Color.hsl(263f, 0.56f, 0.95f), Color.hsl(263f, 0.62f, 0.36f),
         Color.hsl(263f, 0.36f, 0.24f), Color.hsl(263f, 0.70f, 0.80f),
+        Color.hsl(263f, 0.32f, 0.10f),
     )
     Accent.ROSE -> AccentColors(
-        Color.hsl(346f, 0.70f, 0.48f), Color.hsl(346f, 0.74f, 0.60f),
+        Color.hsl(346f, 0.70f, 0.43f), Color.hsl(346f, 0.74f, 0.71f),
         Color.hsl(346f, 0.70f, 0.95f), Color.hsl(346f, 0.70f, 0.34f),
         Color.hsl(346f, 0.40f, 0.24f), Color.hsl(346f, 0.74f, 0.78f),
+        Color.hsl(346f, 0.32f, 0.10f),
     )
     Accent.ORANGE -> AccentColors(
-        Color.hsl(24f, 0.80f, 0.46f), Color.hsl(28f, 0.84f, 0.56f),
+        Color.hsl(24f, 0.80f, 0.35f), Color.hsl(28f, 0.84f, 0.58f),
         Color.hsl(28f, 0.80f, 0.94f), Color.hsl(24f, 0.80f, 0.32f),
         Color.hsl(26f, 0.44f, 0.22f), Color.hsl(30f, 0.84f, 0.74f),
     )
@@ -266,7 +271,9 @@ fun dossierColorScheme(
     var scheme = if (darkTheme) {
         DarkColors.copy(
             primary = ac.dPrimary,
+            onPrimary = ac.dPrimaryFg,
             secondary = ac.dPrimary,
+            onSecondary = ac.dPrimaryFg,
             secondaryContainer = ac.dAccent,
             onSecondaryContainer = ac.dAccentFg,
         )

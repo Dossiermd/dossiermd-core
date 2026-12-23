@@ -743,24 +743,11 @@ async def test_clean_background_parser_queues_for_family_capacity(
             client, token, family, member, f"report{index}.txt", b"BP 128/82 mmHg", "text/plain"
         )
         ids.append(UUID(response.json()[0]["id"]))
-    arrived, release, first_committed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    arrived, release = asyncio.Event(), asyncio.Event()
+    first_read, first_committed = asyncio.Event(), asyncio.Event()
     original = documents.parse_document_isolated
     original_current = documents._current_parse_document
     first = True
-    refusals = []
-    from app.services import parser_algorithms
-    from parser_runner.contract import ParserFailure
-
-    original_candidates = parser_algorithms.extract_candidates_isolated
-
-    async def candidates(*args, **kwargs):
-        try:
-            return await original_candidates(*args, **kwargs)
-        except ParserFailure as exc:
-            refusals.append(exc.code.value)
-            raise
-
-    monkeypatch.setattr(parser_algorithms, "extract_candidates_isolated", candidates)
 
     async def pause(*args, **kwargs):
         nonlocal first
@@ -774,12 +761,23 @@ async def test_clean_background_parser_queues_for_family_capacity(
 
     async def current(session, ident, *args):
         if ident == ids[1]:
-            # StaticPool shares one SQLite connection. Admission remains
-            # concurrent; serialize SQL after admission against the first commit.
-            await first_committed.wait()
+            # StaticPool shares one SQLite connection. Admission remains concurrent; the
+            # second's SQL runs only while the first waits for its candidate job's slot...
+            await first_read.wait()
         return await original_current(session, ident, *args)
 
     monkeypatch.setattr(documents, "_current_parse_document", current)
+    from app.services import parser_algorithms
+
+    original_candidates = parser_algorithms.extract_candidates_isolated
+
+    async def candidates(*args, **kwargs):
+        if first_read.is_set():
+            await first_committed.wait()  # ...or after the first's commit.
+        first_read.set()
+        return await original_candidates(*args, **kwargs)
+
+    monkeypatch.setattr(parser_algorithms, "extract_candidates_isolated", candidates)
 
     async def parse(ident):
         try:
@@ -808,13 +806,9 @@ async def test_clean_background_parser_queues_for_family_capacity(
                 await asyncio.sleep(0)
             release.set()
             # The queued extraction takes the released slot before the first worker's
-            # second-stage candidate job. A dirty caller must refuse immediately, never
-            # queue under its audit/key transaction. The exception drives the durable
-            # owner's backoff (exercised by test_candidate_refusal_uses_durable_retry).
-            with pytest.raises(ParserFailure) as caught:
-                await first_task
-            assert caught.value.code.value == "parser_busy"
-            assert refusals == ["parser_busy"]
+            # second-stage candidate job, which waits its turn: a refusal would put the
+            # first document off until the queue's next sweep, minutes later.
+            assert await first_task == ParseStatus.parsed
             assert await second == ParseStatus.parsed
     finally:
         release.set()

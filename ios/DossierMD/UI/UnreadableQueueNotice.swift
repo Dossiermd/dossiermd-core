@@ -87,7 +87,7 @@ struct DiscardUnreadableSheet: View {
                     Text(discardUnreadableBody(damage))
                     ForEach(Array(entries.enumerated()), id: \.offset) { MutedText(unreadableEntryLabel($0.element)) }
                     Button("Discard", role: .destructive, action: onDiscard)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .frame(minHeight: 44)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
