@@ -501,9 +501,10 @@ class HeldVaultTest {
      *  entries back but could not open: nobody saw them, so they wait for the next sign-in.
      *  TWIN: iOS testSigningOutOfAnUnreachableServerHoldsClaimedEntries. */
     @Test fun signingOutOfAnUnreachableServerHoldsClaimedEntries() {
+        // The cold start is over before the refusal: a real sign-in waits for it, the save below does not.
+        val model = signedOutModelHoldingASession()
         refreshRefusedAs("refresh_expired")
-        val model = testViewModel(repo)
-        waitFor(10_000) { model.auth == AuthState.LoggedOut }
+        waitFor(10_000) { model.loginError != null }
         runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
         assertEquals(DossierMDRepository.HeldVault.RESUMED, runBlocking { repo.reconcileHeldVault("user-1") })
         assertTrue(repo.keepsEntriesWhenAbandoned())
