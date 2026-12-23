@@ -889,16 +889,18 @@ enum VaultCustody {
 
     /// Wipes session vault material on logout. Server-key pins (`serverPinsAccount` /
     /// `pinnedIssuerAccount`) deliberately survive logout.
-    /// A new sign-in sets `keepServer`: the server's epoch and clock offset, just checked, are not
-    /// an earlier login's, and storing the new keys needs the offset on a phone with a wrong clock.
-    static func clearAll(keepServer: Bool = false) {
+    /// A new sign-in sets `newSignIn`. It keeps the server's epoch and clock offset, just checked:
+    /// storing the new keys needs the offset on a phone with a wrong clock. It keeps the
+    /// password-never-sent mark too: every sign-in sets it, and if this one's credential can't be
+    /// written, the account still on the phone needs it.
+    static func clearAll(newSignIn: Bool = false) {
         lock.lock()
         bundles.removeAll()
         journalKeys.removeAll()
         pendingTwofaMuk = nil
         pendingTwofaChallenge = nil
         pendingTwofaExpiresAt = 0
-        if !keepServer {
+        if !newSignIn {
             currentEpoch = nil
             clockSkewSec = 0
         }
@@ -907,7 +909,7 @@ enum VaultCustody {
         _ = SecItemDelete(hwKeyQuery() as CFDictionary)
         KeychainStore.remove(hwBlobAccount)
         UserDefaults.standard.removeObject(forKey: hwBlobAccount)
-        UserDefaults.standard.removeObject(forKey: zeroKnowledgeSessionKey)
+        if !newSignIn { UserDefaults.standard.removeObject(forKey: zeroKnowledgeSessionKey) }
         ioLock.unlock()
     }
 

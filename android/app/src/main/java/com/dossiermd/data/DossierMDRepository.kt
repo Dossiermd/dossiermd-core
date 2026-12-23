@@ -614,6 +614,13 @@ class DossierMDRepository(
         }
     }
 
+    /** Every sign-in and sign-up is saved here. Its password must never be sent, and that is
+     *  recorded first, so no saved session is ever without the mark. TWIN: iOS `saveSignIn`. */
+    private suspend fun saveSignIn(pair: TokenPair, login: Int): Int {
+        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+        return tokens.save(pair, login)
+    }
+
     /**
      * After a sign-in saved its session: authenticate the server's keys, then unwrap this account's
      * vault keys with [muk] (the caller zeroizes it). Fail closed (and the swallowed-unlock
@@ -630,7 +637,6 @@ class DossierMDRepository(
                 val vk = rawApi.vaultKeys()
                 requireServerKeysVerified(vk.vault_epoch)
                 tokens.whileLogin(login) {
-                    com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
                     com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
                         vk,
                         muk,
@@ -718,7 +724,7 @@ class DossierMDRepository(
                 com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(muk, r.challenge)
                 return LoginOutcome.Passkey(r.challenge)
             }
-            unlockVaultAfterSignIn(muk, tokens.save(r.tokenPair(), login))
+            unlockVaultAfterSignIn(muk, saveSignIn(r.tokenPair(), login))
             return LoginOutcome.Ok(loadSession())
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(muk)
@@ -826,11 +832,10 @@ class DossierMDRepository(
         var mine: Int? = null
         val kept = withContext(kotlinx.coroutines.NonCancellable) {
             try {
-                val saved = tokens.save(pair, login)
+                val saved = saveSignIn(pair, login)
                 mine = saved
                 val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
                 tokens.whileLogin(saved) {
-                    com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
                     com.dossiermd.security.VaultCustody.storeBundles(
                         incoming = listOf(pending.bundle),
                         epoch = pending.epoch,
@@ -1178,7 +1183,7 @@ class DossierMDRepository(
         val pendingMuk = com.dossiermd.security.VaultCustody.consumePendingTwofaMuk(challenge)
             ?: throw VaultUnlockFailedException()
         try {
-            unlockVaultAfterSignIn(pendingMuk, tokens.save(pair, login))
+            unlockVaultAfterSignIn(pendingMuk, saveSignIn(pair, login))
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(pendingMuk)
         }

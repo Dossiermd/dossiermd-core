@@ -131,13 +131,15 @@ final class NextLoginTests: XCTestCase {
     }
 
     func testASecondStepStillReachesTheUnlockAfterItsSaveClearedTheKeys() async throws {
-        answer(during: "")
+        nonisolated(unsafe) var marked = false
+        answer(during: "/auth/vault-keys") { marked = VaultCustody.isZeroKnowledgeSession() }
 
         do {
             _ = try await repo.passkeyFactorComplete(challenge: "challenge", handle: "handle", credential: [:])
             XCTFail("a failed unlock opened a session")
         } catch let failure as DossierMDRepository.VaultUnlockError {
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/auth/vault-keys").count, 1)
+            XCTAssertTrue(marked, "a session was saved before its password was marked never to be sent")
             repo.abandonSignIn(try XCTUnwrap(failure.login))
         }
 
@@ -176,10 +178,11 @@ final class NextLoginTests: XCTestCase {
 
         try tokens.save(Self.pair("next"))
 
-        XCTAssertFalse(VaultCustody.isZeroKnowledgeSession())
+        XCTAssertTrue(VaultCustody.isZeroKnowledgeSession())
         XCTAssertEqual(VaultCustody.currentEpochForTest(), epoch)
         XCTAssertEqual(VaultCustody.currentClockSkewSecForTest(), -900)
         tokens.clear()
         XCTAssertEqual(VaultCustody.currentClockSkewSecForTest(), 0)
+        XCTAssertFalse(VaultCustody.isZeroKnowledgeSession())
     }
 }

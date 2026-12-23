@@ -1187,7 +1187,7 @@ class TokenStore(
         val mine = logins.updateAndGet { it + 1 }
         // Before the credential: a stop in between leaves the old login with less, never the new one
         // with something of the old.
-        wipeLoginFiles(keepServer = true)
+        wipeLoginFiles(newSignIn = true)
         val raw = writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
             runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
             runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
@@ -1224,7 +1224,7 @@ class TokenStore(
     }
 
     /** One login's data that is not in `mm_session`. Shared by sign-out and [save]. */
-    private suspend fun wipeLoginFiles(keepServer: Boolean = false) {
+    private suspend fun wipeLoginFiles(newSignIn: Boolean = false) {
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()`. Signing out (or a rejected session) must not leave
         // an in-progress workout, or a recorded GPS track, in plaintext for the next person on a
@@ -1233,7 +1233,7 @@ class TokenStore(
         com.dossiermd.ui.LocalPhi.clearAll(context)
         // Drop the on-device CGM credential key too (its sealed blob goes in [wipeLoginPrefs]).
         CgmCrypto.deleteKey()
-        com.dossiermd.security.VaultCustody.clearAll(context, keepServer)
+        com.dossiermd.security.VaultCustody.clearAll(context, newSignIn)
     }
 
     private suspend fun clearValue() {

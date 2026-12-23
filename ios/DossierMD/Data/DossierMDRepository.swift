@@ -668,12 +668,11 @@ final class DossierMDRepository: @unchecked Sendable {
         // TWIN: Android `finishSignup`.
         var mine: Int?
         do {
-            let saved = try tokens.save(pair, login: login)
+            let saved = try saveSignIn(pair, login: login)
             mine = saved
             let epochOut = try? await rawApi.vaultEpoch()
             let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
             try tokens.withLogin(saved) {
-                VaultCustody.markZeroKnowledgeSession()
                 let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
                 try VaultCustody.storeBundles(
                     [pending.built.bundle],
@@ -734,6 +733,13 @@ final class DossierMDRepository: @unchecked Sendable {
     static var opaqueLoginRandomnessForTest: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)?
     #endif
 
+    /// Every sign-in and sign-up is saved here. Its password must never be sent, and that is
+    /// recorded first, so no saved session is ever without the mark. TWIN: Android `saveSignIn`.
+    private func saveSignIn(_ pair: TokenPair, login: Int) throws -> Int {
+        VaultCustody.markZeroKnowledgeSession()
+        return try tokens.save(pair, login: login)
+    }
+
     /// Fetch and unlock this login's key bundle. A failure is thrown, not swallowed: the session
     /// would otherwise open with every family request locked and nothing saying why. `login` is the
     /// one its save began: nothing is stored once another took its place.
@@ -743,7 +749,6 @@ final class DossierMDRepository: @unchecked Sendable {
             let vk = try await rawApi.vaultKeys()
             keys = vk
             try tokens.withLogin(login) {
-                VaultCustody.markZeroKnowledgeSession()
                 _ = try VaultCustody.unlockFromVaultKeys(
                     vk,
                     muk: muk,
@@ -809,7 +814,7 @@ final class DossierMDRepository: @unchecked Sendable {
             VaultCustody.stashPendingTwofaMuk(fin.muk, challenge: challenge)
             return .passkey(challenge: challenge)
         }
-        try await unlockVault(muk: fin.muk, login: tokens.save(r.tokenPair(), login: login))
+        try await unlockVault(muk: fin.muk, login: saveSignIn(r.tokenPair(), login: login))
         return .ok(session: try await loadSession())
     }
 
@@ -819,7 +824,7 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let pendingMuk = VaultCustody.consumePendingTwofaMuk(challenge: challenge) else {
             throw VaultUnlockError(underlying: nil)
         }
-        try await unlockVault(muk: pendingMuk, login: tokens.save(pair, login: login))
+        try await unlockVault(muk: pendingMuk, login: saveSignIn(pair, login: login))
     }
 
     /// Second login step: exchange the challenge + an OTP/recovery code for a session.

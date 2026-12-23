@@ -1258,7 +1258,7 @@ final class TokenStore: @unchecked Sendable {
             loginCount += 1
             // Before the credential: a stop in between leaves the old login with less, never the new
             // one with something of the old.
-            wipeLogin(keepServer: true)
+            wipeLogin(newSignIn: true)
             let raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
                 reminderPublication.retireIdentity()
                 retireDurableIdentity()
@@ -1306,7 +1306,7 @@ final class TokenStore: @unchecked Sendable {
     }
 
     /// What one login leaves on the phone besides its credential. Shared by sign-out and ``save(_:login:)``.
-    private func wipeLogin(keepServer: Bool = false) {
+    private func wipeLogin(newSignIn: Bool = false) {
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
@@ -1316,7 +1316,7 @@ final class TokenStore: @unchecked Sendable {
         // The on-device CGM credentials and the key that seals them.
         CgmCrypto.deleteKey()
         KeychainStore.remove(cgmCredsKey)
-        VaultCustody.clearAll(keepServer: keepServer)
+        VaultCustody.clearAll(newSignIn: newSignIn)
         // Mirror the Android dataStore.clear(): every session pref goes. The server URL
         // is deliberately NOT here (Network owns it — logging out keeps the server), and neither
         // are the `bg_*` Data & background settings — device data policy, not session state, so
