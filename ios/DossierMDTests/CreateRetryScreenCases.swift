@@ -311,7 +311,8 @@ import SwiftUI
             "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:notesCard:createAnnotation:1",
         ], group: "tracking", endpoint: "/measurement-annotations", response: #"{"id":"saved-1","member_id":"m","metric_type":"weight","at":"2026-10-20T12:00:00Z","note":"Fixture chart note"}"#,
             // One reading on record: with none, first-run setup stands in for the page.
-            reads: ["/families/family-1/measurements": #"[{"id":"reading-1","member_id":"m","metric_type":"weight","unit":"kg","value":70,"measured_at":"2026-10-19T08:00:00Z","source":"manual"}]"#],
+            reads: ["/families/family-1/measurements": #"[{"id":"reading-1","member_id":"m","metric_type":"weight","unit":"kg","value":70,"measured_at":"2026-10-19T08:00:00Z","source":"manual"}]"#,
+                    "/families/family-1/measurements/index": #"{"complete":true,"readings":[{"id":"reading-1","member_id":"m","metric_type":"weight","unit":"kg","value":70,"measured_at":"2026-10-19T08:00:00Z","source":"manual"}]}"#],
             fill: [.text("Note (e.g. started insulin)", "Fixture chart note")], submit: "Add note",
             view: { AnyView(MeasurementsScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m", preselectMetric: "weight")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:createImmunization:1"],
