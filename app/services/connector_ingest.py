@@ -31,6 +31,7 @@ from app.security.tno_metadata import candidate_index_tokens, is_blinded
 from app.services.health_import import ImportedSample
 from app.services.integration_authority import lock_integration_actor
 from app.services.measurement import (
+    MeasurementDataUnreadable,
     MeasurementDraft,
     MeasurementValue,
     RollupKey,
@@ -58,6 +59,9 @@ STRICT_HISTORY_CAP = 30_000
 # One savepoint per batch: each strict ``IN (...)`` lookup stays far below asyncpg's 32,767
 # bind parameters, and one refused correction cannot discard a whole 90-day pull.
 PERSIST_BATCH = 5000
+
+# The stored name of a custom series written without keys: the real one is in the ciphertext.
+UNNAMED_SERIES = "h1:v3blind"
 
 PulledSampleKey = tuple[uuid.UUID, MetricType, str | None, datetime.datetime]
 
@@ -116,12 +120,36 @@ def _series_predicate(
             clauses.append(and_(model.metric_type == metric, model.custom_metric.is_(None)))
         elif cipher is not None and cipher.strict_versioned:
             tokens = candidate_index_tokens(cipher, "custom_metric", custom)
-            if model is Measurement and "h1:v3blind" not in tokens:
-                tokens.append("h1:v3blind")
+            if model is Measurement and UNNAMED_SERIES not in tokens:
+                tokens.append(UNNAMED_SERIES)
             clauses.append(and_(model.metric_type == metric, model.custom_metric.in_(tokens)))
         else:
             clauses.append(and_(model.metric_type == metric, model.custom_metric == custom))
     return or_(*clauses)
+
+
+def _keys_in_series(
+    stored: Measurement | MeasurementChunk,
+    source_id: uuid.UUID,
+    samples: list[ImportedSample],
+    cipher: FamilyCipher,
+) -> set[PulledSampleKey]:
+    """The samples' keys in the series of a stored row or packed day that can't be read, by its
+    plain columns. A row whose name is only in its ciphertext can be any custom series."""
+
+    def _same_name(name: str | None) -> bool:
+        if name is None or not cipher.strict_versioned:
+            return stored.custom_metric == name
+        return stored.custom_metric in [
+            UNNAMED_SERIES,
+            *candidate_index_tokens(cipher, "custom_metric", name),
+        ]
+
+    return {
+        _key(source_id, sample)
+        for sample in samples
+        if sample.metric_type == stored.metric_type and _same_name(sample.custom_metric)
+    }
 
 
 async def _strict_existing(
@@ -137,12 +165,15 @@ async def _strict_existing(
     dict[PulledSampleKey, _StoredPulledSample],
     dict[PulledSampleKey, Measurement],
     set[PulledSampleKey],
+    set[PulledSampleKey],
 ]:
     """What is stored at the samples' keys: values, raw rows, and the keys whose stored reading
-    a pull can neither match nor safely correct (another unit, or two readings)."""
+    a pull can neither match nor safely correct (another unit, two readings, or one that can't be
+    read; for an unreadable packed day, every key within its times). Last, the conflicts that are
+    only possible: an unreadable reading at that time does not say which custom series it is."""
     validate_family_cipher(session, family_id, cipher)
     if not samples:
-        return {}, {}, set()
+        return {}, {}, set(), set()
     timestamps = {_utc(sample.measured_at) for sample in samples}
     predicate = _series_predicate(Measurement, samples, cipher)
     raw = list(
@@ -203,8 +234,18 @@ async def _strict_existing(
     }
     values: dict[PulledSampleKey, _StoredPulledSample] = {}
     conflicts: set[PulledSampleKey] = set()
+    unnamed: set[PulledSampleKey] = set()
     for chunk in chunks:
-        for reading, value in explode_chunk(cipher, chunk):
+        try:
+            exploded = explode_chunk(cipher, chunk)
+        except MeasurementDataUnreadable:
+            conflicts |= {
+                key
+                for key in _keys_in_series(chunk, source_id, samples, cipher)
+                if _utc(chunk.start_at) <= key[3] <= _utc(chunk.end_at)
+            }
+            continue
+        for reading, value in exploded:
             key = (
                 source_id,
                 reading.metric_type,
@@ -220,7 +261,18 @@ async def _strict_existing(
 
     raw_by_key: dict[PulledSampleKey, Measurement] = {}
     for row in raw:
-        decrypted = decrypt_measurement(cipher, row)
+        try:
+            decrypted = decrypt_measurement(cipher, row)
+        except MeasurementDataUnreadable:
+            held = {
+                key
+                for key in _keys_in_series(row, source_id, samples, cipher)
+                if key[3] == _utc(row.measured_at)
+            }
+            conflicts |= held
+            if row.custom_metric == UNNAMED_SERIES:
+                unnamed |= held
+            continue
         effective_cm = getattr(row, "_raw_custom_metric", None) or row.custom_metric
         key = (source_id, row.metric_type, effective_cm, _utc(row.measured_at))
         if key not in requested_units:
@@ -231,7 +283,7 @@ async def _strict_existing(
         # A raw row wins over an exact chunk atom only when the chunk has the same unit;
         # incompatible packed units are conflicts above because unit is part of read identity.
         values[key] = _StoredPulledSample(decrypted, row.unit)
-    return values, raw_by_key, conflicts
+    return values, raw_by_key, conflicts, unnamed
 
 
 async def _replaceable_mirror_keys(
@@ -300,7 +352,11 @@ async def _replaceable_mirror_keys(
                 reason="verify connector correction mirrors",
             ) as cipher:
                 for mirror, primary, old in by_family[family_id]:
-                    mirrored = decrypt_measurement(cipher, mirror)
+                    try:
+                        mirrored = decrypt_measurement(cipher, mirror)
+                    except MeasurementDataUnreadable:
+                        conflicts.add(primary.id)  # a damaged copy: replacing it would lose it
+                        continue
                     if mirrored.value != old.value or mirrored.value2 != old.value2:
                         conflicts.add(primary.id)
         except Exception:
@@ -532,10 +588,11 @@ async def _persist_batch(
 
     ``ledger_key`` (a ``tno_v3`` family) keeps the dedup ledger in step: every sample identity
     of the batch is recorded (never its value) when the batch returns, created, corrected,
-    unchanged or in conflict (a reading is stored at that identity too).
+    unchanged or in conflict (a reading is stored at that identity too), but not one whose
+    conflict is only possible (``_strict_existing``).
     """
     label = PROVIDER_LABELS[provider]
-    existing, raw_by_key, conflicts = await _strict_existing(
+    existing, raw_by_key, conflicts, unnamed = await _strict_existing(
         session,
         family_id=integration.family_id,
         member_id=integration.member_id,
@@ -664,7 +721,8 @@ async def _persist_batch(
     for family_id, keys in destination_keys.items():
         await recompute_rollups(session, family_id=family_id, keys=keys, principal=principal)
     if ledger_key is not None:
-        await _record_ledger(session, integration, ledger_key, source.id, batch)
+        stored = [sample for sample in batch if _key(source.id, sample) not in unnamed]
+        await _record_ledger(session, integration, ledger_key, source.id, stored)
     return created, updated, unchanged, len(conflicts)
 
 
