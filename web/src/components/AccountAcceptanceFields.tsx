@@ -178,7 +178,7 @@ export function LegalLinks() {
   ].filter((link) => link.href);
   if (links.length === 0) return null;
   return (
-    <section aria-labelledby="legal-heading" className="mt-9">
+    <section aria-labelledby="legal-heading" className="mt-8">
       <h2 id="legal-heading" className="mb-3 text-lg font-semibold">Legal</h2>
       <div className="space-y-2">
         {links.map(({ label, href }) => (
