@@ -19,6 +19,7 @@ going.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import hashlib
 import logging
@@ -232,13 +233,19 @@ def _failed(what: str, why: str) -> None:
 
 
 async def _mail_operator(address: str, text: str) -> None:
-    intent = MailIntent("secops", address, str(uuid4()))
+    intent = MailIntent("takeover_alert", address, str(uuid4()))
     outcome = await send_email(intent, subject="DossierMD security alert", text=text)
     if outcome != "sent":
         _failed("mail", outcome)
 
 
-async def _notify_operator(rule: str, findings: Sequence[Finding]) -> None:
+async def _post(payload: dict[str, Any]) -> None:
+    if await notify.try_webhook(payload) is False:
+        _failed("webhook", "refused")
+
+
+def _notify_operator(rule: str, findings: Sequence[Finding]) -> asyncio.Task[None]:
+    """Starts the mail and the webhook at once; the task is the webhook's, which the run awaits."""
     settings = get_settings()
     listed = findings[:MAIL_ALERTS_LISTED]
     more = len(findings) - len(listed)
@@ -261,8 +268,7 @@ async def _notify_operator(rule: str, findings: Sequence[Finding]) -> None:
         "more": more,
         "console_url": settings.admin_console_origin + "/audit",
     }
-    if await notify.try_webhook(payload) is False:
-        _failed("webhook", "refused")
+    return asyncio.create_task(_post(payload))
 
 
 async def _alert(session_factory: Callable[[], Any], redis: Any, finding: Finding) -> bool:
@@ -311,6 +317,7 @@ async def run_audit_rules(
     """Run every rule; returns the alerts raised. A failing rule logs and the rest still run."""
     now = now if now is not None else datetime.datetime.now(datetime.UTC)
     fired = 0
+    posts: list[asyncio.Task[None]] = []
     async with single_flight(redis, LOCK_KEY, LOCK_SECONDS) as acquired:
         if not acquired:
             return 0
@@ -326,8 +333,10 @@ async def run_audit_rules(
             raised = [
                 finding for finding in findings if await _alert(session_factory, redis, finding)
             ]
-            # After each rule: the cool-downs above are spent, so a restart must not lose them all.
+            # After each rule: its cool-downs are spent, so a restart must not lose them all. Not
+            # awaited here: a dead webhook must not hold back the rules that follow.
             if raised:
-                await _notify_operator(name, raised)
+                posts.append(_notify_operator(name, raised))
             fired += len(raised)
+        await asyncio.gather(*posts)
     return fired

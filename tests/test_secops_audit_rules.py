@@ -344,6 +344,7 @@ async def test_an_interrupted_run_has_already_sent_the_earlier_rules(client, web
     await _rows(50, subjects=False)
     with pytest.raises(asyncio.CancelledError):
         await _run()
+    await asyncio.sleep(0)
     assert webhook.alerts == [{"rule": "service_failures", "count": 50}]
 
 
@@ -373,7 +374,25 @@ async def test_a_mail_that_did_not_go_out_is_counted(client, monkeypatch):
     before = METRICS.counters.get("security_alert_failed", 0)
     await detection._mail_operator("ops@example.org", "text")
     assert METRICS.counters.get("security_alert_failed", 0) == before + 1
-    assert intents[0].purpose == "secops"  # not the small pool of mail to account owners
+    # Neither the small pool of mail to account owners, nor the one the digests need.
+    assert intents[0].purpose == "takeover_alert"
+
+
+async def test_a_dead_webhook_does_not_hold_back_the_next_rules(client, webhook, monkeypatch):
+    released = asyncio.Event()
+
+    async def hangs(_):
+        await released.wait()
+        return False
+
+    async def last(*_):
+        released.set()
+        return []
+
+    monkeypatch.setattr(notify, "post_webhook", hangs)
+    monkeypatch.setitem(detection._RULES, "sensitive_on_new_device", last)
+    await _rows(50, subjects=False)
+    assert await asyncio.wait_for(_run(), timeout=20) == 1
 
 
 async def test_messages_carry_no_account_address_or_network(client, webhook, mail, monkeypatch):

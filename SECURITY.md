@@ -1545,9 +1545,11 @@ Group results are capped at 100; `ip_stuffing` reads at most 20,000 rows a windo
 and groups them in Python. Rows have no `ip` under `client_ip_mode` `unverified_proxy`, so there
 `ip_stuffing` never fires. An alert writes one `security_alert` row with reason
 `rule=<id>`, and the operator gets one message for each rule that fired, with rule names and counts
-only: the signed security operations webhook, and mail to `DM_SECOPS_ALERT_EMAILS`. The cool-down is one alert
-per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour starts when
-the alert is attempted, so a failed or refused delivery counts `security_alert_failed` and is not retried.
+only: the signed security operations webhook, and mail to `DM_SECOPS_ALERT_EMAILS`. The cool-down
+is one alert per rule and key per hour in Redis, and no Redis means nothing is suppressed. The hour
+starts when the alert is attempted, so a failed or refused delivery to the operator counts
+`security_alert_failed` and is not retried. That mail has its own allowance (`takeover_alert`, 30 an
+hour), so a long attack cannot use up the one the security operations digests need.
 The owner's `account_failures` mail has its own cool-down of 24 hours per account: anyone who knows
 an address can keep the failures going, and the operator still hears hourly.
 
