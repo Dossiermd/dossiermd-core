@@ -114,6 +114,23 @@ export function activityView(activityType: string | null | undefined): Exclude<E
   return "strength";
 }
 
+/** Why a workout or routine cannot be saved yet, or null when it can. A duration alone is enough
+ *  outside the strength view. TWIN: Android ui/WorkoutSaveRequirement.kt ↔ iOS
+ *  UI/WorkoutSaveRequirement.swift — same reasons in the same order. */
+export function workoutSaveRequirement(
+  activity: string,
+  durationSeconds: number | null,
+  setCounts: number[],
+  routine = false,
+): string | null {
+  if (setCounts.length > 0) {
+    return setCounts.every((n) => n > 0) ? null : "Add at least one set to each exercise.";
+  }
+  if (routine || activityView(activity) === "strength") return "Add an exercise with at least one set.";
+  if ((durationSeconds ?? 0) > 0) return null;
+  return "Enter a duration greater than zero or add an exercise with a set.";
+}
+
 /** A sensible default activity_type to pre-fill the logger with, given the current view. */
 export function defaultActivityForView(view: ExerciseView): string {
   switch (view) {
