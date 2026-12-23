@@ -886,8 +886,7 @@ final class RecordExplanationTests: XCTestCase {
         }
         // Execute the existing action now composed below the preview; this must refetch bytes.
         let file = try await openDocument(repo: repo, familyId: "family", doc: metadata)
-        defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertEqual(try Data(contentsOf: file), content)
+        XCTAssertEqual(try Data(contentsOf: file.url), content)
     }
     func testPausedReadAndRevalidationCannotCrossWipeGeneration() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

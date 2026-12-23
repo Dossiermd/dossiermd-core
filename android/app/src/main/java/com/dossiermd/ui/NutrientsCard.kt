@@ -1,6 +1,5 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.foodEntryHistory
 import android.content.Context
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +91,7 @@ fun NutrientsCard(
     var showPlanned by remember(repo, familyId, memberId) { mutableStateOf(false) }
 
     val foods by load(listOf(repo, familyId, memberId, day, refresh, parentRefresh)) {
-        repo.api.foodEntryHistory(familyId, memberId, start = day, end = day).completeOrThrow()
+        repo.foodHistory(familyId, memberId, start = day, end = day)
     }
     // Stopped items too: a dose recorded on a stopped regimen still counts as recorded.
     val supplements by load(listOf(repo, familyId, memberId, refresh, parentRefresh)) {
@@ -105,6 +104,11 @@ fun NutrientsCard(
     val goalRead = loadRetained<NutritionGoalOut>(listOf(repo, familyId, memberId), refresh to parentRefresh) {
         repo.api.nutritionGoal(familyId, memberId)
     }
+
+    val captures = rememberPendingCaptures(repo, familyId, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(captures, familyId, setOf("food_entry", "meal_preset_log")) { refresh++ }
+    // Read-safe: with no answer, every capture is still to be added.
+    val waiting = foodWaiting(captures, familyId, memberId, day..day, foods?.getOrNull())
 
     // Matches the web card: hide the whole thing rather than flash an empty/untracked state
     // while the day's reads are still in flight.
@@ -146,7 +150,7 @@ fun NutrientsCard(
         nutrientIntake(
             day, zone,
             // Read-safe: a failed read marks the card incomplete.
-            foods?.getOrNull().orEmpty().map { FoodEvidence(it.member_id, it.logged_on, it.nutrients.byKey()) },
+            foods?.getOrNull()?.rows.orEmpty().map { FoodEvidence(it.member_id, it.logged_on, it.nutrients.byKey()) },
             visible,
             rows.map { IntakeEvidenceRow(it.id, it.supplement_id, it.member_id, it.taken_on, it.taken_at, it.dose) },
             dayComplete,
@@ -173,7 +177,7 @@ fun NutrientsCard(
 
     val plannedKeys = MICRO_KEYS.filter { (evidence.planned_supplements[it] ?: 0.0) > 0.0 }
     val hasRecorded = evidence.recorded_supplements.isNotEmpty()
-    val isEmpty = foods?.getOrNull().isNullOrEmpty() && !hasRecorded && plannedKeys.isEmpty() &&
+    val isEmpty = foods?.getOrNull()?.rows.isNullOrEmpty() && !hasRecorded && plannedKeys.isEmpty() &&
         evidence.unquantified_doses == 0
     val sourceTotals = TRACKED_NUTRIENT_KEYS.associateWith { sourceVal(it) }
 
@@ -206,7 +210,11 @@ fun NutrientsCard(
         TargetsReadError(goalRead) { refresh++ }
         if (readFailed) MutedText(NUTRIENT_COPY.incompleteRead)
 
-        if (isEmpty) {
+        if (waiting) MutedText(FOOD_WAITING)
+
+        if (isEmpty && (foods?.isFailure == true || waiting)) {
+            // Unread or waiting food is not an empty day; the lines above say which it is.
+        } else if (isEmpty) {
             EmptyState(
                 icon = Icons.Outlined.Restaurant,
                 title = "Nothing logged for this day",

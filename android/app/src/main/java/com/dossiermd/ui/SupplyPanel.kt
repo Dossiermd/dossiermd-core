@@ -85,9 +85,8 @@ internal const val SUPPLY_STOCK_MEMORY = "supply-stock"
  */
 @Composable
 internal fun rememberSupplyMemory(vm: MainViewModel, session: Session): CreateFormMemory {
-    val boundary by vm.repo.tokens.sessionBoundary.collectAsState()
-    val generation = vm.repo.tokens.refreshOwner()?.generation
-    return remember(vm, session.me.id, session.activeFamilyId, generation, boundary) { vm.supplyMemoryFor(session) }
+    val generation by vm.repo.tokens.formEpoch.collectAsState()
+    return remember(vm, session.me.id, session.activeFamilyId, generation) { vm.supplyMemoryFor(session) }
 }
 
 /** The server's own sentence for a supply refusal — DossierMD's JSON 409 `supply_not_tracked`
