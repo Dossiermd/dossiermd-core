@@ -586,6 +586,8 @@ class DocumentsRedesignTest {
                     onUpload = { sending ->
                         attempts += Attempt(sending.decoded<CollectionUploadFields>(), sending.key,
                             requireNotNull(sending.upload).parts.map { it.filename })
+                        // The form locks before the refusal, so the name field always gives up its focus ring.
+                        kotlinx.coroutines.delay(100)
                         if (attempts.size == 1) UploadOutcome.Failed("Upload unavailable. Nothing was lost — try again.")
                         else UploadOutcome.Success(1)
                     },
