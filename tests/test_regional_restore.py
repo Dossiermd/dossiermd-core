@@ -405,6 +405,24 @@ def test_the_drill_restores_files_only_into_a_scratch_directory(
     assert code == 1 and "(drill_needs_fs_scratch)" in out.err
 
 
+def test_a_restore_a_busy_key_service_stops_half_way_says_to_drop_the_target(
+    capsys, tmp_path, monkeypatch
+):
+    """The dump is already loaded, so a plain "try again" would end at target_not_empty."""
+    from app.security.kms import KMSBusy
+
+    key = tmp_path / "custody.pem"
+    key.write_bytes(_private_pem())
+
+    async def stopped(args, pem, started):
+        raise KMSBusy(17)
+
+    monkeypatch.setattr(cli, "_run_regional_restore", stopped)
+    code, out = _run_cli(["regional-restore", "--custody-key", str(key)], capsys)
+    assert code == 1 and "KMSBusy: regional restore failed" in out.err
+    assert "Drop the target" in out.err
+
+
 def test_a_family_failing_verification_after_a_completed_restore_is_no_drop_and_rerun(
     capsys, tmp_path, monkeypatch
 ):
@@ -458,8 +476,10 @@ async def test_verification_waits_out_a_busy_key_service(client, monkeypatch):
         waits.append(seconds)
 
     class Pacer(kms_preparation.OperatorPacer):
+        deadline = 3600.0
+
         def __init__(self) -> None:
-            super().__init__(sleep=sleep)
+            super().__init__(deadline_seconds=self.deadline, sleep=sleep)
 
     verify, refusals = boundary.verify_pub_vault_mac, [KMSBusy(17)]
 
@@ -472,6 +492,12 @@ async def test_verification_waits_out_a_busy_key_service(client, monkeypatch):
     monkeypatch.setattr(boundary, "verify_pub_vault_mac", busy_once)
     verified, _erasing, failures = await cli._verify_restored_families()
     assert (verified, failures, waits) == (1, [], [17])
+
+    # Past the pacer's deadline the family is listed, so the summary still comes out.
+    refusals.append(KMSBusy(17))
+    monkeypatch.setattr(Pacer, "deadline", 0.0)
+    verified, _erasing, failures = await cli._verify_restored_families()
+    assert verified == 0 and failures[0].endswith(" (KMSBusy)")
 
 
 def test_an_unreadable_custody_key_is_refused(capsys, tmp_path):

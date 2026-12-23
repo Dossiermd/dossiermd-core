@@ -510,7 +510,8 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
     builds (``export_family`` opens the audited boundary), or on ``tno_v3`` its ``pub_vault``
     authenticity tags verify under the current seal key. Returns (verified, being erased,
     failures as ``"<family id> (<error class>)"``) — ids and classes only. A busy key service
-    is waited out: the restore is already complete and can't simply be run again."""
+    is waited out, and past the pacer's deadline its families are listed as failed: the restore
+    is already complete and can't simply be run again."""
     from app.models.family_key import FamilyKey
     from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
     from app.security.kms_preparation import OperatorPacer
@@ -567,8 +568,6 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
                 )
             )
         except Exception as exc:
-            if type(exc).__name__ == "KMSBusy":
-                raise
             failures.append(f"{family_id} ({type(exc).__name__})")
             continue
         verified += 1
@@ -709,8 +708,6 @@ async def _regional_restore(args: argparse.Namespace) -> None:
         print(_RESTORE_GATE_BUSY, file=sys.stderr)
         raise SystemExit(1) from None
     except Exception as exc:  # noqa: BLE001 — driver text can quote rows or parameters
-        if type(exc).__name__ == "KMSBusy":
-            raise
         print(f"error: {type(exc).__name__}: regional restore failed", file=sys.stderr)
         print(_REGIONAL_DROP_AND_RERUN, file=sys.stderr)
         raise SystemExit(1) from None
