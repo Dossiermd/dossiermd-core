@@ -160,7 +160,6 @@ The built viewer is committed at [`app/export/viewer_assets/`](gh:app/export/vie
 | [`tests/`](gh:tests/) | `test_*.py` files and their helpers. Tests that need a real PostgreSQL (mostly in `*_pg.py` files) are skipped when no PostgreSQL URL is configured |
 | [`tests/fixtures/`](gh:tests/fixtures/) | Shared vectors read by the backend and by the web, Android and iOS twin tests |
 | [`scripts/export_openapi.py`](gh:scripts/export_openapi.py) | Writes `openapi.json` |
-| [`scripts/gen_android_models.py`](gh:scripts/gen_android_models.py) | Generates the Android DTO reference from `openapi.json` |
 | [`scripts/lock_python.py`](gh:scripts/lock_python.py) | Regenerates or checks the uv locks (`uv.lock` and `scripts/sast/uv.lock`) |
 | [`scripts/build_brand.py`](gh:scripts/build_brand.py) | Builds the brand assets and the generated mark code for every client |
 

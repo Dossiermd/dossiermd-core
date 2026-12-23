@@ -589,6 +589,48 @@ async def test_a_public_link_holder_cannot_raise_the_key_alert(client, monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("password_protect", [False, True])
+async def test_a_public_intake_link_opens_without_the_family_keys(client, password_protect):
+    """The person filling in the form has no account and no keys: the form opens without the
+    sealed name, and the answers are stored for review."""
+    from tests.capability_client import handle_headers
+
+    uid, fid, mid, tv, dk_std, dk_priv, vkp, vpkp = await _seed_tno_family(
+        email="intake-open@example.com", commitments=False, mask_member_name=True
+    )
+    full = _bundle(fid, dk_std, dk_priv)
+    full.priv_vault_seed = bytearray(vkp.seed)
+    full.priv_vault_private_seed = bytearray(vpkp.seed)
+    await _set_commitments(fid, dk_std, dk_priv)
+    mint_path = f"/families/{fid}/members/{mid}/intake-links"
+    link = await client.post(
+        mint_path,
+        json={"password_protect": password_protect},
+        headers=_headers(
+            create_token(str(uid), "access", token_version=tv), mint_path, full, "POST"
+        ),
+    )
+    assert link.status_code == 201, link.text
+    opened = await handle_headers(client, "intake", link.json()["url"].rsplit("token=", 1)[-1])
+    assert isinstance(opened, dict), opened.text
+    if password_protect:
+        opened["X-Share-Password"] = link.json()["password"]
+
+    meta = await client.post("/capabilities/intake/meta", json={}, headers=opened)
+    assert meta.status_code == 200, meta.text
+    assert meta.json()["person_name"] == "this person"
+    assert meta.json()["requires_password"] is password_protect
+    form = await client.post("/capabilities/intake/catalog", json={}, headers=opened)
+    assert form.status_code == 200, form.text
+    sent = await client.post(
+        "/capabilities/intake/submit",
+        json={"answers": {"allergies": [{"type": "allergy", "substance": "Penicillin"}]}},
+        headers=opened,
+    )
+    assert (sent.status_code, sent.json()) == (200, {"ok": True}), sent.text
+
+
+@pytest.mark.asyncio
 async def test_a_member_naming_another_family_raises_no_alert_against_it(client, monkeypatch):
     """the signal needs a member of the family the keys were sent for."""
     from app.services.secops.signals import SignalKind

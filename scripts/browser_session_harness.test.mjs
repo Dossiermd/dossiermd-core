@@ -196,7 +196,8 @@ test('the default Playwright command collects only the ordinary running-stack jo
     // the tests/ prefix. A new ordinary journey is added here; a session suite never is.
     assert.deepEqual(report.suites.map(suite => suite.file).sort(), [
       'clinical-correctness.spec.ts',
-      'tests/accessibility-appearance.spec.ts', 'tests/ci-admission-reset.spec.ts', 'tests/doctor-sharing.spec.ts',
+      'tests/accessibility-appearance.spec.ts', 'tests/ci-admission-reset.spec.ts',
+      'tests/create-form-retry.spec.ts', 'tests/doctor-sharing.spec.ts',
       'tests/empty-state.spec.ts', 'tests/family-history-context.spec.ts', 'tests/feature-flag-deep-link.spec.ts',
       'tests/file-safety.spec.ts', 'tests/measurement-back-entry.spec.ts', 'tests/measurements.spec.ts',
       'tests/quick-add-dose.spec.ts', 'tests/quick-add-reading.spec.ts',

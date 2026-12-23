@@ -1,9 +1,9 @@
 """Dump the live FastAPI OpenAPI schema to ``openapi.json`` at the repo root.
 
 This file is the **versioned API contract** — the single source of truth both clients
-generate their DTOs/types from (web: openapi-typescript → ``web/src/lib/api.gen.ts``;
-Android: ``scripts/gen_android_models.py`` → ``ApiModels.generated.kt``). Regenerate it
-after ANY change to a request/response model or endpoint, then regenerate both clients.
+take their DTOs/types from (web: openapi-typescript → ``web/src/lib/api.gen.ts``;
+Android: hand-written, checked by ``scripts/check_android_dtos.py``). Regenerate it
+after ANY change to a request/response model or endpoint, then update both clients.
 
 Two editions (ADR-0063). ``openapi.json`` is the **core** contract: what a server with no
 extension serves. When an extension is loaded (``DM_EXTENSIONS``), every operation it adds is
@@ -22,7 +22,7 @@ application's cached schema or HTTP publication settings are changed.
 Run inside the api container (it has the app + deps + env):
 
     docker compose exec -T api python scripts/export_openapi.py
-    # then: cd web && npm run gen:api   AND   python scripts/gen_android_models.py
+    # then: cd web && npm run gen:api   AND   python scripts/check_android_dtos.py
 """
 
 from __future__ import annotations

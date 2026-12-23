@@ -1,14 +1,11 @@
 """Cross-platform API contract guard — what keeps web + mobile integrations from breaking.
 
 ``openapi.json`` is the versioned source of truth both clients derive their DTOs from
-(web ``api.gen.ts``, Android ``ApiModels.generated.kt``). If a request/response model or
+(web ``api.gen.ts``, Android ``ApiModels.kt``). If a request/response model or
 endpoint changes and the committed spec isn't regenerated, the generated client types go
 stale and integrations break at runtime. These tests fail loudly when that happens, and
 assert the integration surface (device sync, file import, connected sources, CGM pull,
 barcode) stays present and correctly shaped in the contract.
-
-(The CI ``contract`` job additionally regenerates the Android/web/admin client artifacts
-from this spec and diffs them, covering the generated-client side.)
 """
 
 from __future__ import annotations
