@@ -210,20 +210,8 @@ def test_production_refuses_unsafe_auth_configuration(token_settings, environmen
         Settings(_env_file=None, **values).validate_for_production()
 
 
-def test_production_requires_explicit_namespace_and_aware_legacy_deadline():
+def test_production_requires_explicit_namespace():
     from app.config import Settings
 
     with pytest.raises(RuntimeError, match="DM_AUTH_"):
         Settings(_env_file=None, environment="production").validate_for_production()
-    for deadline in ("not-a-date", "2026-10-01T00:00:00"):
-        with pytest.raises(ValueError):
-            Settings(_env_file=None, legacy_refresh_until=deadline)
-    assert Settings(_env_file=None).legacy_refresh_until is None
-    assert Settings(
-        _env_file=None,
-        legacy_issuance_cutoff="2019-12-15T00:00:00Z",
-        legacy_refresh_until="2020-01-01T00:00:00Z",
-    ).legacy_refresh_until
-    # A deadline without its cutoff is a partial window.
-    with pytest.raises(ValueError, match="requires DM_LEGACY_ISSUANCE_CUTOFF"):
-        Settings(_env_file=None, legacy_refresh_until="2020-01-01T00:00:00Z")

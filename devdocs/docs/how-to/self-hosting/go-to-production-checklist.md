@@ -25,7 +25,7 @@ server](install-on-a-server.md), most items are already done; this list confirms
 In production, the API and the worker check their configuration when they start and refuse to run
 if any check fails. They list every problem at once, under `Insecure production configuration:`.
 A healthy `api` therefore means the checks passed. The checks are in
-[`validate_for_production`](gh:app/config.py#L1243). Among other things, they refuse:
+[`validate_for_production`](gh:app/config.py#L1207). Among other things, they refuse:
 
 - a missing or weak `DM_JWT_SECRET`, or development key-service tokens
 - the development database password (set `DM_POSTGRES_PASSWORD`)

@@ -46,7 +46,6 @@ from tests.test_secops_response import _secure
 from tests.test_session_enforcement_http import (  # noqa: F401
     NEW_PASSWORD,
     _claims,
-    _legacy_config,
     enforced_mode,
 )
 from tests.test_twofa import _code
@@ -221,24 +220,6 @@ async def test_signing_in_again_after_signing_out_on_the_same_install_is_no_new_
     email = f"back-again-{mode}-{form}@example.com"
     pair = await _register(client, email, DEVICE)
     assert (await _sign_out(client, pair, form)).status_code == 204
-
-    assert (await _login(client, email)).status_code == 200
-
-    assert await _new_device_counts(email) == {0: 2}
-
-
-async def test_a_historical_credential_signing_out_its_install_is_no_new_device(
-    client,
-    enforced_mode,  # noqa: F811
-    monkeypatch,
-):
-    settings = enforced_mode.settings
-    _legacy_config(settings, monkeypatch)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    email = "back-again-historical@example.com"
-    pair = await _register(client, email, DEVICE)
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    assert (await _sign_out(client, pair, "refresh")).status_code == 204
 
     assert (await _login(client, email)).status_code == 200
 

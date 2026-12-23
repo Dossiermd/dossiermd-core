@@ -156,7 +156,6 @@ async def test_ticket_consumes_once_and_never_extends_session(harness, monkeypat
         assert after.idle_expires_at == before.idle_expires_at
         assert after.absolute_expires_at == before.absolute_expires_at
         assert after.current_generation == before.current_generation
-        assert after.last_refreshed_at == before.last_refreshed_at
 
 
 async def test_each_issue_is_a_distinct_ticket(harness, monkeypatch):
@@ -281,7 +280,7 @@ async def test_refused_admission_mutates_nothing(harness, monkeypatch, change):
         assert refused.value.args == ()
         assert (await c.row(issued.ticket)).consumed_at is None
         after = await c.core.read_session()
-        for name in ("revoked_at", "idle_expires_at", "current_generation", "last_refreshed_at"):
+        for name in ("revoked_at", "idle_expires_at", "current_generation"):
             assert getattr(after, name) == getattr(before, name), name
 
 

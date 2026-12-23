@@ -249,7 +249,6 @@ _TABLES = [
     "browser_auth_contexts",
     "auth_sessions",
     "refresh_credentials",
-    "legacy_refresh_exchanges",
     "totp_used_steps",
     # Operator-only factor/ceremony/assurance state.
     "admin_webauthn_credentials",

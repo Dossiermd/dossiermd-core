@@ -27,7 +27,6 @@ from app.models.auth_security_notice import AuthSecurityNotice
 from app.models.auth_session import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
     TotpUsedStep,
 )
@@ -178,7 +177,6 @@ __all__ = [
     "AccountRescueLink",
     "AuthSession",
     "BrowserAuthContext",
-    "LegacyRefreshExchange",
     "RefreshCredential",
     "TotpUsedStep",
     "ErasureLedgerCheckpoint",

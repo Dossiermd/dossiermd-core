@@ -44,7 +44,6 @@ def test_authentication_state_has_explicit_account_retention_decisions():
         "totp_used_steps": "with_login",
         "refresh_credentials": "existing",
         "browser_auth_contexts": "existing",
-        "legacy_refresh_exchanges": "existing",
         "sse_tickets": "existing",
     }
     for name, action in expected.items():
