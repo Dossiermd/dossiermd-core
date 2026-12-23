@@ -1,30 +1,52 @@
 /**
- * Draws a DICOM file (`lib/dicom.ts`) in one shared web worker, or in the page when the browser
- * can't do that. A blob is handed over by reference, so neither thread copies the file.
+ * Draws DICOM files (`lib/dicom.ts`) one at a time in one shared web worker, or in the page when
+ * the browser can't do that. A blob is handed over by reference, so neither thread copies the file.
  */
 import { renderDicomToPng } from "./dicom";
 
+interface Job {
+  file: Blob;
+  signal?: AbortSignal;
+  resolve: (image: Blob | null | Promise<Blob | null>) => void;
+}
+
 // undefined = not started yet, null = this browser can't run it.
 let worker: Worker | null | undefined;
-let lastId = 0;
-const waiting = new Map<number, { file: Blob; resolve: (image: Blob | null | Promise<Blob | null>) => void }>();
+let drawing: Job | null = null;
+let queue: Job[] = [];
 
 const renderInPage = async (file: Blob) => renderDicomToPng(await file.arrayBuffer());
+
+function drawNext() {
+  while (worker && !drawing && queue.length > 0) {
+    const job = queue.shift()!;
+    if (job.signal?.aborted) {
+      job.resolve(null);
+      continue;
+    }
+    drawing = job;
+    worker.postMessage(job.file);
+  }
+}
 
 function startWorker(): Worker | null {
   if (typeof Worker !== "function" || typeof OffscreenCanvas !== "function") return null;
   try {
     const started = new Worker(new URL("../workers/dicomWorker.ts", import.meta.url), { type: "module" });
-    started.onmessage = (ev: MessageEvent<{ id: number; image: Blob | null }>) => {
-      waiting.get(ev.data.id)?.resolve(ev.data.image);
-      waiting.delete(ev.data.id);
+    started.onmessage = (ev: MessageEvent<Blob | null>) => {
+      drawing?.resolve(ev.data);
+      drawing = null;
+      drawNext();
     };
     // The worker answers null for a file it can't draw, so an error means it could not run at all.
     started.onerror = () => {
       started.terminate();
       worker = null;
-      for (const { file, resolve } of waiting.values()) resolve(renderInPage(file));
-      waiting.clear();
+      for (const job of drawing ? [drawing, ...queue] : queue) {
+        job.resolve(job.signal?.aborted ? null : renderInPage(job.file));
+      }
+      drawing = null;
+      queue = [];
     };
     return started;
   } catch {
@@ -32,14 +54,15 @@ function startWorker(): Worker | null {
   }
 }
 
-/** The image to show, or null when this file can't be drawn here (offer the download instead). */
-export function renderDicom(file: Blob): Promise<Blob | null> {
+/**
+ * The image to show, or null when this file can't be drawn here (offer the download instead).
+ * `signal` drops a file that is still waiting its turn; it then answers null too.
+ */
+export function renderDicom(file: Blob, signal?: AbortSignal): Promise<Blob | null> {
   if (worker === undefined) worker = startWorker();
-  const running = worker;
-  if (!running) return renderInPage(file);
+  if (!worker) return renderInPage(file);
   return new Promise((resolve) => {
-    const id = ++lastId;
-    waiting.set(id, { file, resolve });
-    running.postMessage({ id, file });
+    queue.push({ file, signal, resolve });
+    drawNext();
   });
 }

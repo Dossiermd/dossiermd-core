@@ -126,10 +126,17 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
   it.each([
     { label: "12-bit", options: { bits: 16 } },
     { label: "inverted (MONOCHROME1)", options: { photometric: "MONOCHROME1 " } },
+    { label: "RGB without a colour marker", options: { photometric: "RGB " } },
   ])("refuses a JPEG the browser would draw wrongly: $label", async ({ options }) => {
     for (const offsetTable of [true, false]) {
       await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), { offsetTable, ...options }))).resolves.toBeNull();
     }
+  });
+
+  it("keeps an RGB JPEG that says how its colours are stored", async () => {
+    const jfif = [0xff, 0xe0, 0, 16, ...encoder.encode("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0];
+    const jpeg = Uint8Array.from([0xff, 0xd8, ...jfif, ...sofJpeg(2, 2).slice(2)]);
+    expect((await renderDicomToPng(jpegDicom(2, 2, jpeg, { photometric: "RGB " })))?.type).toBe("image/jpeg");
   });
 
   it("leaves several images without an offset table to the advanced viewer", async () => {

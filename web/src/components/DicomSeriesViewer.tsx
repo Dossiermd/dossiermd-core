@@ -101,7 +101,10 @@ export function DicomSeriesViewer({
       : index === last.index ? last.direction : Math.sign(index - last.index);
     scroll.current = { index, direction };
     // Moving on tries failed slices again: a brief drop must not mark slices not yet reached.
-    if (index !== last.index) failed.current.clear();
+    if (index !== last.index && failed.current.size > 0) {
+      failed.current.clear();
+      force((n) => n + 1); // the spinner, not the old error, while it loads again
+    }
     const wanted = [docs[index]];
     for (let i = 1; i <= SLICES_AHEAD; i++) wanted.push(docs[index + i * direction]);
     for (let i = 1; i <= SLICES_BEHIND; i++) wanted.push(docs[index - i * direction]);
@@ -136,7 +139,8 @@ export function DicomSeriesViewer({
         if (!fresh()) return;
         // Neither call throws on a file it can't read, so only a download that never arrived
         // reaches the catch below.
-        const image = safety.previewKind === "dicom" ? await renderDicom(blob) : null;
+        const image = safety.previewKind === "dicom" ? await renderDicom(blob, controller.signal) : null;
+        if (!fresh()) return;
         const reason = image ? null
           : safety.previewKind === "dicom" ? await describeDicom(await blob.arrayBuffer()) : UNSUPPORTED_PREVIEW_COPY;
         if (!fresh()) return;

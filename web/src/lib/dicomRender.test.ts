@@ -5,12 +5,12 @@ vi.mock("./dicom", () => ({ renderDicomToPng: vi.fn(async () => new Blob(["page"
 
 class FakeWorker {
   static made: FakeWorker[] = [];
-  sent: { id: number; file: Blob }[] = [];
-  onmessage!: (ev: { data: { id: number; image: Blob | null } }) => void;
+  sent: Blob[] = [];
+  onmessage!: (ev: { data: Blob | null }) => void;
   onerror!: () => void;
   terminate = vi.fn();
   constructor() { FakeWorker.made.push(this); }
-  postMessage(msg: { id: number; file: Blob }) { this.sent.push(msg); }
+  postMessage(file: Blob) { this.sent.push(file); }
 }
 
 beforeEach(() => {
@@ -20,18 +20,25 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("draws in one shared worker, matching answers to files", async () => {
+it("draws one file at a time in one shared worker, skipping cancelled ones", async () => {
   vi.stubGlobal("Worker", FakeWorker);
   vi.stubGlobal("OffscreenCanvas", class {});
   const { renderDicom } = await import("./dicomRender");
-  const first = renderDicom(new Blob(["a"]));
-  const second = renderDicom(new Blob(["b"]));
+  const files = ["a", "b", "c"].map((text) => new Blob([text]));
+  const cancelled = new AbortController();
+  const first = renderDicom(files[0]);
+  const second = renderDicom(files[1], cancelled.signal);
+  const third = renderDicom(files[2]);
   const [worker] = FakeWorker.made;
-  const image = new Blob(["second"]);
-  worker.onmessage({ data: { id: worker.sent[1].id, image } });
-  worker.onmessage({ data: { id: worker.sent[0].id, image: null } });
-  expect(await second).toBe(image);
+  expect(worker.sent).toEqual([files[0]]);
+  cancelled.abort();
+  worker.onmessage({ data: null });
+  expect(worker.sent).toEqual([files[0], files[2]]);
+  const image = new Blob(["third"]);
+  worker.onmessage({ data: image });
   expect(await first).toBeNull();
+  expect(await second).toBeNull();
+  expect(await third).toBe(image);
   expect(FakeWorker.made).toHaveLength(1);
   expect(renderDicomToPng).not.toHaveBeenCalled();
 });
@@ -40,9 +47,9 @@ it("draws in the page when the worker can't run, waiting files included", async 
   vi.stubGlobal("Worker", FakeWorker);
   vi.stubGlobal("OffscreenCanvas", class {});
   const { renderDicom } = await import("./dicomRender");
-  const waiting = renderDicom(new Blob(["a"]));
+  const waiting = [renderDicom(new Blob(["a"])), renderDicom(new Blob(["b"]))];
   FakeWorker.made[0].onerror();
-  expect(await (await waiting)!.text()).toBe("page");
+  for (const image of await Promise.all(waiting)) expect(await image!.text()).toBe("page");
   expect(await (await renderDicom(new Blob(["b"])))!.text()).toBe("page");
   expect(FakeWorker.made).toHaveLength(1);
 });

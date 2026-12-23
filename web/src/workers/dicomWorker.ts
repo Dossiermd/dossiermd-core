@@ -5,13 +5,13 @@
 import { renderDicomToPng } from "../lib/dicom";
 
 const scope = globalThis as unknown as {
-  onmessage: ((ev: MessageEvent<{ id: number; file: Blob }>) => void) | null;
-  postMessage: (msg: { id: number; image: Blob | null }) => void;
+  onmessage: ((ev: MessageEvent<Blob>) => void) | null;
+  postMessage: (image: Blob | null) => void;
 };
 
-scope.onmessage = ({ data: { id, file } }) => {
+scope.onmessage = ({ data: file }) => {
   file.arrayBuffer().then(renderDicomToPng).then(
-    (image) => scope.postMessage({ id, image }),
-    () => scope.postMessage({ id, image: null }),
+    (image) => scope.postMessage(image),
+    () => scope.postMessage(null),
   );
 };

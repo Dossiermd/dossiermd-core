@@ -104,15 +104,19 @@ describe("DicomSeriesViewer loading a long study", () => {
 
   it("loads a slice that failed ahead of time once the person scrolls to it", async () => {
     vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1", "s2"));
+    const again = deferred<Blob>();
     let online = false;
     vi.spyOn(api, "downloadDocument").mockImplementation(async (_f, id) => {
-      if (id === "s2" && !online) throw new NetworkError();
-      return bytes();
+      if (id === "s1") return bytes();
+      if (!online) throw new NetworkError();
+      return again.promise;
     });
     renderViewer();
     await screen.findByRole("img", { name: "s1.dcm" });
     online = true;
     scrollTo(1);
+    expect(screen.queryByText(/couldn.t load this slice/i)).toBeNull();
+    again.resolve(bytes());
     expect(await screen.findByRole("img", { name: "s2.dcm" })).toBeTruthy();
   });
 
