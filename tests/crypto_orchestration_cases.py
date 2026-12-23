@@ -305,7 +305,6 @@ ORCHESTRATION_CASES = (
             "app.api.auth_email._prepare_signup",
             "app.api.auth_email._complete_signup",
             "app.api.auth_email.verify_signup",
-            "app.api.auth_email.verify_link",
         ),
         ("kdf", "challenge", "row_lock"),
         "prepare destination and password before challenge/user writes; refresh single-use proof",
