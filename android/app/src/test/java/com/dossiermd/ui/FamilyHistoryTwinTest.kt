@@ -63,6 +63,14 @@ class FamilyHistoryTwinTest {
         assertEquals(listOf(0, 1, 0), conditionGroups(listOf(item("E10"), item("E11"), item("E10"))))
     }
 
+    /** An uncoded title that fits two codes says nothing about which one a relative has. */
+    @Test fun anUncodedTitleNeverPicksOneOfTwoCodesAcrossPeople() {
+        fun item(icd: String?) = listOf(conditionKey("Diabetes", icd?.let { "icd10" }, icd))
+        val items = listOf(item(null), item("E10"), item("E11"), item(null))
+        assertEquals(listOf(0, 1, 2, 0), conditionGroups(items, acrossPeople = true))
+        assertEquals(listOf(0, 0), conditionGroups(items.take(2), acrossPeople = true))
+    }
+
     @Test fun mergesExposuresOnTheSharedVectors() = cases("merge").forEach { case ->
         val expected = case.getAsJsonArray("rows").map { it.asJsonObject }.map { row ->
             val date = row.getAsJsonObject("date")?.let {

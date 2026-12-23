@@ -65,6 +65,7 @@ struct FamilyHistoryScreen: View {
         members = .loading
         tree = .loading
         records = .loading
+        knownRosterIds = nil // the subject waits for the roster again, never falling back to the caller
         accessRejected = false
         refresh += 1
     }

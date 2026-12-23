@@ -214,7 +214,7 @@ private fun FamilyHistoryContent(
     val rows = hereditaryRows(history?.getOrNull().orEmpty(), records?.getOrNull().orEmpty(),
         members?.getOrNull().orEmpty(), tree?.getOrNull())
     // One card per condition, holding one row per relative.
-    val firstOf = conditionGroups(rows.map { it.conditions })
+    val firstOf = conditionGroups(rows.map { it.conditions }, acrossPeople = true)
     val conditions = rows.indices.groupBy { firstOf[it] }.values.map { group -> group.map(rows::get) }
     val cards = conditions.associateBy(::conditionGroupKey)
     // A timeline entry opens on its own: one that is no blood relative's has no card.
