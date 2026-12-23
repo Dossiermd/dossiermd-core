@@ -8,7 +8,7 @@ vi.mock("@noble/hashes/argon2.js", () => import("@/test/fastArgon2"));
 const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }) }));
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt() }));
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CapabilityHandle } from "@/bootstrap/capability";
@@ -17,6 +17,7 @@ import { browserSession } from "@/lib/browserSession";
 import { access, json } from "@/lib/browserSession.fixtures";
 import { startOpaqueInvitation } from "@/lib/opaqueAccount";
 import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
+import * as familyKeyChange from "@/lib/familyKeyChange";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { FakeOpaqueServer, INVITE_HANDLE, MAILED_CODE } from "@/test/opaqueServer";
 
@@ -208,6 +209,23 @@ describe("a vault that really is locked", () => {
     await waitFor(() => expect(signedInAs()).toBe(server.current));
     expect(await screen.findByText(PROMPT)).toBeTruthy();
     expect(reads).toContain(false);
+  });
+
+  it("asks before its Sign out deletes a new recovery phrase nobody has saved", async () => {
+    await existingAccount();
+    server.extra.set("/auth/passkeys/login/complete", () => json(access(1, `access-${server.current}`)));
+    open();
+    await act(async () => { await api.passkeyLoginComplete({ handle: "h-1", credential: {} }); });
+    await screen.findByText(PROMPT);
+    const pending = vi.spyOn(familyKeyChange, "pendingKeyChange")
+      .mockReturnValue({ familyId: familyOf(), attemptId: "a", recoveryPhrase: "alpha bravo", done: false });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign out?" });
+    expect(dialog.textContent).toContain(familyKeyChange.KEY_CHANGE_COPY.sign_out);
+    expect(signedInAs()).toBe(server.current);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(signedInAs()).toBe("none"));
+    pending.mockRestore();
   });
 
   it("gives up the sign-in, and publishes nobody, when the keys cannot be opened", async () => {
