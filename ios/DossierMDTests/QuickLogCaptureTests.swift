@@ -635,6 +635,37 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertFalse(offline, "a headless capture latched the whole process known-offline")
     }
 
+    /// The dose on disk from the tick is the one the closing Undo window sends: one entry, one POST.
+    /// TWIN: Android aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner.
+    func testAHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
+        let epoch = try XCTUnwrap(tokens.refreshOwner()?.generation), body = SupplementIntakeCreate()
+        func dose(_ key: String, _ family: String = "family-1") throws -> OfflineQueue.PendingWrite {
+            OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: family,
+                pathSuffix: "supplements/s/log", bodyJson: try captureBodyJson(body), capturedAtEpochMs: clock.wall)
+        }
+        let stale = await repo.holdTicked([try dose("held-tick-1")], generation: epoch + 1)
+        let foreign = await repo.holdTicked([try dose("held-tick-1", "another-family")], generation: epoch)
+        let stored = await repo.holdTicked([try dose("held-tick-1")], generation: epoch)
+        XCTAssertFalse(stale); XCTAssertFalse(foreign); XCTAssertTrue(stored)
+        var rows = await queued()
+        XCTAssertTrue(rows.isEmpty)
+        let outcome = try await repo.logSupplementIntake("family-1", "s", body, idempotencyKey: "held-tick-1")
+        XCTAssertEqual(outcome, .CAPTURED)
+        try await awaitSender { !RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log").isEmpty }
+        rows = await queued()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["held-tick-1"])
+
+        let second = await repo.holdTicked([try dose("held-tick-2")], generation: epoch)
+        XCTAssertTrue(second)
+        await repo.undoTicked(["held-tick-2"])
+        guard case .entries(let left, _) = await repo.offlineQueue()!.open() else { return XCTFail("the saved dose is gone") }
+        XCTAssertEqual(left.map(\.idempotencyKey), ["held-tick-1"], "only the saved dose is left")
+        let sent = RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log")
+            .compactMap { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }
+        XCTAssertEqual(sent, ["held-tick-1"])
+    }
+
     /// A network that accepts the connection and never answers: the write is captured at
     /// `OfflinePolicy.writeDeadline`, not after the socket timeout, and under the key it was sent with.
     func testAStalledSenderCannotDelayTheDurableCapture() async throws {

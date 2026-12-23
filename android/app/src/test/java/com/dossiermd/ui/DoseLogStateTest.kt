@@ -46,6 +46,44 @@ class DoseLogStateTest {
         committing.join()
     }
 
+    /** Every ticked dose reaches the disk hook at once, under the key and body its send will use. */
+    @Test fun aTickIsStoredBeforeTheWindowClosesAndSentUnderTheSameKey() = runTest {
+        val undo = UndoQueue()
+        val stored = mutableListOf<com.dossiermd.data.offline.OfflineQueue.PendingWrite>()
+        val sent = mutableListOf<WriteSnapshot>()
+        val saved = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val undone = mutableListOf<Set<String>>()
+        val state = DoseLogState(undo, this, { sent += it; QuickLogOutcome.SYNCED },
+            onTick = { doses, _ -> stored += doses; saved.await() }, onUndo = { undone += it })
+        state.defer(listOf(regimen("a") to 2), "2026-10-08T08:00:00Z")
+        assertEquals(2, stored.size)
+        assertTrue(stored.all { it.kind == "supplement_intake" && it.pathSuffix == "supplements/a/log" && it.method == "POST" })
+        val committing = launch { undo.flush()!!() }
+        runCurrent()
+        assertTrue("nothing is sent before the tick is on disk", sent.isEmpty())
+        assertTrue(state.blockedFor("a"))
+        saved.complete(true); committing.join()
+        assertEquals(stored.map { it.idempotencyKey to it.bodyJson }, sent.map { it.key to it.bodyJson })
+        assertTrue(undone.isEmpty())
+    }
+
+    @Test fun undoTakesTheStoredDoseOffAgainOnlyOnceItIsThere() = runTest {
+        for (stores in listOf(true, false)) {
+            val undo = UndoQueue()
+            val saved = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            val undone = mutableListOf<Set<String>>()
+            var keys = emptySet<String>()
+            val state = DoseLogState(undo, this, { error("an undone dose was sent") },
+                onTick = { doses, _ -> keys = doses.map { it.idempotencyKey }.toSet(); saved.await() }, onUndo = { undone += it })
+            state.defer(listOf(regimen("a") to 1), "2026-10-08T08:00:00Z")
+            undo.undo(); runCurrent()
+            assertTrue(state.provisionalCounts.isEmpty())
+            assertTrue(undone.isEmpty())
+            saved.complete(stores); runCurrent()
+            assertEquals(if (stores) listOf(keys) else emptyList<Set<String>>(), undone)
+        }
+    }
+
     private fun httpError(status: Int) = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
         """{"detail":"Fictional refusal"}""".toResponseBody("application/json".toMediaType())))
 

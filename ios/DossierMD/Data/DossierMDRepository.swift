@@ -2170,15 +2170,42 @@ final class DossierMDRepository: @unchecked Sendable {
     // TWIN: Android enqueueCaptured. Synchronous queue core stays inside the scope/wipe boundary.
     private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
                                  _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
+        try publishCapture(queue, user, entry.familyId, generation, publication) {
+            try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+        }
+    }
+
+    /// Puts ticked doses on disk while Undo is still open, so the app closing cannot lose one
+    /// (`OfflineQueue.holdNow`). True once they are there. A failure says nothing here: the dose is
+    /// saved again, and a failure reported, when the window closes (`logSupplementIntake`).
+    /// TWIN: Android holdTicked.
+    func holdTicked(_ doses: [OfflineQueue.PendingWrite], generation: Int?) async -> Bool {
+        guard let queue = offlineQueue(), let owner = offlineScope(), let generation,
+              doses.allSatisfy({ $0.familyId == owner.family }) else { return false }
+        let publication = withSweepState { vaultPublication }
+        return await Task.detached { [self] in
+            (try? publishCapture(queue, owner.user, owner.family, generation, publication) { try queue.holdNow(doses) }) != nil
+        }.value
+    }
+
+    /// Undo of `holdTicked`. TWIN: Android undoTicked.
+    func undoTicked(_ keys: Set<String>) async {
+        guard let queue = offlineQueue() else { return }
+        let undone = await Task.detached { queue.discardHeld(keys) }.value
+        if !undone { await MainActor.run { OfflineState.shared.toast = UNDO_FAILED } }
+    }
+
+    private func publishCapture(_ queue: OfflineQueue, _ user: String, _ familyId: String, _ generation: Int?,
+                                _ publication: VaultRefreshGuard, _ write: () throws -> Void) throws {
         var result: Result<Void, Error> = .failure(CancellationError())
         // The session store's lock first (see `withSessionLock`): a claim of held data holds it when
         // it asks for the guard and the vault, and the other order would lock both up.
         tokens.withSessionLock {
             publication.publish {
-                _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
+                _ = self.vault?.publishForQueue(queue, user, familyId) {
                     result = Result {
                         guard self.tokens.refreshOwner()?.generation == generation else { throw CancellationError() }
-                        try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+                        try write()
                     }
                 }
             }

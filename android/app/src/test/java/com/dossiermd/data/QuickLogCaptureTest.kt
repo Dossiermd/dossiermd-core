@@ -148,6 +148,38 @@ class QuickLogCaptureTest {
         scope.coroutineContext[kotlinx.coroutines.Job]!!.join()
     }
 
+    /** The dose on disk from the tick is the one the closing Undo window sends: one entry, one POST. */
+    @Test fun aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() = runSessionIo {
+        val wrapper = frozenWrappers.single { it.kind == "supplement_intake" }
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                if (request.method == "POST") sent.add(request.getHeader("Idempotency-Key"))
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        val epoch = repo.tokens.formEpoch.value
+        val dose = com.dossiermd.data.offline.OfflineQueue.PendingWrite("held-tick-1", wrapper.kind, FAMILY, wrapper.path, wrapper.json, clock.wall)
+        assertFalse(repo.holdTicked(listOf(dose), epoch + 1))
+        assertFalse(repo.holdTicked(listOf(dose.copy(familyId = "another-family")), epoch))
+        assertTrue(repo.holdTicked(listOf(dose), epoch))
+        val queue = repo.offlineQueue()!!
+        assertTrue(queue.snapshot().isEmpty()); assertTrue(sent.isEmpty())
+        val identity = com.dossiermd.data.offline.CaptureIdentity(dose.idempotencyKey, capturedAtEpochMs = clock.wall,
+            ownerGeneration = epoch, frozenBodyJson = wrapper.json, userId = "user-1", familyId = FAMILY, endpoint = wrapper.path)
+        kotlinx.coroutines.withContext(identity) { assertEquals(QuickLogOutcome.CAPTURED, wrapper.call(repo)) }
+        awaitSender { sent.size == 1 && OfflineState.offline }
+        assertEquals(dose.idempotencyKey, sent.single())
+        assertEquals(listOf(dose.idempotencyKey), queue.snapshot().map { it.idempotencyKey })
+
+        val undone = dose.copy(idempotencyKey = "held-tick-2")
+        assertTrue(repo.holdTicked(listOf(undone), epoch))
+        repo.undoTicked(setOf(undone.idempotencyKey))
+        assertEquals("only the saved dose is left", listOf(dose.idempotencyKey),
+            (queue.open() as com.dossiermd.data.offline.QueueOpen.Entries).entries.map { it.idempotencyKey })
+        assertEquals(1, sent.size)
+    }
+
     @Test fun everyWrapperKeepsMalformedSuccessReplayableWithoutInventingARefusal() = runSessionIo {
         for ((index, wrapper) in frozenWrappers.withIndex()) {
             OfflineState.markOnline()

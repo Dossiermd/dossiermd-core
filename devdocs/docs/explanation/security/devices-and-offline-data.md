@@ -240,6 +240,10 @@ entries, and the daily trackers) are written to the encrypted queue before the f
 with a client-minted `Idempotency-Key` and the time it was captured. The person gets a local receipt at once and can
 close the screen. A dose logged offline at 09:00 is recorded at 09:00, not when it is sent.
 
+A dose ticked on a checklist can be undone for five seconds. It is in the encrypted queue from the
+tick, held back until that window closes, and Undo removes it. If the phone ends the app inside the
+window, the dose stays in the queue and is sent when the app next runs.
+
 ```mermaid
 sequenceDiagram
     participant U as Person

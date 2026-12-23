@@ -169,6 +169,73 @@ class OfflineQueueTest {
         assertEquals(original, OfflineQueue(tmp.root, { key }, "age", retryClock = clock).snapshot().single())
     }
 
+    /** A dose is on disk from the tick, but nothing sends or shows it while Undo is open. */
+    @Test fun aHeldDoseIsOnDiskButNeitherSentNorShown() = runBlocking {
+        val clock = MutableRetryClock()
+        val q = OfflineQueue(tmp.root, { key }, "held", retryClock = clock)
+        val doses = listOf(entry(1, "supplement_intake"), entry(2, "supplement_intake"))
+        q.holdNow(doses)
+        assertNull(q.peek())
+        assertNull(q.prepareForSend(doses[0].idempotencyKey, clock.wall))
+        assertTrue(q.snapshot().isEmpty()); assertTrue(q.projectionSnapshot().isEmpty()); assertEquals(0, q.size())
+        assertTrue(q.openedProjection().orEmpty().isEmpty())
+        assertEquals("sign-out still counts them", doses, (q.open() as com.dossiermd.data.offline.QueueOpen.Entries).entries)
+        q.forget()
+        assertNull("a lock does not close the window", q.peek())
+        // The process died inside the window: nothing is held in the next one, and the drain sends it.
+        val reopened = OfflineQueue(tmp.root, { key }, "held", retryClock = clock)
+        assertEquals(doses, reopened.snapshot())
+        assertEquals(doses[0], reopened.peek())
+    }
+
+    @Test fun savingAHeldDoseForGoodReleasesIt() = runBlocking {
+        val clock = MutableRetryClock()
+        val q = OfflineQueue(tmp.root, { key }, "held", retryClock = clock)
+        val dose = entry(1, "supplement_intake").copy(capturedAtEpochMs = clock.wall)
+        q.holdNow(listOf(dose)); q.enqueue(dose)
+        assertEquals(dose, q.peek())
+        assertEquals(listOf(dose), q.openedProjection())
+        assertEquals(dose.bodyJson, q.prepareForSend(dose.idempotencyKey, clock.wall)?.bodyJson)
+        assertFalse("too late to undo", q.discardHeld(setOf(dose.idempotencyKey)))
+        q.holdNow(listOf(dose))
+        assertEquals("a late tick never holds a saved dose", dose.idempotencyKey, q.peek()?.idempotencyKey)
+        assertEquals(1, q.size())
+    }
+
+    @Test fun undoingAHeldDoseLeavesNothingOnDisk() = runBlocking {
+        val q = queue()
+        val dose = entry(1, "supplement_intake")
+        q.enqueue(entry(2)); q.holdNow(listOf(dose))
+        assertTrue(q.discardHeld(setOf(dose.idempotencyKey)))
+        assertEquals(listOf(entry(2)), q.snapshot())
+        assertEquals(listOf(entry(2)), queue().snapshot())
+    }
+
+    @Test fun aHoldNobodyEndedLapsesByItself() = runBlocking {
+        val clock = MutableRetryClock()
+        val q = OfflineQueue(tmp.root, { key }, "held", retryClock = clock)
+        val dose = entry(1, "supplement_intake")
+        q.holdNow(listOf(dose))
+        clock.mono += 59_999
+        assertNull(q.peek())
+        clock.mono += 1
+        assertEquals(dose, q.peek())
+        assertFalse(q.discardHeld(setOf(dose.idempotencyKey)))
+    }
+
+    @Test fun aFailedHoldOrUndoNeverLeavesTheDoseSendable() = runBlocking {
+        val q = queue()
+        val dose = entry(1, "supplement_intake")
+        q.enqueue(entry(3)); q.holdNow(listOf(entry(2, "supplement_intake")))
+        q.dataKey.onUse = { error("seal unavailable") }
+        assertTrue(runCatching { q.holdNow(listOf(dose)) }.isFailure)
+        assertFalse("the person is told it may still be saved", q.discardHeld(setOf(entry(2).idempotencyKey)))
+        q.dataKey.onUse = null
+        assertEquals(listOf(entry(3)), q.snapshot())
+        q.enqueue(dose)
+        assertEquals("the next save drops the undone dose from the file", listOf(entry(3), dose), queue().snapshot())
+    }
+
     @Test fun legacyAgeDecodingKeepsEveryEncryptedCapture() = runBlocking {
         val clock = MutableRetryClock()
         for (age in listOf(null, "null", "\"bad\"", "1.5", "9223372036854775808", "1792152000000")) {

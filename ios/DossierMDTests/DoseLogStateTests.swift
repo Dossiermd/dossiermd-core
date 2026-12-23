@@ -86,6 +86,44 @@ import XCTest
         state.undo(); state.reset()
     }
 
+    /// TWIN: Android aTickIsStoredBeforeTheWindowClosesAndSentUnderTheSameKey.
+    func testATickIsStoredBeforeTheWindowClosesAndSentUnderTheSameKey() async {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let gate = DoseWriterGate()
+        var sent: [WriteSnapshot] = [], undone = 0
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D",
+            onTick: { await gate.wait(); return true }, onUndo: { undone += 1 }) { sent.append($0); return Self.captured }
+        state.flush()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(sent.isEmpty, "nothing is sent before the tick is on disk")
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        await gate.open()
+        for _ in 0..<100 where sent.isEmpty { await Task.yield() }
+        XCTAssertEqual(sent.map(\.key), ["capture-dose"]); XCTAssertEqual(sent.first?.bodyJson, entry().bodyJson)
+        XCTAssertEqual(undone, 0)
+        state.reset()
+    }
+
+    /// TWIN: Android undoTakesTheStoredDoseOffAgainOnlyOnceItIsThere. A reset (sign-out, another
+    /// family) is no Undo: the stored dose stays and sends itself.
+    func testUndoTakesTheStoredDoseOffAgainOnlyOnceItIsThere() async {
+        for (stores, undo) in [(true, true), (false, true), (true, false)] {
+            let state = DoseLogState()
+            state.configure("user", "family")
+            let gate = DoseWriterGate()
+            var undone = 0
+            state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D",
+                onTick: { await gate.wait(); return stores }, onUndo: { undone += 1 }) { _ in XCTFail("sent"); return Self.captured }
+            if undo { state.undo() } else { state.reset() }
+            for _ in 0..<20 { await Task.yield() }
+            XCTAssertEqual(undone, 0)
+            await gate.open()
+            for _ in 0..<100 where undone == 0 { await Task.yield() }
+            XCTAssertEqual(undone, stores && undo ? 1 : 0)
+        }
+    }
+
     func testReadForAnotherPersonCannotReleaseAnOfflineDose() async throws {
         let state = DoseLogState()
         state.configure("user", "family")

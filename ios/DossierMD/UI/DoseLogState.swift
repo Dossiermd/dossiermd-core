@@ -1,5 +1,8 @@
 import SwiftUI
 
+// TWIN: Android UNDO_FAILED.
+let UNDO_FAILED = "Could not undo this dose. It may still be saved."
+
 // TWIN: Android ui/DoseChecklist.kt and ui/design/UndoTransaction.kt.
 @MainActor final class DoseLogState: ObservableObject {
     static let shared = DoseLogState()
@@ -18,6 +21,8 @@ import SwiftUI
     private var undoKeys: Set<String> = []
     private var timer: Task<Void, Never>?
     private var commit: (() -> Void)?
+    /// Takes the armed dose off the disk again on Undo.
+    private var discard: (() -> Void)?
 
     struct HeldDose: Identifiable {
         var id: String { snapshot.key }
@@ -34,12 +39,13 @@ import SwiftUI
         if owner != next { reset(); owner = next }
     }
     func reset() {
-        timer?.cancel(); timer = nil; commit = nil; undoKeys = []
+        timer?.cancel(); timer = nil; commit = nil; discard = nil; undoKeys = []
         provisional = []; message = nil; blockedIds = []; owner = nil; settled = [:]; settledWrites = 0; blockedKeys = [:]
         held = []
     }
     func undo() {
         timer?.cancel(); timer = nil; commit = nil
+        discard?(); discard = nil
         let ids = provisional.filter { undoKeys.contains($0.idempotencyKey) }.map { String($0.pathSuffix.split(separator: "/")[1]) }
         provisional.removeAll { undoKeys.contains($0.idempotencyKey) }
         blockedIds.subtract(ids)
@@ -48,7 +54,7 @@ import SwiftUI
     }
     func flush() {
         timer?.cancel(); timer = nil
-        let action = commit; commit = nil; undoKeys = []; message = nil
+        let action = commit; commit = nil; discard = nil; undoKeys = []; message = nil
         action?()
     }
     /// One dose of [regimen]: a checklist tick (its moment) or the quick-add sheet's own [body].
@@ -63,9 +69,11 @@ import SwiftUI
         guard let bodyJson = try? captureBodyJson(intake) else { return }
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: family,
             pathSuffix: "supplements/\(regimen.id)/log", bodyJson: bodyJson,
-            capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
-        deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id,
-            owner: formWriteOwner(repo, family, regimen.member_id, entry.pathSuffix)) { frozen in
+            capturedAtEpochMs: RetryClock.system.wallMs())
+        let writeOwner = formWriteOwner(repo, family, regimen.member_id, entry.pathSuffix)
+        deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id, owner: writeOwner,
+            onTick: { await repo.holdTicked([entry], generation: writeOwner.epoch) },
+            onUndo: { await repo.undoTicked([entry.idempotencyKey]) }) { frozen in
             await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logSupplementIntake(snapshot.owner.familyId, regimen.id,
                     try snapshot.decoded(SupplementIntakeCreate.self), idempotencyKey: snapshot.key)
@@ -73,10 +81,13 @@ import SwiftUI
         }
     }
 
-    // The same provisional transaction is used by every checklist; the write starts after Undo.
+    // The same provisional transaction is used by every checklist; nothing is sent until Undo closes.
+    // [onTick] puts the dose on disk meanwhile, held back, so the app closing cannot lose it (true
+    // once it is there), and [onUndo] takes it off again. TWIN: Android DoseLogState onTick/onUndo.
     // [send] is the dose's keyed sender (deferDose's runFormWrite); [owner] the attempt's owner.
     func deferCapture(_ entry: OfflineQueue.PendingWrite, regimenId: String, name: String, memberId: String? = nil,
-        owner writeOwner: WriteOwner? = nil, send: @escaping (WriteSnapshot) async -> FormWriteResult) {
+        owner writeOwner: WriteOwner? = nil, onTick: (() async -> Bool)? = nil, onUndo: (() async -> Void)? = nil,
+        send: @escaping (WriteSnapshot) async -> FormWriteResult) {
         guard !blockedIds.contains(regimenId) else { return }
         flush()
         let key = entry.idempotencyKey
@@ -88,8 +99,12 @@ import SwiftUI
         let snapshot = WriteSnapshot(
             owner: writeOwner ?? WriteOwner(epoch: nil, userId: "", familyId: entry.familyId, subjectId: memberId ?? "", endpoint: entry.pathSuffix),
             bodyJson: entry.bodyJson, key: key, capturedAtEpochMs: RetryClock.system.wallMs())
+        let ticked = onTick.map { save in Task { @MainActor in await save() } }
+        discard = { Task { @MainActor in if await ticked?.value == true { await onUndo?() } } }
         commit = { [weak self] in
             Task { @MainActor in
+                // The tick's own save first, so it can never come after this one and hold a dose already sent.
+                _ = await ticked?.value
                 var submit = CreateSubmit()
                 guard let frozen = submit.begin(snapshot: snapshot) else { return }
                 let result = await send(frozen)
