@@ -7,6 +7,7 @@ import com.dossiermd.data.HubOut
 import com.dossiermd.data.HubSummaryOut
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.dossiermd.data.ApiService
@@ -32,7 +33,10 @@ import com.dossiermd.data.StandTestOut
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.VoiceApplyBatchOut
-import com.dossiermd.data.foodEntryHistory
+import com.dossiermd.data.HISTORY_PAGE_LIMIT
+import com.dossiermd.data.HistoryPage
+import com.dossiermd.data.collectHistoryWindow
+import com.dossiermd.data.historyPage
 import com.dossiermd.ui.ReadObservation
 import com.dossiermd.ui.ReadFailure
 import com.dossiermd.ui.ReadFailureKind
@@ -708,33 +712,68 @@ class OfflineFallbackApi(
     /**
      * The whole diary from [start] to [end], or from the first day the saved copy holds: a day inside
      * the copy stays readable when the look-back behind it is not. [end] itself must be covered.
+     * [partial] accepts the newest rows when an older page fails; everyone else gets the failure.
      * TWIN: iOS OfflineFallbackApi.foodHistory.
      */
-    suspend fun foodHistory(familyId: String, memberId: String, start: String, end: String): FoodHistoryRead {
+    suspend fun foodHistory(
+        familyId: String, memberId: String, start: String, end: String, partial: Boolean = false,
+    ): FoodHistoryRead {
         val asOf = System.currentTimeMillis()
         var stored: FoodSnapshot? = null
         var savedAt: Long? = null
+        var first: HistoryPage<FoodEntryOut>? = null
         val rows = fallback(
             familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {},
             filter = { list -> list.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) } },
             onCached = { stamp, _ -> savedAt = stamp },
             decode = { json -> foodCovering(json, end, end)?.also { stored = it }?.rows },
-        ) { delegate.foodEntryHistory(familyId, memberId, start, end).completeOrThrow() }
+        ) {
+            delegate.foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, null).historyPage()
+                .also { first = it }.items
+        }
         val copy = stored
-        return if (copy == null) FoodHistoryRead(rows, start, asOf)
-        else FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt)
+        if (copy != null) return FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt)
+        // The later pages, each with its own deadline: a long history on a slow link is not offline.
+        val live = collectHistoryWindow<FoodEntryOut>({ it.id }) { cursor ->
+            if (cursor == null) first!! else foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, cursor).historyPage()
+        }
+        return FoodHistoryRead(if (partial) live.items else live.completeOrThrow(), start, asOf)
     }
 
     override suspend fun deleteFood(familyId: String, entryId: String) {
         delegate.deleteFood(familyId, entryId)
-        changed(VaultDatasets.FOOD_ENTRIES)
+        foodChanged(familyId, removed = entryId) { copy -> copy.rows.filterNot { it.id == entryId } }
     }
 
     override suspend fun logFoodBatch(familyId: String, body: FoodEntryBatch, idempotencyKey: String?): FoodBatchCreateResult =
-        delegate.logFoodBatch(familyId, body, idempotencyKey).also { changed(VaultDatasets.FOOD_ENTRIES) }
+        delegate.logFoodBatch(familyId, body, idempotencyKey).also { batchLogged(familyId, it) }
 
     override suspend fun logFoodBatch(familyId: String, body: RequestBody, idempotencyKey: String?): FoodBatchCreateResult =
-        delegate.logFoodBatch(familyId, body, idempotencyKey).also { changed(VaultDatasets.FOOD_ENTRIES) }
+        delegate.logFoodBatch(familyId, body, idempotencyKey).also { batchLogged(familyId, it) }
+
+    private suspend fun batchLogged(familyId: String, answer: FoodBatchCreateResult) {
+        // A replayed answer has no rows: only the next read holds them.
+        val logged = (answer as? FoodBatchCreateResult.Created)?.entries.orEmpty()
+        foodChanged(familyId) { copy ->
+            val ids = logged.map { it.id }.toSet()
+            copy.rows.filterNot { it.id in ids } + logged.filter { it.logged_on in copy.start..copy.end }
+        }
+    }
+
+    /** DossierMD confirmed a food write that is not a capture: the saved copy takes it at once, then
+     *  is read again. The write stands whatever happens here. */
+    private suspend fun foodChanged(familyId: String, removed: String? = null, edit: (FoodSnapshot) -> List<FoodEntryOut>) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching {
+                val userId = vault.activeScope()?.takeIf { it.second == familyId }?.first ?: return@runCatching
+                val epoch = publication()
+                val write = { vault.editFood(userId, familyId, edit) }
+                if (epoch == null) write() else epoch.publish(write)
+                if (removed != null) vault.queue(userId).forgetDeleted(familyId, removed)
+            }
+        }
+        changed(VaultDatasets.FOOD_ENTRIES)
+    }
 
     override suspend fun voiceIntentApplyBatch(familyId: String, idempotencyKey: String, body: RequestBody): VoiceApplyBatchOut =
         delegate.voiceIntentApplyBatch(familyId, idempotencyKey, body).also { answer ->

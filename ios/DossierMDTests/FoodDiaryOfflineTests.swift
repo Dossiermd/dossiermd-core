@@ -107,7 +107,9 @@ import XCTest
             return write
         }
         func total(_ writes: [OfflineQueue.PendingWrite]) -> Double {
-            let pending = PendingProjection<FoodEntryOut>().update(writes, Set(read.rows.map(\.id)), answered: answeredBy(read, writes))
+            let screen = FoodProjection()
+            _ = screen.adopt(read, awaitingIdentity: false)
+            let pending = screen.waiting(writes)
             return projectFood(read.rows, pending, "f", "m1", day).reduce(0) { $0 + $1.nutrients.calories }
         }
         XCTAssertEqual(total([capture("waiting", 320)]), 730)
@@ -137,15 +139,133 @@ import XCTest
         let meal = OfflineQueue.PendingWrite(idempotencyKey: "meal", kind: "meal_preset_log", familyId: "f",
             pathSuffix: "meal-presets/p/log", bodyJson: #"{"member_id":"m1","logged_on":"2026-09-06"}"#, capturedAtEpochMs: 1)
         let day = "2026-09-06" ... "2026-09-06"
-        XCTAssertTrue(foodWaiting([meal], "f", "m1", day))
-        XCTAssertFalse(foodWaiting([meal], "f", "m2", day))
-        XCTAssertFalse(foodWaiting([meal], "f", "m1", "2026-09-07" ... "2026-09-08"))
+        let read = FoodHistoryRead(rows: [], start: "2026-09-06", asOf: 1000)
+        XCTAssertTrue(foodWaiting([meal], "f", "m1", day, read))
+        XCTAssertFalse(foodWaiting([meal], "f", "m2", day, read))
+        XCTAssertFalse(foodWaiting([meal], "f", "m1", "2026-09-07" ... "2026-09-08", read))
         var settled = meal
         settled.confirmedId = "f5"
-        XCTAssertFalse(foodWaiting([settled], "f", "m1", day))
+        settled.acknowledgedAtEpochMs = 2000
+        XCTAssertTrue(foodWaiting([settled], "f", "m1", day, read), "confirmed, but this read does not hold it yet")
+        XCTAssertFalse(foodWaiting([settled], "f", "m1", day, FoodHistoryRead(rows: [food("f5")], start: "2026-09-06", asOf: 1000)))
+        XCTAssertFalse(foodWaiting([settled], "f", "m1", day, FoodHistoryRead(rows: [], start: "2026-09-06", asOf: 3000)), "deleted since")
+        settled = meal
+        settled.failureStatus = 409
+        XCTAssertFalse(foodWaiting([settled], "f", "m1", day, read))
         settled = meal
         settled.failureStatus = 422
-        XCTAssertFalse(foodWaiting([settled], "f", "m1", day))
+        XCTAssertFalse(foodWaiting([settled], "f", "m1", day, read))
+    }
+
+    private func savedFood() -> FoodSnapshot? { foodSnapshot(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.json ?? "") }
+
+    private func foodJson(_ id: String, day: String = "2026-09-06") -> String {
+        #"{"id":"\#(id)","member_id":"m1","logged_on":"\#(day)","meal":"lunch","name":"\#(id)","nutrients":{"calories":100}}"#
+    }
+
+    private func food(_ id: String) -> FoodEntryOut {
+        try! JSONDecoder().decode(FoodEntryOut.self, from: Data(foodJson(id).utf8))
+    }
+
+    private func capture(_ key: String, _ confirmedId: String? = nil, _ acknowledgedAt: Int64? = nil) -> OfflineQueue.PendingWrite {
+        var write = OfflineQueue.PendingWrite(idempotencyKey: key, kind: "food_entry", familyId: "f", pathSuffix: "food-entries",
+            bodyJson: #"{"member_id":"m1","logged_on":"2026-09-06"}"#, capturedAtEpochMs: 1)
+        write.confirmedId = confirmedId
+        write.acknowledgedAtEpochMs = acknowledgedAt
+        return write
+    }
+
+    /// TWIN: Android OfflineVaultDomainReadTest.anOlderAnswerNeverReplacesALaterSavedDiary.
+    func testAnOlderAnswerNeverReplacesALaterSavedDiary() {
+        func answer(_ sentAt: Int64) -> String { #"{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":\#(sentAt)}"# }
+        XCTAssertTrue(vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, answer(999)))
+        XCTAssertEqual(savedFood()?.rows.count, 3)
+        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, answer(1001))
+        XCTAssertEqual(savedFood()?.rows.count, 0)
+        // The clock was moved back since: the stored time proves nothing.
+        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, answer(Int64.max))
+        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, answer(1002))
+        XCTAssertEqual(savedFood()?.fetched_at, 1002)
+    }
+
+    func testAnOlderPageThatFailsIsNeverAWholeDiary() async throws {
+        let page = "[\(foodJson("new"))]"
+        RepoStubURLProtocol.respond { request in
+            request.url?.query?.contains("cursor=") == true
+                ? .init(status: 503, contentType: "text/html", body: "down")
+                : .init(status: 200, contentType: "application/json", body: page, headers: [nextCursorHeader: "older"])
+        }
+        let api = client()
+        do {
+            _ = try await api.foodHistory("f", memberId: "m1", start: "2026-08-08", end: "2026-09-06")
+            XCTFail("a prefix is not the diary")
+        } catch {}
+        let newest = try await api.foodHistory("f", memberId: "m1", start: "2026-08-08", end: "2026-09-06", partial: true)
+        XCTAssertEqual(newest.rows.map(\.id), ["new"])
+        XCTAssertNil(newest.savedAt)
+    }
+
+    func testAConfirmedDeleteOrBatchChangesTheSavedDiaryAtOnce() async throws {
+        let batch = "[\(foodJson("f0")),\(foodJson("f7")),\(foodJson("later", day: "2026-09-08"))]"
+        RepoStubURLProtocol.respond { request in
+            request.httpMethod == "DELETE" ? .init(status: 204, contentType: nil, body: "")
+                : .init(status: 201, contentType: "application/json", body: batch)
+        }
+        let queue = vault.queue("u")
+        try await queue.enqueue(capture("deleted-row-1"))
+        try await queue.acknowledge("deleted-row-1", "f1")
+        let api = client()
+        try await api.deleteFood("f", "f1")
+        XCTAssertEqual(savedFood()?.rows.map(\.id), ["f0", "f2"])
+        XCTAssertEqual(savedFood()?.fetched_at, 1000, "the read's own time stays: this was not a read")
+        let receipts = await queue.projectionSnapshot()
+        XCTAssertTrue(receipts.isEmpty, "its receipt would add it back")
+
+        _ = try await api.logFoodBatch("f", idempotencyKey: "batch-key-1", bodyJson: "{}")
+        XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
+        // Another account's answer changes nothing here.
+        vault.setActiveScope("other", "f")
+        try await api.deleteFood("f", "f2")
+        vault.setActiveScope("u", "f")
+        XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
+    }
+
+    func testTheDiaryOnScreenCountsEveryCaptureOnce() {
+        func read(_ sentAt: Int64, _ ids: String...) -> FoodHistoryRead {
+            FoodHistoryRead(rows: ids.map { food($0) }, start: "2026-08-08", asOf: sentAt)
+        }
+        let screen = FoodProjection()
+        func shown(_ read: FoodHistoryRead?, awaiting: Bool = false, failed: Bool = false) -> [String]? {
+            screen.adopt(read, awaitingIdentity: awaiting, failed: failed)?.rows.map(\.id)
+        }
+        func waiting(_ writes: OfflineQueue.PendingWrite...) -> [String] { screen.waiting(writes).map(\.idempotencyKey).sorted() }
+
+        XCTAssertEqual(shown(read(1000, "f1")), ["f1"])
+        // One capture is confirmed while another has no answer yet. The newer read holds the first, but
+        // is not adopted, so the first must still be added.
+        let confirmed = capture("confirmed", "f2", 1500)
+        let unanswered = capture("unanswered")
+        XCTAssertEqual(shown(read(2000, "f1", "f2"), awaiting: true), ["f1"])
+        XCTAssertEqual(waiting(confirmed, unanswered), ["confirmed", "unanswered"])
+        // Its receipt can leave the queue first; the food does not blink out.
+        XCTAssertEqual(waiting(unanswered), ["confirmed", "unanswered"])
+        XCTAssertEqual(shown(read(2000, "f1", "f2")), ["f1", "f2"])
+        XCTAssertEqual(waiting(), [])
+        // A saved copy read before that answer never replaces it.
+        var saved = read(1000, "f1")
+        saved.savedAt = 1100
+        XCTAssertEqual(shown(saved), ["f1", "f2"])
+        // A removed row stays away, whatever answers later, and so does its capture.
+        screen.remove("f2")
+        XCTAssertEqual(shown(read(2000, "f1", "f2")), ["f1"])
+        XCTAssertEqual(waiting(confirmed), [])
+        XCTAssertNil(shown(nil, failed: true))
+    }
+
+    func testAWindowTheSavedDiaryDoesNotReachIsAFailedRead() throws {
+        let read = FoodHistoryRead(rows: [], start: "2026-08-08", asOf: 1)
+        XCTAssertEqual(try read.requireFrom("2026-08-08").asOf, 1)
+        XCTAssertThrowsError(try read.requireFrom("2026-08-07")) { XCTAssertTrue($0 is URLError) }
     }
 
     func testTheSweepReadsThirtyDaysForTheWholeFamily() async throws {

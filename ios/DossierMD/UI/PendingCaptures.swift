@@ -28,9 +28,19 @@ func foodCaptured(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ m
     }
 }
 
-/// Whether food or a saved meal for a day in `days` still waits to be sent. TWIN: Android foodWaiting.
-func foodWaiting(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String, _ days: ClosedRange<String>) -> Bool {
-    foodCaptured(writes.filter { $0.confirmedId == nil }, familyId, memberId, days)
+/// Whether `read` leaves out food or a saved meal captured for a day in `days`. TWIN: Android foodWaiting.
+func foodWaiting(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String, _ days: ClosedRange<String>,
+                 _ read: FoodHistoryRead?) -> Bool {
+    foodCaptured(writes.filter { $0.isMissing(from: read) }, familyId, memberId, days)
+}
+
+extension View {
+    /// Reads the food diary again once DossierMD has confirmed waiting food. TWIN: Android OnCaptureConfirmed.
+    func onFoodConfirmed(_ captures: PendingCaptures, _ reload: @escaping () -> Void) -> some View {
+        onChange(of: Set(captures.writes.filter { ["food_entry", "meal_preset_log"].contains($0.kind) }.compactMap(\.confirmedId))) { before, now in
+            if !now.isSubset(of: before) { reload() }
+        }
+    }
 }
 
 struct CaptureRefusalNotice: View {

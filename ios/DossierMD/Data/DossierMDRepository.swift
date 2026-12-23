@@ -2041,13 +2041,14 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// The food diary, with the days this answer covers. TWIN: Android DossierMDRepository.foodHistory.
-    func foodHistory(_ familyId: String, memberId: String, start: String, end: String) async throws -> FoodHistoryRead {
+    func foodHistory(_ familyId: String, memberId: String, start: String, end: String,
+                     partial: Bool = false) async throws -> FoodHistoryRead {
         if let client = api as? OfflineFallbackApi {
-            return try await client.foodHistory(familyId, memberId: memberId, start: start, end: end)
+            return try await client.foodHistory(familyId, memberId: memberId, start: start, end: end, partial: partial)
         }
         let asOf = Self.nowMs()
-        let rows = try await api.foodEntryHistory(familyId, memberId: memberId, start: start, end: end).completeOrThrow()
-        return FoodHistoryRead(rows: rows, start: start, asOf: asOf)
+        let live = try await api.foodEntryHistory(familyId, memberId: memberId, start: start, end: end)
+        return FoodHistoryRead(rows: try partial ? live.items : live.completeOrThrow(), start: start, asOf: asOf)
     }
 
     // TWIN: Android DossierMDRepository.supplementIntakesCovered. Old positional supplementId/start/end

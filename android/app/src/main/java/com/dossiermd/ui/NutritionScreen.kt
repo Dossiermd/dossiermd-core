@@ -76,8 +76,8 @@ import com.dossiermd.data.Nutrients
 import com.dossiermd.data.NutritionGoalOut
 import com.dossiermd.data.NutritionGoalUpdate
 import com.dossiermd.data.offline.FoodHistoryRead
+import com.dossiermd.data.offline.FoodProjection
 import com.dossiermd.data.offline.OfflinePolicy
-import com.dossiermd.data.offline.answeredBy
 import com.dossiermd.data.offline.mayBeIn
 import com.dossiermd.ui.design.FullPageForm
 import com.dossiermd.ui.design.StatusTag
@@ -229,14 +229,14 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     // towards the day's totals because it IS logged; only the server does not have it yet.
     val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
     val pendingWrites = captureRead.writes
-    val foodProjection = remember(fid, session.me.id, memberId, day) { com.dossiermd.data.offline.PendingProjection<FoodEntryOut>() }
+    val foodProjection = remember(fid, session.me.id, memberId, day) { FoodProjection() }
     val unconfirmedFood = queuedFoodEntries(pendingWrites.filter { it.confirmedId == null && it.failureStatus == null && it.mayBeIn(foodAnswer) }, fid, memberId)
         .any { it.body.logged_on in lookbackStart..day }
-    val foodBaseline = foodProjection.baseline(foodAnswer?.rows, !captureRead.ready || unconfirmedFood, entries?.isFailure == true)
-    val windowEntries = foodBaseline.orEmpty()
+    val foodBaseline = foodProjection.adopt(foodAnswer, !captureRead.ready || unconfirmedFood, entries?.isFailure == true)
+    val windowEntries = foodBaseline?.rows.orEmpty()
     val list = windowEntries.filter { it.logged_on == day }
     OnCaptureConfirmed(pendingWrites, fid, setOf("food_entry", "meal_preset_log", "measurement")) { refresh++ }
-    val projectedFood = foodProjection.update(pendingWrites, windowEntries.map { it.id }.toSet(), answeredBy(foodAnswer, pendingWrites))
+    val projectedFood = foodProjection.waiting(pendingWrites)
     val queuedFood = remember(projectedFood, memberId, day) {
         queuedFoodEntries(projectedFood.filter { it.failureStatus == null }, fid, memberId).filter { it.body.logged_on == day }
     }
@@ -266,7 +266,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     // "Saved offline" receipt with it.
     val setupActive = foodBaseline != null && windowEntries.isEmpty() && queuedFood.isEmpty() && !savedMealWaiting &&
         // A saved copy that starts inside the look-back cannot say the days before it are empty.
-        foodAnswer != null && foodAnswer.start <= lookbackStart &&
+        foodBaseline.start <= lookbackStart &&
         onboardingActive(session, "nutrition")
     ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
         // First-run setup takes over the page for a fresh, editable account whose food diary is
@@ -340,7 +340,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         // obvious next move (re-log breakfast and lunch) creates duplicates on replay. So the
         // TOTALS go when the read fails; the queued rows stay below, because they are the receipt
         // for a capture the user just made and are known to be true.
-        if (foodRead.refreshError != null) MutedText("Showing food saved for ${fmtDate(foodAnswer?.start ?: lookbackStart)}–${fmtDate(day)}. Refresh unavailable; pending food is included.")
+        if (foodRead.refreshError != null) MutedText("Showing food saved for ${fmtDate(foodBaseline?.start ?: lookbackStart)}–${fmtDate(day)}. Refresh unavailable; pending food is included.")
         TargetsReadError(goalRead) { refresh++ }
         CaptureRefusalNotice(pendingWrites, fid, setOf("food_entry", "meal_preset_log", "measurement"))
         val foodReadFailed = foodBaseline == null
@@ -620,7 +620,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
             confirmButton = {
                 TextButton(enabled = !foodDeleteWrite.busy, onClick = {
                     foodDeleteWrite.run("Couldn't remove this food.", write = { repo.api.deleteFood(fid, e.id) },
-                        onSuccess = { deleteEntry = null; refresh++ })
+                        onSuccess = { foodProjection.remove(e.id); deleteEntry = null; refresh++ })
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(enabled = !foodDeleteWrite.busy, onClick = { deleteEntry = null; foodDeleteWrite.clear() }) { Text("Cancel") } },
@@ -1595,7 +1595,7 @@ internal fun AddFoodDialog(
         recentsResult = null
         val end = today()
         val start = addDays(end, -60L)
-        recentsResult = runCatching { repo.foodHistory(familyId, memberId, start = start, end = end).rows }
+        recentsResult = runCatching { repo.foodHistory(familyId, memberId, start = start, end = end, partial = true).rows }
             .map<List<FoodEntryOut>, List<FoodEntryOut>> { logged ->
                 val seen = HashSet<String>()
                 val out = ArrayList<FoodEntryOut>()

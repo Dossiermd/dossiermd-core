@@ -67,7 +67,6 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TreatmentCycleOut
-import com.dossiermd.data.offline.answeredBy
 import com.dossiermd.data.offline.mayBeIn
 import com.dossiermd.ui.design.AddTarget
 import com.dossiermd.ui.design.HouseholdRail
@@ -599,20 +598,20 @@ private fun TodayScreenContent(
             OnCaptureConfirmed(doseCaptures, fid, setOf("measurement", "sleep", "food_entry", "meal_preset_log")) { dayRetry++ }
             val waterProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.MeasurementOut>() }
             val sleepProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.SleepEntryOut>() }
-            val foodProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.PendingProjection<com.dossiermd.data.FoodEntryOut>() }
+            val foodProjection = remember(fid, session.me.id, selectedId) { com.dossiermd.data.offline.FoodProjection() }
             val member = selectedId.orEmpty()
             val unconfirmed = doseCaptures.filter { it.confirmedId == null && it.failureStatus == null }
             val waterBaseline = waterProjection.baseline(waterRead?.getOrNull(), !captureRead.ready || com.dossiermd.data.offline.projectHydration(emptyList(), unconfirmed, fid, member, today.toString(), todayWaterWindow).isNotEmpty(), waterRead?.isFailure == true)
             val sleepBaseline = sleepProjection.baseline(sleepRead?.getOrNull(), !captureRead.ready || com.dossiermd.data.offline.projectSleep(emptyList(), unconfirmed, fid, member).isNotEmpty(), sleepRead?.isFailure == true)
             // Read-safe: a failed read is `foodBaseline == null`.
             val foodAnswer = foodRead?.getOrNull()
-            val foodBaseline = foodProjection.baseline(foodAnswer?.rows, !captureRead.ready || queuedFoodEntries(unconfirmed.filter { it.mayBeIn(foodAnswer) }, fid, member).isNotEmpty(), foodRead?.isFailure == true)
+            val foodBaseline = foodProjection.adopt(foodAnswer, !captureRead.ready || queuedFoodEntries(unconfirmed.filter { it.mayBeIn(foodAnswer) }, fid, member).isNotEmpty(), foodRead?.isFailure == true)
             val dayWater = com.dossiermd.data.offline.projectHydration(waterBaseline.orEmpty(), waterProjection.update(doseCaptures, waterBaseline.orEmpty().map { it.id }.toSet()), fid, member, today.toString(), todayWaterWindow)
             val daySleep = com.dossiermd.data.offline.projectSleep(sleepBaseline.orEmpty(), sleepProjection.update(doseCaptures, sleepBaseline.orEmpty().map { it.id }.toSet()), fid, member)
-            val pendingFood = foodProjection.update(doseCaptures, foodBaseline.orEmpty().map { it.id }.toSet(), answeredBy(foodAnswer, doseCaptures)).filter { it.failureStatus == null }
-            val dayFood = foodBaseline.orEmpty() + queuedFoodEntries(pendingFood, fid, member).map(::queuedFoodEntry)
+            val pendingFood = foodProjection.waiting(doseCaptures).filter { it.failureStatus == null }
+            val dayFood = foodBaseline?.rows.orEmpty() + queuedFoodEntries(pendingFood, fid, member).map(::queuedFoodEntry)
             // A saved meal still waiting is not in the figure: the phone does not hold its nutrients.
-            val foodPending = dayFood.size > foodBaseline.orEmpty().size ||
+            val foodPending = dayFood.size > foodBaseline?.rows.orEmpty().size ||
                 queuedMealPresetLogs(pendingFood, fid, member).any { it.body.logged_on == today.toString() }
             // Without the saved diary the figure holds waiting food only, so no waiting food today is no figure.
             val foodKnown = foodBaseline != null || dayFood.any { it.logged_on == today.toString() }

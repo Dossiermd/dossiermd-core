@@ -3,11 +3,21 @@ package com.dossiermd
 import com.dossiermd.data.episodeHistory
 import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.ApiService
+import com.dossiermd.data.FoodBatchCreateResult
+import com.dossiermd.data.FoodEntryBatch
+import com.dossiermd.data.FoodEntryOut
+import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.offline.FoodHistoryRead
+import com.dossiermd.data.offline.FoodProjection
 import com.dossiermd.data.offline.OfflineFallbackApi
+import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.foodSnapshot
 import com.dossiermd.ui.OfflineState
+import com.dossiermd.ui.foodWaiting
+import com.google.gson.Gson
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
@@ -15,6 +25,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import kotlinx.coroutines.runBlocking
+import okhttp3.Headers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.Response
 
 /**
  * The daily-tracker datasets ride the read fallback like the original eleven: served from the
@@ -174,6 +186,115 @@ class OfflineVaultDomainReadTest {
         assertEquals(null, vault.read("u", "f", VaultDatasets.FOOD_ENTRIES))
         assertTrue(runCatching { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }.isFailure)
         assertFalse(tmp.root.walkTopDown().any { it.name.contains(VaultDatasets.FOOD_ENTRIES) })
+    }
+
+    private fun savedFood() = foodSnapshot(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)!!.first)!!
+
+    private fun food(id: String, calories: Int, day: String = "2026-09-06") = Gson().fromJson(
+        """{"id":"$id","member_id":"m1","logged_on":"$day","meal":"lunch","name":"$id","nutrients":{"calories":$calories}}""", FoodEntryOut::class.java)
+
+    private fun capture(key: String, confirmedId: String? = null, acknowledgedAt: Long? = null) = OfflineQueue.PendingWrite(
+        idempotencyKey = key, kind = "food_entry", familyId = "f", pathSuffix = "food-entries",
+        bodyJson = """{"member_id":"m1","logged_on":"2026-09-06"}""", capturedAtEpochMs = 1,
+        confirmedId = confirmedId, acknowledgedAtEpochMs = acknowledgedAt)
+
+    /** TWIN: iOS FoodDiaryOfflineTests.testAnOlderAnswerNeverReplacesALaterSavedDiary. */
+    @Test fun anOlderAnswerNeverReplacesALaterSavedDiary() {
+        seedFood()
+        fun answer(sentAt: Long) = """{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":$sentAt}"""
+        seed(VaultDatasets.FOOD_ENTRIES, answer(999))
+        assertEquals(3, savedFood().rows.size)
+        seed(VaultDatasets.FOOD_ENTRIES, answer(1001))
+        assertEquals(0, savedFood().rows.size)
+        // The clock was moved back since: the stored time proves nothing.
+        seed(VaultDatasets.FOOD_ENTRIES, answer(Long.MAX_VALUE))
+        seed(VaultDatasets.FOOD_ENTRIES, answer(1002))
+        assertEquals(1002L, savedFood().fetched_at)
+    }
+
+    /** TWIN: iOS testAnOlderPageThatFailsIsNeverAWholeDiary. */
+    @Test fun anOlderPageThatFailsIsNeverAWholeDiary() = runBlocking {
+        seedFood()
+        OfflineState.markOnline()
+        val api = OfflineFallbackApi(object : ApiService by deadApi() {
+            override suspend fun foodEntries(familyId: String, memberId: String?, start: String?, end: String?, limit: Int, cursor: String?): Response<List<FoodEntryOut>> {
+                if (cursor != null) throw IOException("the older page never arrived")
+                return Response.success(listOf(food("new", 100)), Headers.headersOf(NEXT_CURSOR_HEADER, "older"))
+            }
+        }, vault)
+        assertTrue(runCatching { api.foodHistory("f", "m1", "2026-08-08", "2026-09-06") }.isFailure)
+        val newest = api.foodHistory("f", "m1", "2026-08-08", "2026-09-06", partial = true)
+        assertEquals(listOf("new"), newest.rows.map { it.id })
+        assertEquals(null, newest.savedAt)
+    }
+
+    /** TWIN: iOS testAConfirmedDeleteOrBatchChangesTheSavedDiaryAtOnce. */
+    @Test fun aConfirmedDeleteOrBatchChangesTheSavedDiaryAtOnce() = runBlocking {
+        seedFood()
+        val queue = vault.queue("u")
+        queue.enqueue(capture("deleted-row-1"))
+        queue.acknowledge("deleted-row-1", "f1")
+        OfflineFallbackApi(liveApi(Unit), vault).deleteFood("f", "f1")
+        assertEquals(listOf("f0", "f2"), savedFood().rows.map { it.id })
+        assertEquals("the read's own time stays: this was not a read", 1000L, savedFood().fetched_at)
+        assertTrue("its receipt would add it back", queue.projectionSnapshot().isEmpty())
+
+        val logged = FoodBatchCreateResult.Created(listOf(food("f0", 1), food("f7", 90), food("later", 5, day = "2026-09-08")))
+        OfflineFallbackApi(liveApi(logged), vault).logFoodBatch("f", FoodEntryBatch("m1", "2026-09-06", entries = emptyList()), "batch-key-1")
+        assertEquals(listOf("f2", "f0", "f7"), savedFood().rows.map { it.id })
+        // Another account's answer changes nothing here.
+        vault.setActiveScope("other", "f")
+        OfflineFallbackApi(liveApi(Unit), vault).deleteFood("f", "f2")
+        vault.setActiveScope("u", "f")
+        assertEquals(listOf("f2", "f0", "f7"), savedFood().rows.map { it.id })
+    }
+
+    /** TWIN: iOS testTheDiaryOnScreenCountsEveryCaptureOnce. */
+    @Test fun theDiaryOnScreenCountsEveryCaptureOnce() {
+        fun read(sentAt: Long, vararg ids: String) = FoodHistoryRead(ids.map { food(it, 100) }, "2026-08-08", sentAt)
+        val screen = FoodProjection()
+        fun ids(read: FoodHistoryRead?) = read?.rows?.map { it.id }
+        fun waiting(vararg writes: OfflineQueue.PendingWrite) = screen.waiting(writes.toList()).map { it.idempotencyKey }.sorted()
+
+        assertEquals(listOf("f1"), ids(screen.adopt(read(1000, "f1"), awaitingIdentity = false)))
+        // One capture is confirmed while another has no answer yet. The newer read holds the first, but
+        // is not adopted, so the first must still be added.
+        val confirmed = capture("confirmed", "f2", 1500)
+        val unanswered = capture("unanswered")
+        assertEquals(listOf("f1"), ids(screen.adopt(read(2000, "f1", "f2"), awaitingIdentity = true)))
+        assertEquals(listOf("confirmed", "unanswered"), waiting(confirmed, unanswered))
+        // Its receipt can leave the queue first; the food does not blink out.
+        assertEquals(listOf("confirmed", "unanswered"), waiting(unanswered))
+        assertEquals(listOf("f1", "f2"), ids(screen.adopt(read(2000, "f1", "f2"), awaitingIdentity = false)))
+        assertEquals(emptyList<String>(), waiting())
+        // A saved copy read before that answer never replaces it.
+        assertEquals(listOf("f1", "f2"), ids(screen.adopt(read(1000, "f1").copy(savedAt = 1100), awaitingIdentity = false)))
+        // A removed row stays away, whatever answers later, and so does its capture.
+        screen.remove("f2")
+        assertEquals(listOf("f1"), ids(screen.adopt(read(2000, "f1", "f2"), awaitingIdentity = false)))
+        assertEquals(emptyList<String>(), waiting(confirmed))
+        assertEquals(null, screen.adopt(null, awaitingIdentity = false, failed = true))
+    }
+
+    /** TWIN: iOS testAWaitingSavedMealIsNamedForItsOwnPersonAndDay. */
+    @Test fun theWaitingNoteStaysUntilTheReadHoldsTheFood() {
+        val days = "2026-09-06".."2026-09-06"
+        val sent = Gson().toJson(mapOf("member_id" to "m1", "logged_on" to "2026-09-06", "meal" to "lunch", "name" to "Toast",
+            "nutrients" to mapOf("calories" to 100)))
+        fun note(write: OfflineQueue.PendingWrite, read: FoodHistoryRead?) = foodWaiting(listOf(write.copy(bodyJson = sent)), "f", "m1", days, read)
+        fun read(sentAt: Long, vararg ids: String) = FoodHistoryRead(ids.map { food(it, 100) }, "2026-09-06", sentAt)
+        assertTrue(note(capture("waiting"), read(1000)))
+        assertTrue(note(capture("confirmed", "f5", 2000), read(1000)))
+        assertFalse(note(capture("confirmed", "f5", 2000), read(1000, "f5")))
+        assertFalse("deleted since", note(capture("confirmed", "f5", 2000), read(3000)))
+        assertFalse(note(capture("refused").copy(failureStatus = 422), read(1000)))
+    }
+
+    /** A surface over a whole window reads as failed when the copy starts inside it. */
+    @Test fun aWindowTheSavedDiaryDoesNotReachIsAFailedRead() {
+        val read = FoodHistoryRead(emptyList(), "2026-08-08", 1)
+        assertEquals(read, read.requireFrom("2026-08-08"))
+        assertTrue(runCatching { read.requireFrom("2026-08-07") }.exceptionOrNull() is IOException)
     }
 
     @Test fun aFoodWriteThatIsNotACaptureAsksForTheDiaryAgain() = runBlocking {

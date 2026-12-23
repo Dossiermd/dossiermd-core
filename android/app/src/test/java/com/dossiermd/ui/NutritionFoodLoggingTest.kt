@@ -203,9 +203,9 @@ class NutritionFoodLoggingTest {
         compose.capture("nutrition-food-queued-offline")
     }
 
-    private fun seedDiary(vault: OfflineVault, start: String = "2026-08-01", end: String = "2026-08-30") =
+    private fun seedDiary(vault: OfflineVault, start: String = "2026-08-01", end: String = "2026-08-30", day: String = "2026-08-30") =
         vault.write(session.me.id, FAMILY_ID, VaultDatasets.FOOD_ENTRIES,
-            """{"rows":[{"id":"f1","member_id":"mem-1","logged_on":"2026-08-30","meal":"lunch","name":"Lentil soup","quantity":1,"serving_unit":"bowl","nutrients":{"calories":410}}],"start":"$start","end":"$end","fetched_at":1000}""")
+            """{"rows":[{"id":"f1","member_id":"mem-1","logged_on":"$day","meal":"lunch","name":"Lentil soup","quantity":1,"serving_unit":"bowl","nutrients":{"calories":410}}],"start":"$start","end":"$end","fetched_at":1000}""")
 
     private fun capture(vault: OfflineVault, key: String, kind: String, body: String) = runBlocking {
         vault.queue(session.me.id).enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
@@ -229,6 +229,33 @@ class NutritionFoodLoggingTest {
         compose.awaitText("730")
         compose.awaitText(SAVED_MEAL_WAITING)
         compose.capture("nutrition-saved-diary-offline")
+    }
+
+    @Test fun `offline the Trends row says its figures leave out waiting food`() = runBlocking {
+        val (vault, repo) = offlineRepo()
+        scoped(vault)
+        seedDiary(vault)
+        OfflineState.markOffline(1_788_851_100_000L)
+        val today = java.time.LocalDate.parse("2026-08-30")
+        suspend fun row() = loadTrackerSummary(TrendTracker.NUTRITION, repo, session, "mem-1", null, today, 0L)
+        Assert.assertFalse(row().status.contains("waiting"))
+        capture(vault, "waiting-meal-1", "meal_preset_log", """{"member_id":"mem-1","logged_on":"2026-08-30"}""")
+        Assert.assertTrue(row().status.endsWith("food waiting to sync"))
+        // Days before the saved copy are unknown, so the 30-day row is a failed read.
+        seedDiary(vault, start = "2026-08-10")
+        Assert.assertTrue(runCatching { row() }.isFailure)
+    }
+
+    @Test fun `offline the hub's carbohydrate panel says it leaves out waiting food`() {
+        val (vault, repo) = offlineRepo()
+        scoped(vault)
+        val day = todayDate()
+        seedDiary(vault, start = day.minusDays(30).toString(), end = day.toString(), day = day.toString())
+        capture(vault, "waiting-meal-1", "meal_preset_log", """{"member_id":"mem-1","logged_on":"$day"}""")
+        OfflineState.markOffline(1_788_851_100_000L)
+        compose.renderScreen { CarbsPanel(repo, FAMILY_ID, "mem-1") }
+        compose.awaitText("Daily carbs (g)")
+        compose.awaitText(FOOD_WAITING)
     }
 
     @Test fun `offline a day the saved diary does not hold is not an empty day`() {

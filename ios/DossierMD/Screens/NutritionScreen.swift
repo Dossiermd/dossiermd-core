@@ -110,7 +110,7 @@ private struct NutritionBody: View {
     @State private var waterReadings: LoadState<[MeasurementOut]> = .loading
     @StateObject private var captures = PendingCaptures()
     @State private var waterProjection = PendingProjection<MeasurementOut>()
-    @State private var foodProjection = PendingProjection<FoodEntryOut>()
+    @State private var foodProjection = FoodProjection()
     @State private var waterRefreshError: String?
     @State private var foodRefreshError: String?
     @State private var goalRefreshError: String?
@@ -248,9 +248,9 @@ private struct NutritionBody: View {
         let unconfirmed = captureRead.writes.filter { $0.confirmedId == nil }
         let foodAnswer: FoodHistoryRead? = entries.value
         let unconfirmedFood = projectFood([], unconfirmed.filter { $0.mayBeIn(foodAnswer) }, fid, memberId, nil).contains { $0.logged_on >= trendStart && $0.logged_on <= day }
-        let foodBaseline = foodProjection.baseline(foodAnswer?.rows, !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
-        let windowEntries = foodBaseline ?? []
-        let pendingFood = foodProjection.update(captureRead.writes, Set(windowEntries.map(\.id)), answered: answeredBy(foodAnswer, captureRead.writes))
+        let foodBaseline = foodProjection.adopt(foodAnswer, awaitingIdentity: !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
+        let windowEntries: [FoodEntryOut] = foodBaseline?.rows ?? []
+        let pendingFood = foodProjection.waiting(captureRead.writes)
         let projectedFood = projectFood(windowEntries, pendingFood, fid, memberId, nil).filter { $0.logged_on >= trendStart && $0.logged_on <= day }
         let list = projectedFood.filter { $0.logged_on == day }
         let unconfirmedWater = projectHydration([], unconfirmed, fid, memberId, nil, window: waterWindow).isEmpty == false
@@ -264,10 +264,10 @@ private struct NutritionBody: View {
         }
         let expendedDay: Double? = expendedDailyKcal(expendedOriginals)
         let intakeKcal: Double = list.reduce(0.0) { $0 + $1.nutrients.calories }
-        let foodWindowLabel: String = "\(fmtDate(foodAnswer?.start ?? trendStart))–\(fmtDate(day))"
+        let foodWindowLabel: String = "\(fmtDate(foodBaseline?.start ?? trendStart))–\(fmtDate(day))"
         let foodKnown = foodBaseline != nil
         // A saved copy may start inside the trend window; the days before it are unknown, not empty.
-        let foodWindowKnown: Bool = foodKnown && (foodAnswer.map { $0.start <= trendStart } ?? false)
+        let foodWindowKnown: Bool = foodBaseline.map { $0.start <= trendStart } ?? false
         // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
         let savedMealWaiting: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
 
@@ -472,7 +472,7 @@ private struct NutritionBody: View {
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)") { _, _ in
-            foodProjection = PendingProjection<FoodEntryOut>(); waterProjection = PendingProjection<MeasurementOut>()
+            foodProjection = FoodProjection(); waterProjection = PendingProjection<MeasurementOut>()
         }
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)", id: refresh, into: $entries, refreshError: $foodRefreshError) {
             // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or
@@ -627,7 +627,7 @@ private struct NutritionBody: View {
             Button("Delete", role: .destructive) {
                 actions.run("food|\(e.id)", "Couldn't remove this food.", deleting: true) {
                     try await repo.api.deleteFood(fid, e.id)
-                } onDone: { refresh += 1 }
+                } onLanded: { foodProjection.remove(e.id) } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { deleteEntry = nil }
         } message: { e in

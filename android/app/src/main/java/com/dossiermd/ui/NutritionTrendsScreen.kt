@@ -1,6 +1,5 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.foodEntryHistory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +91,7 @@ fun NutritionTrendsScreen(
     val entries by key(fid, memberId, windowStart, day) {
         load(listOf(memberId, windowStart, day, refresh)) {
             // Trends are day totals: the whole window or a failed read, never a prefix.
-            repo.api.foodEntryHistory(fid, memberId, start = windowStart, end = day).completeOrThrow()
+            repo.foodHistory(fid, memberId, start = windowStart, end = day).requireFrom(windowStart)
         }
     }
     val goalRes by key(fid, memberId) { load(listOf(memberId, refresh)) { repo.api.nutritionGoal(fid, memberId) } }
@@ -135,7 +134,7 @@ fun NutritionTrendsScreen(
     val targets = effectiveTargets(goalRes?.getOrNull(), session.me.country)
     val days = remember(entries, windowStart, day) {
         // Read-safe: the summary and chart wait for both reads.
-        dailyTotals(entries?.getOrNull().orEmpty(), windowStart, day)
+        dailyTotals(entries?.getOrNull()?.rows.orEmpty(), windowStart, day)
     }
     val chartPoints = remember(days, metric, memberId) { nutritionChartData(days, metric, memberId) }
     val hasChartData = days.any { it.logged }
@@ -191,7 +190,7 @@ fun NutritionTrendsScreen(
             // While the reads are pending or failed no chart is drawn — the state below the card
             // says why, once, and the pickers above keep working.
             if (readsKnown) {
-                if (foodWaiting(captureRead.writes, fid, memberId, windowStart..day)) MutedText(FOOD_WAITING)
+                if (foodWaiting(captureRead.writes, fid, memberId, windowStart..day, entries?.getOrNull())) MutedText(FOOD_WAITING)
                 if (goalRes?.isFailure == true) {
                     MutedText("Couldn't load your targets — showing the recommended defaults.")
                 }
@@ -232,7 +231,7 @@ fun NutritionTrendsScreen(
                     } ?: periodLabel
                     MutedText(targetLine)
                     // Read-safe: drawn only once both reads landed.
-                    val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull().orEmpty().filter {
+                    val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull()?.rows.orEmpty().filter {
                         it.logged_on in windowStart..day
                     }))
                     if (estimateLine.isNotBlank()) MutedText(estimateLine)

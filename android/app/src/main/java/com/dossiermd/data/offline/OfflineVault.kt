@@ -221,6 +221,8 @@ class OfflineVault(
         )
         val dir = familyDir(userId, familyId)
         synchronized(this) {
+            // A sweep and a top-up can be on the wire together, and the older answer can land last.
+            if (dataset == VaultDatasets.FOOD_ENTRIES && laterFoodIsStored(userId, familyId, json)) return
             atomicWrite(File(dir, "$dataset.bin"), blob)
             // A read that decrypted the previous file may still cache it after this: harmless, its
             // digest no longer matches the file, so the next read replaces it.
@@ -231,6 +233,22 @@ class OfflineVault(
             manifest.put(dataset, System.currentTimeMillis())
             atomicWrite(manifestFile, manifest.toString().toByteArray(Charsets.UTF_8))
         }
+    }
+
+    /** A stored time ahead of the clock (the clock was moved back) never blocks a new answer. */
+    private fun laterFoodIsStored(userId: String, familyId: String, json: String): Boolean {
+        val mine = foodSnapshot(json)?.fetched_at ?: return false
+        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot)?.fetched_at ?: return false
+        return stored > mine && stored <= System.currentTimeMillis()
+    }
+
+    /** Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+     *  next refresh never lands. TWIN: iOS OfflineVault.editFood. */
+    @Synchronized
+    internal fun editFood(userId: String, familyId: String, edit: (FoodSnapshot) -> List<com.dossiermd.data.FoodEntryOut>) {
+        if (activeScope() != (userId to familyId)) return
+        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot) ?: return
+        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, com.google.gson.Gson().toJson(stored.copy(rows = edit(stored))))
     }
 
     /**

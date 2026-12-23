@@ -167,6 +167,9 @@ final class OfflineVault: @unchecked Sendable {
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
               let key = key() else { return false }
+        // A sweep and a top-up can be on the wire together, and the older answer can land last. The
+        // later copy already stored is the better answer, so this one counts as written.
+        if dataset == VaultDatasets.FOOD_ENTRIES, laterFoodIsStored(userId, familyId, json) { return true }
         let blob = VaultCodec.seal(key, Data(json.utf8), VaultCodec.aad(userId, familyId, dataset))
         let dir = familyDir(userId, familyId)
         guard atomicWrite(dir.appendingPathComponent("\(dataset).bin"), blob, sealedDataset: true) else { return false }
@@ -176,6 +179,26 @@ final class OfflineVault: @unchecked Sendable {
         manifest[dataset] = Int64(Date().timeIntervalSince1970 * 1000)
         guard let data = try? JSONSerialization.data(withJSONObject: manifest) else { return false }
         return atomicWrite(manifestFile, data)
+    }
+
+    /// A stored time ahead of the clock (the clock was moved back) never blocks a new answer.
+    private func laterFoodIsStored(_ userId: String, _ familyId: String, _ json: String) -> Bool {
+        guard let mine = foodSnapshot(json)?.fetched_at,
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json,
+              let stored = foodSnapshot(saved)?.fetched_at else { return false }
+        return stored > mine && stored <= Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    /// Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+    /// next refresh never lands. TWIN: Android OfflineVault.editFood.
+    func editFood(_ userId: String, _ familyId: String, _ edit: (FoodSnapshot) -> [FoodEntryOut]) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json, let stored = foodSnapshot(saved),
+              let next = try? JSONEncoder().encode(FoodSnapshot(rows: edit(stored), start: stored.start, end: stored.end,
+                                                                fetched_at: stored.fetched_at)) else { return }
+        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self))
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`

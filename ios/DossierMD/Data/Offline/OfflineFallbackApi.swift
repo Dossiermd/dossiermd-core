@@ -387,47 +387,84 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     /// The whole diary from `start` to `end`, or from the first day the saved copy holds: a day inside
     /// the copy stays readable when the look-back behind it is not. `end` itself must be covered.
+    /// `partial` accepts the newest rows when an older page fails; everyone else gets the failure.
     /// TWIN: Android OfflineFallbackApi.foodHistory.
-    func foodHistory(_ familyId: String, memberId: String, start: String, end: String) async throws -> FoodHistoryRead {
+    func foodHistory(_ familyId: String, memberId: String, start: String, end: String,
+                     partial: Bool = false) async throws -> FoodHistoryRead {
         let asOf = Int64(Date().timeIntervalSince1970 * 1000)
         var savedAt: Int64?
-        var read: FoodHistoryRead = try await fallback(
+        // The first live page, or the saved copy: `super`, because `foodEntries` would report saved
+        // rows as a live answer.
+        let first: FoodFirstPage = try await fallback(
             familyId, VaultDatasets.FOOD_ENTRIES,
             decode: { json in
                 self.foodCovering(json, end, end).map { copy in
-                    FoodHistoryRead(rows: copy.rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) },
-                                    start: max(start, copy.start), asOf: copy.fetched_at)
+                    .saved(FoodHistoryRead(
+                        rows: copy.rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) },
+                        start: max(start, copy.start), asOf: copy.fetched_at))
                 }
             },
             onCached: { stamp, _ in savedAt = stamp }
         ) {
-            // `super`, page by page: `foodEntryHistory` would come back to the saved copy above and
-            // report its rows as a live answer.
-            let rows = try await collectHistoryWindow(idOf: { (row: FoodEntryOut) in row.id }) { cursor in
-                try await super.foodEntries(familyId, memberId: memberId, start: start, end: end,
-                                            limit: historyPageLimit, cursor: cursor)
-            }.completeOrThrow()
-            return FoodHistoryRead(rows: rows, start: start, asOf: asOf)
+            .live(try await super.foodEntries(familyId, memberId: memberId, start: start, end: end,
+                                              limit: historyPageLimit, cursor: nil))
         }
-        read.savedAt = savedAt
-        return read
+        switch first {
+        case .saved(var read):
+            read.savedAt = savedAt
+            return read
+        case .live(let page):
+            // The later pages, each with its own deadline: a long history on a slow link is not offline.
+            let live = try await collectHistoryWindow(idOf: { (row: FoodEntryOut) in row.id }) { cursor in
+                guard let cursor else { return page }
+                return try await self.foodEntries(familyId, memberId: memberId, start: start, end: end,
+                                                  limit: historyPageLimit, cursor: cursor)
+            }
+            return FoodHistoryRead(rows: try partial ? live.items : live.completeOrThrow(), start: start, asOf: asOf)
+        }
+    }
+
+    private enum FoodFirstPage: Sendable {
+        case saved(FoodHistoryRead)
+        case live(HistoryPage<FoodEntryOut>)
     }
 
     override func deleteFood(_ familyId: String, _ entryId: String) async throws {
         try await super.deleteFood(familyId, entryId)
-        changed(VaultDatasets.FOOD_ENTRIES)
+        await foodChanged(familyId, removed: entryId) { copy in copy.rows.filter { $0.id != entryId } }
     }
 
     override func logFoodBatch(_ familyId: String, idempotencyKey: String? = nil, _ body: FoodEntryBatch) async throws -> FoodBatchCreateResult {
         let saved = try await super.logFoodBatch(familyId, idempotencyKey: idempotencyKey, body)
-        changed(VaultDatasets.FOOD_ENTRIES)
+        await batchLogged(familyId, saved)
         return saved
     }
 
     override func logFoodBatch(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String) async throws -> FoodBatchCreateResult {
         let saved = try await super.logFoodBatch(familyId, idempotencyKey: idempotencyKey, bodyJson: bodyJson)
-        changed(VaultDatasets.FOOD_ENTRIES)
+        await batchLogged(familyId, saved)
         return saved
+    }
+
+    private func batchLogged(_ familyId: String, _ answer: FoodBatchCreateResult) async {
+        // A replayed answer has no rows: only the next read holds them.
+        var logged: [FoodEntryOut] = []
+        if case .created(let rows) = answer { logged = rows }
+        let ids = Set(logged.map(\.id))
+        await foodChanged(familyId) { copy in
+            copy.rows.filter { !ids.contains($0.id) } + logged.filter { $0.logged_on >= copy.start && $0.logged_on <= copy.end }
+        }
+    }
+
+    /// DossierMD confirmed a food write that is not a capture: the saved copy takes it at once, then
+    /// is read again. The write stands whatever happens here.
+    private func foodChanged(_ familyId: String, removed: String? = nil, _ edit: @escaping (FoodSnapshot) -> [FoodEntryOut]) async {
+        if let scope = vault.activeScope(), scope.family == familyId {
+            let write = { self.vault.editFood(scope.user, familyId, edit) }
+            if let publication = hubPublication() { publication.publish(write) } else { write() }
+            if let removed { try? await vault.queue(scope.user).forgetDeleted(familyId, removed) }
+        }
+        changed(VaultDatasets.FOOD_ENTRIES)
     }
 
     override func voiceIntentApplyBatch(_ familyId: String, _ idempotencyKey: String, _ body: VoiceApplyBatch) async throws -> VoiceApplyBatchOut {

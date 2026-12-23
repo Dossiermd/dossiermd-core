@@ -390,6 +390,15 @@ class OfflineQueue(
         }
     }
 
+    /** The row [confirmedId] was deleted, so its receipt must not add it back to a saved copy.
+     *  TWIN: iOS OfflineQueue.forgetDeleted. */
+    suspend fun forgetDeleted(familyId: String, confirmedId: String) = synchronized(lock) {
+        ensureLoaded()
+        fun deleted(write: PendingWrite) = write.familyId == familyId && write.confirmedId == confirmedId
+        receipts.values.removeAll(::deleted)
+        if (entries.any(::deleted)) publish(entries.filterNot(::deleted)) else { publishMemory(); changes.value++ }
+    }
+
     /** Call only after the fetched JSON is durably published under the same owner. */
     internal suspend fun reconcileSnapshot(kind: String, familyId: String, json: String) {
         if (kind == "food_entry" || kind == "meal_preset_log") {

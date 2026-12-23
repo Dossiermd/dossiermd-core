@@ -468,6 +468,23 @@ final class OfflineQueue {
         }
     }
 
+    /// The row `confirmedId` was deleted, so its receipt must not add it back to a saved copy.
+    /// TWIN: Android OfflineQueue.forgetDeleted.
+    func forgetDeleted(_ familyId: String, _ confirmedId: String) async throws {
+        try locked {
+            ensureLoaded()
+            func deleted(_ write: PendingWrite) -> Bool { write.familyId == familyId && write.confirmedId == confirmedId }
+            receipts = receipts.filter { !deleted($0.value) }
+            let next = entries.filter { !deleted($0) }
+            if next.count != entries.count {
+                try publish(next)
+            } else {
+                publishMemory()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+            }
+        }
+    }
+
     // TWIN: Android reconcileSnapshot. The publisher verifies the durable dataset first.
     func reconcileSnapshot(_ kind: String, _ familyId: String, _ json: String) async throws {
         if kind == "food_entry" || kind == "meal_preset_log" {

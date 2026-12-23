@@ -3,6 +3,7 @@ package com.dossiermd.data.offline
 import com.dossiermd.data.FoodEntryOut
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import java.io.IOException
 
 // TWIN: iOS Data/Offline/FoodSnapshot.swift. Internal read metadata, never an API DTO.
 
@@ -22,7 +23,12 @@ data class FoodHistoryRead(
     val asOf: Long,
     /** When the saved copy that answered was stored (epoch ms); null for a live answer. */
     val savedAt: Long? = null,
-)
+) {
+    /** For a surface that shows the whole window: these rows, or the failed read they are when the
+     *  saved copy does not go back to [day]. */
+    fun requireFrom(day: String): FoodHistoryRead =
+        if (start <= day) this else throw IOException("No saved food is available for all of these days")
+}
 
 /** Null when the stored copy cannot be read as a food snapshot. */
 internal fun foodSnapshot(json: String): FoodSnapshot? = runCatching {
@@ -31,15 +37,41 @@ internal fun foodSnapshot(json: String): FoodSnapshot? = runCatching {
     Gson().fromJson(value, FoodSnapshot::class.java).takeIf { it.fetched_at > 0 }
 }.getOrNull()
 
-/** The captures already confirmed when [read] was sent. One whose row is not in it was deleted since. */
-internal fun answeredBy(read: FoodHistoryRead?, writes: List<OfflineQueue.PendingWrite>): Set<String> =
-    if (read == null) emptySet()
-    else writes.filter { it.confirmedId != null && (it.acknowledgedAtEpochMs ?: Long.MAX_VALUE) < read.asOf }
-        .map { it.idempotencyKey }.toSet()
-
 /** Whether [read] may already hold the row of this capture, whose own answer never came back. A
  *  saved copy cannot hold one that was never sent, or that was captured after the copy was stored. */
 internal fun OfflineQueue.PendingWrite.mayBeIn(read: FoodHistoryRead?): Boolean {
     val savedAt = read?.savedAt ?: return true
     return lastObservedAtEpochMs != null && capturedAtEpochMs <= savedAt
 }
+
+/** The newest answer a food diary screen has, with the captures that answer does not hold yet. One
+ *  per person and day (Android) or window (iOS). TWIN: iOS FoodSnapshot.swift FoodProjection. */
+internal class FoodProjection {
+    private var read: FoodHistoryRead? = null
+    private var held = emptyMap<String, OfflineQueue.PendingWrite>()
+    private val removed = mutableSetOf<String>()
+
+    /** As [PendingProjection.baseline]: a live answer may already hold a capture that has no server
+     *  identity yet, so the last answer stays. A saved copy older than that answer never replaces it. */
+    fun adopt(incoming: FoodHistoryRead?, awaitingIdentity: Boolean, failed: Boolean = false): FoodHistoryRead? {
+        if (failed) read = null
+        else if (!awaitingIdentity && incoming != null && incoming.asOf >= (read?.asOf ?: 0)) read = incoming
+        return read?.let { answer -> answer.copy(rows = answer.rows.filterNot { it.id in removed }) }
+    }
+
+    /** The captures to add to the adopted answer. A confirmed one stays after its receipt has left
+     *  the queue, until an answer holds its row or was sent after the confirmation. */
+    fun waiting(writes: List<OfflineQueue.PendingWrite>): List<OfflineQueue.PendingWrite> {
+        held = held.filterValues { it.confirmedId != null } + writes.associateBy { it.idempotencyKey }
+        return held.values.filter { it.confirmedId !in removed && it.isMissingFrom(read) }
+    }
+
+    /** The person removed this row and DossierMD confirmed it. */
+    fun remove(id: String) { removed += id }
+}
+
+/** Whether [read] leaves this capture out. One confirmed before the read was sent, whose row is not
+ *  in it, was deleted since. */
+internal fun OfflineQueue.PendingWrite.isMissingFrom(read: FoodHistoryRead?): Boolean =
+    confirmedId == null || read == null ||
+        (read.rows.none { it.id == confirmedId } && (acknowledgedAtEpochMs ?: Long.MAX_VALUE) >= read.asOf)
