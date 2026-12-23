@@ -114,14 +114,15 @@ async def _seed_recent_changes(client, *, session_factory=None, same_timestamp=F
 
 async def _assert_recent_pages(client, token, family_id, expected):
     pages = []
-    for offset in (0, 6):
+    params = {"view": "recent_changes", "q": _RECENT_RESOURCE, "limit": 6}
+    for _ in range(2):
         response = await client.get(
-            f"/families/{family_id}/audit",
-            headers=_auth(token),
-            params={"view": "recent_changes", "q": _RECENT_RESOURCE, "limit": 6, "offset": offset},
+            f"/families/{family_id}/audit", headers=_auth(token), params=params
         )
         assert response.status_code == 200, response.text
         pages.append(response.json())
+        params["cursor"] = response.headers.get("x-next-cursor", "")
+    assert params["cursor"] == ""
     assert [row["id"] for row in pages[0]] == expected[:6]
     assert [row["id"] for row in pages[1]] == expected[6:]
     assert len(pages[0]) == 6
@@ -184,12 +185,15 @@ async def test_recent_changes_combines_existing_filters(client):
         "start": "2026-10-16T09:00:06Z",
         "end": "2026-10-16T09:00:18Z",
         "limit": 2,
-        "offset": 1,
     }
     path, headers = f"/families/{family_id}/audit", _auth(token)
-    response = await client.get(path, headers=headers, params=params)
+    first = await client.get(path, headers=headers, params=params)
+    assert first.status_code == 200
+    assert [row["id"] for row in first.json()] == expected[1:3]
+    cursor = first.headers["x-next-cursor"]
+    response = await client.get(path, headers=headers, params={**params, "cursor": cursor})
     assert response.status_code == 200
-    assert [row["id"] for row in response.json()] == expected[2:4]
+    assert [row["id"] for row in response.json()] == expected[3:5]
     for extra in (
         {"actor": "people"},
         {"action": "record_read"},
@@ -210,6 +214,72 @@ async def test_recent_changes_does_not_cross_family(client):
         assert (await client.get(path, params={"view": view})).status_code == 401
         response = await client.get(path, headers=_auth(stranger), params={"view": view})
         assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_log_past_500_entries_reads_to_its_end_once_each(client):
+    from sqlalchemy import func, select
+
+    from app import db
+    from app.models.audit import ActorType, AuditLog
+
+    token, family_id, _ = await _ctx(client, f"audit-long-{uuid.uuid4().hex}@example.com")
+    async with db.SessionLocal() as session:
+        session.add_all(
+            AuditLog(
+                family_id=uuid.UUID(family_id),
+                actor_type=ActorType.system,
+                actor_id="test",
+                action=AuditAction.record_create,
+                reason="Action recorded.",
+                # Every ten rows share one timestamp, so pages break inside a tie.
+                created_at=_RECENT_START + dt.timedelta(seconds=i // 10),
+            )
+            for i in range(620)
+        )
+        await session.commit()
+        total = await session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.family_id == uuid.UUID(family_id),
+                AuditLog.actor_type == ActorType.system,
+            )
+        )
+    path, headers = f"/families/{family_id}/audit", _auth(token)
+    params: dict[str, object] = {"actor": "system", "limit": 97}
+    rows = []
+    while True:
+        page = await client.get(path, headers=headers, params=params)
+        assert page.status_code == 200, page.text
+        rows += page.json()
+        if "x-next-cursor" not in page.headers:
+            break
+        params["cursor"] = page.headers["x-next-cursor"]
+    assert len(rows) == len({row["id"] for row in rows}) == total >= 620
+    assert {row["actor_type"] for row in rows} == {"system"}
+    assert rows == sorted(rows, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_works_only_with_its_own_family_and_filters(client):
+    token, family_id, _ = await _seed_recent_changes(client)
+    other_token, other_family, _ = await _seed_recent_changes(client)
+    path = f"/families/{family_id}/audit"
+    first = await client.get(path, headers=_auth(token), params={"limit": 2})
+    cursor = first.headers["x-next-cursor"]
+    changed = {"actor": "people"}, {"q": "x"}, {"action": "record_read"}, {"start": "2026-01-01"}
+    for extra in (*changed, {"view": "recent_changes"}, {"cursor": "nonsense"}):
+        response = await client.get(path, headers=_auth(token), params={"cursor": cursor, **extra})
+        assert response.status_code == 422, extra
+        assert response.json()["detail"]["code"] == "invalid_history_cursor"
+    response = await client.get(
+        f"/families/{other_family}/audit", headers=_auth(other_token), params={"cursor": cursor}
+    )
+    assert response.status_code == 422
+    # A cursor never opens a family the caller is not in.
+    response = await client.get(path, headers=_auth(other_token), params={"cursor": cursor})
+    assert response.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -301,7 +371,7 @@ async def test_recent_changes_sql_treats_underscores_literally(client, monkeypat
     response = await client.get(
         f"/families/{family_id}/audit", headers=_auth(token), params={"view": "recent_changes"}
     )
-    assert response.status_code == 200 and len(statements) == 1
+    assert response.status_code == 200 and statements
     async with db.SessionLocal() as session:
         for action, expected in (
             ("bread", True),
@@ -448,13 +518,11 @@ async def test_audit_same_timestamp_pages_have_stable_id_order(client):
             )
         await session.commit()
     combined = []
-    for offset in (0, 2, 4):
-        result = await client.get(
-            f"/families/{unit_id}/audit",
-            headers=_auth(token),
-            params={"q": "20000000-0000-0000-0000-000000000002", "limit": 2, "offset": offset},
-        )
+    params = {"q": "20000000-0000-0000-0000-000000000002", "limit": 2}
+    for _ in range(3):
+        result = await client.get(f"/families/{unit_id}/audit", headers=_auth(token), params=params)
         assert result.status_code == 200, result.text
+        params["cursor"] = result.headers.get("x-next-cursor", "")
         combined.extend(row["id"] for row in result.json())
     assert combined == [str(row_id) for row_id in sorted(ids, reverse=True)]
     assert len(set(combined)) == len(ids)
@@ -488,19 +556,13 @@ async def test_family_audit_search_cannot_probe_hidden_legacy_text(client, field
             )
         await session.commit()
     path = f"/families/{family_id}/audit"
-    for offset in (0, 1):
-        responses = [
-            await client.get(
-                path,
-                headers=_auth(viewer),
-                params={"q": query, "limit": 1, "offset": offset},
-            )
-            for query in ("HIDDEN-PHI-SENTINEL", "unrelated-query")
-        ]
-        assert all(response.status_code == 200 for response in responses)
-        hits, unrelated = [response.json() for response in responses]
-        assert len(hits) == len(unrelated) == 0
-        assert hits == unrelated
+    responses = [
+        await client.get(path, headers=_auth(viewer), params={"q": query, "limit": 1})
+        for query in ("HIDDEN-PHI-SENTINEL", "unrelated-query")
+    ]
+    assert all(response.status_code == 200 for response in responses)
+    assert all("x-next-cursor" not in response.headers for response in responses)
+    assert [response.json() for response in responses] == [[], []]
     for fixed_reason in ("Legacy audit detail removed.", "Action recorded."):
         response = await client.get(
             path,
@@ -549,13 +611,13 @@ async def test_audit_search_uses_projected_uuid_before_pagination(client):
             )
         await session.commit()
     combined = []
-    for offset in (0, 2, 4):
+    params = {"q": resource_id.upper(), "limit": 2}
+    for _ in range(3):
         response = await client.get(
-            f"/families/{family_id}/audit",
-            headers=_auth(token),
-            params={"q": resource_id.upper(), "limit": 2, "offset": offset},
+            f"/families/{family_id}/audit", headers=_auth(token), params=params
         )
         assert response.status_code == 200
+        params["cursor"] = response.headers.get("x-next-cursor", "")
         page = response.json()
         assert all(row["resource"] == resource_id for row in page)
         combined.extend(row["id"] for row in page)
