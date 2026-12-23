@@ -2052,7 +2052,7 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
 }
 
 /** The glucose card over a history too dense for the page's own read: time in range needs every
- *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS]. TWIN: iOS PersonSections. */
+ *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
 @Composable
 internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
@@ -2070,7 +2070,7 @@ internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String,
     // Keyed by window: `load` keeps the last answer, and another window's readings are not this one's.
     val points = key(familyId, memberId, window.start, window.end) {
         load(refresh to retry) {
-            repo.api.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
+            repo.rawApi.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
         }.value
     }
     // Read-safe: the failure is shown in the card below.
@@ -2078,7 +2078,8 @@ internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String,
     if (rows == null) {
         SectionCard("Glucose analytics") {
             TimeRangeChips(value = range, onChange = { range = it })
-            ReadFactSection(points.readFact(), "this person's glucose readings", { retry++ }) {}
+            if (OfflineState.offline) MutedText(GLUCOSE_NEEDS_CONNECTION)
+            else ReadFactSection(points.readFact(), "this person's glucose readings", { retry++ }) {}
         }
         return
     }
@@ -2137,12 +2138,13 @@ internal fun MeasurementsBody(
     // The chart's window is held here only for a bucketed line, which is read again for it ([cardLine]).
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
     val lineWindow = if (lineDays.isNullOrEmpty()) null else editableMeasurementWindow(range)
+    var lineRetry by remember { mutableIntStateOf(0) }
     val lineRead = lineWindow?.let { window ->
         key(familyId, memberId, selected, window.start, window.end) {
-            load(days) { repo.cardLine(familyId, originals.last(), lineDays.orEmpty(), window, cumulative) }.value
+            load(days to lineRetry) { repo.cardLine(familyId, originals.last(), lineDays.orEmpty(), window, cumulative) }.value
         }
     }
-    // Read-safe: without this read, the day buckets the page already has are drawn and named as days.
+    // Read-safe: a failure is shown in place of the chart below.
     val line = lineRead?.getOrNull()
     val hours = line?.hours
     val lineBuckets = if (line?.readings != null) null else hours ?: lineDays
@@ -2184,6 +2186,7 @@ internal fun MeasurementsBody(
     if (!lineDays.isNullOrEmpty()) TimeRangeChips(value = range, onChange = { range = it })
     if (lineDays?.isEmpty() == true) MutedText(LINE_UNAVAILABLE)
     else if (lineWindow != null && lineRead == null) MutedText("Loading chart…")
+    else if (lineRead?.isFailure == true) ReadFactSection(lineRead.readFact(), "these readings", { lineRetry++ }) {}
     else if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
         points = points,
         refLow = eff.low,

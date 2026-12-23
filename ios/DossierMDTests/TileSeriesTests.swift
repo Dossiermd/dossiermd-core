@@ -212,14 +212,24 @@ final class TileSeriesTests: XCTestCase {
     }
 
     func testAFewReadingsAreDrawnAsReadings() async throws {
-        let window = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: TimeZone(identifier: "UTC")!,
-                                            now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-05T09:00:00Z")))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-05T09:00:00Z"))
+        let window = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: TimeZone(identifier: "UTC")!, now: now)
         let rows = [reading(at: "2026-11-04T08:00:00Z"), reading()]
         respond([rawPath: (200, try json(rows))])
-        let line = await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-11-05", count: 30)], window, cumulative: false)
+        let line = try await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-11-05", count: 30)], window, cumulative: false, now: now)
         XCTAssertEqual(rows, line.readings)
         XCTAssertNil(line.hours)
         XCTAssertEqual(1, AuthStubURLProtocol.requests.count)
+        // A window older than the card's days is counted by the hour first.
+        let old = measurementFetchBounds(TimeRangeSel(preset: "custom", start: "2026-06-01", end: "2026-08-09"), zone: TimeZone(identifier: "UTC")!, now: now)
+        _ = try await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-08-09", count: 30)], old, cumulative: false, now: now)
+        XCTAssertFalse(AuthStubURLProtocol.requests.dropFirst().contains { $0.url?.path.hasSuffix(rawPath) == true })
+        // An unreadable reading is an answer, not a reason to draw the buckets.
+        respond([rawPath: (409, #"{"detail":{"code":"measurement_data_unreadable"}}"#)])
+        do {
+            _ = try await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-11-05", count: 30)], window, cumulative: false, now: now)
+            XCTFail("the refusal was drawn over")
+        } catch { XCTAssertEqual(409, (error as? ApiError)?.status) }
     }
 
     func testTheNewestDayStaysOnTheChartWhereItsUtcMiddayIsTomorrow() throws {

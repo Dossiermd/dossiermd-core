@@ -119,16 +119,18 @@ struct CardLine {
 }
 
 /// Readings when the window holds few enough of them (`shouldPromoteToRaw`: a daily weight is not an
-/// hourly mean), hours where `cardHourWindow` asks for them. `days` are the series' own day buckets.
+/// hourly mean), hours where `cardHourWindow` asks for them. `days` are the series' own buckets for the
+/// last `tileWindowDays` days, so an older window is read by the hour to count it. Pass `rawApi`: the saved
+/// copy is thinned. The server's refusal is thrown, never drawn over.
 /// TWIN: Android ui/TileSeries.kt.
 func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _ days: [MeasurementDailyOut],
-              _ shown: MeasurementWindow, cumulative: Bool) async -> CardLine {
+              _ shown: MeasurementWindow, cumulative: Bool, now: Date = Date()) async throws -> CardLine {
     let window = clampMeasurementWindow(shown, maxDays: Int(tileWindowDays))
     let dates = utcDates(window)
     let key = measurementComputationKey(latest)
     // Without the readings, the buckets are drawn and named as buckets.
-    func readings() async -> [MeasurementOut]? {
-        let rows = try? await OfflinePolicy.withDeadline(tileBucketsDeadline) {
+    func readings() async throws -> [MeasurementOut]? {
+        let rows = try await unlessRefused {
             try await api.measurements(familyId, memberId: latest.member_id, metricType: latest.metric_type,
                                        customMetric: latest.custom_metric, start: window.start, end: window.end,
                                        maxPoints: rawPromoteMaxReadings, tz: window.tz)
@@ -136,17 +138,29 @@ func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _
         let own = (rows ?? []).filter { measurementComputationKey($0) == key }.sorted { $0.measured_at < $1.measured_at }
         return own.isEmpty ? nil : own
     }
-    let few = shouldPromoteToRaw(days.filter { $0.day >= dates.start && $0.day <= dates.end })
-    if few, let rows = await readings() { return CardLine(readings: rows) }
+    let held = dates.start >= tileFetchWindow(now).start
+    let few = held && shouldPromoteToRaw(days.filter { $0.day >= dates.start && $0.day <= dates.end })
+    if few, let rows = try await readings() { return CardLine(readings: rows) }
     // Without the hours, the day buckets are drawn and named as days.
     var hours: [MeasurementDailyOut]? = nil
-    if let hourWindow = cardHourWindow(shown, cumulative: cumulative) {
-        let read = try? await OfflinePolicy.withDeadline(tileBucketsDeadline) { try await hourBuckets(api, familyId, latest, hourWindow) }
+    if let hourWindow = held ? cardHourWindow(shown, cumulative: cumulative) : window {
+        let read = try await unlessRefused { try await hourBuckets(api, familyId, latest, hourWindow) }
         hours = read ?? nil
     }
-    // A window before the card's own days is counted only now.
-    if !few, let hours, shouldPromoteToRaw(hours), let rows = await readings() { return CardLine(readings: rows) }
+    if !few, let hours, shouldPromoteToRaw(hours), let rows = try await readings() { return CardLine(readings: rows) }
     return CardLine(hours: hours)
+}
+
+/// `work`'s answer, or nil when it failed for any reason but the server's refusal: signed out, not
+/// allowed, or a reading that can't be opened is an answer, not a reason to draw something else.
+private func unlessRefused<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T? {
+    do {
+        return try await OfflinePolicy.withDeadline(tileBucketsDeadline, work)
+    } catch {
+        if Task.isCancelled || error is CancellationError { throw CancellationError() }
+        if let api = error as? ApiError, [401, 403, 409].contains(api.status) { throw error }
+        return nil
+    }
 }
 
 /// The buckets a series' line needs, or nil when `rows` already holds every one of its readings.
@@ -161,6 +175,8 @@ func lineDays(_ rows: [MeasurementOut], _ days: [MeasurementDailyOut]?) -> [Meas
 
 /// What a card says where a series' line could not be read. TWIN: Android ui/TileSeries.kt.
 let LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
+/// Time in range needs every reading, and the saved copy is thinned. TWIN: Android ui/TileSeries.kt.
+let GLUCOSE_NEEDS_CONNECTION = "Individual glucose analytics need a connection."
 /// A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines.
 let DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
 

@@ -112,32 +112,41 @@ internal fun cardHourWindow(shown: MeasurementWindow?, cumulative: Boolean): Mea
 internal data class CardLine(val readings: List<MeasurementOut>? = null, val hours: List<MeasurementDailyOut>? = null)
 
 /** Readings when the window holds few enough of them ([shouldPromoteToRaw]: a daily weight is not an
- *  hourly mean), hours where [cardHourWindow] asks for them. [days] are the series' own day buckets.
- *  TWIN: iOS UI/TileSeries.swift. */
+ *  hourly mean), hours where [cardHourWindow] asks for them. [days] are the series' own buckets for the
+ *  last [TILE_WINDOW_DAYS] days, so an older window is read by the hour to count it. The readings never come
+ *  from the saved copy, which is thinned, and the server's refusal is thrown, never drawn over. TWIN: iOS UI/TileSeries.swift. */
 internal suspend fun DossierMDRepository.cardLine(
     familyId: String, latest: MeasurementOut, days: List<MeasurementDailyOut>, shown: MeasurementWindow, cumulative: Boolean,
+    now: Instant = Instant.now(),
 ): CardLine {
     val window = clampMeasurementWindow(shown, TILE_WINDOW_DAYS.toInt())
     val (start, end) = utcDates(window)
     val key = measurementComputationKey(latest)
     // Read-safe: without the readings, the buckets are drawn and named as buckets.
     suspend fun readings() = boundedRead(TILE_BUCKETS_DEADLINE_MS) {
-        api.measurements(familyId, latest.member_id, latest.metric_type, customMetric = latest.custom_metric,
+        rawApi.measurements(familyId, latest.member_id, latest.metric_type, customMetric = latest.custom_metric,
             start = window.start, end = window.end, maxPoints = RAW_PROMOTE_MAX_READINGS, tz = window.tz)
-    }.getOrNull()?.filter { measurementComputationKey(it) == key }?.sortedBy { it.measured_at }?.takeIf { it.isNotEmpty() }
-    val few = shouldPromoteToRaw(days.filter { it.day in start..end })
+    }.onFailure(::throwRefusal).getOrNull()?.filter { measurementComputationKey(it) == key }?.sortedBy { it.measured_at }?.takeIf { it.isNotEmpty() }
+    val held = start >= tileFetchWindow(now).first
+    val few = held && shouldPromoteToRaw(days.filter { it.day in start..end })
     if (few) readings()?.let { return CardLine(readings = it) }
     // Read-safe: without the hours, the day buckets are drawn and named as days.
-    val hours = cardHourWindow(shown, cumulative)?.let { win ->
-        boundedRead(TILE_BUCKETS_DEADLINE_MS) { hourBuckets(familyId, latest, win) }.getOrNull()
+    val hours = (if (held) cardHourWindow(shown, cumulative) else window)?.let { win ->
+        boundedRead(TILE_BUCKETS_DEADLINE_MS) { hourBuckets(familyId, latest, win) }.onFailure(::throwRefusal).getOrNull()
     }
-    // A window before the card's own days is counted only now.
     if (!few && hours != null && shouldPromoteToRaw(hours)) readings()?.let { return CardLine(readings = it) }
     return CardLine(hours = hours)
 }
 
+/** Signed out, not allowed, or a reading that can't be opened: an answer, not a reason to draw something else. */
+private fun throwRefusal(error: Throwable) {
+    if (error is HttpException && error.code() in listOf(401, 403, 409)) throw error
+}
+
 /** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
 internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
+/** Time in range needs every reading, and the saved copy is thinned. TWIN: iOS UI/TileSeries.swift. */
+internal const val GLUCOSE_NEEDS_CONNECTION = "Individual glucose analytics need a connection."
 /** A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines. */
 internal const val DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
 
@@ -160,7 +169,7 @@ internal suspend fun DossierMDRepository.personReadings(familyId: String, member
     return boundedRead(left.coerceAtLeast(1L)) { measurements(familyId, memberId) }.fold(
         { PersonReadings(it) },
         { error ->
-            if (error is HttpException && error.code() in listOf(401, 403, 409)) throw error
+            throwRefusal(error)
             PersonReadings(index.readings, emptyList())
         },
     )

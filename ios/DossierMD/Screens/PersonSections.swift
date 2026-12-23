@@ -1440,7 +1440,7 @@ func personCardSeries(_ originals: [MeasurementOut], _ metric: String, _ me: Me?
 }
 
 /// The glucose card over a history too dense for the page's own read: time in range needs every
-/// reading, so each chosen window is read in full, up to `rawTirDays`. TWIN: Android PersonScreen.kt.
+/// reading, so each chosen window is read in full, up to `rawTirDays`, and never from the thinned saved copy. TWIN: Android PersonScreen.kt.
 private struct PersonGlucoseAnalytics: View {
     let repo: DossierMDRepository
     let familyId: String
@@ -1450,6 +1450,7 @@ private struct PersonGlucoseAnalytics: View {
     @State private var range = TimeRangeSel(preset: "14d")
     @State private var retry = 0
     @State private var points: LoadState<[MeasurementOut]> = .loading
+    @ObservedObject private var offline = OfflineState.shared
 
     var body: some View {
         let asked = editableMeasurementWindow(range)
@@ -1468,6 +1469,8 @@ private struct PersonGlucoseAnalytics: View {
                     TimeRangeChips(value: range, onChange: { range = $0 })
                     if window == nil {
                         MutedText("Choose valid measurement dates.")
+                    } else if offline.offline {
+                        MutedText(GLUCOSE_NEEDS_CONNECTION)
                     } else {
                         ReadFactSection(points, subject: "this person's glucose readings", onRetry: { retry += 1 }) { _ in EmptyView() }
                     }
@@ -1476,7 +1479,7 @@ private struct PersonGlucoseAnalytics: View {
         }
         .loadTask(id: "\(familyId)|\(memberId)|\(window?.start ?? "")|\(window?.end ?? "")|\(refresh)|\(retry)", into: $points) {
             guard let window else { return [] }
-            return try await repo.api.measurements(familyId, memberId: memberId, metricType: "blood_glucose",
+            return try await repo.rawApi.measurements(familyId, memberId: memberId, metricType: "blood_glucose",
                                                    start: window.start, end: window.end, tz: window.tz)
                 .sorted { $0.measured_at < $1.measured_at }
         }
@@ -1501,7 +1504,9 @@ private struct MeasurementsBody: View {
     @State private var editRangeOpen = false
     // The chart's window is held here only for a bucketed line, which is read again for it (`cardLine`).
     @State private var range = TimeRangeSel(preset: "14d")
-    @State private var line: (key: String, read: CardLine)? = nil
+    @State private var line: (key: String, read: LoadState<CardLine>)? = nil
+    @State private var lineRetry = 0
+    @ObservedObject private var offline = OfflineState.shared
     // The visible span's complete label summary — the SERVER-RESOLVED band and the
     // policy each row is judged against (no local resolution).
     @State private var policy: ScopedSummaryState? = nil
@@ -1559,9 +1564,10 @@ private struct MeasurementsBody: View {
     private var lineKey: String {
         guard let lineWindow else { return "" }
         return "\(familyId)|\(memberId)|\(effSelected ?? "")|\(lineWindow.start)|\(lineWindow.end)|\(originals.last?.id ?? "")|"
-            + "\((days ?? []).reduce(0) { $0 + $1.n_total })"
+            + "\((days ?? []).hashValue)"
     }
-    private var shownLine: CardLine? { line?.key == lineKey ? line?.read : nil }
+    private var lineRead: LoadState<CardLine> { line.flatMap { $0.key == lineKey ? $0.read : nil } ?? .loading }
+    private var shownLine: CardLine? { lineRead.value }
 
     private var isOther: Bool { (effSelected ?? "").hasPrefix("other:") }
     private var activeMetric: String { originals.first?.metric_type ?? "" }
@@ -1597,11 +1603,13 @@ private struct MeasurementsBody: View {
                 let state = await repo.measurementSummaryState(familyId, scope)
                 if !Task.isCancelled { policy = ScopedSummaryState(key: key, state: state) }
             }
-            .task(id: lineKey) {
+            .task(id: "\(lineKey)|\(offline.recoveryVersion)|\(lineRetry)") {
                 guard let window = lineWindow, let latest = originals.last, let own = lineDays(originals, days) else { return }
                 let key = lineKey
-                let read = await cardLine(repo.api, familyId, latest, own, window, cumulative: cumulative)
-                if !Task.isCancelled { line = (key, read) }
+                let read = await LoadState<CardLine>.bounded {
+                    try await cardLine(repo.rawApi, familyId, latest, own, window, cumulative: cumulative)
+                }
+                if let read, !Task.isCancelled { line = (key, read) }
             }
 
         HStack(alignment: .center) {
@@ -1624,7 +1632,8 @@ private struct MeasurementsBody: View {
         if let note = ownDays.map({ measurementExclusionNote(excluded: $0.reduce(0) { $0 + $1.excluded_unconvertible }) }) ?? measurementExclusionNote(originals) { MutedText(note) }
         if ownDays?.isEmpty == false { TimeRangeChips(value: range, onChange: { range = $0 }) }
         if ownDays?.isEmpty == true { MutedText(LINE_UNAVAILABLE) }
-        else if lineWindow != nil && shownLine == nil { MutedText("Loading chart…") }
+        else if lineWindow != nil && lineRead.isLoading { MutedText("Loading chart…") }
+        else if lineWindow != nil && lineRead.error != nil { ReadFactSection(lineRead, subject: "these readings", onRetry: { lineRetry += 1 }) { _ in EmptyView() } }
         else if points.isEmpty && !originals.isEmpty { MutedText("Measurement chart unavailable — retained readings need review.") } else { MeasurementChart(
             points: points,
             range: ownDays?.isEmpty == false ? range : nil,

@@ -52,6 +52,25 @@ class PersonDenseChartTest {
         assertTrue(api.requests.none { it.endsWith("/measurements/daily") })
     }
 
+    @Test fun anOlderWindowIsCountedBeforeItsReadingsAreRead() = kotlinx.coroutines.runBlocking {
+        // The card's own days reach only the last edge of this window.
+        api.on("families/$FAMILY_ID/measurements/daily", com.google.gson.Gson().toJson(MeasurementDailyResponse(
+            coverage = RollupCoverage(complete = true), days = (0L..5L).map { bucket(now.minus(100 * 24 + it, ChronoUnit.HOURS), "hour", 288) })))
+        val latest = canonicalReadingFixture(MeasurementOut("r", "m", "heart_rate", "bpm", now.toString(), 71.0, source = "device"))
+        fun date(ago: Long) = now.minus(ago, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC).toLocalDate().toString()
+        val old = measurementFetchBounds(TimeRangeSel("custom", date(150), date(89)), ZoneOffset.UTC, now)
+        val line = api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now.minus(89, ChronoUnit.DAYS), "day", 288)), old, false)
+        org.junit.Assert.assertEquals(6, line.hours?.size)
+        assertTrue(api.requests.none { it == "GET families/$FAMILY_ID/measurements" })
+    }
+
+    @Test fun anUnreadableReadingIsNotDrawnOver() {
+        api.on("families/$FAMILY_ID/measurements", """{"detail":{"code":"measurement_data_unreadable"}}""", 409)
+        show(count = 30)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Try again").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("daily mean", substring = true).assertDoesNotExist()
+    }
+
     @Test fun oneDayOfReadingsIsDrawnByTheHour() {
         api.on("families/$FAMILY_ID/measurements/daily", com.google.gson.Gson().toJson(MeasurementDailyResponse(
             coverage = RollupCoverage(complete = true),
