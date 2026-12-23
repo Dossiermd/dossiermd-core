@@ -902,3 +902,62 @@ async def test_cut_family_retires_breakglass_grants_instead_of_deleting(client):
         assert row.wrapped_share_a is None
         assert row.wrapped_share_b is None
         assert row.wrapped_vault_bundle is None
+
+
+async def test_a_share_link_reads_a_sealed_document_by_its_real_name(client, monkeypatch):
+    """The stored row holds only a placeholder name, which once made every such file an unknown
+    binary. A file the scan gate refuses is turned away before any key is opened."""
+    import datetime as _dt
+
+    from fastapi import HTTPException
+
+    from app.models.document import Document, DocumentShareLink, DocumentType, ScanStatus
+    from app.security.principal import Principal
+    from app.services import file_snapshot
+    from app.services.documents import UploadedFile, store_documents
+    from app.services.share_link import read_through_link
+
+    reg = await _opaque_register_helper(
+        client, email="tno-doc-link@example.com", password="Share-Sealed-Doc-1!"
+    )
+    fid: uuid.UUID = reg["family_id"]
+    async with _appdb.SessionLocal() as db:
+        with with_vault_bundle(_reg_bundle(reg)):
+            [doc] = await store_documents(
+                db,
+                family_id=fid,
+                member_id=await _self_member_id(fid),
+                files=[UploadedFile("letter.pdf", "application/pdf", b"%PDF-1.4 letter")],
+                document_type=DocumentType.other,
+                document_date=None,
+                exclude_from_processing=False,
+                principal=Principal.user(str(reg["user_id"])),
+                scan_status=ScanStatus.clean,
+            )
+            link = DocumentShareLink(
+                family_id=fid,
+                document_id=doc.id,
+                token="t" * 64,
+                created_by_user_id=reg["user_id"],
+                expires_at=_dt.datetime.now(_dt.UTC) + _dt.timedelta(days=1),
+            )
+            db.add(link)
+            await db.commit()
+
+            served = await read_through_link(db, link)
+            assert served.data == b"%PDF-1.4 letter"
+            assert served.safety.content_type == "application/pdf"
+            await db.commit()
+
+            def no_key(*args, **kwargs):
+                raise AssertionError("a refused file must not open a key")
+
+            monkeypatch.setattr(file_snapshot, "open_family_cipher", no_key)
+            stored = await db.get(Document, doc.id)
+            assert stored is not None
+            for refused in (ScanStatus.pending, ScanStatus.blocked):
+                stored.scan_status = refused
+                await db.commit()
+                with pytest.raises(HTTPException) as denied:
+                    await read_through_link(db, link)
+                assert denied.value.status_code == 404
