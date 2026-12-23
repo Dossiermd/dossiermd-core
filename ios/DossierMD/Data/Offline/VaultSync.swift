@@ -154,7 +154,10 @@ enum VaultSync {
         await put(VaultDatasets.DOSES) { try await api.doses(fid) }
         await put(VaultDatasets.SLEEP_ENTRIES) { try await api.sleepEntries(fid) }
         await put(VaultDatasets.NOTIFICATIONS) { try await api.notifications(fid) }
-        await put(VaultDatasets.FOOD_ENTRIES) { try await fetchFoodSnapshot(api, fid) }
+        // The session's own zone: a background replay has not applied the account's to the app.
+        let account = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let foodDay = LocalDate.now(in: displayZone(account))
+        await put(VaultDatasets.FOOD_ENTRIES) { try await fetchFoodSnapshot(api, fid, day: foodDay) }
         // Lists/layouts use the sweep's deadline and publication guards; resolver data is visited-only.
         if session.flag("condition_hubs") {
             if session.flag("trigger_finder") {

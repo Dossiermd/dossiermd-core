@@ -70,8 +70,9 @@ internal class FoodProjection {
     private var read: FoodHistoryRead? = null
     private var held = emptyMap<String, OfflineQueue.PendingWrite>()
     private val removed = mutableSetOf<String>()
-    // Observable: the screen's own answer does not change when these arrive.
-    private var edits by mutableStateOf(emptyList<FoodEdit>())
+    private var edits = emptyList<FoodEdit>()
+    // Observable: the screen's own answer does not change when this arrives.
+    private var saved by mutableStateOf<FoodHistoryRead?>(null)
 
     /** As [PendingProjection.baseline]: a live answer may already hold a capture that has no server
      *  identity yet, so the last answer stays. A saved copy older than that answer never replaces it:
@@ -80,18 +81,25 @@ internal class FoodProjection {
     fun adopt(incoming: FoodHistoryRead?, awaitingIdentity: Boolean, failed: Boolean = false): FoodHistoryRead? {
         if (failed) read = null
         else if (!awaitingIdentity && incoming != null) {
-            val current = read
-            if (current == null || incoming.asOf >= current.asOf || current.asOf > System.currentTimeMillis()) read = incoming
-            else confirm(incoming.edits)
+            take(incoming)
+            saved?.let(::take)
         }
         return read?.let { answer ->
             answer.copy(rows = answer.rows.with(edits.filter { it.at > answer.asOf }).filterNot { it.id in removed })
         }
     }
 
-    /** What a saved copy knows was confirmed since it was read. A screen that keeps its last live
-     *  answer when a refresh ends at the saved copy hands these over itself. */
-    fun confirm(edits: List<FoodEdit>) { if (edits.isNotEmpty()) this.edits = edits }
+    private fun take(answer: FoodHistoryRead) {
+        val current = read
+        if (current == null || answer.asOf >= current.asOf || current.asOf > System.currentTimeMillis()) read = answer
+        else if (answer.edits.isNotEmpty()) edits = answer.edits
+    }
+
+    /** A screen keeps its last live answer when a refresh ends at the saved copy, which can be the
+     *  later of the two or know of a later delete or batch, so it hands every answer over here. */
+    fun offer(answer: FoodHistoryRead) {
+        if (answer.savedAt != null && answer.asOf <= System.currentTimeMillis()) saved = answer
+    }
 
     /** The captures to add to the adopted answer. A confirmed one stays after its receipt has left
      *  the queue, until an answer holds its row or was sent after the confirmation. */

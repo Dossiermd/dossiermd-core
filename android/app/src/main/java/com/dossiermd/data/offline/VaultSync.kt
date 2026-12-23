@@ -326,7 +326,11 @@ object VaultSync {
         putFamily(VaultDatasets.CYCLE_LOGS)
         putFamily(VaultDatasets.NEWBORN_LOGS)
         putFamily(VaultDatasets.EPISODES)
-        putFamily(VaultDatasets.FOOD_ENTRIES)
+        // The session's own zone: a replay in a cold process has not applied the account's to the app.
+        put(VaultDatasets.FOOD_ENTRIES) {
+            val account = com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.accountFormatPreferences(session.me), com.dossiermd.ui.deviceDisplayRuntime())
+            fetchFoodSnapshot(api, fid, LocalDate.now(com.dossiermd.ui.displayZone(account)))
+        }
         var pregnancies: List<PregnancyOut>? = null
         put(VaultDatasets.PREGNANCIES) { api.pregnancyHistory(fid).completeOrThrow().also { pregnancies = it } }
         put(VaultDatasets.PREGNANCY_LOGS) {

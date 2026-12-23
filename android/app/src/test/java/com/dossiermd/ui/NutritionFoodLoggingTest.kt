@@ -252,6 +252,13 @@ class NutritionFoodLoggingTest {
         // The older copy's own rows do not come back over the live answer.
         Assert.assertEquals(0, compose.countOf("Lentil soup"))
         Assert.assertEquals(0, compose.countOf(SAVED_MEAL_WAITING))
+
+        // A copy read after the live answer replaces it, though the refresh itself failed.
+        vault.write(session.me.id, FAMILY_ID, VaultDatasets.FOOD_ENTRIES,
+            """{"rows":[$savedRow,${savedRow.replace("f9", "f11").replace("Porridge", "Apple")}],"start":"2026-08-01","end":"2026-08-30","fetched_at":${System.currentTimeMillis()}}""")
+        compose.runOnIdle { OfflineState.markOffline(null); OfflineState.markOnline() }
+        compose.awaitText("Apple")
+        compose.awaitText("Porridge")
     }
 
     @Test fun `offline the Trends row says its figures leave out waiting food`() = runBlocking {

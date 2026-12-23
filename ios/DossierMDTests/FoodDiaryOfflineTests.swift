@@ -287,12 +287,26 @@ import XCTest
         // The clock ran ahead when this answer was read: it never blocks a later one.
         _ = shown(read(Int64.max, "f1"))
         XCTAssertEqual(shown(read(3000, "f3")), ["f3"])
+        // The screen keeps its own answer when a refresh ends at the saved copy. A copy read later wins.
+        var later = read(3500, "f3", "f4")
+        later.savedAt = 3600
+        screen.offer(later)
+        XCTAssertEqual(shown(read(3000, "f3")), ["f3", "f4"])
+        XCTAssertEqual(shown(read(4000, "f5")), ["f5"])
     }
 
     func testAWindowTheSavedDiaryDoesNotReachIsAFailedRead() throws {
         let read = FoodHistoryRead(rows: [], start: "2026-08-08", asOf: 1)
         XCTAssertEqual(try read.requireFrom("2026-08-08").asOf, 1)
         XCTAssertThrowsError(try read.requireFrom("2026-08-07")) { XCTAssertTrue($0 is URLError) }
+    }
+
+    func testAnEarlierDaysCopyStillOffersTheFoodItHas() async throws {
+        OfflineState.shared.markOffline(nil)
+        let api = client()
+        let recent = try await api.foodHistory("f", memberId: "m1", start: "2026-07-10", end: "2026-09-08", partial: true)
+        XCTAssertEqual(recent.rows.map(\.id), ["f1", "f0"])
+        await assertRefused { try await api.foodHistory("f", memberId: "m1", start: "2026-07-10", end: "2026-09-08") }
     }
 
     func testTheSweepReadsThirtyDaysForTheWholeFamily() async throws {

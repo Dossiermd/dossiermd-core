@@ -87,6 +87,7 @@ final class FoodProjection {
     private var held: [String: OfflineQueue.PendingWrite] = [:]
     private var removed = Set<String>()
     private var edits: [FoodEdit] = []
+    private var saved: FoodHistoryRead?
 
     /// As `PendingProjection.baseline`: a live answer may already hold a capture that has no server
     /// identity yet, so the last answer stays. A saved copy older than that answer never replaces it:
@@ -96,11 +97,8 @@ final class FoodProjection {
         if failed {
             read = nil
         } else if !awaitingIdentity, let incoming {
-            if let current = read, incoming.asOf < current.asOf, current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
-                confirm(incoming.edits)
-            } else {
-                read = incoming
-            }
+            take(incoming)
+            if let saved, saved.scope == incoming.scope { take(saved) }
         }
         guard var answer = read else { return nil }
         answer.rows = foodRows(answer.rows, with: edits.filter { $0.at > answer.asOf })
@@ -108,9 +106,19 @@ final class FoodProjection {
         return answer
     }
 
-    /// What a saved copy knows was confirmed since it was read. A screen that keeps its last live
-    /// answer when a refresh ends at the saved copy hands these over itself.
-    func confirm(_ edits: [FoodEdit]) { if !edits.isEmpty { self.edits = edits } }
+    private func take(_ answer: FoodHistoryRead) {
+        if let current = read, answer.asOf < current.asOf, current.asOf <= Int64(Date().timeIntervalSince1970 * 1000) {
+            if !answer.edits.isEmpty { edits = answer.edits }
+        } else {
+            read = answer
+        }
+    }
+
+    /// A screen keeps its last live answer when a refresh ends at the saved copy, which can be the
+    /// later of the two or know of a later delete or batch, so it hands every answer over here.
+    func offer(_ answer: FoodHistoryRead) {
+        if answer.savedAt != nil, answer.asOf <= Int64(Date().timeIntervalSince1970 * 1000) { saved = answer }
+    }
 
     /// The captures to add to the adopted answer. A confirmed one stays after its receipt has left
     /// the queue, until an answer holds its row or was sent after the confirmation.

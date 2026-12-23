@@ -272,7 +272,7 @@ private struct NutritionBody: View {
         // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
         let savedMealQueued: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
         let savedMealWaiting: Bool = foodCaptured(pendingFood.filter { $0.willReplay || $0.confirmedId != nil }, fid, memberId, day...day, kinds: ["meal_preset_log"])
-        let foodLoading: Bool = foodBaseline == nil && entries.error == nil
+        let foodLoading: Bool = foodAnswer == nil && entries.error == nil
 
         ScreenColumn("Nutrition") {
             // First-run setup takes over the page for a fresh, editable account whose food diary is
@@ -483,8 +483,8 @@ private struct NutritionBody: View {
             // a failed read. Never a prefix.
             var read = try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
             read.scope = foodScope
-            let edits = read.edits
-            await MainActor.run { if !Task.isCancelled { foodProjection.confirm(edits) } }
+            let answer = read
+            await MainActor.run { if !Task.isCancelled { foodProjection.offer(answer) } }
             return read
         }
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)", id: refresh, into: $goal, refreshError: $goalRefreshError) { [api = repo.api] in

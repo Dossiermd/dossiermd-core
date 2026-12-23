@@ -205,7 +205,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val foodRead = loadRetained<FoodHistoryRead>(listOf(fid, session.me.id, memberId, day), refresh) {
         // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or a
         // failed read. Never a prefix.
-        repo.foodHistory(fid, memberId, start = lookbackStart, end = day).also { foodProjection.confirm(it.edits) }
+        repo.foodHistory(fid, memberId, start = lookbackStart, end = day).also(foodProjection::offer)
     }
     val entries = foodRead.result
     // Read-safe: a failed read is `foodBaseline == null` below.

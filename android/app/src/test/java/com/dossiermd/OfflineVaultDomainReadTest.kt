@@ -218,6 +218,15 @@ class OfflineVaultDomainReadTest {
         assertEquals(1002L, savedFood().fetched_at)
     }
 
+    /** TWIN: iOS testAnEarlierDaysCopyStillOffersTheFoodItHas. */
+    @Test fun anEarlierDaysCopyStillOffersTheFoodItHas() = runBlocking {
+        seedFood()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        assertEquals(listOf("f1", "f0"), api.foodHistory("f", "m1", "2026-07-10", "2026-09-08", partial = true).rows.map { it.id })
+        assertTrue(runCatching { api.foodHistory("f", "m1", "2026-07-10", "2026-09-08") }.isFailure)
+    }
+
     /** TWIN: iOS testAnOlderPageThatFailsIsNeverAWholeDiary. */
     @Test fun anOlderPageThatFailsIsNeverAWholeDiary() = runBlocking {
         seedFood()
@@ -312,6 +321,10 @@ class OfflineVaultDomainReadTest {
         // The clock ran ahead when this answer was read: it never blocks a later one.
         screen.adopt(read(Long.MAX_VALUE, "f1"), awaitingIdentity = false)
         assertEquals(listOf("f3"), ids(screen.adopt(read(3000, "f3"), awaitingIdentity = false)))
+        // The screen keeps its own answer when a refresh ends at the saved copy. A copy read later wins.
+        screen.offer(read(3500, "f3", "f4").copy(savedAt = 3600))
+        assertEquals(listOf("f3", "f4"), ids(screen.adopt(read(3000, "f3"), awaitingIdentity = false)))
+        assertEquals(listOf("f5"), ids(screen.adopt(read(4000, "f5"), awaitingIdentity = false)))
     }
 
     /** TWIN: iOS testAWaitingSavedMealIsNamedForItsOwnPersonAndDay. */

@@ -102,6 +102,17 @@ class VaultSyncDatasetsTest {
     private fun query(path: String, key: String): List<String?> =
         api.requestUrls.filter { it.contains("/$path") }.map { it.toHttpUrl().queryParameter(key) }
 
+    /** A replay in a cold process has not applied the account's zone to the app. */
+    @Test fun theFoodDiaryEndsOnTheAccountsDay() = runBlocking {
+        // Never the same day: these zones are 26 hours apart.
+        for (zone in listOf("Pacific/Kiritimati", "Etc/GMT+12")) {
+            val session = testSession().let { it.copy(me = it.me.copy(timezone = zone)) }
+            VaultSync.refresh(api.service(), vault, session)
+            val end = LocalDate.now(java.time.ZoneId.of(zone)).toString()
+            assertEquals(end, com.dossiermd.data.offline.foodSnapshot(vault.read("user-1", FAMILY_ID, VaultDatasets.FOOD_ENTRIES)!!.first)!!.end)
+        }
+    }
+
     @Test fun trackerDatasetsAreSnapshottedOverTheirBoundedWindows() = runBlocking {
         VaultSync.refresh(api.service(), vault, testSession())
 

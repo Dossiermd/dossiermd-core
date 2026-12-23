@@ -712,7 +712,8 @@ class OfflineFallbackApi(
     /**
      * The whole diary from [start] to [end], or from the first day the saved copy holds: a day inside
      * the copy stays readable when the look-back behind it is not. [end] itself must be covered.
-     * [partial] accepts the newest rows when an older page fails; everyone else gets the failure.
+     * [partial] accepts whichever rows there are: a saved copy from an earlier day, or the newest
+     * pages when an older one fails. Everyone else gets the failure.
      * TWIN: iOS OfflineFallbackApi.foodHistory.
      */
     suspend fun foodHistory(
@@ -726,7 +727,7 @@ class OfflineFallbackApi(
             familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {},
             filter = { list -> list.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) } },
             onCached = { stamp, _ -> savedAt = stamp },
-            decode = { json -> foodCovering(json, end, end)?.also { stored = it }?.rows },
+            decode = { json -> (if (partial) foodSnapshot(json) else foodCovering(json, end, end))?.also { stored = it }?.rows },
         ) {
             delegate.foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, null).historyPage()
                 .also { first = it }.items

@@ -387,7 +387,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
 
     /// The whole diary from `start` to `end`, or from the first day the saved copy holds: a day inside
     /// the copy stays readable when the look-back behind it is not. `end` itself must be covered.
-    /// `partial` accepts the newest rows when an older page fails; everyone else gets the failure.
+    /// `partial` accepts whichever rows there are: a saved copy from an earlier day, or the newest
+    /// pages when an older one fails. Everyone else gets the failure.
     /// TWIN: Android OfflineFallbackApi.foodHistory.
     func foodHistory(_ familyId: String, memberId: String, start: String, end: String,
                      partial: Bool = false) async throws -> FoodHistoryRead {
@@ -398,7 +399,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let first: FoodFirstPage = try await fallback(
             familyId, VaultDatasets.FOOD_ENTRIES,
             decode: { json in
-                self.foodCovering(json, end, end).map { copy -> FoodFirstPage in
+                (partial ? foodSnapshot(json) : self.foodCovering(json, end, end)).map { copy -> FoodFirstPage in
                     func mine(_ rows: [FoodEntryOut]) -> [FoodEntryOut] {
                         rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) }
                     }
