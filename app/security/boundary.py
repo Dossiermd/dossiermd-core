@@ -1737,10 +1737,15 @@ async def _fold_vault_batches_with_cipher(
         try:
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
-            await put_raw(session, msg, cipher.encrypt(plain, context=ctx, private=priv))
+            sealed = cipher.encrypt(plain, context=ctx, private=priv)
+            started = time.monotonic()
+            try:
+                await put_raw(session, msg, sealed)
+            except Exception:
+                waited += time.monotonic() - started
+                raise
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold
-            waited += time.monotonic() - started
             still_referenced_batch_ids.add(bid)
             _note_fold_failure("InboundMessage.raw_storage_ref", msg.id, family_id, (bid,), exc)
 

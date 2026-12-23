@@ -292,3 +292,27 @@ async def test_a_forwarded_email_that_cannot_be_folded_keeps_its_batch(
     for each in (msg_id, second_id):
         assert await _open_and_read(uid, fid, dk_std, vault_kp, each) == b"mail"
     assert await _batch_count(fid) == 0
+
+
+@pytest.mark.parametrize("damaged", [0, 1])
+async def test_an_email_that_cannot_be_decrypted_does_not_hold_back_the_next(
+    client, monkeypatch, tmp_path, damaged
+):
+    """Only failed store calls count towards the fold's store wait. Either email may come first."""
+    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-damaged@example.com"
+    )
+    store = FsBlobStore(str(tmp_path))
+    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    monkeypatch.setattr(_boundary, "_FOLD_STORE_WAIT_S", 0.0)
+    _boundary._FOLD_FAILURES.clear()
+    emails = [await _forwarded_email(uid, fid), await _forwarded_email(uid, fid, tag="b")]
+    ref = emails[damaged][1]
+    raw = await store.get(ref)
+    await store.put(ref, raw[:-1] + bytes([raw[-1] ^ 1]))
+
+    good_id = emails[1 - damaged][0]
+    assert await _open_and_read(uid, fid, dk_std, vault_kp, good_id) == b"mail"
+    assert await _batch_count(fid) == 1  # only the damaged email's
