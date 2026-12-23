@@ -910,13 +910,19 @@ describe("keep-open single reading", () => {
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
     await waitFor(() => expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14"));
-    // A time typed at the device's own, fast, "now" still never leads the next one past the server's.
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
-    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+    // The one after that too, though the server took this time as it was.
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "71" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
     await waitFor(() => expect(calls()).toHaveLength(3));
-    await waitFor(() => expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14"));
+    await waitFor(() => expect(screen.getByLabelText("Value")).toHaveProperty("value", ""));
+    expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14");
+    // The clock was set right meanwhile: the server takes its time, and the next one follows it.
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "72" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(screen.getByLabelText("Time")).toHaveProperty("value", "08:16"));
+    expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-15");
   });
 
   it("a corrected time whose answer was lost is sent again unchanged", async () => {

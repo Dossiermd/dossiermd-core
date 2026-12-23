@@ -403,6 +403,8 @@ export function AddMeasurementDialog({
         // past now) and say so. The host is only notified — it never closes or navigates.
         disposition.current = "close";
         const fix = corrected.current, taken = fix?.key === snapshot.key && fix.from === body.measured_at ? fix.to : body.measured_at!;
+        // The server takes nothing more than 5 minutes ahead of it, so this clock was set right since.
+        if (Date.parse(taken) > Date.now() - aheadMs.current + 5 * 60_000) aheadMs.current = 0;
         const next = nextMeasurementTime(Date.parse(taken), Date.now() - aheadMs.current, zone);
         setValue("");
         setValue2("");
