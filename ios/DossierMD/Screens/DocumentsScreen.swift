@@ -541,7 +541,10 @@ struct CollectionDetailScreen: View {
                 onDownload: { d in
                     Task {
                         do {
-                            previewFile = try await openDocument(repo: repo, familyId: fid, doc: d)
+                            let file = try await openDocument(repo: repo, familyId: fid, doc: d)
+                            // The viewer closed while it loaded: nothing would show the file, so let it go.
+                            guard seriesOpen else { return }
+                            previewFile = file
                             toast = "Downloaded \(d.displayName)"
                         } catch {
                             // Silence read as "nothing happened"; say the download failed.
@@ -554,6 +557,7 @@ struct CollectionDetailScreen: View {
             .decryptedQuickLookPreview($previewFile)
             .toast(message: $toast)
         }
+        .onChange(of: seriesOpen) { _, open in if !open { previewFile = nil } }
     }
 }
 

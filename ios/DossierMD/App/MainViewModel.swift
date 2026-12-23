@@ -522,6 +522,8 @@ final class MainViewModel: ObservableObject {
         highContrast = repo.tokens.highContrast()
         bgWifiOnly = repo.tokens.bgWifiOnly()
         bgJobHealth = repo.tokens.bgJobHealthEnabled()
+        // An app that iOS stopped with an original open left its file behind.
+        LocalPHI.clearDocuments()
         restoreTask = Task { await restore() }
     }
 

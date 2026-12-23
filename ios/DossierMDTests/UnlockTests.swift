@@ -945,6 +945,16 @@ final class UnlockTests: XCTestCase {
         }
     }
 
+    /// iOS can stop the app with an original open, and then nothing deletes its file until the next start.
+    @MainActor func testAStartDeletesAnOriginalLeftByAStoppedApp() throws {
+        let left = LocalPHI.documents.appendingPathComponent("left-behind/report.bin")
+        try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: left)
+        fixture = VMFixture.make()
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
     /// The lock takes the page that would delete an opened original, so it deletes the file itself,
     /// and a download that was still running can't write one behind the lock screen.
     @MainActor func testALockDeletesOpenedOriginalsAndRefusesALateOne() async throws {
