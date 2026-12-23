@@ -137,7 +137,7 @@ async def retrieve_prepared(
     # constrains the outer query, so semantics are unchanged) — otherwise the planner
     # scans the instance-wide records/documents tables on every retrieval.
     #
-    # Similarity is computed IN MEMORY (not via a pgvector ANN scan) because vectors are
+    # Similarity is computed IN MEMORY (not via a database ANN scan) because vectors are
     # encrypted at rest — there is no plaintext vector column to index. We fetch the family's
     # candidate chunks (already narrowed by embedder id + Tier-2 exclusion + optional member
     # scope), then decrypt + score each inside the crypto boundary below. At family scale

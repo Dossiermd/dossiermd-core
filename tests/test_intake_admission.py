@@ -32,7 +32,7 @@ SUMMARY_KEYS = {"id", "member_id", "status", "source", "created_at", "applied_at
 
 
 async def _submit(client, link: dict, body: dict | None = None):
-    # The canonical handle route (the former token URL answers a fixed 410).
+    # The canonical handle route.
     return await intake_submit(client, _token_from_url(link["url"]), body or _rich_answers())
 
 

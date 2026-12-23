@@ -306,10 +306,8 @@ async def test_legacy_templates_methods_validation_and_failures_stay_private(cap
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t"
         ) as client:
-            # Legacy capability templates stay registered during the dual-read release.
             await client.get(f"/shared/report/{secret}", params={"pw": secret}, headers=headers)
             await client.get(f"/shared/{secret}/meta", headers=headers)
-            await client.get(f"/invitations/lookup?token={secret}")
             await client.request("PROPFIND", f"/shared/{secret}", headers=headers)
             await client.get(f"/unknown/%2F{secret}%3Ftoken%3D{secret}")
             await client.post("/__privacy/number", json={"n": secret}, headers=headers)
@@ -323,9 +321,6 @@ async def test_legacy_templates_methods_validation_and_failures_stay_private(cap
     assert secret not in caplog.text
     templates = {event["route_template"] for event in events}
     assert {
-        "/shared/report/{token}",
-        "/shared/{token}/meta",
-        "/invitations/lookup",
         "/__privacy/request/{token}",
         "/__privacy/stream/{token}",
         "<unmatched>",
@@ -506,7 +501,7 @@ def test_real_uvicorn_process_emits_only_private_diagnostics(tmp_path):
     assert len(events) >= 6
     for event in events:
         assert set(event) == ACCESS_FIELDS
-    assert {"/shared/report/{token}", "/__privacy/request/{token}"} <= {
+    assert {"<unmatched>", "/__privacy/request/{token}"} <= {
         event["route_template"] for event in events
     }
     assert "RequestBearingError" in output

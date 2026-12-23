@@ -155,7 +155,7 @@ use the same locks.
 
    The tests pass.
 
-To run the API itself you also need PostgreSQL 16 with the pgvector extension available (the baseline migration enables it, although nothing has used it since vectors were encrypted in an earlier migration), Redis, and the settings in `.env`
+To run the API itself you also need PostgreSQL 16, Redis, and the settings in `.env`
 (at least `DM_MASTER_KEY`, `DM_JWT_SECRET`, `DM_DATABASE_URL` and `DM_REDIS_URL`; see the
 [configuration reference](../../reference/configuration.md)). Then run the API and the worker in
 two terminals:

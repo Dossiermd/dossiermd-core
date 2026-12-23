@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -244,11 +243,6 @@ async def resolve_generation_context(provider: dict[str, str | None]) -> Generat
     except Exception:  # noqa: S110 — source-free transport errors are intentionally undisclosed
         pass
     return GenerationContext()
-
-
-async def generation_capability(provider: dict[str, str | None]) -> dict[str, Any]:
-    context = await resolve_generation_context(provider)
-    return {"available": context.available, "reason": context.reason}
 
 
 async def generate_explanation(
