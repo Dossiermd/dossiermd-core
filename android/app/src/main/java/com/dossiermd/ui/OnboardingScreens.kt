@@ -122,6 +122,10 @@ internal fun GettingStartedCard(
     // A retained save can be confirmed after the wizard was left and reopened: it must move the
     // wizard on screen, not the one it was sent from.
     var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
+    // Fixed once the first screen is left: the document step going away later would drop a chosen
+    // file and move every screen after it. TWIN: iOS `documentsPage`.
+    var documentsPage by remember(fid) { mutableStateOf<Boolean?>(null) }
+    val documentsOn = documentsPage ?: session.flag("documents")
     // Fixed once the goal question is left: a page switched off later must not take away a step the
     // person is typing in, or one that holds an unconfirmed save. TWIN: iOS `stepCtx`.
     var stepCtx by remember(fid) { mutableStateOf<GoalContext?>(null) }
@@ -132,6 +136,7 @@ internal fun GettingStartedCard(
         emailInEnabled = session.flag("email_in"),
         medicationsEnabled = session.flag("medications"),
         labsEnabled = session.flag("labs"),
+        documentsEnabled = documentsOn,
     )
     // Replay setup pre-ticks the stored goals.
     var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
@@ -202,14 +207,16 @@ internal fun GettingStartedCard(
                 measurementDone, "Log a reading",
             ),
         )
-        add(
-            StartStep(
-                "document",
-                "Upload a document",
-                "A lab report, prescription or scan, kept encrypted.",
-                documentDone, "Upload",
-            ),
-        )
+        if (documentsOn) {
+            add(
+                StartStep(
+                    "document",
+                    "Upload a document",
+                    "A lab report, prescription or scan, kept encrypted.",
+                    documentDone, "Upload",
+                ),
+            )
+        }
     }
     val doneCount = baseSteps.count { it.done }
     // Nothing left to do — quietly retire it (unless replaying, where the recap still shows).
@@ -241,12 +248,15 @@ internal fun GettingStartedCard(
         else -> followUpWrites.entries.firstOrNull { it.value.snapshot != null }?.key
     }
     var step by remember { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
+    val started = step > 0 // read here, so leaving the first screen recomposes and runs the effect
+    androidx.compose.runtime.SideEffect { if (started && documentsPage == null) documentsPage = documentsOn }
     // Replay setup starts over with no leftovers from the last run (TWIN: iOS `onChange(of: forceOpen)`):
     // the recap, the goals (back to the stored ones), any goals error, and the first screen.
     LaunchedEffect(forceOpen) {
         if (forceOpen) {
             recapItems.clear()
             if (followUpWrites.values.none { it.snapshot != null }) stepCtx = null
+            if (heldStep == null) documentsPage = null
             goals = gateSelection(session.me.goals.orEmpty(), goalCtx)
             goalsError = null
             step = replayStartStep(steps.map { it.key }, heldStep)

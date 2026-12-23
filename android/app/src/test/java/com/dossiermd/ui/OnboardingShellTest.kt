@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 
 // TWIN: web onboardingRecap.test.ts / GettingStartedWizard goal-gate tests ↔ iOS OnboardingShellTests.swift.
 
-private val MANAGER = GoalContext(canManage = true, soloMembers = false, soloUsers = false, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true)
+private val MANAGER = GoalContext(canManage = true, soloMembers = false, soloUsers = false, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
 
 /** The pure shell decisions: screen order, goal-gate state, the discard decision, the recap. */
 class OnboardingShellLogicTest {
@@ -39,7 +39,7 @@ class OnboardingShellLogicTest {
     @Test fun aGoalWhoseStepsAreAllFilteredOutAddsNoEmptyScreen() {
         // A viewer-level member ticking "everyday" still gets the targets step; "documents" without the
         // flag or manager role keeps only moreDocuments. Nothing is left over: no dead "Step 1 of 0".
-        val member = GoalContext(canManage = false, soloMembers = false, soloUsers = false, emailInEnabled = false, medicationsEnabled = true, labsEnabled = true)
+        val member = GoalContext(canManage = false, soloMembers = false, soloUsers = false, emailInEnabled = false, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(base + "goals" + "moreDocuments" + "recap", wizardKeys(base, listOf("documents"), member))
         val keys = wizardKeys(base, listOf("condition", "family", "documents", "everyday"), member)
         assertTrue(keys.none { it in setOf("device", "invite", "emailIn") })
@@ -47,7 +47,7 @@ class OnboardingShellLogicTest {
 
     @Test fun theGatePreTicksStoredGoalsAndDropsUnknownOrUnofferedOnes() {
         assertEquals(listOf("condition", "documents"), gateSelection(listOf("documents", "bogus", "condition"), MANAGER))
-        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true)
+        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(listOf("condition"), gateSelection(listOf("family", "condition"), solo))
         assertEquals(emptyList<String>(), gateSelection(null, MANAGER))
         assertEquals(emptyList<String>(), gateSelection("family", MANAGER))
@@ -56,7 +56,7 @@ class OnboardingShellLogicTest {
     @Test fun togglingKeepsRegistryOrderAndIgnoresAnOfferedOutGoal() {
         assertEquals(listOf("condition", "everyday"), toggleGoal(listOf("everyday"), "condition", MANAGER))
         assertEquals(listOf("everyday"), toggleGoal(listOf("condition", "everyday"), "condition", MANAGER))
-        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true)
+        val solo = GoalContext(canManage = true, soloMembers = true, soloUsers = true, emailInEnabled = true, medicationsEnabled = true, labsEnabled = true, documentsEnabled = true)
         assertEquals(emptyList<String>(), toggleGoal(emptyList(), "family", solo))
     }
 
@@ -135,7 +135,7 @@ class OnboardingShellLogicTest {
         assertEquals("Add your close relatives", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.RELATIVES).title)
         assertEquals("Invite someone to join", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.INVITE).title)
         assertEquals("Set up your email-in address", com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.EMAIL_IN).title)
-        assertEquals("Pick daily goals for steps, sleep, calories and weight. All optional.",
+        assertEquals("Pick a few daily goals. All optional.",
             com.dossiermd.ui.onboarding.followUpDef(FollowUpKey.TARGETS).description)
     }
 
@@ -275,6 +275,41 @@ class OnboardingWizardShellTest {
         assertEquals(2, posts("supplements").size)
         assertEquals(1, posts("supplements").distinct().size)
         assertEquals(1, api.requestIdempotencyKeys.filter { it.first == "$base/supplements" }.distinct().size)
+    }
+
+    @Test fun documentsSwitchedOffLeavesOutBothDocumentSteps() {
+        host(goals = listOf("documents"), usage = com.dossiermd.data.UsageOut(), flags = TEST_FEATURE_FLAGS + mapOf("documents" to false, "email_in" to true))
+        repeat(4) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText(GOAL_GATE_TITLE)
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Set up your email-in address")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText(RECAP_NOTHING_SAVED)
+    }
+
+    @Test fun documentsSwitchedOffAfterTheFirstScreenKeepsTheDocumentStep() {
+        host()
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Their name")
+        liveFlags.value = TEST_FEATURE_FLAGS + ("documents" to false)
+        compose.waitForIdle()
+        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
+        compose.awaitText("Upload a document")
+    }
+
+    @Test fun targetsLeaveOutThePagesThatAreSwitchedOff() {
+        host(goals = listOf("everyday"), usage = com.dossiermd.data.UsageOut(),
+            flags = TEST_FEATURE_FLAGS + mapOf("nutrition" to false, "exercise" to false, "sleep" to false))
+        skipBaseSteps()
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        compose.awaitText("Connect a device")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Set your targets")
+        compose.onNodeWithText("Body weight goal", substring = true).assertExists()
+        compose.onNodeWithText("Daily steps").assertExists()
+        for (hidden in listOf("Daily calories", "Workouts per week", "Sleep target")) {
+            compose.onNodeWithText(hidden, substring = true).assertDoesNotExist()
+        }
     }
 
     @Test fun replaySetupPreTicksTheStoredGoals() {

@@ -28,9 +28,10 @@ export interface GoalContext {
   soloUsers: boolean;
   /** The `email_in` operator flag. */
   emailInEnabled: boolean;
-  /** The `medications` and `labs` flags: each step needs its own page switched on. */
+  /** The `medications`, `labs` and `documents` flags: each step needs its own page switched on. */
   medicationsEnabled: boolean;
   labsEnabled: boolean;
+  documentsEnabled: boolean;
 }
 
 export const GOAL_COPY: Record<GoalId, { title: string; blurb: string }> = {
@@ -65,17 +66,14 @@ export function normalizeGoals(raw: unknown): GoalId[] {
   return GOAL_IDS.filter((id) => raw.includes(id));
 }
 
-/** The goals this user is offered. "family" is hidden on a one-person unit. */
-export function availableGoals(ctx: GoalContext): GoalId[] {
-  return GOAL_IDS.filter((id) => !(id === "family" && ctx.soloMembers));
-}
-
 function stepAllowed(key: FollowUpKey, ctx: GoalContext): boolean {
   switch (key) {
     case "medication":
       return ctx.medicationsEnabled;
     case "lab":
       return ctx.labsEnabled;
+    case "moreDocuments":
+      return ctx.documentsEnabled;
     case "device":
       return ctx.canManage;
     case "invite":
@@ -85,6 +83,12 @@ function stepAllowed(key: FollowUpKey, ctx: GoalContext): boolean {
     default:
       return true;
   }
+}
+
+/** The goals this user is offered: those that lead to at least one step. "family" is hidden on a
+ *  one-person unit. */
+export function availableGoals(ctx: GoalContext): GoalId[] {
+  return GOAL_IDS.filter((id) => !(id === "family" && ctx.soloMembers) && followUpKeys([id], ctx).length > 0);
 }
 
 /** The follow-up steps for the ticked goals: goal order, once each, minus steps this user can't do. */

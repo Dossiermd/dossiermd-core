@@ -43,7 +43,10 @@ import kotlin.math.roundToInt
 // the filled ones save as independent requests, so one refusal never undoes the others. Every
 // write is an idempotent PUT/PATCH, so Save can simply be pressed again for the fields that failed.
 
-enum class TargetField(val key: String) { CALORIES("calories"), WEIGHT("weight"), WORKOUTS("workouts"), STEPS("steps"), SLEEP("sleep") }
+/** [flag]: the page the target belongs to, when that page can be switched off. */
+enum class TargetField(val key: String, val flag: String? = null) {
+    CALORIES("calories", "nutrition"), WEIGHT("weight"), WORKOUTS("workouts", "exercise"), STEPS("steps"), SLEEP("sleep", "sleep")
+}
 
 const val CHILD_WEIGHT_NOTE = "Weight goals aren't offered for children, so this one was skipped."
 const val TARGETS_INTRO = "Fill in only the ones you want. Leave the rest blank."
@@ -205,6 +208,8 @@ internal fun TargetsStep(scope: FollowUpScope) {
         }
     }
 
+    // A page switched off meanwhile never takes away a field that was already used.
+    fun shows(field: TargetField) = field.flag == null || scope.session.flag(field.flag) || raw[field].orEmpty().isNotEmpty()
     fun locked(field: TargetField) = pending || settled[field] == true
     @Composable
     fun status(field: TargetField) {
@@ -225,11 +230,11 @@ internal fun TargetsStep(scope: FollowUpScope) {
     }
 
     MutedText(TARGETS_INTRO)
-    wholeField(TargetField.CALORIES, "Daily calories (kcal)")
+    if (shows(TargetField.CALORIES)) wholeField(TargetField.CALORIES, "Daily calories (kcal)")
     decimalField(TargetField.WEIGHT, "Body weight goal ($weightUnit)")
-    wholeField(TargetField.WORKOUTS, "Workouts per week")
+    if (shows(TargetField.WORKOUTS)) wholeField(TargetField.WORKOUTS, "Workouts per week")
     wholeField(TargetField.STEPS, "Daily steps")
-    decimalField(TargetField.SLEEP, "Sleep target (hours a night)")
+    if (shows(TargetField.SLEEP)) decimalField(TargetField.SLEEP, "Sleep target (hours a night)")
     Button(
         onClick = ::save,
         enabled = !pending && !hasProblem && open.isNotEmpty(),

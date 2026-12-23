@@ -117,6 +117,8 @@ export function buildStarterSteps(input: {
   canAddOthers?: boolean;
   /** False while Medications is switched off: the record step then doesn't offer one. */
   medications?: boolean;
+  /** False while Documents is switched off — drops the "upload a document" step. */
+  documents?: boolean;
 }): StarterStep[] {
   const self = input.selfHref ?? "/people";
   const steps = [
@@ -166,7 +168,8 @@ export function buildStarterSteps(input: {
       cta: "Upload a file",
     },
   ];
-  return input.canAddOthers === false ? steps.filter((s) => s.key !== "member") : steps;
+  return steps.filter((s) => !(s.key === "member" && input.canAddOthers === false)
+    && !(s.key === "document" && input.documents === false));
 }
 
 export function stepsProgress(steps: StarterStep[]): { done: number; total: number } {
@@ -226,14 +229,15 @@ export function useOnboardingState() {
     enabled: eligible,
   });
   const medications = useMedicationProbe(familyId, eligible);
+  // Switched off, neither documents read ever runs: that is an answer, not a wait.
+  const documentsOn = useFeatureFlags()("documents");
 
   const allLoaded =
     members.isSuccess &&
     records.isSuccess &&
     medications.known &&
     measurements.isSuccess &&
-    documents.isSuccess &&
-    collections.isSuccess;
+    (!documentsOn || (documents.isSuccess && collections.isSuccess));
   const self = members.data?.find((m) => m.is_self) ?? null;
   const hasRealActivity =
     (members.data?.length ?? 0) > 1 ||
@@ -250,6 +254,7 @@ export function useOnboardingState() {
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
     medications: medications.on,
+    documents: documentsOn,
   });
 
   return {
@@ -331,6 +336,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
  * `unit_system` is a synced per-user setting, so this follows them across devices.
  */
 function PreferencesSection() {
+  const nutrition = useFeatureFlags()("nutrition");
   const { activeUnit } = useUnit();
   const { user, refreshUser } = useAuth();
   const qc = useQueryClient();
@@ -393,7 +399,7 @@ function PreferencesSection() {
         <option value="imperial">Imperial (lb / in)</option>
       </Select>
     </div>
-    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+    {nutrition && <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
       <div className="min-w-0">
         <p className="text-sm font-medium">Food &amp; nutrition units</p>
         <p className="text-xs text-muted-foreground">
@@ -410,7 +416,7 @@ function PreferencesSection() {
         <option value="metric">Metric (g / ml)</option>
         <option value="imperial">Imperial (oz / fl oz)</option>
       </Select>
-    </div>
+    </div>}
     </div>
   );
 }
@@ -1057,6 +1063,11 @@ export function GettingStartedWizard({
   const self = members.data?.find((m) => m.is_self);
   const caps = useUnitCapabilities();
   const solo = caps.soloMembers;
+  const flag = useFeatureFlags();
+  // Fixed once the welcome screen is left: the document step going away later would drop a chosen
+  // file and move every screen after it.
+  const [documentsPage, setDocumentsPage] = useState<boolean | null>(null);
+  const documentsOn = documentsPage ?? flag("documents");
   const steps = buildStarterSteps({
     selfHref: self ? `/people/${self.id}` : null,
     selfHasProfileDetail: !!(self?.has_photo || self?.birth_year || self?.sex),
@@ -1066,14 +1077,14 @@ export function GettingStartedWizard({
     hasDocument: (documents.data?.length ?? 0) + (collections.data?.length ?? 0) > 0,
     canAddOthers: !solo,
     medications: medications.on,
+    documents: documentsOn,
   });
   const { done, total } = stepsProgress(steps);
 
   // The goals question and its follow-up steps (lib/onboardingGoals.ts). A goal the user can't act
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
-  const flag = useFeatureFlags();
-  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs") };
+  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs"), documentsEnabled: documentsOn };
   // Fixed once the goal question is left: a page switched off later must not take away a step the
   // person is typing in, or one that holds an unconfirmed save.
   const [stepPages, setStepPages] = useState<typeof livePages | null>(null);
@@ -1118,6 +1129,7 @@ export function GettingStartedWizard({
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
       setStepPages(null);
+      setDocumentsPage(null);
       dirtyRef.current = false;
       resolved.current = false;
     }
@@ -1197,12 +1209,12 @@ export function GettingStartedWizard({
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
     setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-    setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
+    setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
       setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-      setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
+      setSaved([]); setStepPages(null); setDocumentsPage(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
@@ -1262,7 +1274,7 @@ export function GettingStartedWizard({
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               {total === done
-                ? "You're all set — everything's in place. Take a look around, or set your food units below."
+                ? "You're all set — everything's in place. Take a look around, or set your units below."
                 : "We'll walk through a few essentials. Each one is optional; do them now or later."}
             </p>
             <PreferencesSection />
@@ -1301,7 +1313,7 @@ export function GettingStartedWizard({
             {/* Advance one step. "Skip step" (not done) skips just this step — never the whole
                 setup; "Next" (done) continues. The ✕ is the only exit-the-wizard control. */}
             {screen === 0 ? (
-              <Button disabled={pending} onClick={() => setScreen(1)}>
+              <Button disabled={pending} onClick={() => { setDocumentsPage(documentsOn); setScreen(1); }}>
                 Get started <ChevronRight />
               </Button>
             ) : current?.key === "document" && docState.chosen ? (

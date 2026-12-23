@@ -31,9 +31,10 @@ struct GoalContext: Equatable {
     let soloUsers: Bool
     /// The `email_in` operator flag.
     let emailInEnabled: Bool
-    /// The `medications` and `labs` flags: each step needs its own page switched on.
+    /// The `medications`, `labs` and `documents` flags: each step needs its own page switched on.
     let medicationsEnabled: Bool
     let labsEnabled: Bool
+    let documentsEnabled: Bool
 }
 
 struct GoalCopy: Equatable {
@@ -62,15 +63,17 @@ func normalizeGoals(_ raw: Any?) -> [String] {
     return GOAL_IDS.filter { strings.contains($0) }
 }
 
-/// The goals this user is offered. "family" is hidden on a one-person unit.
+/// The goals this user is offered: those that lead to at least one step. "family" is hidden on a
+/// one-person unit.
 func availableGoals(_ ctx: GoalContext) -> [String] {
-    GOAL_IDS.filter { !($0 == "family" && ctx.soloMembers) }
+    GOAL_IDS.filter { !($0 == "family" && ctx.soloMembers) && !followUpKeys([$0], ctx).isEmpty }
 }
 
 private func stepAllowed(_ key: String, _ ctx: GoalContext) -> Bool {
     switch key {
     case FollowUpKey.medication: return ctx.medicationsEnabled
     case FollowUpKey.lab: return ctx.labsEnabled
+    case FollowUpKey.moreDocuments: return ctx.documentsEnabled
     case FollowUpKey.device: return ctx.canManage
     case FollowUpKey.invite: return ctx.canManage && !ctx.soloUsers
     case FollowUpKey.emailIn: return ctx.canManage && ctx.emailInEnabled

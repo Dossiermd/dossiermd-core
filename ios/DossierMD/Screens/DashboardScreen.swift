@@ -82,7 +82,7 @@ struct DashboardScreen: View {
                 members: members.value,
                 records: records.value,
                 measurements: measurements.value,
-                documents: documents.value,
+                documents: session.flag("documents") ? documents.value : [],
                 medications: session.flag("medications") ? medications.value : [],
                 onOpen: onOpen
             )

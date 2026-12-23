@@ -607,6 +607,18 @@ describe("GettingStartedWizard record step, Medication", () => {
     });
 });
 
+it("opens by itself on a first run while Documents is switched off", async () => {
+  unitState.role = "owner";
+  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  vi.mocked(mockedApi.listDocuments).mockClear();
+  try {
+    renderProvider("/", { documents: false });
+    expect(await screen.findByRole("button", { name: /get started/i })).toBeTruthy();
+    expect(screen.queryByText("Upload a document")).toBeNull();
+    expect(mockedApi.listDocuments).not.toHaveBeenCalled();
+  } finally { delete authState.user.disclaimer_acknowledged_at; }
+});
+
 describe("GettingStartedWizard document step footer", () => {
   const choose = (name = "letter.pdf") =>
     fireEvent.change(screen.getByLabelText("File"), { target: { files: [new File(["x"], name)] } });
@@ -1033,6 +1045,49 @@ describe("GettingStartedWizard goal gate", () => {
     expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");
     expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
     qc.clear();
+  });
+
+  it("leaves out both document steps while Documents is switched off", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["documents"];
+    await openWizard(undefined, { documents: false, email_in: true });
+    for (let i = 0; i < 4; i++) { expect(screen.queryByText("Upload a document")).toBeNull(); skipStep(); }
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    expect(await screen.findByText("Set up your email-in address")).toBeTruthy();
+    expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
+  });
+
+  it("offers no goal without a step", async () => {
+    await openWizard(undefined, { documents: false, medications: false, labs: false });
+    for (let i = 0; i < 4; i++) skipStep();
+    await screen.findByText(GATE_QUESTION);
+    expect(dialog().queryByLabelText(/Store documents/)).toBeNull();
+    expect(dialog().queryByLabelText(/Manage a condition/)).toBeNull();
+    expect(dialog().getByLabelText(/Track everyday health/)).toBeTruthy();
+  });
+
+  it("keeps the document step and its file when Documents is switched off after setup started", async () => {
+    const flags = { documents: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 4; i++) skipStep();
+    fireEvent.change(await screen.findByLabelText("File"), { target: { files: [new File(["x"], "letter.pdf")] } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { documents: false }); });
+    expect((screen.getByLabelText("File") as HTMLInputElement).files?.[0]?.name).toBe("letter.pdf");
+    qc.clear();
+  });
+
+  it.each([[true, true], [false, false]])("welcome screen with Nutrition %s shows the food units: %s", async (nutrition, shown) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={{ nutrition }}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByLabelText("Measurement units")).toBeTruthy();
+    expect(screen.queryByLabelText("Food units") !== null).toBe(shown);
   });
 
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {

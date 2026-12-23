@@ -344,4 +344,16 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(source.contains("labsEnabled: session.flag(\"labs\")"), "the lab step ignores its flag")
         XCTAssertTrue(source.contains("if currentKey == GOAL_GATE_KEY { stepCtx = goalCtx }"), "a page switched off later takes its step away")
     }
+
+    /// Documents switched off leaves out its steps, and the wizard doesn't wait for a read that never
+    /// runs. TWIN: web GettingStartedWizard.test.tsx / Android OnboardingShellTest.
+    func testTheDocumentStepsFollowTheDocumentsFlag() throws {
+        let source = try Self.source()
+        XCTAssertTrue(source.contains("var documentsOn: Bool { documentsPage ?? session.flag(\"documents\") }"), "the document step ignores its flag")
+        XCTAssertTrue(source.contains("if documentsOn {\n            baseSteps.append("), "the document step is always offered")
+        XCTAssertTrue(source.contains("documentsEnabled: documentsOn"), "the goal steps ignore the documents flag")
+        XCTAssertTrue(source.contains("if now > 0 && documentsPage == nil { documentsPage = documentsOn }"), "Documents switched off later takes the step away")
+        let host = try Self.read("DossierMD/Screens/DashboardScreen.swift")
+        XCTAssertTrue(host.contains("documents: session.flag(\"documents\") ? documents.value : []"), "the wizard waits for a read that is switched off")
+    }
 }
