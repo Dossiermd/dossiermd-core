@@ -1,110 +1,95 @@
-// The Combobox tells its parent when its popover is open, so an enclosing
-// dialog can keep a stray Escape from closing everything. It reported its internal `open` flag,
-// which turned true on focus even with nothing showing, never turned false on blur, and was never
-// reported false on unmount — so the parent's guard stuck on and Escape stopped closing the
-// dialog at all. It now reports only a VISIBLE popover, closes on blur, and says false on unmount.
+// Escape in a dialog closes visible suggestions first and the dialog second. Radix listens for
+// Escape on the document's capture phase, before the field's own handlers, so the Combobox itself
+// keeps the first Escape from it. With nothing showing, Escape belongs to the dialog.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Combobox } from "./combobox";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
 
 const ITEMS = [{ label: "Ketones" }, { label: "Kefir" }];
 
-function Harness({ onOpenChange, initial = "" }: { onOpenChange: (o: boolean) => void; initial?: string }) {
+function InDialog({ initial = "" }: { initial?: string }) {
   const [value, setValue] = useState(initial);
+  const [open, setOpen] = useState(true);
+  const [named, setNamed] = useState(true);
   return (
-    <>
-      <label htmlFor="cb">Name</label>
-      <Combobox id="cb" value={value} onChange={setValue} items={ITEMS} onOpenChange={onOpenChange} />
-    </>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent>
+        <DialogTitle>Log</DialogTitle>
+        <DialogDescription>Log a reading</DialogDescription>
+        {named && (
+          <>
+            <label htmlFor="cb">Name</label>
+            <Combobox id="cb" value={value} onChange={setValue} items={ITEMS} />
+          </>
+        )}
+        <button type="button" onClick={() => setNamed(false)}>Other field</button>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-const last = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls[fn.mock.calls.length - 1]?.[0];
+const field = () => screen.getByLabelText("Name") as HTMLInputElement;
+const type = (value: string) => {
+  fireEvent.focus(field());
+  fireEvent.change(field(), { target: { value } });
+};
 
-describe("Combobox open-state reporting", () => {
+describe("Combobox in a dialog", () => {
   afterEach(cleanup);
 
   // Chromium makes a scrollable list a Tab stop, and this one closes as the field loses focus:
   // Tab landed on the vanishing list and the keyboard position was lost.
   it("keeps its list out of the Tab order", () => {
-    render(<Harness onOpenChange={vi.fn()} initial="ke" />);
-    fireEvent.focus(screen.getByLabelText("Name"));
+    render(<InDialog initial="ke" />);
+    fireEvent.focus(field());
     expect(screen.getByRole("listbox").getAttribute("tabindex")).toBe("-1");
   });
 
-  it("focusing a field with nothing to suggest never reports open", () => {
-    const onOpenChange = vi.fn();
-    render(<Harness onOpenChange={onOpenChange} />);
-    fireEvent.focus(screen.getByLabelText("Name"));
-    expect(onOpenChange).not.toHaveBeenCalledWith(true);
-    expect(screen.getByLabelText("Name").getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("reports open while suggestions show, and closed once focus leaves the field", () => {
-    const onOpenChange = vi.fn();
-    render(<Harness onOpenChange={onOpenChange} />);
-    const input = screen.getByLabelText("Name");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "ke" } });
+  it("the first Escape closes the suggestions, the second the dialog", () => {
+    render(<InDialog />);
+    type("ke");
     expect(screen.getByRole("listbox")).toBeTruthy();
-    expect(last(onOpenChange)).toBe(true);
-    // Tabbing away is a blur with no pointer event.
-    fireEvent.blur(input);
+    fireEvent.keyDown(field(), { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect(last(onOpenChange)).toBe(false);
+    expect(field().value).toBe("ke");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("reports closed when it unmounts while open", () => {
-    const onOpenChange = vi.fn();
-    const { unmount } = render(<Harness onOpenChange={onOpenChange} />);
-    const input = screen.getByLabelText("Name");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "ke" } });
-    expect(last(onOpenChange)).toBe(true);
-    unmount();
-    expect(last(onOpenChange)).toBe(false);
+  it("Escape closes the dialog when a focused field has nothing to suggest", () => {
+    render(<InDialog />);
+    fireEvent.focus(field());
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("Escape with suggestions showing closes them and stops there", () => {
-    const onOpenChange = vi.fn();
-    const outer = vi.fn();
-    document.addEventListener("keydown", outer);
-    try {
-      render(<Harness onOpenChange={onOpenChange} />);
-      const input = screen.getByLabelText("Name");
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: "ke" } });
-      fireEvent.keyDown(input, { key: "Escape" });
-      expect(screen.queryByRole("listbox")).toBeNull();
-      expect(last(onOpenChange)).toBe(false);
-      expect(outer).not.toHaveBeenCalled();
-    } finally {
-      document.removeEventListener("keydown", outer);
-    }
+  it("Escape closes the dialog once focus has left the field", () => {
+    render(<InDialog />);
+    type("ke");
+    // Tabbing away is a blur with no pointer event.
+    fireEvent.blur(field());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(screen.getByText("Other field"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("Escape with nothing showing is left for the enclosing dialog", () => {
-    const outer = vi.fn();
-    document.addEventListener("keydown", outer);
-    try {
-      render(<Harness onOpenChange={vi.fn()} />);
-      const input = screen.getByLabelText("Name");
-      fireEvent.focus(input);
-      fireEvent.keyDown(input, { key: "Escape" });
-      expect(outer).toHaveBeenCalledTimes(1);
-    } finally {
-      document.removeEventListener("keydown", outer);
-    }
+  it("Escape closes the dialog after the field unmounts while open", () => {
+    render(<InDialog />);
+    type("ke");
+    fireEvent.click(screen.getByText("Other field"));
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    fireEvent.keyDown(screen.getByText("Other field"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("a pick still lands although the field now closes on blur", () => {
-    render(<Harness onOpenChange={vi.fn()} />);
-    const input = screen.getByLabelText("Name") as HTMLInputElement;
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "ket" } });
+  it("a pick still lands although the field closes on blur", () => {
+    render(<InDialog />);
+    type("ket");
     fireEvent.mouseDown(screen.getByRole("option", { name: "Ketones" }));
-    expect(input.value).toBe("Ketones");
+    expect(field().value).toBe("Ketones");
   });
 });
 

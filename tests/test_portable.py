@@ -1584,7 +1584,7 @@ async def test_duplicate_guard_sees_through_the_passphrase_container(client):
     ).content
 
     wrapped = io.BytesIO()
-    archive_crypto.wrap_stream(io.BytesIO(archive), wrapped, "correct horse battery staple")
+    archive_crypto.wrap_stream(io.BytesIO(archive), wrapped, "correct-horse-battery-staple")
 
     token2, unit2, _ = await _ctx(client, "dupe-enc-dst@example.com")
     h2 = _auth(token2)
@@ -1598,7 +1598,7 @@ async def test_duplicate_guard_sees_through_the_passphrase_container(client):
     again = await client.post(
         f"/families/{unit2}/archive/import",
         files={"file": ("archive.zip.enc", wrapped.getvalue(), "application/octet-stream")},
-        headers={**h2, "X-Archive-Passphrase": "correct horse battery staple"},
+        headers={**h2, "X-Archive-Passphrase": "correct-horse-battery-staple"},
     )
     assert again.status_code == 409, again.text
     assert again.json()["detail"].startswith("archive_already_imported")

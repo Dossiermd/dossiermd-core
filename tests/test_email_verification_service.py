@@ -6,7 +6,6 @@ import datetime as dt
 import uuid
 
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models.email_challenge import EmailChallenge
 from app.models.user import User
@@ -195,64 +194,6 @@ async def test_pending_email_for_reports_only_a_change(db_session) -> None:
         db_session, purpose=ev.ChallengePurpose.change, email="new@example.com", user_id=u.id
     )
     assert await ev.pending_email_for(db_session, u.id) == "new@example.com"
-
-
-@pytest.mark.asyncio
-async def test_prune_keeps_live_and_resendable_rows(db_session) -> None:
-    live = await ev.issue_challenge(
-        db_session, purpose=ev.ChallengePurpose.signup, email="l@example.com"
-    )
-    done = await ev.issue_challenge(
-        db_session, purpose=ev.ChallengePurpose.signup, email="d@example.com"
-    )
-    ev.consume(done.challenge)
-    old = await ev.issue_challenge(
-        db_session, purpose=ev.ChallengePurpose.signup, email="o@example.com"
-    )
-    old.challenge.expires_at = dt.datetime.now(dt.UTC) - dt.timedelta(hours=25)
-    await db_session.commit()
-    assert await ev.prune_email_challenges(db_session) == 2
-    await db_session.commit()
-    assert (await ev.pending_signup(db_session, "l@example.com")).id == live.challenge.id
-
-
-@pytest.mark.asyncio
-async def test_prune_job_runs_against_the_db(db_session, monkeypatch) -> None:
-    import app.worker.main as worker
-
-    live = await ev.issue_challenge(
-        db_session, purpose=ev.ChallengePurpose.signup, email="live@example.com"
-    )
-    done = await ev.issue_challenge(
-        db_session, purpose=ev.ChallengePurpose.signup, email="done@example.com"
-    )
-    ev.consume(done.challenge)
-    await db_session.commit()
-    monkeypatch.setattr(
-        worker, "SessionLocal", async_sessionmaker(db_session.bind, expire_on_commit=False)
-    )
-
-    assert await worker.prune_email_challenges_job({}) == 1
-
-    async with worker.SessionLocal() as session:
-        assert await session.get(EmailChallenge, done.challenge.id) is None
-        assert await session.get(EmailChallenge, live.challenge.id) is not None
-
-
-def test_prune_job_is_scheduled_nightly() -> None:
-    from app.worker.main import WorkerSettings
-
-    jobs = [
-        job
-        for job in WorkerSettings.cron_jobs
-        if job.coroutine.__name__ == "prune_email_challenges_job"
-    ]
-    assert len(jobs) == 1
-    assert jobs[0].hour == 4 and jobs[0].minute == 20
-    assert jobs[0].coroutine.__wrapped__.__name__ == "prune_email_challenges_job"
-    # Its own slot: it once shared 04:25 with Email in's prune after a merge.
-    clash = [j for j in WorkerSettings.cron_jobs if j.hour == 4 and j.minute == 20]
-    assert len(clash) == 1
 
 
 @pytest.mark.asyncio

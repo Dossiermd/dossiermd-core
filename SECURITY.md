@@ -547,8 +547,9 @@ Backup emission uses the same limits and a refreshed coherent snapshot. Actual
 runtime isolation/resource proof and largest-family recovery
 remain release gates; host tests alone do not establish them.
 
-`DM_BACKUP_MAX_DAYS=35` bounds every operator backup. The infrastructure pipeline
-must enforce that expiry; old backups carry pre-erasure keys until then.
+`DM_BACKUP_MAX_DAYS=35` bounds every operator backup. The nightly regional backup deletes its
+own expired sets; whatever makes any other backup must enforce the same expiry. Old backups
+carry pre-erasure keys until then.
 `retention.py` runs daily at 04:50 for personal data outside family scopes;
 `audit_retention.py` prunes routine/standard/security rows at **90/365/730 days**
 by default (`exempt_security=False`). Each class is independent: standard 0 does

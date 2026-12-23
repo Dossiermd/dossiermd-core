@@ -27,20 +27,24 @@
     {"id": "number is not an array", "input": 3, "expected": []}
   ],
   "available": [
-    {"id": "not solo", "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": ["condition", "family", "documents", "everyday"]},
-    {"id": "solo hides family", "ctx": {"canManage": true, "soloMembers": true, "soloUsers": true, "emailInEnabled": true}, "expected": ["condition", "documents", "everyday"]},
-    {"id": "role and flag do not hide goals", "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": false}, "expected": ["condition", "family", "documents", "everyday"]},
-    {"id": "solo logins alone keep family", "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true}, "expected": ["condition", "family", "documents", "everyday"]}
+    {"id": "not solo", "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["condition", "family", "documents", "everyday"]},
+    {"id": "solo hides family", "ctx": {"canManage": true, "soloMembers": true, "soloUsers": true, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["condition", "documents", "everyday"]},
+    {"id": "role and flag do not hide goals", "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": false, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["condition", "family", "documents", "everyday"]},
+    {"id": "solo logins alone keep family", "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["condition", "family", "documents", "everyday"]},
+    {"id": "medications and labs off keep the condition goal", "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": false, "labsEnabled": false}, "expected": ["condition", "family", "documents", "everyday"]}
   ],
   "follow_up_keys": [
-    {"id": "none ticked", "goals": [], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": []},
-    {"id": "all ticked as manager", "goals": ["condition", "family", "documents", "everyday"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": ["medication", "lab", "relatives", "invite", "moreDocuments", "emailIn", "device", "targets"]},
-    {"id": "goal order is fixed whatever the input order", "goals": ["everyday", "condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": ["medication", "lab", "device", "targets"]},
-    {"id": "duplicate goals count once", "goals": ["condition", "condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": ["medication", "lab"]},
-    {"id": "non-manager drops device invite and emailIn", "goals": ["condition", "family", "documents", "everyday"], "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": true}, "expected": ["medication", "lab", "relatives", "moreDocuments", "targets"]},
-    {"id": "solo logins drops invite only", "goals": ["family", "documents", "everyday"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true}, "expected": ["relatives", "moreDocuments", "emailIn", "device", "targets"]},
-    {"id": "email_in flag off drops emailIn", "goals": ["documents"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": false}, "expected": ["moreDocuments"]},
-    {"id": "dropped steps leave the rest of their goal and later goals", "goals": ["documents", "everyday"], "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": false}, "expected": ["moreDocuments", "targets"]},
-    {"id": "family with no free login seat keeps relatives", "goals": ["family"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true}, "expected": ["relatives"]}
+    {"id": "none ticked", "goals": [], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": []},
+    {"id": "all ticked as manager", "goals": ["condition", "family", "documents", "everyday"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["medication", "lab", "relatives", "invite", "moreDocuments", "emailIn", "device", "targets"]},
+    {"id": "goal order is fixed whatever the input order", "goals": ["everyday", "condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["medication", "lab", "device", "targets"]},
+    {"id": "duplicate goals count once", "goals": ["condition", "condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["medication", "lab"]},
+    {"id": "non-manager drops device invite and emailIn", "goals": ["condition", "family", "documents", "everyday"], "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["medication", "lab", "relatives", "moreDocuments", "targets"]},
+    {"id": "solo logins drops invite only", "goals": ["family", "documents", "everyday"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["relatives", "moreDocuments", "emailIn", "device", "targets"]},
+    {"id": "email_in flag off drops emailIn", "goals": ["documents"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": false, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["moreDocuments"]},
+    {"id": "dropped steps leave the rest of their goal and later goals", "goals": ["documents", "everyday"], "ctx": {"canManage": false, "soloMembers": false, "soloUsers": false, "emailInEnabled": false, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["moreDocuments", "targets"]},
+    {"id": "family with no free login seat keeps relatives", "goals": ["family"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": true, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": true}, "expected": ["relatives"]},
+    {"id": "medications off drops the medication step", "goals": ["condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": false, "labsEnabled": true}, "expected": ["lab"]},
+    {"id": "labs off drops the lab step", "goals": ["condition"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": true, "labsEnabled": false}, "expected": ["medication"]},
+    {"id": "both off leave later goals", "goals": ["condition", "everyday"], "ctx": {"canManage": true, "soloMembers": false, "soloUsers": false, "emailInEnabled": true, "medicationsEnabled": false, "labsEnabled": false}, "expected": ["device", "targets"]}
   ]
 }

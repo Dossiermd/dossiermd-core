@@ -176,10 +176,6 @@ export function AddMeasurementDialog({
   const [date, setDate] = useState(hideTrigger ? todayIso() : "");
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
-  // While the custom-name suggestion popover is open, Escape must close it, not the
-  // whole dialog. Radix listens for Escape in the document capture phase, so the only
-  // reliable guard is DialogContent's own onEscapeKeyDown.
-  const [nameComboOpen, setNameComboOpen] = useState(false);
   const [subjectId, setSubjectId] = useState(member.id);
   // A day sheet with unconfirmed rows stays bound to its own person across a host person switch
   // (their frozen bodies and keys are never dropped or re-targeted).
@@ -336,7 +332,6 @@ export function AddMeasurementDialog({
     setTime("");
     setNotes("");
     setCustomName("");
-    setNameComboOpen(false);
     setFormError(null);
     setConfirmLeave(false);
     setReviewed(false);
@@ -665,7 +660,6 @@ export function AddMeasurementDialog({
             required
             value={customName}
             onChange={setCustomName}
-            onOpenChange={setNameComboOpen}
             items={suggestions.map((n) => ({ label: n }))}
             placeholder="e.g. Ketones, Cravings, Mood (AM)"
           />
@@ -699,12 +693,7 @@ export function AddMeasurementDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent
-        onEscapeKeyDown={(e) => {
-          // The name field exists only for "Other" — a stale flag from it must never hold.
-          if (isOther && nameComboOpen) e.preventDefault();
-        }}
-      >
+      <DialogContent>
         {/* The day sheet validates every row itself (and says which row), never the browser's
             first-empty-field bubble. */}
         <form aria-describedby={write.error ? "ms-write-error" : undefined} noValidate={mode === "day"}

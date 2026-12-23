@@ -1177,7 +1177,7 @@ row-deleting loop in an endpoint or CLI.
   `find_family_erasure` (an absence counts only when verification is current).
   `read_mirror`/`missing_from_db` are offline legacy tools only. Unfinished reapply
   requests still refuse production startup and warn elsewhere. `DM_BACKUP_MAX_DAYS=35`
-  binds all operator backup kinds (infra enforces expiry). The post-commit mirror
+  binds all operator backup kinds (`app/backup/regional.py` expires its own sets). The post-commit mirror
   window remains an open gap, tracked as an issue. Portable import
   still mints new ids; user-downloaded copies and sent emails cannot be recalled.
 - **Restore/replay fence** (`restore.py`, `app/models/restore_replay.py`, `app/db.py RestoreGuardedSession`, `app/api/restore_gate.py`):
@@ -3334,8 +3334,8 @@ Two complementary mechanisms, each the right tool for its case:
   Operator logins (admin realm) email on EVERY sign-in instead (no admin device registry).
 - **Account rescue** (`app/models/account_rescue.py`, `app/services/account_rescue.py`): mailed "this wasn't me" links. `AccountRescueLink` has no
   `family_id`; `purpose` is `email_change` | `new_device` | `reset_hold`, `token_hash` the SHA-256,
-  `restore_email` plaintext like `users.email`. TTL 72 h; `prune_account_rescue_links_job` (daily
-  04:22) drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
+  `restore_email` plaintext like `users.email`. TTL 72 h; the daily
+  retention sweep drops rows 7 days past expiry. `rescue_url` puts the token in the fragment of
   `/secure-account`; the public web page clears it and posts `POST /auth/rescue` only on a button
   press (`AccountRescueRequest` → `AccountRescueOut{outcome}`: `email_restored`, `account_secured`,
   `reset_cancelled`; 400 `rescue_invalid`, 409 `rescue_email_taken`; `rescue` budget 20/hour per

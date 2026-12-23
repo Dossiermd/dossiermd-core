@@ -98,6 +98,7 @@ function PersonHeader({ familyId, member, isMe }: { familyId: string; member: Me
           hasPhoto={member.has_photo}
           photoScanStatus={member.photo_scan_status}
           className="size-[60px] text-xl"
+          decorative
         />
         <WriteGate>
           <EditPhotoButton familyId={familyId} member={member} />

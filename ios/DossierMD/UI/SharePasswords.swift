@@ -61,13 +61,23 @@ func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }
 /// device; `copyShareText` is the only copy.
 struct ShareSecretButton: View {
     let value: String
+
+    var body: some View {
+        ShareButton(item: value, excluding: [.copyToPasteboard]) { Text("Share") }
+    }
+}
+
+/// Shares a text, or a file its page keeps, in a sheet that closes when the app locks. Use it, never
+/// SwiftUI's `ShareLink`: nothing can close that one, so it stays readable above the lock screen.
+struct ShareButton<Label: View>: View {
+    let item: Any
+    var excluding: [UIActivity.ActivityType] = []
+    @ViewBuilder let label: () -> Label
     @State private var anchor = UIView()
 
     var body: some View {
-        Button("Share") {
-            SensitiveShareSheet.track(presentShareSheet([value], over: anchor.window?.windowScene, excluding: [.copyToPasteboard]), secret: value)
-        }
-        .background(ShareAnchor(view: anchor).accessibilityHidden(true))
+        Button(action: { presentShareSheet(item, over: anchor.window?.windowScene, excluding: excluding) }, label: label)
+            .background(ShareAnchor(view: anchor).accessibilityHidden(true))
     }
 }
 
@@ -78,23 +88,21 @@ private struct ShareAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// The open share sheets that hold a secret, one for each window at most. They close at the session
-/// boundary and when a session starts to end, so a lock or a sign-out never leaves one on screen.
+/// The open share sheets, one for each window at most. They close at the session boundary and when a
+/// session starts to end, so a lock or a sign-out never leaves one on screen.
 @MainActor
-enum SensitiveShareSheet {
+enum OpenShareSheets {
     private static let sheets = NSHashTable<FileShareSheet>.weakObjects()
     private static let boundary = TokenStore.onSessionBoundary { closeAll() }
 
-    static func track(_ sheet: FileShareSheet?, secret: String) {
+    static func track(_ sheet: FileShareSheet) {
         _ = boundary
-        guard let sheet else { return }
-        sheet.secret = secret
         sheets.add(sheet)
     }
 
     /// Close only the sheets that hold `secret`, alone or inside a longer text such as a command.
     static func close(holding secret: String) {
-        for sheet in sheets.allObjects where sheet.secret?.contains(secret) == true {
+        for sheet in sheets.allObjects where sheet.text?.contains(secret) == true {
             sheet.end()
             sheets.remove(sheet)
         }

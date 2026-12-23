@@ -62,7 +62,7 @@ function ReleaseNote({
     : "";
   if (status.update_available) {
     return (
-      <div className="space-y-2 rounded-md bg-amber-500/15 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+      <div className="space-y-2 rounded-md bg-amber-500/15 px-2 py-1.5 text-xs text-amber-800 dark:text-amber-300">
         <p>
           Newer release available: <strong>{status.latest_release}</strong> (this server has{" "}
           {status.imported_release}).
@@ -80,7 +80,7 @@ function ReleaseNote({
   }
   if (status.release_check_error) {
     return (
-      <p className="rounded-md bg-amber-500/15 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">
+      <p className="rounded-md bg-amber-500/15 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">
         Couldn't check for a newer release: {status.release_check_error}
         {checked}
       </p>

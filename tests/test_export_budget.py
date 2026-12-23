@@ -449,7 +449,7 @@ async def test_a_saturated_kdf_lane_refuses_a_protected_archive_before_any_build
     try:
         resp = await client.get(
             f"/families/{unit}/archive",
-            headers={**headers, "X-Archive-Passphrase": "correct horse battery"},
+            headers={**headers, "X-Archive-Passphrase": "correct-horse-battery"},
         )
     finally:
         stop.set()
