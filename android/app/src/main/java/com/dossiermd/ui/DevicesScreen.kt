@@ -296,6 +296,9 @@ private fun DevicesContent(
         }
     }
 
+    // Read while the list is on screen, so the question opens with its answer.
+    val signOutQueue = remember(owner.repository) { runCatching { owner.repository.offlineQueue() }.getOrNull() }
+    val queuedOnSignOut = rememberQueuedWriteCount(signOutQueue)
     if (confirmAll) {
         FormDialog(
             onDismissRequest = {
@@ -310,6 +313,7 @@ private fun DevicesContent(
                     Text("Every device — including this one — is signed out immediately. You'll need to sign in again.")
                     if (hasLiveApiKey) Text("This doesn't revoke your API keys — you can revoke them in Settings.")
                     if (assistantsAvailable) Text(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE)
+                    SignOutQueueNote(queuedOnSignOut)
                     signOutAllError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },

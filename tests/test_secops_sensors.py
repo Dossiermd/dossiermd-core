@@ -170,15 +170,7 @@ async def test_disabled_is_off_everywhere_and_reads_nothing(monkeypatch):
     assert {reading.state for reading in readings.values()} == {"off"}
 
 
-async def test_session_reuse_is_off_in_prepare_mode(db_session, settings, monkeypatch):
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    await _fresh_tick(db_session)
-
-    assert (await evaluate(db_session, NOW, redis=None))["session_reuse"].state == "off"
-
-
-async def test_session_reuse_follows_the_tick_in_enforce_mode(db_session, settings, monkeypatch):
-    monkeypatch.setattr(settings, "session_mode", "enforce")
+async def test_session_reuse_follows_the_tick(db_session, settings):
     assert (await evaluate(db_session, NOW, redis=None))["session_reuse"].state == "stale"
 
     await _fresh_tick(db_session)

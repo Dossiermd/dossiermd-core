@@ -36,9 +36,6 @@ jobs:
       DM_DEPLOYMENT_KIND: self_hosted
       DM_EMAIL_VERIFICATION: "false"
       DM_BROWSER_COOKIE_MODE: loopback
-      # The built web client signs in through the cookie browser transport, which `prepare` (the
-      # default) answers 503 session_not_enabled: no sign-in, so no "Before you start" dialog.
-      DM_SESSION_MODE: enforce
       DM_ARCHIVE_IMPORT_ENABLED: "false"
       DM_AUTO_CREATE_SCHEMA: "false"
       DM_EMBEDDING_BACKEND: local-stub

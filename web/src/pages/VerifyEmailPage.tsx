@@ -29,7 +29,7 @@ export function VerifyEmailPage() {
   const { logout } = useAuth();
   const [destination, setDestination] = useState("/");
   const { recoveryCode, completeRegistration, onContinue } = useRegistrationRecovery(destination);
-  const [result, setResult] = useState<Schemas["EmailLinkResult"] | null>(null);
+  const [result, setResult] = useState<Schemas["EmailNonIssuingOut"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsNewCode, setNeedsNewCode] = useState(false);
   const [needsPassword, setNeedsPassword] = useState(false);

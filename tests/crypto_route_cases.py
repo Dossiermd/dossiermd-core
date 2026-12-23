@@ -28,7 +28,7 @@ from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent
 from app.models.treatment import TreatmentCycle
 from app.models.user import User
-from app.security.tokens import create_token
+from tests.session_cases import issue_access
 
 
 @dataclass(frozen=True)
@@ -87,8 +87,11 @@ async def _request(session, seed, spec, body, *, path=None, bearer_token=None):
             session.bind, expire_on_commit=False, sync_session_class=db.RestoreGuardedSession
         )
     try:
+        # A session of its own: the raced one must hold nothing but the write under test.
+        token = bearer_token or await issue_access(
+            seed.rows["actor"], async_sessionmaker(session.bind, expire_on_commit=False)
+        )
         with writer_commit_fault(session, seed, (spec.model,)) as evidence:
-            token = bearer_token or create_token(str(seed.rows["actor"]), "access", token_version=0)
             async with AsyncClient(
                 transport=ASGITransport(
                     app=app, raise_app_exceptions=WRITE_COMMIT_OUTCOME.get() != "rollback"
@@ -193,6 +196,7 @@ async def _prepare_social(session, seed, *, spec):
     from tests.crypto_write_cases import _cell
 
     await _actor(session, seed)
+    await session.commit()  # signing in needs a stored user
     await _request(
         session,
         seed,
@@ -266,6 +270,7 @@ async def _run_hub_create(session, seed):
 
 async def _prepare_hub_edit(session, seed):
     await _prepare_hub_actor(session, seed)
+    await session.commit()  # signing in needs a stored user
     cells = await _run_hub_create(session, seed)
     seed.rows["api_target"] = cells[0].row_id
     seed.controls.extend(cells)

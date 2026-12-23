@@ -65,7 +65,6 @@ async def test_archive_rechecks_original_session_after_identity_preflight(
     from app.models.device import UserDevice
     from app.models.record_explanation import RecordExplanation
     from app.models.user import User
-    from app.security.tokens import TokenBindings, create_token
     from app.services.record_explanations import generation
     from tests.crypto_background_cases import prepare_explanation_request, write_explanation_result
     from tests.crypto_write_cases import CryptoSeed
@@ -77,31 +76,13 @@ async def test_archive_rechecks_original_session_after_identity_preflight(
             select(User).where(User.email == "archive-original-proof@example.com")
         )
         user_id, version = user.id, user.token_version
-        from tests.crypto_write_cases import CREATED_AT
-
-        device = UserDevice(
-            id=uuid.uuid4(),
-            user_id=user_id,
-            platform="web",
-            label="Synthetic browser",
-            client_device_id=uuid.uuid4().hex,
-            last_seen_at=CREATED_AT,
-        )
-        session.add(device)
-        await session.flush()
-        device_id = device.id
+        device_id = await session.scalar(select(UserDevice.id).where(UserDevice.user_id == user_id))
         seed = CryptoSeed(uuid.UUID(unit), uuid.UUID(member), "unused")
         await prepare_explanation_request(session, seed)
         await write_explanation_result(session, seed)
         row = await session.get(RecordExplanation, seed.rows["background_explanation"])
         row.state = "ready"
         await session.commit()
-    token = create_token(
-        str(user_id),
-        "access",
-        token_version=version,
-        bindings=TokenBindings(device_id=device_id, device_epoch=0),
-    )
     observed = []
 
     async def identity(*args, **kwargs):

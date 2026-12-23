@@ -57,8 +57,7 @@ auth realms are kept apart in several ways at once:
 Operators sign in with a password and then a passkey with user verification
 ([ADR-0049](/adr/0049-operator-passkeys)). The passkey step is the only way to obtain a console
 session; a password alone never does. Console sessions are short: by default, and at most, a
-five-minute access token, a 30-minute idle limit and an eight-hour absolute limit. Console sign-in needs the server in
-`DM_SESSION_MODE=enforce` (see [two session modes](authentication-and-sessions.md#two-session-modes)).
+five-minute access token, a 30-minute idle limit and an eight-hour absolute limit.
 
 The first operator is created, and a locked-out operator recovered, only from the command line on
 the server ([`app/operator_cli.py`](gh:app/operator_cli.py)):

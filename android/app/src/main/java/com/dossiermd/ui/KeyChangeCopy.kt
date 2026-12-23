@@ -31,6 +31,7 @@ internal object KeyChangeCopy {
     const val NOT_PREPARED = "We couldn't make the new keys on this device, so nothing has changed. Please try again."
     const val PHRASE_READY = "Your family's new recovery phrase is ready. Save it on the Security page."
     const val OFFER_ACTION = "Go to Security"
+    const val SIGN_OUT = "You haven't saved your family's new recovery phrase yet. Signing out deletes it, and the old one stops working once the keys have changed."
 
     /** Why an attempt ended without changing anything, by the server's `attempt.error`. */
     val FAILED = mapOf(

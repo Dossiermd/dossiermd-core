@@ -34,6 +34,7 @@ from tests.restore_helpers import (
     restore_in_scope,
     unpack_backup,
 )
+from tests.session_cases import issue_access
 
 SECRET_TITLE = "BACKUPTESTsecretDiagnosis"
 
@@ -108,12 +109,11 @@ async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session,
     family_id, record_id, recovery = await _seed(client, "backup@example.com")
     from app.models.user import User
     from app.security.kms import LocalKMS
-    from app.security.tokens import create_token
     from tests.account_security_artifacts import assert_no_account_state, seed_account_security
 
     async with db.SessionLocal() as session:
         user = (await session.execute(select(User))).scalar_one()
-        token = create_token(str(user.id), "access", token_version=user.token_version)
+        token = await issue_access(user.id)
     user_id, generation, security_sentinels = await seed_account_security(client, token)
     archive = await _backup(family_id)
     manifest, _ = unpack_backup(archive)

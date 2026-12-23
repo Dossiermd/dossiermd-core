@@ -41,12 +41,12 @@ from app.security.envelope import ENVELOPE_V3, SLOT_PRIVATE, SLOT_STANDARD, enve
 from app.security.grant_context import GrantRequestContext, _grant_ctx, with_vault_bundle
 from app.security.principal import Principal
 from app.security.tno_metadata import open_tno_grant_cipher
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import xwing_keygen
 from app.services.event_privacy import preserve_linked_event_privacy
 from app.services.measurement import MeasurementValue, write_measurement_value
 from app.services.private_egress import SourceRef, retire_source_egress
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 
@@ -235,7 +235,7 @@ async def test_open_tno_grant_cipher_is_audited_leased_and_attributed(client):
     uid, fid, _mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="grant-cipher@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     before = len(await _unwrap_rows(fid))
 
     async with _db.SessionLocal() as s:

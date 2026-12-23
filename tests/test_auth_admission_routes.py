@@ -20,6 +20,7 @@ from app.services import passkeys
 from app.services import ratelimit as limits
 from app.services.ratelimit import _admit_global as real_admit_global
 from scripts.limiter_policy import limiter_registry
+from tests.session_cases import fresh_request_id, issue_session, refresh
 from tests.test_auth_admission_policy import OWNED_OPERATIONS
 from tests.test_devices import DEV_A, PASSWORD, _register
 
@@ -84,7 +85,11 @@ async def test_login_network_refusal_never_checks_a_password(
     [
         ("/auth/login", {"email": "unknown@example.com", "password": "wrong"}, "login"),
         ("/auth/2fa/verify", {"challenge": "invalid", "code": "000000"}, "factor"),
-        ("/auth/refresh", {"refresh_token": "invalid"}, "refresh"),
+        (
+            "/auth/refresh",
+            {"refresh_token": "dmr1.unknown", "request_id": fresh_request_id()},
+            "refresh",
+        ),
         ("/auth/passkeys/login/begin", {}, "passkey_begin"),
         (
             "/auth/passkeys/login/complete",
@@ -117,7 +122,10 @@ async def test_each_network_boundary_precedes_work(
     "endpoint,body",
     [
         ("/auth/login", {"email": "unknown@example.com", "password": "wrong"}),
-        ("/auth/refresh", {"refresh_token": "invalid"}),
+        (
+            "/auth/refresh",
+            {"refresh_token": "dmr1.unknown", "request_id": fresh_request_id()},
+        ),
     ],
 )
 async def test_global_refusal_never_reaches_database(
@@ -176,15 +184,15 @@ async def test_refresh_refusal_never_touches_device_or_issues_tokens(client, mon
     from app.models.device import UserDevice
     from app.security.tokens import decode_token
 
-    device_id = uuid.UUID(decode_token(token, expected_type="refresh")["did"])
+    device_id = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["did"])
     fields = ("created_at", "last_seen_at", "last_ip", "ip_source", "os_name", "browser_name")
     async with db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)
         before = tuple(getattr(device, field) for field in fields)
     touch = AsyncMock(side_effect=AssertionError("device touched before admission"))
-    issue = Mock(side_effect=AssertionError("tokens issued before admission"))
+    issue = AsyncMock(side_effect=AssertionError("tokens issued before admission"))
     monkeypatch.setattr(auth.security_alerts, "touch_device_on_refresh", touch)
-    monkeypatch.setattr(auth, "_issue_tokens", issue)
+    monkeypatch.setattr(auth.core, "rotate", issue)
     if failure == "finish":
         monkeypatch.setattr(
             auth, "auth_finish", AsyncMock(side_effect=limits.security_store_unavailable())
@@ -198,11 +206,11 @@ async def test_refresh_refusal_never_touches_device_or_issues_tokens(client, mon
                 side_effect=limits.security_store_unavailable() if failure == "outage" else None,
             ),
         )
-    response = await client.post("/auth/refresh", json={"refresh_token": token})
+    response = await refresh(client, token)
     assert response.status_code == (429 if failure == "deny" else 503), response.text
     assert int(response.headers["Retry-After"]) > 0
     touch.assert_not_awaited()
-    issue.assert_not_called()
+    issue.assert_not_awaited()
     async with db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)
         assert tuple(getattr(device, field) for field in fields) == before
@@ -212,7 +220,10 @@ async def test_forged_factor_and_refresh_allocate_no_identity_keys(client, memor
     before = dict(memory_auth_policy.counters)
     for endpoint, body in [
         ("/auth/2fa/verify", {"challenge": "invalid", "code": "000000"}),
-        ("/auth/refresh", {"refresh_token": "invalid"}),
+        (
+            "/auth/refresh",
+            {"refresh_token": "dmr1.unknown", "request_id": fresh_request_id()},
+        ),
         (
             "/auth/2fa/verify",
             {
@@ -222,7 +233,10 @@ async def test_forged_factor_and_refresh_allocate_no_identity_keys(client, memor
         ),
         (
             "/auth/refresh",
-            {"refresh_token": create_token(str(uuid.uuid4()), "refresh", token_version=0)},
+            {
+                "refresh_token": "dmr1.development.user." + secrets.token_urlsafe(32),
+                "request_id": fresh_request_id(),
+            },
         ),
     ]:
         response = await client.post(endpoint, json=body)
@@ -242,24 +256,26 @@ async def test_refresh_session_budget_preserves_the_submitted_token(
     reg = await _register(client, "refresh-session@example.com", device=device)
     token = reg["refresh_token"]
     for _ in range(10):
-        response = await client.post("/auth/refresh", json={"refresh_token": token})
+        response = await refresh(client, token)
         assert response.status_code == 200, response.text
-    denied = await client.post("/auth/refresh", json={"refresh_token": token})
+        token = response.json()["refresh_token"]
+    denied = await refresh(client, token)
     assert denied.status_code == 429
     assert denied.headers["Retry-After"] == "60"
     memory_auth_policy.advance(61)
-    assert (await client.post("/auth/refresh", json={"refresh_token": token})).status_code == 200
+    assert (await refresh(client, token)).status_code == 200
 
 
-async def test_refresh_user_budget_bounds_variations_of_valid_legacy_tokens(client):
+async def test_refresh_user_budget_bounds_every_session_together(client):
     await _register(client, "refresh-user@example.com")
     async with db.SessionLocal() as session:
-        user = (await session.execute(select(User))).scalar_one()
-        subject = str(user.id)
-    for index in range(61):
-        token = create_token(subject, "refresh", token_version=0, nonce=index)
-        response = await client.post("/auth/refresh", json={"refresh_token": token})
-        assert response.status_code == (200 if index < 60 else 429), response.text
+        user_id = (await session.execute(select(User))).scalar_one().id
+    for number in range(7):
+        _, token = await issue_session(user_id)
+        for _ in range(10 if number < 6 else 1):
+            response = await refresh(client, token)
+            assert response.status_code == (200 if number < 6 else 429), response.text
+            token = response.json().get("refresh_token")
 
 
 async def test_factor_finish_outage_never_consumes_a_recovery_code(client, monkeypatch):
@@ -340,9 +356,7 @@ async def _exercise_route_enforcement(client, monkeypatch, redis=None):
     ).status_code == 401
     logged = await client.post("/auth/login", json={"email": email, "password": PASSWORD})
     assert logged.status_code == 200, logged.text
-    assert (
-        await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
-    ).status_code == 200
+    assert (await refresh(client, reg["refresh_token"])).status_code == 200
     secret, _ = await _factor(email, "totp")
     challenge = (
         await client.post("/auth/login", json={"email": email, "password": PASSWORD})
@@ -358,9 +372,6 @@ async def _exercise_route_enforcement(client, monkeypatch, redis=None):
             )
         )
         await session.commit()
-    legacy_refresh = create_token(str(user.id), "refresh", token_version=user.token_version)
-    legacy = await client.post("/auth/refresh", json={"refresh_token": legacy_refresh})
-    assert legacy.status_code == 200, legacy.text
     begin = await client.post("/auth/passkeys/login/begin", json={"email": email})
     assert begin.status_code == 200, begin.text
     handle = begin.json()["handle"]
@@ -384,7 +395,14 @@ async def _exercise_route_enforcement(client, monkeypatch, redis=None):
         for purpose, path, body in (
             ("login", "/auth/login", {"email": email, "password": PASSWORD}),
             ("factor", "/auth/2fa/verify", {"challenge": challenge, "code": _code(secret)}),
-            ("refresh", "/auth/refresh", {"refresh_token": reg["refresh_token"]}),
+            (
+                "refresh",
+                "/auth/refresh",
+                {
+                    "refresh_token": reg["refresh_token"],
+                    "request_id": fresh_request_id(),
+                },
+            ),
             ("passkey_begin", "/auth/passkeys/login/begin", {}),
             (
                 "passkey_complete",
@@ -698,7 +716,13 @@ async def test_signin_admission_stall_is_bounded_and_retryable(
             },
         )
     elif flow == "refresh":
-        endpoint, body = "/auth/refresh", {"refresh_token": reg["refresh_token"]}
+        endpoint, body = (
+            "/auth/refresh",
+            {
+                "refresh_token": reg["refresh_token"],
+                "request_id": fresh_request_id(),
+            },
+        )
     elif flow == "passkey_begin":
         endpoint, body = "/auth/passkeys/login/begin", {}
     else:
@@ -916,7 +940,6 @@ async def test_passkey_claim_cannot_be_stolen_or_released_by_an_expired_owner(me
         ),
         ("/auth/register/resend", {"email": "test@example.com"}, "signup_resend"),
         ("/auth/request-reset", {"email": "test@example.com"}, "request_reset"),
-        ("/auth/reset-password", {"token": "invalid", "new_password": PASSWORD}, "reset_password"),
         (
             "/auth/recover-account",
             {"email": "test@example.com", "recovery_code": "wrong", "new_password": PASSWORD},
@@ -966,7 +989,6 @@ PUBLIC_OPERATIONS = [
     "email_confirm",
     "link",
     "request_reset",
-    "reset",
     "recover",
     "rescue",
     "demo",
@@ -1100,19 +1122,6 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
         path = "/auth/request-reset"
         purpose = "request_reset"
         body = {"email": email}
-    elif target == "reset":
-        path = "/auth/reset-password"
-        purpose = "reset_password"
-        # Live proof takes the protected path; an invalid probe below exercises ordinary admission.
-        async with db.SessionLocal() as session:
-            user = (await session.execute(select(User).where(User.email == email))).scalar_one()
-            reset = create_token(
-                str(user.id),
-                "reset",
-                pwf=auth._pw_fingerprint(user.password_hash),
-                token_version=user.token_version,
-            )
-        body = {"token": reset, "new_password": PASSWORD + " reset"}
     elif target == "recover":
         path = "/auth/recover-account"
         purpose = "recover"
@@ -1153,8 +1162,6 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
             path, json={**body, "email": f"unknown-{uuid.uuid4().hex}@example.com"}
         )
         assert unknown.status_code == 400, unknown.text
-    if purpose == "reset_password":
-        body = {"token": "invalid", "new_password": PASSWORD}
     dimension = "user" if target == "status" else "network"
     identity = limits.ClientIdentity(ip, "direct", True)
     key = f"auth:v1:{dimension}:{purpose}:{limits.auth_account_key(email) if dimension == 'user' else limits.network_bucket(identity)}"
@@ -1771,7 +1778,7 @@ async def test_logout_revokes_during_redis_outage_and_work_slot_saturation(clien
         limits._AUTH_WORK_SLOTS.release()
     assert response.status_code == 204, response.text
     assert (await client.get("/me", headers=headers)).status_code == 401
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+    refreshed = await refresh(client, reg["refresh_token"])
     assert refreshed.status_code == 401, refreshed.text
 
 

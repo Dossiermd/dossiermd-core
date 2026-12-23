@@ -30,9 +30,9 @@ from app.security.grant_context import (
     keyless_write_permitted,
     with_vault_bundle,
 )
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.security.xwing import xwing_keygen
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 MARKER = {BACKGROUND_WRITE_HEADER: "1"}
@@ -100,7 +100,7 @@ async def test_mirror_into_a_second_tno_family_stays_one_way_under_the_first_fam
         email="two-families@example.com"
     )
     sib_fid, sib_mid = await _second_tno_family(uid)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/measurements"
 
     r = await client.post(
@@ -131,7 +131,7 @@ async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(clie
         email="mirrored-overwrite@example.com"
     )
     other_fid, other_mid = await _second_tno_family(uid)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     auth = {"Authorization": f"Bearer {token}"}
     at = "2026-06-01T10:00:00Z"
     other = f"/families/{other_fid}/measurements/batch"
@@ -198,7 +198,7 @@ async def test_a_mixed_overwrite_batch_keeps_a_new_custom_readings_name(client):
         email="mixed-custom@example.com"
     )
     other_fid, other_mid = await _second_tno_family(uid)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     auth = {"Authorization": f"Bearer {token}"}
     mood = {"metric_type": "other", "custom_metric": "mood", "unit": None, "value": 5.0}
     r = await client.post(
@@ -276,7 +276,7 @@ async def test_interactive_write_without_keys_is_refused_and_only_the_marker_goe
     uid, fid, mid, tv, _dk, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="marker@example.com", mask_member_name=True
     )
-    auth = {"Authorization": f"Bearer {create_token(str(uid), 'access', token_version=tv)}"}
+    auth = {"Authorization": f"Bearer {await issue_access(uid)}"}
     single = f"/families/{fid}/measurements"
     batch = f"/families/{fid}/measurements/batch"
 
@@ -320,7 +320,7 @@ async def test_the_marker_is_ignored_when_the_familys_keys_are_present(client):
     uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
         email="marker-keys@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/measurements"
     r = await client.post(
         path,
@@ -341,7 +341,7 @@ async def test_keyless_overwrite_of_a_custom_series_is_refused_not_duplicated(cl
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
         email="custom-overwrite@example.com", mask_member_name=True
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     auth = {"Authorization": f"Bearer {token}"}
     path = f"/families/{fid}/measurements"
     custom = {
@@ -382,7 +382,7 @@ async def _sealed_batch(email: str):
     """``(send, fid)``: ``send`` posts one manual batch of (name, hour, value, overwrite) items to
     a sealed family, with its keys, and returns the (name, value) pairs answered."""
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(email=email)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/measurements/batch"
 
     async def send(client, *items: tuple[str, int, float, bool]) -> list[tuple[str, float]]:
@@ -433,7 +433,7 @@ async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_chec
     path = f"/families/{fid}/measurements/batch"
 
     async def send(user_id, token_version, *items: tuple[str, int, bool]):
-        token = create_token(str(user_id), "access", token_version=token_version)
+        token = await issue_access(user_id)
         return await client.post(
             path,
             headers={

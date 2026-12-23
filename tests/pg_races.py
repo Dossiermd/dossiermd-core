@@ -89,8 +89,7 @@ SECOPS_PG_NODES = frozenset(
         "tests/test_secops_api_pg.py::test_real_redis_replicas_share_one_dead_man_mail",
         "tests/test_secops_api_pg.py::test_replicas_racing_the_first_dead_man_row",
         "tests/test_secops_api_pg.py::test_resolve_stays_open_during_a_rollback",
-        "tests/test_secops_api_pg.py::test_secure_account_through_the_route[enforce]",
-        "tests/test_secops_api_pg.py::test_secure_account_through_the_route[prepare]",
+        "tests/test_secops_api_pg.py::test_secure_account_through_the_route",
         "tests/test_secops_api_pg.py::test_settle_writes_each_severity_and_leaves_a_rise_pending",
         "tests/test_secops_api_pg.py::test_transition_through_the_route",
         "tests/test_secops_db_sensors_pg.py::test_every_view_unreadable_is_unsupported",
@@ -623,10 +622,7 @@ def _real_startup_inventory():
 
     Real startup runs the production guards against this lane's database. In this process
     that is unreliable by the end of a 5,000-test run: pools opened on finished tests' event
-    loops die with ``InterfaceError``. A child process has no such history. It starts in
-    "enforce" mode because the database by now holds every earlier test's opaque sessions,
-    which "prepare" refuses to start over (by design); the inventory is identical in both
-    modes."""
+    loops die with ``InterfaceError``. A child process has no such history."""
     import pickle
     import subprocess
     import sys
@@ -639,7 +635,6 @@ def _real_startup_inventory():
             cwd=ROOT,
             env={
                 **os.environ,
-                "DM_SESSION_MODE": "enforce",
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "PYTHONPATH": os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]),
             },

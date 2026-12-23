@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -80,11 +80,12 @@ class RecoveryRaceCase:
                             redis_degraded=False,
                         )
                         result.enable_status = 200
-                        result.enable_generation = response.recovery_generation
-                        result.enable_codes = response.recovery_codes
+                        enabled = json.loads(response.body)
+                        result.enable_generation = UUID(enabled["recovery_generation"])
+                        result.enable_codes = enabled["recovery_codes"]
                     elif action == "disable":
                         await auth.twofa_disable(
-                            TwoFACodeRequest(code=_code(self.secret)),
+                            TwoFACodeRequest(current_password=PASSWORD, code=_code(self.secret)),
                             request=request,
                             response=Response(),
                             current=current,
@@ -92,7 +93,6 @@ class RecoveryRaceCase:
                             redis=None,
                             redis_degraded=False,
                         )
-                        result.disable_status = 204
                     elif action == "version":
                         user = await auth.lock_credential_user(
                             participant.session, self.user_id, token_version=current.token_version
@@ -117,7 +117,7 @@ class RecoveryRaceCase:
                         ]
                 except HTTPException as exc:
                     assert action == "acknowledge"
-                    result.ack_status, result.ack_detail = exc.status_code, exc.detail
+                    result.ack_status = exc.status_code
                     await participant.session.rollback()
 
             async def holding():
@@ -185,9 +185,8 @@ async def test_acknowledgement_serializes_with_regeneration(
     assert result.holder_pid != result.waiter_pid
     assert result.blocking_edge_observed is True
     assert result.enable_status == 200
-    assert result.ack_status == (409 if holder == "regenerate" else 204)
-    if holder == "regenerate":
-        assert result.ack_detail == "recovery_codes_replaced"
+    # New codes end every session, so the waiting acknowledgement is signed out.
+    assert result.ack_status == (401 if holder == "regenerate" else 204)
     assert result.final_generation == result.enable_generation
     assert result.final_generation != case.original_generation
     assert result.final_acknowledged_at is None
@@ -200,7 +199,7 @@ async def test_acknowledgement_rechecks_disabled_version_and_idempotence(
 ):
     result = await recovery_race_case.run_handlers(pg_race, monkeypatch, holder)
     assert result.blocking_edge_observed
-    assert result.ack_status == {"disable": 409, "version": 401, "acknowledge": 204}[holder]
+    assert result.ack_status == {"disable": 401, "version": 401, "acknowledge": 204}[holder]
     if holder == "acknowledge":
         assert len(result.ack_timestamps) == 2
         assert result.ack_timestamps[0] == result.ack_timestamps[1] == result.final_acknowledged_at

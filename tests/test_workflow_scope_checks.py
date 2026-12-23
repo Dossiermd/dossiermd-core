@@ -686,9 +686,6 @@ def test_sharing_browser_gate_env_passes_startup_validation(monkeypatch):
             monkeypatch.setenv(key, str(value))
     settings = Settings(_env_file=None)
     assert settings.deployment_kind == "self_hosted"
-    # The built web client uses the cookie browser transport; `prepare` answers it 503
-    # session_not_enabled, so no browser can sign in (the specs time out on the first dialog).
-    assert settings.session_mode == "enforce"
     settings.validate_for_production()
 
 

@@ -95,8 +95,8 @@ def _unavailable() -> HTTPException:
 
 
 def _authority(current: CurrentUser) -> SessionAuthority | None:
-    """The caller's validated session binding as scalars, or None without one (prepare
-    JWTs, PATs and device-less legacy access cannot mint)."""
+    """The caller's validated session binding as scalars, or None without one
+    (a PAT cannot mint)."""
     if current.session_id is None or current.device_id is None or current.device_epoch is None:
         return None
     policy = session_policy(get_settings(), "user")

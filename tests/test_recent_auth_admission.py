@@ -10,7 +10,6 @@ import pytest
 
 from app.deps import get_redis
 from app.main import app
-from app.security.tokens import create_token
 from app.services import ratelimit
 from tests.recent_auth_cases import (  # noqa: F401
     add_passkey,
@@ -20,6 +19,7 @@ from tests.recent_auth_cases import (  # noqa: F401
     mint_receipt,
     receipt_store,
 )
+from tests.session_cases import forget_used_codes, issue_access
 
 pytestmark = pytest.mark.asyncio
 
@@ -239,13 +239,10 @@ async def test_proof_admission_precedes_work(
 async def test_proof_budgets(
     client, egress_actor, receipt_store, memory_auth_policy, endpoint, dimension, cap
 ):
+    headers = egress_actor.headers
     for i in range(cap + 1):
-        headers = egress_actor.headers
-        if dimension == "user":
-            token = create_token(
-                str(egress_actor.user_id), "access", token_version=0, nonce=str(i // 8)
-            )
-            headers = {"Authorization": "Bearer " + token}
+        if dimension == "user" and i % 8 == 0:  # a new session before its own cap of 10
+            headers = {"Authorization": "Bearer " + await issue_access(egress_actor.user_id)}
         r = await client.post(
             endpoint,
             headers=headers,
@@ -352,13 +349,11 @@ async def test_real_redis_bulk_proof_enforcement(
         user.totp_enabled = True
         user.totp_secret = await _enc_totp(secret, user.id)
         await session.commit()
+    headers = actor.headers
     for i in range(cap + 1):
-        headers = actor.headers
-        if dimension == "user":
-            headers = {
-                "Authorization": "Bearer "
-                + create_token(str(actor.user_id), "access", token_version=0, nonce=str(i // 8))
-            }
+        if dimension == "user" and i % 8 == 0:
+            headers = {"Authorization": "Bearer " + await issue_access(actor.user_id)}
+        await forget_used_codes()
         payload = {"purpose": "bulk_egress", "family_id": actor.family_id}
         if branch == "password":
             payload.update(current_password=actor.password, totp_code=_code(secret))

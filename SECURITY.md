@@ -748,9 +748,7 @@ personal data is processed by secops. Three secops jobs keep running. The accoun
 (see "Account takeover defences") read the audit log and write no secops row. The nightly `secops_prune` only
 closes, deletes and clears, and retention must hold after a rollback. The off-host key service alarm
 runs whenever a webhook is usable, and its payload holds counts and fixed names with no identifier
-and no patient or staff data. Two records outside secops are written whatever the switch says. In
-`prepare` session mode, 2FA enable, reissue and disable now write the ordinary security audit row
-naming the account that `enforce` mode always wrote. The exec tripwire logs
+and no patient or staff data. One record outside secops is written whatever the switch says: the exec tripwire logs
 `security.unexpected_exec` with the executable and up to 300 characters of the arguments of any
 launch the process never makes by design; only its console signal waits for the switch. The wider
 tripwire logs `security.tripwire` with a host and port, a file path, or a module name and the
@@ -1672,8 +1670,8 @@ GitHub issues, which are the source of truth.
   rest; a revoked device's access token ages out within its 15-minute TTL. A sign-in
   from an unknown device (or with no device id — absence can't dodge the alert)
   emails the account holder and drops a user-scoped `security` bell notification;
-  passkey logins are audited/alerted identically to password logins. Under
-  `DM_SESSION_MODE=enforce` the refresh token is an opaque credential that rotates on every
+  passkey logins are audited/alerted identically to password logins. The
+  refresh token is an opaque credential that rotates on every
   use, and presenting a spent one revokes its whole chain (`refresh_reuse`, audited, with an
   account notice). `/auth/refresh` checks the
   user (active) → `tv` → device → expiry, in that order, so a stale token from before a
@@ -1681,7 +1679,9 @@ GitHub issues, which are the source of truth.
   expired, and an expired token never stamps its device. `refresh_expired` therefore
   means "otherwise valid", and it is the ONLY refusal on which the mobile clients keep
   client data: the offline snapshot and unsent queue are held for the same user's
-  next sign-in; every other refusal wipes them.
+  next sign-in; every other refusal wipes them. The one exception: a refresh token that is
+  not a session credential at all, which only a phone from before server-side sessions holds,
+  also gets `refresh_expired`, unchecked, because the server no longer reads such tokens.
 - **Rate limiting / challenge lockout**: `AUTH_POLICIES` in `app/services/ratelimit.py`
   owns authentication admission. Login, factor and reauthentication failures share a
   first-failure-anchored 15-minute account ledger, with 2/10/30-second delays after
@@ -1778,9 +1778,7 @@ GitHub issues, which are the source of truth.
   membership/profile publication follows commit. Merely proving the existing address
   leaves pending roles in place. Verify codes are
   bound to the address they were issued for; an immediate off-switch change discards
-  pending challenges. Reset tokens carry a hash of the mailed address: before the
-  session-enforcement cutover (`DM_SESSION_MODE=prepare`), a link sent to a since-changed
-  address can reset the password but verifies nothing. In enforce, every reset link has a
+  pending challenges. Every reset link has a
   single-use `password_reset_authorities` row holding only the token's SHA-256 and its
   account bindings; a link to a since-changed address (or any other changed binding) is
   refused with 400 `reset_invalid` and changes nothing. A successful reset issues no

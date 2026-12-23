@@ -33,8 +33,6 @@ export interface Capability {
   canRetry: boolean;
   retry(): void;
   withHandle<T>(work: (handle: CapabilityHandle) => Promise<T>): Promise<T>;
-  /** Prepare-mode reset ("direct"): the captured token for POST /auth/reset-password. */
-  withResetToken<T>(work: (token: string) => Promise<T>): Promise<T>;
   resendProof(): string | null;
   /** Report/document only: a sealed copy's link key (`k`) from the fragment, memory-only. */
   clientKey(): string | null;
@@ -80,8 +78,6 @@ export function useCapability(purpose: CapabilityPurpose): Capability {
     canRetry,
     retry,
     withHandle,
-    withResetToken: <T,>(work: (token: string) => Promise<T>) =>
-      owner ? owner.withResetToken(work) : Promise.reject(new Error("This link is no longer open.")),
     resendProof: () => owner?.resendProof() ?? null,
     clientKey: () => owner?.clientKey() ?? null,
     clear: () => owner?.clear(),

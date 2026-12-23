@@ -300,8 +300,8 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
 
 
 async def seed_invitation(client, mail, operation: str) -> CapabilityCase:  # type: ignore[no-untyped-def]
-    from app.api.auth import _issue_tokens
     from app.models.user import User
+    from tests.session_cases import issue_access
 
     owner, unit, _ = await register(client, f"pio-{uuid.uuid4().hex[:8]}@example.com")
     email = f"pir-{uuid.uuid4().hex[:8]}@example.com"
@@ -336,7 +336,7 @@ async def seed_invitation(client, mail, operation: str) -> CapabilityCase:  # ty
         )
         session.add(user)
         await session.commit()
-        headers = auth(_issue_tokens(user).access_token)
+        headers = auth(await issue_access(user.id))
     started = await client.post(
         "/invitations/accept/start", headers={**headers, **_handle(handle)}, json={}
     )
@@ -359,8 +359,7 @@ async def seed_invitation(client, mail, operation: str) -> CapabilityCase:  # ty
 
 
 def enforce_sessions(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """The reset handle exists only in enforce (``tests/test_session_enforcement_http.py``'s
-    ``enforced_mode`` values; monkeypatch restores prepare)."""
+    """``tests/test_session_enforcement_http.py``'s ``enforced_mode`` values."""
     from uuid import UUID
 
     from app.config import get_settings
@@ -368,7 +367,6 @@ def enforce_sessions(monkeypatch) -> None:  # type: ignore[no-untyped-def]
 
     settings = get_settings()
     for name, value in (
-        ("session_mode", "enforce"),
         ("email_verification", False),
         ("auth_region", "eu"),
         ("auth_user_issuer", ISSUER),
@@ -381,7 +379,7 @@ def enforce_sessions(monkeypatch) -> None:  # type: ignore[no-untyped-def]
 
 
 async def seed_reset(client, mail, monkeypatch) -> CapabilityCase:  # type: ignore[no-untyped-def]
-    """A committed, hash-indexed reset row (enforce) and one opened handle to it."""
+    """A committed, hash-indexed reset row and one opened handle to it."""
     import re
 
     from sqlalchemy import select

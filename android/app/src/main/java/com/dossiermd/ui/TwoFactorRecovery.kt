@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 // The recovery-code step after an initial enable or an explicit reissue (the recovery-code lifecycle with
-// the enforce replacement session). TWIN: web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift;
+// the replacement session). TWIN: web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift;
 // vectors in tests/fixtures/auth_messages_v1.json twoFactorRecoveryCases.
 //
 // The codes and their generation live only in this disposable screen state: never in storage, the

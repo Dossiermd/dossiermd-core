@@ -1,5 +1,6 @@
 """Real inbox-proven logins and independent claim permissions for HTTP tests."""
 
+import json
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
@@ -530,8 +531,9 @@ async def run_claim_authority_race(
                             prepared=transport,
                             redis=data["redis"],
                             dispatcher=HeldDispatcher(),
+                            response=Response(),
                         )
-                        results.append(result.model_dump())
+                        results.append(json.loads(result.body))
                         statuses[name] = 201
                     elif competitor == "revoke":
                         await units_api.revoke_claim_grants(

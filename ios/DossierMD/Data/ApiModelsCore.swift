@@ -71,10 +71,6 @@ struct LoginRequest: Codable, Hashable {
     var attempt_grant: String? = nil
 }
 
-struct RefreshRequest: Codable, Hashable {
-    var refresh_token: String
-}
-
 // TWIN: Android TokenPair/LoginResult validation in data/NativeCredentials.kt.
 // Auth defaults cover absent/null fields only; malformed types must remain decoding errors.
 @propertyWrapper
@@ -101,7 +97,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-// TWIN: android data/ApiModels.kt; optional native fields bridge prepare/enforce responses.
+// TWIN: android data/ApiModels.kt.
 struct TokenPair: Codable, Hashable {
     var access_token: String
     var refresh_token: String
@@ -113,7 +109,6 @@ struct TokenPair: Codable, Hashable {
     var transport: String? = nil
 }
 
-// Future contracts only; prepare still uses TokenPair/RefreshRequest.
 // TWIN: android data/ApiModels.kt; app/schemas/sessions.py.
 struct NativeSessionOut: Codable, Hashable {
     var access_token: String
@@ -356,12 +351,10 @@ struct TwoFAEnableRequest: Codable, Hashable {
 struct TwoFAEnableResponse: Codable, Hashable {
     @DefaultEmptyList var recovery_codes: [String] = []
     var recovery_generation: String? = nil
-    // The caller's replacement: the enforce mode's session envelope, or a prepare
-    // server's plain JWT pair on the initial enable; absent on a prepare reissue, old servers.
-    var session: TokenPair? = nil  // the native session envelope, published by the fence
+    // The caller's replacement session, published by the credential-change fence.
+    var session: TokenPair? = nil
 }
 
-// Enforce setup takes the current password; prepare accepts an empty body.
 // TWIN: Android data/ApiModels.kt.
 struct TwoFASetupRequest: Codable, Hashable {
     var current_password: String? = nil
@@ -370,7 +363,7 @@ struct TwoFASetupRequest: Codable, Hashable {
     var attempt_grant: String? = nil
 }
 
-// Enforce disable answers 200 with the caller's replacement session (prepare: 204).
+// The caller's replacement session.
 struct TwoFADisableResponse: Codable, Hashable {
     var session: TokenPair? = nil
 }

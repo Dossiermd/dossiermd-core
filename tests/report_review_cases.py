@@ -7,8 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# A review binds the validated session, which exists only in enforce mode: every
-# module that mints or reviews re-exports this fixture and marks its tests with it.
+# Every module that mints or reviews re-exports this fixture and marks its tests with it.
 from tests.test_session_enforcement_http import enforced_mode  # noqa: F401
 
 PREVIEW_KEYS = ("hub_ref", "sections", "condition_ids", "expires_in_days", "window_days")

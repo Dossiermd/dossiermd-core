@@ -224,7 +224,6 @@ def test_production_rejects_jwt_secrets_that_only_look_long(secret):
 @pytest.mark.parametrize(
     ("override", "message"),
     [
-        ({"session_mode": "prepare"}, "DM_SESSION_MODE must be 'enforce'"),
         (
             {"database_url": "postgresql+asyncpg://dossiermd:dossiermd@db:5432/dossiermd"},
             "DM_DATABASE_URL uses the published development password",

@@ -58,9 +58,7 @@ need any active operator (`require_admin`); changes need a minimum role
 `super_admin` cannot be removed.
 
 Operators sign in with a password and then a passkey with user verification
-([ADR-0049](/adr/0049-operator-passkeys)). The console uses the browser session transport, so it
-can sign in only when the API runs with `DM_SESSION_MODE=enforce`; under the default `prepare`
-the API refuses browser sign-in with a 503 `session_not_enabled`. Operator sessions are short: by default the access
+([ADR-0049](/adr/0049-operator-passkeys)). The console uses the browser session transport. Operator sessions are short: by default the access
 token lasts 5 minutes, an idle session 30 minutes and any session at most 8 hours. Sensitive
 actions, such as security responses, ask for a fresh passkey check
 first.
