@@ -17,6 +17,7 @@ import app.db as appdb
 from app.config import get_settings
 from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyMemberKey
+from app.models.measurement import Measurement
 from app.models.user import User
 from app.schemas import CapabilityInvitationAcceptRequest, InvitationAcceptStartRequest
 from app.security.khs_client import get_khs_client
@@ -34,6 +35,7 @@ from tests.test_tno_account_support import (
     sent_code,
     wrap_family_key,
 )
+from tests.test_tno_one_way_measurements import MARKER
 from tests.test_tno_v3_sealed_names import _vault
 
 pytestmark = pytest.mark.asyncio
@@ -716,6 +718,49 @@ async def test_a_graduation_that_would_leave_private_items_behind_is_refused(cli
     assert await _users(email) == 0
     kept = await v.get(f"/families/{v.fid}/records")
     assert [r["title"] for r in kept if r["id"] == record["id"]] == ["Kept private"]
+
+
+async def test_a_graduate_takes_readings_a_connector_stored_after_the_link_was_made(client, mail):
+    """Such readings wait for the family's ingest seed, so the link always carries it."""
+    v = await _vault(client, "grad-pending-owner@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-pending-kid@example.com"
+    path = f"/families/{v.fid}/members/{person}/graduation-invite"
+    lean = v.bundle()
+    lean.priv_vault_seed = lean.priv_vault_private_seed = None
+    asked = await client.post(path, headers=v.headers("POST", path, lean), json={"email": email})
+    assert asked.status_code == 428, asked.text
+    assert asked.json()["detail"]["code"] == "vault_pending_batches"
+
+    invitation = await v.post(path, {"email": email})
+    token, key = invitation["token"].split("&gk=", 1)
+    stored = await client.post(
+        f"/families/{v.fid}/measurements/batch",
+        headers={"Authorization": f"Bearer {v.access}", **MARKER},
+        json={
+            "measurements": [
+                {
+                    "member_id": person,
+                    "metric_type": "weight",
+                    "value": 70,
+                    "unit": "kg",
+                    "measured_at": "2026-06-01T10:00:00Z",
+                }
+            ]
+        },
+    )
+    assert stored.status_code == 201, stored.text
+
+    _, finished = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    assert finished.status_code == 201, finished.text
+    async with appdb.SessionLocal() as db:
+        moved = await db.scalar(
+            select(func.count())
+            .select_from(Measurement)
+            .join(Membership, Membership.family_id == Measurement.family_id)
+            .join(User, User.id == Membership.user_id)
+            .where(User.email == email)
+        )
+    assert moved == 1
 
 
 @pytest.mark.parametrize("keyed", [True, False])

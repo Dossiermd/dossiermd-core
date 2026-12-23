@@ -1291,10 +1291,15 @@ async def may_write_on_read(
     return is_grant_header_request() and await _may_fold_on_read(session, family_id, principal)
 
 
-async def require_ingest_seed(session: AsyncSession, family_id: uuid.UUID) -> None:
+async def require_ingest_seed(
+    session: AsyncSession, family_id: uuid.UUID, *, for_later: bool = False
+) -> None:
     """Raise the typed 428 ``vault_pending_batches`` when readings stored without keys wait for
     this request's keys and its grant left out the seed that opens them. The client then sends the
-    request again with the seed. A caller that isn't an HTTP request with a grant can't be asked."""
+    request again with the seed. A caller that isn't an HTTP request with a grant can't be asked.
+
+    ``for_later``: ask even when nothing waits now, because the keys are kept for a later use (a
+    graduation link) and readings may arrive before it."""
     if not is_grant_header_request():
         return
     await ensure_vault_bundle_checked(session, family_id)
@@ -1305,14 +1310,16 @@ async def require_ingest_seed(session: AsyncSession, family_id: uuid.UUID) -> No
         bundle.zeroize()
     if has_seed:
         return
-    with session.no_autoflush:
-        pending = await session.scalar(
-            select(VaultBatch.id)
-            .where(VaultBatch.family_id == family_id, VaultBatch.slot != SLOT_PRIVATE)
-            .limit(1)
-        )
-    if pending is not None:
-        raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
+    if not for_later:
+        with session.no_autoflush:
+            pending = await session.scalar(
+                select(VaultBatch.id)
+                .where(VaultBatch.family_id == family_id, VaultBatch.slot != SLOT_PRIVATE)
+                .limit(1)
+            )
+        if pending is None:
+            return
+    raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
 
 
 async def _keyed_read_should_fold(
