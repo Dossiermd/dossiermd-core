@@ -732,16 +732,6 @@ fun ComposeContentTestRule.countOf(text: String) =
  * onto the composition's main dispatcher, so the test thread can reach an idle composition strictly
  * before the body arrives. Waiting on a string only the DATA can produce is the honest signal.
  */
-/** Compose throws this IllegalArgumentException when a measure pass starts while another is in flight; the
- *  pump below (`idleMainLooper` + the idle wait inside `fetchSemanticsNodes`) can provoke it (CI, 2026-11-05,
- *  MeasurementsReadStateTest). It is transient re-entrancy, not a state of the screen: poll again. */
-internal inline fun <T> transientLayoutAs(fallback: T, read: () -> T): T =
-    try {
-        read()
-    } catch (e: IllegalArgumentException) {
-        if (e.message?.contains("performMeasureAndLayout called during measure layout") == true) fallback else throw e
-    }
-
 fun ComposeContentTestRule.awaitText(text: String) {
     try {
         // Pump like [waitUntilShowing]: a state write made outside composition (a view model's, a

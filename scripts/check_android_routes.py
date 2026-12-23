@@ -1,9 +1,9 @@
 """Check that every endpoint the Android app declares exists in the API contract.
 
-The Retrofit interface (`android/app/src/main/java/com/dossiermd/data/ApiService.kt`) is written by
-hand. A route renamed or removed in `openapi.json` would leave the Android build green and answer
-the app 404 at run time. Path parameters are named differently on the two sides (`{fid}` and
-`{family_id}`), so only their position is compared.
+The Retrofit interfaces (the patient app's `data/ApiService.kt` and the operator app's
+`operator/ConsoleApi.kt`) are written by hand. A route renamed or removed in `openapi.json` would
+leave the Android build green and answer the app 404 at run time. Path parameters are named
+differently on the two sides (`{fid}` and `{family_id}`), so only their position is compared.
 
 ``openapi.json`` is the CORE contract. The operations an extension adds (``EXTENSION_ROUTES``) are
 looked up in the full contract, ``<DM_EXTENSION_DIR>/openapi.json``, when that variable names the
@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVICE = ROOT / "android/app/src/main/java/com/dossiermd/data/ApiService.kt"
+OPERATOR_SERVICE = ROOT / "android/operator/src/main/java/com/dossiermd/operator/ConsoleApi.kt"
 SPEC = ROOT / "openapi.json"
 _EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
 FULL_SPEC = ROOT / _EXTENSION_DIR / "openapi.json" if _EXTENSION_DIR else None
@@ -84,11 +85,11 @@ def main(
         print("Android endpoints with no operation in the API contract (the app would get a 404):")
         for method, path in unknown:
             print(f"  {method} {path}")
-        print("\nReconcile data/ApiService.kt against openapi.json.")
+        print(f"\nReconcile {service_path.name} against openapi.json.")
         return 1
-    print(f"Android endpoints in sync: all {len(declared)} are in the API contract.")
+    print(f"{service_path.name}: all {len(declared)} endpoints are in the API contract.")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main() or main(OPERATOR_SERVICE))
