@@ -2174,17 +2174,18 @@ class DossierMDRepository(
      *  version of the same workout means it was back already. */
     private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) {
         val context = tokens.appContext
-        val (user, family) = v.activeScope()?.takeIf { it.first == userId } ?: return
+        if (v.activeScope()?.first != userId) return
+        val family = VaultDatasets.UNSENT_WORK
         suspend fun restore(dataset: String, current: suspend () -> String?,
                             same: (String, String) -> Boolean = { a, b -> a == b }, save: suspend (String) -> Unit) {
-            val kept = v.read(user, family, dataset)?.first ?: return
+            val kept = v.read(userId, family, dataset)?.first ?: return
             try {
                 val back = tokens.whileLogin(login) {
                     val now = current()
                     if (now == null) save(kept)
                     now == null || same(now, kept)
                 }
-                if (back) v.remove(user, family, dataset)
+                if (back) v.remove(userId, family, dataset)
             } catch (ended: LoginEndedException) { throw ended
             } catch (_: Exception) { } // kept: tried again at the next session read
         }

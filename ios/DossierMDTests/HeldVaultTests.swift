@@ -95,7 +95,7 @@ final class HeldVaultTests: XCTestCase {
     }
 
     private var keptDraft: URL {
-        fixture.directory.appendingPathComponent("user-1/family-1/workout-draft.json")
+        fixture.directory.appendingPathComponent("user-1/workout-draft.json")
     }
 
     /// A workout being typed in is an entry the person has not sent either: the sign-in form says

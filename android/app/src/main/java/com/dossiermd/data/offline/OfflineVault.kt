@@ -53,6 +53,9 @@ object VaultDatasets {
     // route recorder and moves its draft file instead (OfflineVault.swift `keepUnsentWork`).
     const val WORKOUT_DRAFT = "workout_draft"
     const val PENDING_TRACK = "pending_track"
+
+    /** Stands in for a family: these two belong to the person, whichever family they open next. */
+    const val UNSENT_WORK = "unsent_work"
 }
 
 /** DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
@@ -542,25 +545,28 @@ class OfflineVault(
     @Volatile var unsentWorkLost = false
         private set
 
-    /** The datasets kept. */
-    private fun keepUnsentWork(userId: String, familyId: String): List<String> {
+    /** The datasets kept, and why the others could not be. */
+    private fun keepUnsentWork(userId: String): Pair<List<String>, List<Throwable>> {
         val kept = mutableListOf<String>()
-        unsentWorkLost = unsentWork?.invoke().orEmpty().map { (dataset, work) ->
-            runCatching { work.getOrThrow()?.let { write(userId, familyId, dataset, it); kept += dataset } }.isFailure
-        }.any { it }
-        return kept
+        val errors = unsentWork?.invoke().orEmpty().mapNotNull { (dataset, work) ->
+            runCatching { work.getOrThrow()?.let { write(userId, VaultDatasets.UNSENT_WORK, dataset, it); kept += dataset } }
+                .exceptionOrNull()
+        }
+        unsentWorkLost = errors.isNotEmpty()
+        return kept to errors
     }
 
     /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
-     *  was, and no copy stays here to come back once that work is saved. */
-    private fun keepingUnsentWork(scope: Pair<String, String>, end: () -> Unit) {
-        val kept = keepUnsentWork(scope.first, scope.second)
+     *  was, and no copy stays here to come back once that work is saved. Work whose key is gone can
+     *  never be opened, so waiting for it would only cost the person the queue as well. */
+    private fun keepingUnsentWork(userId: String, end: () -> Unit) {
+        val (kept, errors) = keepUnsentWork(userId)
         try {
-            if (unsentWorkLost) throw java.io.IOException("Unsent work could not be kept")
+            errors.firstOrNull { it !is javax.crypto.AEADBadTagException }?.let { throw java.io.IOException("Unsent work could not be kept", it) }
             end()
         } catch (error: Exception) {
             unsentWorkLost = false
-            kept.forEach { dataset -> runCatching { remove(scope.first, scope.second, dataset) } }
+            kept.forEach { dataset -> runCatching { remove(userId, VaultDatasets.UNSENT_WORK, dataset) } }
             throw error
         }
     }
@@ -573,10 +579,10 @@ class OfflineVault(
     fun hold() {
         val (userId, familyId) = activeScope() ?: run {
             // Held already, by a hold cut short before the sign-out: work typed since is kept too.
-            held()?.let { keepUnsentWork(it.first, it.second) } ?: wipeAll()
+            held()?.let { keepUnsentWork(it.first) } ?: wipeAll()
             return
         }
-        keepUnsentWork(userId, familyId)
+        keepUnsentWork(userId)
         // A held vault serves nothing. Saved explanations are a server cache, not the entries being
         // held, so they go now rather than at [release].
         retireExplanations()
@@ -631,7 +637,7 @@ class OfflineVault(
         val held = marker(HELD)
         if (active != expected.scope) return false
         if (active == null) {
-            if (held != null) { keepingUnsentWork(held) {}; return true }
+            if (held != null) { keepingUnsentWork(held.first) {}; return true }
             // Absence is checked; orphaned encrypted data is not an empty vault.
             val children = try { java.nio.file.Files.newDirectoryStream(baseDir.toPath()).use { it.toList() } }
             catch (_: java.nio.file.NoSuchFileException) { emptyList() }
@@ -643,7 +649,7 @@ class OfflineVault(
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
-        keepingUnsentWork(active) {
+        keepingUnsentWork(active.first) {
             beforeRetentionActiveRemoval()
             java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
             if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")

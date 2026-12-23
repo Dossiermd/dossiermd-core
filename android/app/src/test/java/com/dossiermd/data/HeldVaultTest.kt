@@ -173,8 +173,8 @@ class HeldVaultTest {
 
         assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
         assertEquals(route, runBlocking { PendingTrackStore.load(app) })
-        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
-        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
     }
 
     /** The other way a session expires in the app, and a round given up after it took them back. */
@@ -206,7 +206,7 @@ class HeldVaultTest {
         assertEquals(DossierMDRepository.HeldVault.NONE, runBlocking { repo.reconcileHeldVault("user-1") })
 
         assertEquals(route, runBlocking { PendingTrackStore.load(app) })
-        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
     }
 
     /** The route could not be opened to be kept: the sign-in form must not say it was. */
@@ -226,7 +226,7 @@ class HeldVaultTest {
 
         assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.isFailure)
 
-        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
         assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
     }
 
@@ -241,6 +241,27 @@ class HeldVaultTest {
         assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
     }
 
+    /** A route whose key is gone can never be opened: it must not stand between the person and their queue. */
+    @Test fun aRouteWhoseKeyIsGoneDoesNotStopSigningInAgain() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { SecretKeySpec(ByteArray(32) { 9 }, "AES") }
+
+        assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
+
+        assertEquals("user-1", vault.heldUser())
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+    }
+
+    /** The kept work is the person's: opening another family first does not hide it. */
+    @Test fun keptWorkComesBackInAnotherFamily() {
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        vault.setActiveScope("user-1", "another-family")
+
+        runBlocking { repo.reconcileHeldVault("user-1") }
+
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
     /** The app stopped after the vault was held and before the sign-out: what was typed since is kept too. */
     @Test fun signingInAgainAfterAStopKeepsTheWork() {
         assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
@@ -248,22 +269,22 @@ class HeldVaultTest {
 
         assertTrue(vault.retainForReauthentication(vault.scopeStamp()))
 
-        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
-        assertTrue(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
+        assertTrue(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.PENDING_TRACK))
     }
 
     /** Given back, continued, and the kept copy still there: it goes, or it would return once this is saved. */
     @Test fun aKeptCopyOfTheSameWorkoutIsDropped() {
         leaveWorkUnsaved()
         val mine = draft.copy(submissionKey = "key-1")
-        vault.write("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(mine))
         val continued = mine.copy(title = "Pull day")
         runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(continued)) }
 
         runBlocking { repo.reconcileHeldVault("user-1") }
 
         assertEquals(continued, runBlocking { WorkoutDraftStore.load(app) })
-        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
+        assertFalse(vault.hasSnapshot("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT))
     }
 
     /** A refused session whose credential cannot be removed has still ended, and says so. */
@@ -280,7 +301,7 @@ class HeldVaultTest {
     @Test fun aKeptDraftNeverReplacesANewerOne() {
         leaveWorkUnsaved()
         val newer = draft.copy(title = "Pull day")
-        vault.write("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
+        vault.write("user-1", VaultDatasets.UNSENT_WORK, VaultDatasets.WORKOUT_DRAFT, WorkoutDraftStore.toJson(draft))
         runBlocking { WorkoutDraftStore.save(app, WorkoutDraftStore.toJson(newer)) }
 
         runBlocking { repo.reconcileHeldVault("user-1") }

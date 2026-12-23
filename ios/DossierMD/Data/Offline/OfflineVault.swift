@@ -396,14 +396,15 @@ final class OfflineVault: @unchecked Sendable {
     /// Something unsaved could not be kept by the last hold: the sign-in form must not say it was.
     private(set) var unsentWorkLost = false
 
-    private func unsentWorkFile(_ userId: String, _ familyId: String) -> URL {
-        familyDir(userId, familyId).appendingPathComponent("workout-draft.json")
+    /// The person's, whichever family they open next: beside their queue.
+    private func unsentWorkFile(_ userId: String) -> URL {
+        userDir(userId).appendingPathComponent("workout-draft.json")
     }
 
     /// ``keepUnsentWork``, then `end`. When either fails the session stays open with its work where it
     /// was. TWIN: Android `keepingUnsentWork`.
-    private func keepingUnsentWork(_ userId: String, _ familyId: String, _ end: () throws -> Void) throws {
-        let kept = unsentWorkFile(userId, familyId)
+    private func keepingUnsentWork(_ userId: String, _ end: () throws -> Void) throws {
+        let kept = unsentWorkFile(userId)
         guard keepUnsentWork?(kept) ?? true else { throw CredentialStorageError() }
         unsentWorkLost = false
         do { try end() } catch {
@@ -414,7 +415,7 @@ final class OfflineVault: @unchecked Sendable {
 
     /// Where this user's unsaved work is kept, or nil when the active vault is not theirs.
     func unsentWork(of userId: String) -> URL? {
-        activeScope().flatMap { $0.user == userId ? unsentWorkFile($0.user, $0.family) : nil }
+        activeScope().flatMap { $0.user == userId ? unsentWorkFile($0.user) : nil }
     }
 
     /// Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
@@ -427,7 +428,7 @@ final class OfflineVault: @unchecked Sendable {
         guard let scope = activeScope() else {
             // Held already, by a hold cut short before the sign-out: work typed since is kept too.
             if let held = held() {
-                unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(held.user, held.family)) ?? true)
+                unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(held.user)) ?? true)
             } else { wipeAll() }
             return
         }
@@ -448,7 +449,7 @@ final class OfflineVault: @unchecked Sendable {
             wipeAll()
             return
         }
-        unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(scope.user, scope.family)) ?? true)
+        unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(scope.user)) ?? true)
         try? FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE))
         queuesLock.lock()
         scopeCache = nil
@@ -476,8 +477,8 @@ final class OfflineVault: @unchecked Sendable {
         let active = try marker(Self.ACTIVE), held = try marker(Self.HELD)
         guard active?["user"] == expected.user, active?["family"] == expected.family else { return false }
         guard let active else {
-            if let user = held?["user"], let family = held?["family"] {
-                try keepingUnsentWork(user, family) {}
+            if let user = held?["user"] {
+                try keepingUnsentWork(user) {}
                 return true
             }
             let children: [URL]
@@ -493,8 +494,8 @@ final class OfflineVault: @unchecked Sendable {
         try beforeRetentionMarkerWrite()
         let bytes = try JSONSerialization.data(withJSONObject: active)
         guard atomicWrite(baseDir.appendingPathComponent(Self.HELD), bytes) else { throw CredentialStorageError() }
-        guard let user = active["user"], let family = active["family"] else { throw CredentialStorageError() }
-        try keepingUnsentWork(user, family) {
+        guard let user = active["user"] else { throw CredentialStorageError() }
+        try keepingUnsentWork(user) {
             try beforeRetentionActiveRemoval()
             do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
             catch { throw CredentialStorageError() }
