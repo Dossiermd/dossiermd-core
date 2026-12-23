@@ -1,6 +1,7 @@
 package com.dossiermd
 
 import com.dossiermd.data.episodeHistory
+import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.OfflineFallbackApi
@@ -118,6 +119,70 @@ class OfflineVaultDomainReadTest {
         // Serving a saved list re-dates the banner to when THAT dataset was snapshotted — the
         // point of "data as of" — not to whatever the caller last handed markOffline.
         assertEquals(vault.read("u", "f", VaultDatasets.STAND_TESTS)!!.second, OfflineState.snapshotAt)
+    }
+
+    private fun seedFood() {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.FOOD_ENTRIES, """{"rows":[
+            {"id":"f1","member_id":"m1","logged_on":"2026-09-06","meal":"lunch","name":"Soup","nutrients":{"calories":300}},
+            {"id":"f0","member_id":"m1","logged_on":"2026-08-10","meal":"lunch","name":"Rice","nutrients":{"calories":200}},
+            {"id":"f2","member_id":"m2","logged_on":"2026-09-06","meal":"lunch","name":"Stew","nutrients":{"calories":500}}],
+            "start":"2026-08-08","end":"2026-09-07","fetched_at":1000}""")
+    }
+
+    /** TWIN: iOS FoodDiaryOfflineTests. A day the copy does not hold is a failed read, never an empty one. */
+    @Test fun theSavedFoodDiaryAnswersOnlyForTheDaysItHolds() = runBlocking {
+        seedFood()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        suspend fun ids(start: String, end: String) =
+            api.foodEntryHistory("f", "m1", start, end).completeOrThrow().map { it.id }
+        suspend fun refused(read: suspend () -> Unit) =
+            assertTrue(runCatching { read() }.exceptionOrNull() is IOException)
+
+        assertEquals(listOf("f1", "f0"), ids("2026-08-08", "2026-09-07"))
+        assertEquals("a day inside the copy with no food IS empty", emptyList<String>(), ids("2026-09-07", "2026-09-07"))
+        refused { ids("2026-08-07", "2026-09-07") }
+        refused { ids("2026-09-08", "2026-09-08") }
+        refused { api.foodEntryHistory("f", "m1") }
+        // The diary itself: a viewed day inside the copy stays readable when the days before it are not.
+        val read = api.foodHistory("f", "m1", "2026-07-30", "2026-08-12")
+        assertEquals(listOf("f0"), read.rows.map { it.id })
+        assertEquals("2026-08-08", read.start)
+        assertEquals(1000L, read.asOf)
+        assertEquals(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)!!.second, read.savedAt)
+        refused { api.foodHistory("f", "m1", "2026-08-26", "2026-09-08") }
+        refused { api.foodHistory("f", "m1", "2026-07-20", "2026-08-02") }
+        assertEquals(0, calls.get())
+
+        for (unreadable in listOf("[]", "{}", "not json", """{"rows":[]}""", """{"rows":[],"start":"2026-08-08","end":"2026-09-07"}""")) {
+            seed(VaultDatasets.FOOD_ENTRIES, unreadable)
+            refused { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }
+            refused { ids("2026-09-06", "2026-09-06") }
+        }
+    }
+
+    @Test fun signingOutOrChangingAccountLeavesNoFoodDiary() = runBlocking {
+        seedFood()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        vault.setActiveScope("other", "f")
+        assertTrue(runCatching { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }.isFailure)
+        vault.setActiveScope("u", "f")
+        assertEquals(1, api.foodHistory("f", "m1", "2026-09-01", "2026-09-06").rows.size)
+        vault.wipeAll()
+        assertEquals(null, vault.read("u", "f", VaultDatasets.FOOD_ENTRIES))
+        assertTrue(runCatching { api.foodHistory("f", "m1", "2026-09-01", "2026-09-06") }.isFailure)
+        assertFalse(tmp.root.walkTopDown().any { it.name.contains(VaultDatasets.FOOD_ENTRIES) })
+    }
+
+    @Test fun aFoodWriteThatIsNotACaptureAsksForTheDiaryAgain() = runBlocking {
+        OfflineState.markOnline()
+        val changed = mutableListOf<String>()
+        OfflineFallbackApi(liveApi(Unit), vault, changed = { changed += it }).deleteFood("f", "f1")
+        assertEquals(listOf(VaultDatasets.FOOD_ENTRIES), changed)
+        runCatching { OfflineFallbackApi(deadApi(), vault, changed = { changed += it }).deleteFood("f", "f1") }
+        assertEquals("a delete that did not land changes nothing", 1, changed.size)
     }
 
     @Test fun aTransportFailureFallsBackToTheVaultAndRaisesTheOfflineState() = runBlocking {

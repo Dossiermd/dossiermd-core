@@ -370,7 +370,8 @@ class DossierMDRepository(
     private fun wrapOffline(service: ApiService): ApiService =
         vault?.let {
             OfflineFallbackApi(KnownOfflineApi.wrap(service), it,
-                publication = { synchronized(vaultSweepLock) { vaultPublication } })
+                publication = { synchronized(vaultSweepLock) { vaultPublication } },
+                changed = ::refreshVaultDataset)
         } ?: service
 
     private companion object {
@@ -1819,6 +1820,15 @@ class DossierMDRepository(
                 com.dossiermd.data.offline.liveIntakeCoverage(fetchStart, fetchEnd, null, dayTimezone),
             )
         }
+    }
+
+    /** The food diary, with the days this answer covers. TWIN: iOS DossierMDRepository.foodHistory. */
+    suspend fun foodHistory(familyId: String, memberId: String, start: String, end: String): com.dossiermd.data.offline.FoodHistoryRead {
+        val client = api
+        if (client is OfflineFallbackApi) return client.foodHistory(familyId, memberId, start, end)
+        val asOf = System.currentTimeMillis()
+        return com.dossiermd.data.offline.FoodHistoryRead(
+            client.foodEntryHistory(familyId, memberId, start, end).completeOrThrow(), start, asOf)
     }
 
     fun offlineScope(): Pair<String, String>? = vault?.activeScope()

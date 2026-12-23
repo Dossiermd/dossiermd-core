@@ -354,15 +354,50 @@ final class OfflineQueueTests: XCTestCase {
         XCTAssertEqual(model.baseline([250, 250], current.contains { $0.willReplay }), [250])
     }
 
-    func testServerConfirmedFoodNeedsOnlyTheMountedReadReceipt() async throws {
+    func testAServerConfirmedKindWithNoSavedCopyNeedsOnlyTheMountedReadReceipt() async throws {
         let q = queue()
-        let food = entry(1, kind: "food_entry")
-        try await q.enqueue(food)
-        try await q.acknowledge(food.idempotencyKey, "server-food")
+        let workout = entry(1, kind: "workout")
+        try await q.enqueue(workout)
+        try await q.acknowledge(workout.idempotencyKey, "server-workout")
         let memory = await q.projectionSnapshot()
         let disk = await queue().projectionSnapshot()
-        XCTAssertEqual(memory.first?.confirmedId, "server-food")
+        XCTAssertEqual(memory.first?.confirmedId, "server-workout")
         XCTAssertTrue(disk.isEmpty)
+    }
+
+    // TWIN: Android OfflineQueueTest.confirmedFoodStaysUntilTheSavedDiaryAnswersForIt.
+    func testConfirmedFoodStaysUntilTheSavedDiaryAnswersForIt() async throws {
+        let clock = MutableRetryClock()
+        func reopened() -> OfflineQueue { OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "food", retryClock: clock.clock) }
+        let q = reopened()
+        for (index, kind) in ["food_entry", "meal_preset_log"].enumerated() {
+            let write = entry(index + 1, kind: kind)
+            try await q.enqueue(write)
+            try await q.acknowledge(write.idempotencyKey, "server-\(kind)")
+        }
+        let first = await q.projectionSnapshot().first
+        let acknowledged = try XCTUnwrap(first?.acknowledgedAtEpochMs)
+        func diary(_ sentAt: Int64, _ ids: [String]) -> String {
+            let rows = ids.map { #"{"id":"\#($0)","member_id":"m1","logged_on":"2026-08-30","meal":"lunch","name":"Soup","nutrients":{"calories":100}}"# }
+            return #"{"rows":[\#(rows.joined(separator: ","))],"start":"2026-08-01","end":"2026-08-31","fetched_at":\#(sentAt)}"#
+        }
+        func read(_ json: String) async throws {
+            for kind in ["food_entry", "meal_preset_log"] { try await q.reconcileSnapshot(kind, "family-1", json) }
+        }
+
+        // An unreadable copy, and a read already on the wire when the server confirmed, settle nothing.
+        try await read("[]")
+        try await read(diary(acknowledged - 1, []))
+        var left = await reopened().projectionSnapshot()
+        XCTAssertEqual(left.count, 2)
+        // The row is in the copy: only that capture is done.
+        try await read(diary(acknowledged - 1, ["server-food_entry"]))
+        left = await reopened().projectionSnapshot()
+        XCTAssertEqual(left.map(\.kind), ["meal_preset_log"])
+        // A read sent after the confirmation, without the row: it was deleted since.
+        try await read(diary(acknowledged + 1, []))
+        left = await reopened().projectionSnapshot()
+        XCTAssertTrue(left.isEmpty)
     }
 
     // TWIN: Android OfflineQueueTest. ACK without a successful snapshot publication is durable.

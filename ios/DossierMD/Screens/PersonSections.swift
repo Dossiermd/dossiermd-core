@@ -154,6 +154,7 @@ struct PersonHealthSections: View {
     @State private var cyclePregnancies: LoadState<[PregnancyOut]> = .loading
     @State private var cyclePref: LoadState<CyclePreferenceOut> = .loading
     @State private var foodEntries: LoadState<[FoodEntryOut]> = .loading
+    @StateObject private var foodCaptures = PendingCaptures()
     @State private var nutritionGoal: LoadState<NutritionGoalOut> = .loading
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
     @State private var workoutGoal: LoadState<WorkoutGoalOut> = .loading
@@ -347,6 +348,7 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(cycleRetry)|cyclepref", into: $cyclePref) {
             try await repo.api.cyclePreference(fid, memberId: memberId)
         }
+        .observeCaptures(repo, foodCaptures, "\(fid)|\(memberId)")
         // 14-day window covers the person-screen Nutrition card's "today + recent days".
         .loadTask(id: "\(memberId)|\(nutritionRetry)|food", into: $foodEntries) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
@@ -963,6 +965,9 @@ struct PersonHealthSections: View {
                 onOpenNutrition: onOpenNutrition,
                 imperial: nutImperial.value ?? false
             )
+            if foodWaiting(foodCaptures.current(repo).writes, fid, memberId, isoDaysAgo(13)...max(isoDaysAgo(13), today())) {
+                MutedText(FOOD_WAITING)
+            }
         }
 
         NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: country, day: today(),

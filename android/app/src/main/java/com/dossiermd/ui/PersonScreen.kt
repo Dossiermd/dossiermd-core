@@ -1582,6 +1582,7 @@ private fun PersonHealthSections(
     val nutritionUsage by load(fid) { repo.api.usage(fid) }
     val nutritionUnits = nutritionUsage?.getOrNull()?.nutrition_units ?: "metric"
 
+    val foodCaptures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
     PersonReadCard("Nutrition", foodEntries.readFact(), "this person's food diary", onRetry = { nutritionRefresh++ }) { entries ->
         PersonNutritionCard(
             entries = entries,
@@ -1589,6 +1590,7 @@ private fun PersonHealthSections(
             onOpenNutrition = onOpenNutrition,
             imperial = nutritionUnits == "imperial",
         )
+        if (foodWaiting(foodCaptures, fid, memberId, todayDate().minusDays(13).toString()..today())) MutedText(FOOD_WAITING)
     }
 
     // Pin "list": a 15-tile card grid is too dense in the profile layout.

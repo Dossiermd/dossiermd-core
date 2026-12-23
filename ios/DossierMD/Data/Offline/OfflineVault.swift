@@ -30,6 +30,7 @@ enum VaultDatasets {
     static let DOSES = "doses"
     static let SLEEP_ENTRIES = "sleep_entries"
     static let NOTIFICATIONS = "notifications"
+    static let FOOD_ENTRIES = "food_entries"
     static let RECORD_EXPLANATIONS = "record_explanations"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
 

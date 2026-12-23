@@ -39,6 +39,7 @@ struct NutrientsCard: View {
     @State private var intakes: LoadState<IntakeHistoryRead> = .loading
     @State private var person: LoadState<MemberDto> = .loading
     @State private var goalRes: LoadState<NutritionGoalOut> = .loading
+    @StateObject private var captures = PendingCaptures()
 
     init(
         repo: DossierMDRepository,
@@ -141,6 +142,8 @@ struct NutrientsCard: View {
             }
         }()
 
+        let waiting = foodWaiting(captures.current(repo).writes, familyId, memberId, day...day)
+
         return SectionCard("Nutrients") {
             HStack {
                 Text(NUTRIENT_COPY.recorded).font(.subheadline.weight(.semibold))
@@ -158,8 +161,12 @@ struct NutrientsCard: View {
                 SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
             }
             if readFailed { MutedText(NUTRIENT_COPY.incompleteRead) }
+            if waiting { MutedText(FOOD_WAITING) }
             if foods.isLoading || supplements.isLoading || intakes.isLoading {
                 ProgressView().controlSize(.small)
+            } else if isEmpty && (foods.error != nil || waiting) {
+                // Unread or waiting food is not an empty day; the lines above say which it is.
+                EmptyView()
             } else if isEmpty {
                 EmptyState(
                     icon: "fork.knife",
@@ -207,6 +214,7 @@ struct NutrientsCard: View {
                     + "medical advice. Ask a clinician or dietitian about your own targets."
             )
         }
+        .observeCaptures(repo, captures, "\(familyId)|\(memberId)")
         .loadTask(id: readKey, into: $foods) { [api = repo.api, familyId, memberId, day] in
             try await api.foodEntryHistory(familyId, memberId: memberId, start: day, end: day).completeOrThrow()
         }

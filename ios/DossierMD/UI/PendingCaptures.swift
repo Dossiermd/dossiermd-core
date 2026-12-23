@@ -14,6 +14,25 @@ func captureReceipt(_ outcome: QuickLogOutcome?) -> String? {
     }
 }
 
+/// TWIN: Android PendingCaptures.kt `FOOD_WAITING`.
+let FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/// Whether a food or saved-meal capture that DossierMD has not refused is for a day in `days`.
+func foodCaptured(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String,
+                  _ days: ClosedRange<String>, kinds: Set<String> = ["food_entry", "meal_preset_log"]) -> Bool {
+    writes.contains { write in
+        guard write.familyId == familyId, kinds.contains(write.kind), write.failureStatus == nil,
+              let body = try? JSONSerialization.jsonObject(with: Data(write.bodyJson.utf8)) as? [String: Any],
+              body["member_id"] as? String == memberId, let day = body["logged_on"] as? String else { return false }
+        return days.contains(day)
+    }
+}
+
+/// Whether food or a saved meal for a day in `days` still waits to be sent. TWIN: Android foodWaiting.
+func foodWaiting(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String, _ days: ClosedRange<String>) -> Bool {
+    foodCaptured(writes.filter { $0.confirmedId == nil }, familyId, memberId, days)
+}
+
 struct CaptureRefusalNotice: View {
     let writes: [OfflineQueue.PendingWrite]
     let familyId: String

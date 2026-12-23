@@ -74,6 +74,9 @@ class VaultSyncDatasetsTest {
             .on("$base/newborn-logs", """[
                 {"id":"n-recent","member_id":"m2","kind":"bottle","started_at":"${instant(1)}","volume_ml":90.0}]""")
             .on("$base/episodes", """[{"id":"e1","member_id":"m1","started_at":"${instant(2)}","kind":"migraine"}]""")
+            .on("$base/food-entries", """[
+                {"id":"f1","member_id":"m1","logged_on":"${day(1)}","meal":"lunch","name":"Soup","nutrients":{"calories":300}},
+                {"id":"f2","member_id":"m2","logged_on":"${day(2)}","meal":"lunch","name":"Rice","nutrients":{"calories":200}}]""")
             .on("$base/pregnancies", """[
                 {"id":"preg-1","member_id":"m2","started_on":"${day(100)}","active":true},
                 {"id":"preg-2","member_id":"m1","started_on":"2024-01-01","active":false,"ended_on":"2024-10-01"}]""")
@@ -120,6 +123,14 @@ class VaultSyncDatasetsTest {
         // Episodes: 90 days via the server's `start` bound.
         assertEquals(listOf("e1"), stored<EpisodeOut>(VaultDatasets.EPISODES).map { it.id })
         assertEquals(listOf(instant(90)), query("episodes", "start"))
+
+        // Food diary: the whole family, 30 days up to today, stored with the days it covers.
+        val food = com.dossiermd.data.offline.foodSnapshot(vault.read("user-1", FAMILY_ID, VaultDatasets.FOOD_ENTRIES)!!.first)!!
+        assertEquals(listOf("f1", "f2"), food.rows.map { it.id })
+        assertEquals(day(30) to today.toString(), food.start to food.end)
+        assertEquals(listOf(day(30)), query("food-entries", "start"))
+        assertEquals(listOf(today.toString()), query("food-entries", "end"))
+        assertEquals(listOf(null), query("food-entries", "member_id"))
 
         // Pregnancies: all; their logs only for the ACTIVE pregnancy, 90 days.
         assertEquals(listOf("preg-1", "preg-2"), stored<PregnancyOut>(VaultDatasets.PREGNANCIES).map { it.id })

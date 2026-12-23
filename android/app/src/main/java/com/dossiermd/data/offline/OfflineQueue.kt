@@ -376,10 +376,14 @@ class OfflineQueue(
         } else publish(entries.map { if (it.idempotencyKey == idempotencyKey) it.copy(confirmedId = confirmedId, acknowledgedAtEpochMs = it.acknowledgedAtEpochMs ?: retryClock.wallMs()) else it })
     }
 
-    suspend fun reconcile(kind: String, familyId: String, savedIds: Set<String>,
+    /** [readSentAtEpochMs]: when the read behind [savedIds] was sent. A capture confirmed before that,
+     *  whose row the read does not hold, was deleted since or belongs to a day outside it. */
+    suspend fun reconcile(kind: String, familyId: String, savedIds: Set<String>, readSentAtEpochMs: Long? = null,
         matchesRead: (PendingWrite) -> Boolean = { true }) = synchronized(lock) {
         ensureLoaded()
-        val next = entries.filterNot { it.kind == kind && it.familyId == familyId && it.confirmedId in savedIds && matchesRead(it) }
+        fun answered(write: PendingWrite): Boolean = if (write.confirmedId in savedIds) matchesRead(write)
+            else write.confirmedId != null && readSentAtEpochMs != null && (write.acknowledgedAtEpochMs ?: Long.MAX_VALUE) < readSentAtEpochMs
+        val next = entries.filterNot { it.kind == kind && it.familyId == familyId && answered(it) }
         if (next.size != entries.size) {
             val confirmed = entries.filter { it !in next }
             publish(next, confirmed)
@@ -388,6 +392,10 @@ class OfflineQueue(
 
     /** Call only after the fetched JSON is durably published under the same owner. */
     internal suspend fun reconcileSnapshot(kind: String, familyId: String, json: String) {
+        if (kind == "food_entry" || kind == "meal_preset_log") {
+            val food = foodSnapshot(json) ?: return
+            return reconcile(kind, familyId, food.rows.map { it.id }.toSet(), food.fetched_at)
+        }
         val rows = JsonParser.parseString(if (kind == "supplement_intake") intakeRowsJson(json) else json).asJsonArray
         val ids = rows.mapNotNull { it.asJsonObject["id"]?.asString }.toSet()
         val writes = projectionSnapshot()

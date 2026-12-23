@@ -203,6 +203,48 @@ class NutritionFoodLoggingTest {
         compose.capture("nutrition-food-queued-offline")
     }
 
+    private fun seedDiary(vault: OfflineVault, start: String = "2026-08-01", end: String = "2026-08-30") =
+        vault.write(session.me.id, FAMILY_ID, VaultDatasets.FOOD_ENTRIES,
+            """{"rows":[{"id":"f1","member_id":"mem-1","logged_on":"2026-08-30","meal":"lunch","name":"Lentil soup","quantity":1,"serving_unit":"bowl","nutrients":{"calories":410}}],"start":"$start","end":"$end","fetched_at":1000}""")
+
+    private fun capture(vault: OfflineVault, key: String, kind: String, body: String) = runBlocking {
+        vault.queue(session.me.id).enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+            idempotencyKey = key, kind = kind, familyId = FAMILY_ID, pathSuffix = "food-entries", bodyJson = body,
+            capturedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    @Test fun `offline the saved diary and waiting food make one total`() {
+        val (vault, repo) = offlineRepo()
+        val vm = own(compose.loggedInTestViewModel(repo, session))
+        scoped(vault)
+        seedDiary(vault)
+        capture(vault, "waiting-toast-1", "food_entry",
+            """{"member_id":"mem-1","logged_on":"2026-08-30","meal":"breakfast","name":"Toast and jam","quantity":1,"serving_unit":"slice","nutrients":{"calories":320},"source":"manual"}""")
+        capture(vault, "waiting-meal-1", "meal_preset_log", """{"member_id":"mem-1","logged_on":"2026-08-30"}""")
+        OfflineState.markOffline(1_788_851_100_000L)
+        open(repo, vm)
+
+        compose.awaitText("Lentil soup")
+        compose.awaitText("Toast and jam")
+        compose.awaitText("730")
+        compose.awaitText(SAVED_MEAL_WAITING)
+        compose.capture("nutrition-saved-diary-offline")
+    }
+
+    @Test fun `offline a day the saved diary does not hold is not an empty day`() {
+        val (vault, repo) = offlineRepo()
+        val vm = own(compose.loggedInTestViewModel(repo, session))
+        scoped(vault)
+        seedDiary(vault, end = "2026-08-29")
+        OfflineState.markOffline(1_788_851_100_000L)
+        open(repo, vm)
+
+        compose.awaitText("Couldn't load")
+        Assert.assertEquals(0, compose.countOf("Nothing logged"))
+        Assert.assertEquals(0, compose.countOf("0 kcal"))
+        Assert.assertEquals(0, compose.countOf("Lentil soup"))
+    }
+
     @Test fun `saving to my foods offline keeps the draft instead of logging an uncatalogued food`() {
         val (vault, repo) = offlineRepo()
         val vm = own(compose.loggedInTestViewModel(repo, session))

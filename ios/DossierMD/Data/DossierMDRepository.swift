@@ -367,6 +367,7 @@ final class DossierMDRepository: @unchecked Sendable {
             guard let self else { return nil }
             return self.withSweepState { self.vaultPublication }
         }
+        (api as? OfflineFallbackApi)?.setChanged { [weak self] in self?.refreshVaultDataset($0) }
         tokens.onReservedSessionFinalized = {
             Reminders.cancelHealthSync()
             Reminders.cancelCgmSync()
@@ -409,6 +410,8 @@ final class DossierMDRepository: @unchecked Sendable {
     // app-foreground AND every background poll pass — don't re-GET the 11 datasets
     // more often than this.
     private static let VAULT_REFRESH_MIN_INTERVAL_MS: Int64 = 5 * 60_000
+    // TWIN: Android VAULT_TOP_UP_RETRY_MS.
+    private static let VAULT_TOP_UP_RETRY_SECONDS: [UInt64] = [2, 8, 30]
     // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
     // cursor — see syncHealth. The Android key string.
     private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
@@ -1615,6 +1618,22 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// Reads one dataset again after a write that is not a capture changed it (a capture's own
+    /// confirmation already asks for a sweep). Only the food diary has such writes here. A top-up that
+    /// fails leaves the version before the write as the offline copy, so it is tried again a few times;
+    /// a wipe or a newer sign-in ends it. TWIN: Android `refreshVaultDataset`.
+    func refreshVaultDataset(_ dataset: String) {
+        guard dataset == VaultDatasets.FOOD_ENTRIES, let v = vault, let scope = v.activeScope() else { return }
+        let epoch = withSweepState { vaultPublication }
+        Task.detached { [rawApi] in
+            for wait in [0] + Self.VAULT_TOP_UP_RETRY_SECONDS {
+                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                guard epoch.active else { return }
+                if await VaultSync.refreshFood(api: rawApi, vault: v, uid: scope.user, fid: scope.family, epoch: epoch) { return }
+            }
+        }
+    }
+
     /// The active user's durable offline write queue, or nil when the vault isn't wired
     /// (tests) or no session has ever been recorded on this install.
     func offlineQueue() -> OfflineQueue? {
@@ -2019,6 +2038,16 @@ final class DossierMDRepository: @unchecked Sendable {
             }
         }
         return nil
+    }
+
+    /// The food diary, with the days this answer covers. TWIN: Android DossierMDRepository.foodHistory.
+    func foodHistory(_ familyId: String, memberId: String, start: String, end: String) async throws -> FoodHistoryRead {
+        if let client = api as? OfflineFallbackApi {
+            return try await client.foodHistory(familyId, memberId: memberId, start: start, end: end)
+        }
+        let asOf = Self.nowMs()
+        let rows = try await api.foodEntryHistory(familyId, memberId: memberId, start: start, end: end).completeOrThrow()
+        return FoodHistoryRead(rows: rows, start: start, asOf: asOf)
     }
 
     // TWIN: Android DossierMDRepository.supplementIntakesCovered. Old positional supplementId/start/end

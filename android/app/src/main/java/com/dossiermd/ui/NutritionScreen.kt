@@ -1,6 +1,5 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.foodEntryHistory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,7 +75,10 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.Nutrients
 import com.dossiermd.data.NutritionGoalOut
 import com.dossiermd.data.NutritionGoalUpdate
+import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.data.offline.answeredBy
+import com.dossiermd.data.offline.mayBeIn
 import com.dossiermd.ui.design.FullPageForm
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SectionReadError
@@ -103,6 +105,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 fun formatKcal(value: Double, withUnit: Boolean = true): String =
     formatTick(value, 0) + if (withUnit) " kcal" else ""
+
+/** TWIN: iOS NutritionScreen.swift `SAVED_MEAL_WAITING`. */
+internal const val SAVED_MEAL_WAITING = "A saved meal is still syncing, so these totals may not include it yet."
 
 /**
  * Diet diary — the Android mirror of the web Nutrition (MyFitnessPal-style) page.
@@ -196,11 +201,14 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     // user who skipped a day. The day view / daily summary use only the viewed day.
     val lookbackDays = 14
     val lookbackStart = addDays(day, -(lookbackDays - 1L))
-    val foodRead = loadRetained<List<FoodEntryOut>>(listOf(fid, session.me.id, memberId, day), refresh) {
-        // Day totals over the window: the whole window or a failed read, never a prefix.
-        repo.api.foodEntryHistory(fid, memberId, start = lookbackStart, end = day).completeOrThrow()
+    val foodRead = loadRetained<FoodHistoryRead>(listOf(fid, session.me.id, memberId, day), refresh) {
+        // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or a
+        // failed read. Never a prefix.
+        repo.foodHistory(fid, memberId, start = lookbackStart, end = day)
     }
     val entries = foodRead.result
+    // Read-safe: a failed read is `foodBaseline == null` below.
+    val foodAnswer = entries?.getOrNull()
     val goalRead = loadRetained<NutritionGoalOut>(listOf(fid, session.me.id, memberId), refresh) { repo.api.nutritionGoal(fid, memberId) }
     val goal = goalRead.result
     val presets by load(presetRefresh) { repo.api.mealPresets(fid) }
@@ -222,18 +230,20 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
     val pendingWrites = captureRead.writes
     val foodProjection = remember(fid, session.me.id, memberId, day) { com.dossiermd.data.offline.PendingProjection<FoodEntryOut>() }
-    val unconfirmedFood = queuedFoodEntries(pendingWrites.filter { it.confirmedId == null && it.failureStatus == null }, fid, memberId)
+    val unconfirmedFood = queuedFoodEntries(pendingWrites.filter { it.confirmedId == null && it.failureStatus == null && it.mayBeIn(foodAnswer) }, fid, memberId)
         .any { it.body.logged_on in lookbackStart..day }
-    val foodBaseline = foodProjection.baseline(entries?.getOrNull(), !captureRead.ready || unconfirmedFood, entries?.isFailure == true)
+    val foodBaseline = foodProjection.baseline(foodAnswer?.rows, !captureRead.ready || unconfirmedFood, entries?.isFailure == true)
     val windowEntries = foodBaseline.orEmpty()
     val list = windowEntries.filter { it.logged_on == day }
     OnCaptureConfirmed(pendingWrites, fid, setOf("food_entry", "meal_preset_log", "measurement")) { refresh++ }
-    val projectedFood = foodProjection.update(pendingWrites, windowEntries.map { it.id }.toSet())
+    val projectedFood = foodProjection.update(pendingWrites, windowEntries.map { it.id }.toSet(), answeredBy(foodAnswer, pendingWrites))
     val queuedFood = remember(projectedFood, memberId, day) {
         queuedFoodEntries(projectedFood.filter { it.failureStatus == null }, fid, memberId).filter { it.body.logged_on == day }
     }
     val queuedRows = queuedFood.map { it to queuedFoodEntry(it) }
     val dayRows = list + queuedRows.map { it.second }
+    // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
+    val savedMealWaiting = queuedMealPresetLogs(projectedFood.filter { it.failureStatus == null }, fid, memberId).any { it.body.logged_on == day }
     val g = goal?.getOrNull()
     // Saving replaces the whole record, so an editor opens only on the latest successful read: a
     // retained goal could write old values over newer ones. TWIN: web `editableGoal`.
@@ -254,7 +264,9 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     // capture made offline — which marks the app known-offline, so the very next read of this
     // screen fails — from throwing the page back to its first-run panel and taking the
     // "Saved offline" receipt with it.
-    val setupActive = foodBaseline != null && windowEntries.isEmpty() && queuedFood.isEmpty() &&
+    val setupActive = foodBaseline != null && windowEntries.isEmpty() && queuedFood.isEmpty() && !savedMealWaiting &&
+        // A saved copy that starts inside the look-back cannot say the days before it are empty.
+        foodAnswer != null && foodAnswer.start <= lookbackStart &&
         onboardingActive(session, "nutrition")
     ScreenColumn("Nutrition", eyebrow = "Track · Nutrition") {
         // First-run setup takes over the page for a fresh, editable account whose food diary is
@@ -319,20 +331,16 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         // A failed food read is not an empty day. The comment
         // on `setupActive` above states the rule — "a read that FAILED is not a person with no
         // entries" — but it was applied only to that gate, so every card below still rendered the
-        // failure as "0 / 2000 kcal" and "Nothing logged." under every meal slot. `food_entries`
-        // is not a vaulted dataset while `nutrition` IS in `offlineRouteAvailable`, so offline
-        // this is the normal case, not a rare one.
+        // failure as "0 / 2000 kcal" and "Nothing logged." under every meal slot. Offline this is
+        // a day the saved copy does not hold (VaultSync.FOOD_LOOKBACK_DAYS), or a copy that
+        // cannot be read.
         //
         // Worse than silence: the queued offline rows ARE merged in, so a meal captured offline
         // showed while two already saved on the server vanished — an actively wrong total whose
         // obvious next move (re-log breakfast and lunch) creates duplicates on replay. So the
         // TOTALS go when the read fails; the queued rows stay below, because they are the receipt
         // for a capture the user just made and are known to be true.
-        //
-        // Deliberately NOT bundled: whether `food_entries` joins `VaultDatasets`, or the nutrition
-        // routes come out of `offlineRouteAvailable`. Neither is free — water and queued food
-        // rows do work offline today.
-        if (foodRead.refreshError != null) MutedText("Showing food saved for ${fmtDate(lookbackStart)}–${fmtDate(day)}. Refresh unavailable; pending food is included.")
+        if (foodRead.refreshError != null) MutedText("Showing food saved for ${fmtDate(foodAnswer?.start ?: lookbackStart)}–${fmtDate(day)}. Refresh unavailable; pending food is included.")
         TargetsReadError(goalRead) { refresh++ }
         CaptureRefusalNotice(pendingWrites, fid, setOf("food_entry", "meal_preset_log", "measurement"))
         val foodReadFailed = foodBaseline == null
@@ -347,6 +355,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         } else {
             // Daily summary.
             DailySummaryCard(dayRows, g, imperial)
+            if (savedMealWaiting) MutedText(SAVED_MEAL_WAITING)
         }
 
         // Water quick-log (hydration measurements — same series the health importers use).
@@ -1586,7 +1595,7 @@ internal fun AddFoodDialog(
         recentsResult = null
         val end = today()
         val start = addDays(end, -60L)
-        recentsResult = runCatching { repo.api.foodEntryHistory(familyId, memberId, start = start, end = end).items }
+        recentsResult = runCatching { repo.foodHistory(familyId, memberId, start = start, end = end).rows }
             .map<List<FoodEntryOut>, List<FoodEntryOut>> { logged ->
                 val seen = HashSet<String>()
                 val out = ArrayList<FoodEntryOut>()

@@ -32,6 +32,7 @@ object VaultDatasets {
     const val PREGNANCY_LOGS = "pregnancy_logs"
     const val DAILY_CHECKINS = "daily_checkins"
     const val STAND_TESTS = "stand_tests"
+    const val FOOD_ENTRIES = "food_entries"
     const val CONDITION_PACK_CATALOG = "condition_pack_catalog"
     const val RECORD_EXPLANATIONS = "record_explanations"
 

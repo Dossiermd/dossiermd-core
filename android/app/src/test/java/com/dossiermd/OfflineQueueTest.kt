@@ -223,13 +223,36 @@ class OfflineQueueTest {
         assertNull(q.openedProjection()) // never reopens crypto/files on the UI thread
     }
 
-    @Test fun serverConfirmedFoodHandsOffWithoutAnUnboundedDurableReceipt() = runBlocking {
+    @Test fun aServerConfirmedKindWithNoSavedCopyHandsOffWithoutAnUnboundedDurableReceipt() = runBlocking {
         val q = queue()
-        val food = entry(1, "food_entry")
-        q.enqueue(food)
-        q.acknowledge(food.idempotencyKey, "server-food")
-        assertEquals("server-food", q.projectionSnapshot().single().confirmedId)
+        val workout = entry(1, "workout")
+        q.enqueue(workout)
+        q.acknowledge(workout.idempotencyKey, "server-workout")
+        assertEquals("server-workout", q.projectionSnapshot().single().confirmedId)
         assertTrue(queue().projectionSnapshot().isEmpty())
+    }
+
+    // TWIN: iOS OfflineQueueTests.testConfirmedFoodStaysUntilTheSavedDiaryAnswersForIt.
+    @Test fun confirmedFoodStaysUntilTheSavedDiaryAnswersForIt() = runBlocking {
+        val clock = MutableRetryClock()
+        val q = OfflineQueue(tmp.root, { key }, "food", retryClock = clock)
+        val held = entry(1, "food_entry")
+        val deleted = entry(2, "meal_preset_log")
+        listOf(held, deleted).forEach { q.enqueue(it); q.acknowledge(it.idempotencyKey, "server-${it.kind}") }
+        val acknowledged = q.projectionSnapshot().first().acknowledgedAtEpochMs!!
+        fun diary(sentAt: Long, ids: List<String>) = """{"rows":[${ids.joinToString { """{"id":"$it","member_id":"m1","logged_on":"2026-08-30","meal":"lunch","name":"Soup","nutrients":{"calories":100}}""" }}],"start":"2026-08-01","end":"2026-08-31","fetched_at":$sentAt}"""
+        suspend fun read(json: String) = listOf("food_entry", "meal_preset_log").forEach { q.reconcileSnapshot(it, "family-1", json) }
+
+        // An unreadable copy, and a read already on the wire when the server confirmed, settle nothing.
+        read("[]")
+        read(diary(acknowledged - 1, emptyList()))
+        assertEquals(2, OfflineQueue(tmp.root, { key }, "food", retryClock = clock).projectionSnapshot().size)
+        // The row is in the copy: only that capture is done.
+        read(diary(acknowledged - 1, listOf("server-food_entry")))
+        assertEquals(listOf("meal_preset_log"), OfflineQueue(tmp.root, { key }, "food", retryClock = clock).projectionSnapshot().map { it.kind })
+        // A read sent after the confirmation, without the row: it was deleted since.
+        read(diary(acknowledged + 1, emptyList()))
+        assertTrue(OfflineQueue(tmp.root, { key }, "food", retryClock = clock).projectionSnapshot().isEmpty())
     }
 
     @Test fun aVaultedNonProjectedConfirmationSurvivesRestartUntilDurableHandoff() = runBlocking {

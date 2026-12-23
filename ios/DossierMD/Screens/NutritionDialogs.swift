@@ -561,7 +561,7 @@ struct AddFoodDialog: View {
         .task(id: memberId) {
             let end = today()
             let start = addDays(end, -60)
-            let logged = (try? await repo.api.foodEntryHistory(familyId, memberId: memberId, start: start, end: end).items) ?? []
+            let logged = (try? await repo.foodHistory(familyId, memberId: memberId, start: start, end: end).rows) ?? []
             var seen = Set<String>()
             var out: [FoodEntryOut] = []
             for e in logged.sorted(by: { $0.logged_on > $1.logged_on }) {

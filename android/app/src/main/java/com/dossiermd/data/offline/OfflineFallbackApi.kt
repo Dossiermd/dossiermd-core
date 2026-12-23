@@ -15,6 +15,9 @@ import com.dossiermd.data.DailyCheckinOut
 import com.dossiermd.data.DoseLogOut
 import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.EventOut
+import com.dossiermd.data.FoodBatchCreateResult
+import com.dossiermd.data.FoodEntryBatch
+import com.dossiermd.data.FoodEntryOut
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.Me
 import com.dossiermd.data.MeasurementOut
@@ -28,6 +31,8 @@ import com.dossiermd.data.SleepEntryOut
 import com.dossiermd.data.StandTestOut
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.data.VoiceApplyBatchOut
+import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.ui.ReadObservation
 import com.dossiermd.ui.ReadFailure
 import com.dossiermd.ui.ReadFailureKind
@@ -42,6 +47,7 @@ import retrofit2.HttpException
 import java.io.IOException
 import java.util.UUID
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 
 // A UTF-8 byte ceiling keeps whole-response snapshots bounded (canonical P6 constant name).
@@ -86,6 +92,8 @@ class OfflineFallbackApi(
     // slows an online read. Tests pass an Unconfined scope to make the write synchronous.
     private val writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val publication: () -> VaultRefreshGuard? = { null },
+    // Hears the dataset a write made here has just changed, so its copy is read again.
+    private val changed: (String) -> Unit = {},
 ) : ApiService by delegate {
 
     private val gson = Gson()
@@ -95,6 +103,7 @@ class OfflineFallbackApi(
         dataset: String,
         type: TypeToken<T>,
         filter: (T) -> T,
+        decode: ((String) -> T?)?,
     ): Triple<T, Long, String>? {
         val scope = vault.activeScope() ?: return null
         if (familyId != null && familyId != scope.second) return null
@@ -104,7 +113,7 @@ class OfflineFallbackApi(
             if (vault.activeScope() != scope) return@withContext null
             val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
                 ?: return@withContext null
-            val parsed = runCatching { gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) }.getOrNull()
+            val parsed = runCatching { if (decode != null) decode(stored.first) else gson.fromJson<T>(stored.first, type.type) }.getOrNull()
                 ?: return@withContext null
             if (vault.activeScope() != scope) return@withContext null
             Triple(filter(parsed), stored.second, stored.first)
@@ -119,13 +128,15 @@ class OfflineFallbackApi(
         filter: (T) -> T = { it },
         onCached: ((Long, String) -> Unit)? = null,
         allowCached: Boolean = true,
+        // Answers null when the stored copy cannot answer this read. Runs off the main thread.
+        decode: ((String) -> T?)? = null,
         call: suspend () -> T,
     ): T {
         // `shortCircuit` is `offline` MINUS a retry the user asked for: on a retry, take the
         // network-first path below rather than answering from the snapshot, or "Try again" never
         // reaches the network and can only repeat the answer it was tapped on.
         if (allowCached && OfflineState.shortCircuit) {
-            val saved = cached(familyId, dataset, type, filter)
+            val saved = cached(familyId, dataset, type, filter, decode)
                 ?: throw IOException("No saved $dataset data is available offline")
             OfflineState.markOffline(saved.second)
             onCached?.invoke(saved.second, saved.third)
@@ -164,7 +175,7 @@ class OfflineFallbackApi(
             e
         }
         if (!allowCached) throw failure
-        val saved = cached(familyId, dataset, type, filter) ?: throw failure
+        val saved = cached(familyId, dataset, type, filter, decode) ?: throw failure
         OfflineState.markOffline(saved.second)
         onCached?.invoke(saved.second, saved.third)
         currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), saved.second)
@@ -266,6 +277,7 @@ class OfflineFallbackApi(
             val saved = savedIntakeCoverage(json, stamp)
             coverage = if (dayTimezone == null || saved.certifies(dayTimezone)) saved else null
         },
+        decode = { gson.fromJson(intakeRowsJson(it), object : TypeToken<List<SupplementIntakeOut>>() {}.type) },
         filter = { list ->
             list.filter {
                 (supplementId == null || it.supplement_id == supplementId) &&
@@ -636,16 +648,17 @@ class OfflineFallbackApi(
         type: TypeToken<List<T>>,
         cursor: String?,
         filter: (List<T>) -> List<T>,
+        decode: ((String) -> List<T>?)? = null,
         call: suspend () -> retrofit2.Response<List<T>>,
     ): retrofit2.Response<List<T>> {
         var live: retrofit2.Response<List<T>>? = null
-        val rows = fallback(familyId, dataset, type, filter = filter, allowCached = cursor == null) {
+        val answered = fallback(familyId, dataset, type, filter = filter, allowCached = cursor == null, decode = decode) {
             val answer = call()
             if (!answer.isSuccessful) throw HttpException(answer)
             live = answer
             answer.body().orEmpty()
         }
-        return live ?: retrofit2.Response.success(rows)
+        return live ?: retrofit2.Response.success(answered)
     }
 
     override suspend fun newbornLogs(
@@ -673,6 +686,61 @@ class OfflineFallbackApi(
             list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.started_at, start, end) }
         },
     ) { delegate.episodes(familyId, memberId, start, end, limit, cursor) }
+
+    // The stored diary answers only for days it holds: any other day is "not saved", never empty.
+    // A read with an open start or end asks for days no copy holds.
+    private fun foodCovering(json: String, start: String?, end: String?): FoodSnapshot? =
+        foodSnapshot(json)?.takeIf { start != null && end != null && start >= it.start && end <= it.end }
+
+    override suspend fun foodEntries(
+        familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<FoodEntryOut>> = pagedFallback(
+        familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {}, cursor,
+        filter = { list -> list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, start, end) } },
+        decode = { foodCovering(it, start, end)?.rows },
+    ) { delegate.foodEntries(familyId, memberId, start, end, limit, cursor) }
+
+    /**
+     * The whole diary from [start] to [end], or from the first day the saved copy holds: a day inside
+     * the copy stays readable when the look-back behind it is not. [end] itself must be covered.
+     * TWIN: iOS OfflineFallbackApi.foodHistory.
+     */
+    suspend fun foodHistory(familyId: String, memberId: String, start: String, end: String): FoodHistoryRead {
+        val asOf = System.currentTimeMillis()
+        var stored: FoodSnapshot? = null
+        var savedAt: Long? = null
+        val rows = fallback(
+            familyId, VaultDatasets.FOOD_ENTRIES, object : TypeToken<List<FoodEntryOut>>() {},
+            filter = { list -> list.filter { it.member_id == memberId && inWindow(it.logged_on, start, end) } },
+            onCached = { stamp, _ -> savedAt = stamp },
+            decode = { json -> foodCovering(json, end, end)?.also { stored = it }?.rows },
+        ) { delegate.foodEntryHistory(familyId, memberId, start, end).completeOrThrow() }
+        val copy = stored
+        return if (copy == null) FoodHistoryRead(rows, start, asOf)
+        else FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt)
+    }
+
+    override suspend fun deleteFood(familyId: String, entryId: String) {
+        delegate.deleteFood(familyId, entryId)
+        changed(VaultDatasets.FOOD_ENTRIES)
+    }
+
+    override suspend fun logFoodBatch(familyId: String, body: FoodEntryBatch, idempotencyKey: String?): FoodBatchCreateResult =
+        delegate.logFoodBatch(familyId, body, idempotencyKey).also { changed(VaultDatasets.FOOD_ENTRIES) }
+
+    override suspend fun logFoodBatch(familyId: String, body: RequestBody, idempotencyKey: String?): FoodBatchCreateResult =
+        delegate.logFoodBatch(familyId, body, idempotencyKey).also { changed(VaultDatasets.FOOD_ENTRIES) }
+
+    override suspend fun voiceIntentApplyBatch(familyId: String, idempotencyKey: String, body: RequestBody): VoiceApplyBatchOut =
+        delegate.voiceIntentApplyBatch(familyId, idempotencyKey, body).also { answer ->
+            // A replayed answer does not say what it wrote.
+            if (answer.idempotent_replay || answer.results.any { it.resource == "nutrition" }) changed(VaultDatasets.FOOD_ENTRIES)
+        }
 
     override suspend fun pregnancies(
         familyId: String,

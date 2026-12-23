@@ -2917,7 +2917,7 @@ class ApiService: @unchecked Sendable {
     // --- nutrition ---
 
     // History page — read through `foodEntryHistory` (Data/HistoryPage.swift).
-    func foodEntries(_ familyId: String, memberId: String, start: String? = nil, end: String? = nil,
+    func foodEntries(_ familyId: String, memberId: String?, start: String? = nil, end: String? = nil,
                      limit: Int = historyPageLimit, cursor: String? = nil) async throws -> HistoryPage<FoodEntryOut> {
         try await requestPage("families/\(p(familyId))/food-entries",
                               query: [("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)), ("cursor", cursor)])

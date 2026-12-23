@@ -116,7 +116,7 @@ fun NutritionTrendsScreen(
     }
 
     val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
-    OnCaptureConfirmed(captureRead.writes, fid, setOf("measurement")) { refresh++ }
+    OnCaptureConfirmed(captureRead.writes, fid, setOf("measurement", "food_entry", "meal_preset_log")) { refresh++ }
     val waterProjection = remember(fid, session.me.id, memberId, windowStart, day) {
         com.dossiermd.data.offline.PendingProjection<MeasurementOut>()
     }
@@ -191,6 +191,7 @@ fun NutritionTrendsScreen(
             // While the reads are pending or failed no chart is drawn — the state below the card
             // says why, once, and the pickers above keep working.
             if (readsKnown) {
+                if (foodWaiting(captureRead.writes, fid, memberId, windowStart..day)) MutedText(FOOD_WAITING)
                 if (goalRes?.isFailure == true) {
                     MutedText("Couldn't load your targets — showing the recommended defaults.")
                 }

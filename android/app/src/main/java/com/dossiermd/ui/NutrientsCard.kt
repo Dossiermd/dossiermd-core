@@ -106,6 +106,9 @@ fun NutrientsCard(
         repo.api.nutritionGoal(familyId, memberId)
     }
 
+    val waiting = foodWaiting(rememberPendingCaptures(repo, familyId, repo.offlineScope()?.first.orEmpty()).writes,
+        familyId, memberId, day..day)
+
     // Matches the web card: hide the whole thing rather than flash an empty/untracked state
     // while the day's reads are still in flight.
     if (foods == null || supplements == null || intakes == null) return
@@ -206,7 +209,11 @@ fun NutrientsCard(
         TargetsReadError(goalRead) { refresh++ }
         if (readFailed) MutedText(NUTRIENT_COPY.incompleteRead)
 
-        if (isEmpty) {
+        if (waiting) MutedText(FOOD_WAITING)
+
+        if (isEmpty && (foods?.isFailure == true || waiting)) {
+            // Unread or waiting food is not an empty day; the lines above say which it is.
+        } else if (isEmpty) {
             EmptyState(
                 icon = Icons.Outlined.Restaurant,
                 title = "Nothing logged for this day",

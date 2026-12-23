@@ -163,6 +163,16 @@ internal fun rememberPendingCaptures(repo: DossierMDRepository, familyId: String
     return captureRead(queue, rows)
 }
 
+/** TWIN: iOS PendingCaptures.swift `FOOD_WAITING`. */
+internal const val FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/** Whether food or a saved meal for a day in [days] still waits to be sent. TWIN: iOS foodWaiting. */
+internal fun foodWaiting(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String, days: ClosedRange<String>): Boolean {
+    val waiting = writes.filter { it.confirmedId == null && it.failureStatus == null }
+    return queuedFoodEntries(waiting, familyId, memberId).any { it.body.logged_on in days } ||
+        queuedMealPresetLogs(waiting, familyId, memberId).any { it.body.logged_on in days }
+}
+
 /** Read again only after the capture has its server identity, preserving the prior baseline. */
 @Composable
 internal fun OnCaptureConfirmed(writes: List<OfflineQueue.PendingWrite>, familyId: String, kinds: Set<String>, onConfirmed: () -> Unit) {
