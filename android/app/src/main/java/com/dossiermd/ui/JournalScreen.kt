@@ -495,10 +495,11 @@ fun JournalScreen(
         if (!editor.dirty) forgetDraft()
         else { kotlinx.coroutines.delay(500); flushDraft[0]?.invoke() }
     }
-    /** Words that did not open may open now, or be lost for good. Never replaces words on screen. */
+    /** Words that did not open may open now, or be lost for good. Never replaces words on screen, nor a
+     *  save that is not settled: nothing would fill the form again. */
     suspend fun lookAgain() {
         if (memberId == null || !draftReady || unreadable.all { it.damaged }) return
-        if (!editor.dirty && !locked) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++; return }
+        if (!editor.dirty && journalWrite.snapshot == null) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++; return }
         val now = openJournalDrafts(repo.journalDrafts(session.me.id, fid, memberId), session.me.id).unreadable
         // A day that opens by now stays listed, so nothing writes over it before it is shown.
         unreadable = unreadable.map { old -> now.firstOrNull { it.day == old.day && it.damaged } ?: old }
@@ -595,7 +596,7 @@ fun JournalScreen(
                         else if (!still) {
                             // They may open again: read them, unless that would replace words on screen.
                             unreadable = unreadable.map { if (it == draft) it.copy(damaged = false) else it }
-                            if (!editor.dirty && !locked) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++ }
+                            if (!editor.dirty && journalWrite.snapshot == null) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++ }
                         }
                         !still
                     }

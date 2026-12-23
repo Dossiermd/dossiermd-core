@@ -409,6 +409,22 @@ class JournalConflictTest {
         until { runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.singleOrNull()?.second?.text == "New words" }
     }
 
+    /** A save that failed keeps the form: looking again for the lost words must not empty it. */
+    @Test fun aFailedSaveKeepsTheDayOnScreenWhenTheKeyIsDiscarded() {
+        stored = entry("Saved words", "r1")
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-01", StoredJournalDraft("Lost words"))
+        runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
+        tmp.root.walk().single { it.name == "vault.key" }.writeBytes(ByteArray(3) { 1 })
+        render(repo)
+        holds("Saved words")
+        tap("Save today's entry")
+        compose.awaitText(com.dossiermd.data.offline.VAULT_KEY_DAMAGED_MESSAGE)
+        runBlocking { assertTrue(repo.offlineQueue()!!.discardUnreadable(com.dossiermd.data.offline.QueueDamage.KEY_ONLY)) }
+        compose.awaitText(UnreadableDraftCopy.line(fmtDate("2026-09-01"), damaged = true))
+        holds("Saved words")
+    }
+
     /** A password reset makes a new journal key; words sealed with the old one never open again. */
     @Test fun wordsSealedWithAReplacedJournalKeyCanBeDiscarded() {
         val repo = api.signedInRepository(vault)
