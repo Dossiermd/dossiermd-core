@@ -30,10 +30,8 @@ from app.services.secops.signals import SIGNALS, audit_kind, category_of
 WORKER_NAMES: frozenset[str] = frozenset(
     {
         "audit-retention",
-        "authority-repair",
         "break-glass",
         "cli",
-        "condition-catalog-repair",
         "demo",
         "document-parser",
         "export",
@@ -44,7 +42,6 @@ WORKER_NAMES: frozenset[str] = frozenset(
         "malware-scan",
         "measurement-compaction",
         "moveout",
-        "private-reminder-title-backfill",
         "propagation",
         "record-explanations",
         "reminders",
@@ -54,7 +51,6 @@ WORKER_NAMES: frozenset[str] = frozenset(
         "rag-indexer",
         "rag-retriever",
         "share-link",
-        "sleep-semantics-backfill",
         "supply-alerts",
     }
 )

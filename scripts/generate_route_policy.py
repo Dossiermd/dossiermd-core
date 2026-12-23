@@ -327,7 +327,7 @@ def offline_inventory_startup():
     started_inventory directly and retain every production startup guard.
     """
     from app import main
-    from app.services import authority_repair, extension_guard, sessions
+    from app.services import extension_guard, sessions
     from app.services.erasure import ledger
 
     settings = main.get_settings().model_copy(update={"auto_create_schema": False})
@@ -339,7 +339,6 @@ def offline_inventory_startup():
             open_redis=AsyncMock(return_value=AsyncMock()),
             _snapshot_loop=AsyncMock(),
         ),
-        patch.object(authority_repair, "startup_guard", AsyncMock()),
         patch.object(extension_guard, "startup_guard", AsyncMock()),
         patch.object(ledger, "startup_guard", AsyncMock()),
         patch.object(sessions, "startup_guard", AsyncMock()),
@@ -446,8 +445,6 @@ def _policy(value):
     data["overlap_reasons"] = tuple((_key(k), reason) for k, reason in data["overlap_reasons"])
     if data["legacy_cost_debt"] is not None:
         data["legacy_cost_debt"] = _identity(LegacyCostDebt, data["legacy_cost_debt"])
-    if data["terminal_refusal"] is not None:
-        data["terminal_refusal"] = _reference(data["terminal_refusal"])
     return OperationPolicy(**data)
 
 
@@ -604,6 +601,12 @@ def _ingress_sources(review, root):
     return sources
 
 
+# Retired link formats whose routes were deleted on purpose; their sealed rows stay as history.
+REMOVED_OWNED_OPERATIONS = frozenset(
+    {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
+)
+
+
 def generate(observed, *, root=ROOT, budgets, write=False):
     """Validate everything before touching a snapshot.
 
@@ -622,7 +625,9 @@ def generate(observed, *, root=ROOT, budgets, write=False):
     errors.extend(
         f"missing_owned_operation: {key.method} {key.path}"
         for key, sealed in debt.items()
-        if sealed.owner_package == "account-admission" and key not in observed_keys
+        if sealed.owner_package == "account-admission"
+        and key not in observed_keys
+        and key not in REMOVED_OWNED_OPERATIONS
     )
     for row in observed:
         if row.key in endpoints and endpoints[row.key] != row.endpoint:

@@ -53,7 +53,6 @@ const UNWRAPPED_SAME_ROUTE: Record<string, { route: string; reason: string; call
 
 /** The server gates these too; web has nothing to wrap, and the reason says why. */
 const NOT_ON_WEB: Record<string, string> = {
-  "post /families/{family_id}/records/{record_id}/shares": "web has no record-share create; hereditary sharing is automatic",
   "patch /families/{family_id}/report-schedules/{schedule_id}": "gated only when recipient_email changes; every web caller sends { active } alone",
 };
 

@@ -276,16 +276,6 @@ def _overdue_roll_predicate(today: datetime.date, now: datetime.datetime) -> Col
     )
 
 
-async def _overdue_roll_sql(
-    session: AsyncSession,
-    today: datetime.date,
-    now: datetime.datetime,
-    *scope: ColumnElement[bool],
-) -> ColumnElement[bool]:
-    """Compatibility wrapper: the predicate no longer reads the stored zones."""
-    return _overdue_roll_predicate(today, now)
-
-
 def _living_member_sql() -> ColumnElement[bool]:
     """Privacy of grief, in SQL before LIMIT/locks: no reminder work for a deceased person.
     The row is skipped, not consumed, so un-marking deceased restores it on the next pass."""

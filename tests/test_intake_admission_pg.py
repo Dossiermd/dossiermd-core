@@ -28,7 +28,7 @@ from tests.test_intake import _ctx, _mint_link, _rich_answers, _token_from_url
 
 pytestmark = [pytest.mark.pg_race, pytest.mark.asyncio]
 
-_SUBMIT = "/capabilities/intake/submit"  # The former token URL answers a fixed 410
+_SUBMIT = "/capabilities/intake/submit"
 
 
 async def _handle(client, link: dict) -> dict[str, str]:

@@ -116,7 +116,6 @@ def test_summary_schema_and_additive_carriers_preserve_contract():
     for path in (
         "/families/{family_id}/measurements/summary",
         "/families/{family_id}/members/{member_id}/report",
-        "/shared/report/{token}",
     ):
         for response in app.openapi()["paths"][path]["get"]["responses"].values():
             assert response["description"]

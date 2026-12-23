@@ -100,10 +100,6 @@ async def egress_verdict(base_url: str) -> EgressVerdict:
     return _EGRESS_CACHE[base_url][1]
 
 
-async def is_external_host(base_url: str) -> bool:
-    return (await egress_verdict(base_url)).external
-
-
 def validate_ai_base_url(base_url: str) -> str:
     """Validate an optional provider URL without echoing credentials in the error."""
     value = base_url.strip()

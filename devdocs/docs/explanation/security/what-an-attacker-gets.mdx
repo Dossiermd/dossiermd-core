@@ -68,7 +68,7 @@ Login secrets are each login's authenticator-app (TOTP) secret and its Email-in 
 
 <DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
 
-Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3205-L3227)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3206-L3228)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
 
 </DataKind>
 
@@ -80,7 +80,7 @@ Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never
 
 <Scenario id="backup" label="Family backup file" group="copies">
 
-A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L709)).
+A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L707)).
 
 <Yield rows="t0" verdict="open">
 
@@ -300,7 +300,7 @@ A console account with the `super_admin` role can do what an admin does, and can
 
 <Yield rows="t1" verdict="partial">
 
-A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1694-L1730)). Private items never reach the assistant.
+A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1621-L1657)). Private items never reach the assistant.
 
 </Yield>
 

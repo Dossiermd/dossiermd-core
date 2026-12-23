@@ -52,7 +52,6 @@ def test_the_policy_gate_refuses_a_route_the_table_does_not_know(realm, family_s
         ("POST", "/invitations/lookup", RouteClass.auth),
         ("GET", "/shared/report/{token}", RouteClass.public_link),
         ("POST", "/capabilities/open", RouteClass.public_link),
-        ("POST", "/inbound/confirm-sender", RouteClass.public_link),
         ("GET", "/families/{family_id}/records", RouteClass.family_read),
         ("HEAD", "/families/{family_id}/records", RouteClass.family_read),
         ("OPTIONS", "/units/{family_id}/usage", RouteClass.family_read),
@@ -77,7 +76,6 @@ def test_prefixes_are_in_the_reviewed_order():
         "/invitations/",
         "/shared/",
         "/capabilities/",
-        "/inbound/confirm-sender",
         "/families/",
         "/units/",
     ]

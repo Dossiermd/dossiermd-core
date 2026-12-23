@@ -531,7 +531,6 @@ async def test_close_account_keeps_shared_family_connections_and_links(client, *
             b_family_id=uuid.UUID(other_id),
             a_member_id=uuid.UUID(member["id"]),
             b_member_id=uuid.UUID(other_member["id"]),
-            proposed_by_user_id=uid,
             status=LinkStatus.confirmed,
         )
         session.add(link)
@@ -548,7 +547,7 @@ async def test_close_account_keeps_shared_family_connections_and_links(client, *
         assert stored_connection is not None and stored_connection.requested_by_user_id is None
         assert stored_connection.status == ConnectionStatus.accepted
         stored_link = await session.get(MemberLink, link.id)
-        assert stored_link is not None and stored_link.proposed_by_user_id is None
+        assert stored_link is not None
         assert stored_link.status == LinkStatus.confirmed
 
 
