@@ -203,6 +203,7 @@ final class MainViewModel: ObservableObject {
     private var uploadGeneration = 0
     // TWIN: Android MainViewModel acceptedLeave / pending-leave recovery. Memory only.
     @Published var leavingFamily: LeaveFamilyDraft?
+    @Published var movingOut: MoveOutDraft?
     @Published var acceptedLeave: AcceptedLeave?
     @Published private(set) var leaveSessionRefreshing = false
     @Published private(set) var leaveSessionRefreshFailed = false
@@ -1416,6 +1417,7 @@ final class MainViewModel: ObservableObject {
         leaveSessionRefreshing = false
         leaveSessionRefreshFailed = false
         leavingFamily = nil
+        movingOut = nil
         acceptedLeave = nil
     }
 

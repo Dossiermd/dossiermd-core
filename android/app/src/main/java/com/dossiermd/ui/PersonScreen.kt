@@ -466,21 +466,7 @@ fun PersonScreen(
             key(session.me.id, fid, memberId) { ClaimSelfDialog(repo, fid, memberId, { claimSelfOpen = false }, { memberRefresh++; MembersRefresh.bump(); vm.reloadSession() }) }
         }
         if (moveOutOpen && m != null && canMoveOut) {
-            MoveOutDialog(
-                repo = repo,
-                familyId = fid,
-                memberId = memberId,
-                memberName = m.display_name,
-                onDismiss = { moveOutOpen = false },
-                me = session.me,
-                movingSelf = m.user_id == session.me.id,
-                onMovedOut = {
-                    // Their login detached: the person is now managed here + a new family exists.
-                    memberRefresh++
-                    MembersRefresh.bump()
-                    vm.reloadSession()
-                },
-            )
+            MoveOutDialog(vm, fid, memberId, m.display_name, onDismiss = { moveOutOpen = false }, onMovedOut = onBack)
         }
 
         if (leaveOpen) {

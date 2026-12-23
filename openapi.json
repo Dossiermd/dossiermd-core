@@ -5560,7 +5560,8 @@
               {
                 "enum": [
                   "reauthentication_required: confirm this action again",
-                  "erasure already requested"
+                  "erasure already requested",
+                  "no_owner_left"
                 ],
                 "type": "string"
               }
@@ -5882,6 +5883,11 @@
           },
           "is_last_owner": {
             "title": "Is Last Owner",
+            "type": "boolean"
+          },
+          "left_without_owner": {
+            "default": false,
+            "title": "Left Without Owner",
             "type": "boolean"
           },
           "name": {
@@ -22891,6 +22897,12 @@
       },
       "LeaveFamilyRequest": {
         "properties": {
+          "accept_no_owner": {
+            "default": false,
+            "description": "Confirms leaving the family without an owner, when nobody left can become one. Without it that departure is refused with 409 `no_owner_left`.",
+            "title": "Accept No Owner",
+            "type": "boolean"
+          },
           "attempt_grant": {
             "anyOf": [
               {
@@ -23886,6 +23898,15 @@
               }
             ],
             "title": "Pending Email"
+          },
+          "recovery_phrase_needed": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recovery Phrase Needed",
+            "type": "array"
           },
           "reset_hold_kind": {
             "anyOf": [
@@ -42470,6 +42491,12 @@
       },
       "SharedFamilyChoice": {
         "properties": {
+          "accept_no_owner": {
+            "default": false,
+            "description": "Confirms leaving the family without an owner, when nobody left can become one. Without it that departure is refused with 409 `no_owner_left`.",
+            "title": "Accept No Owner",
+            "type": "boolean"
+          },
           "family_id": {
             "format": "uuid",
             "title": "Family Id",

@@ -49,6 +49,7 @@ from app.services.erasure.cut import (
     auto_promote_owner,
     cut_person,
     has_active_successor,
+    leaves_without_owner,
     successor_is_selectable,
     validate_shared_choice,
     validate_successor,
@@ -125,16 +126,15 @@ async def close_account_preview(
                 for m, u in logins
                 if u.id != current.user.id and successor_is_selectable(m, u)
             ]
+            only_owner = role == Role.owner and not any(
+                m.role == Role.owner and u.id != current.user.id and u.is_active for m, u in logins
+            )
             shared.append(
                 ClosePreviewShared(
                     family_id=family.id,
                     name=family.name,
-                    is_last_owner=role == Role.owner
-                    and not any(
-                        m.role == Role.owner and u.id != current.user.id and u.is_active
-                        for m, u in logins
-                    )
-                    and bool(candidates),
+                    is_last_owner=only_owner and bool(candidates),
+                    left_without_owner=only_owner and not candidates,
                     candidates=candidates,
                 )
             )
@@ -243,6 +243,10 @@ async def leave_family(
                     require_successor=active_successor,
                 )
                 await validate_successor(session, req.new_owner_user_id, family_id=family_id)
+                if not req.accept_no_owner and await leaves_without_owner(
+                    session, memberships, current.user.id
+                ):
+                    raise SharedChoiceError("no_owner_left")
             except SharedChoiceError as exc:
                 raise shared_choice_http_error(exc) from None
             successor = next((m for m in memberships if m.user_id == req.new_owner_user_id), None)

@@ -110,7 +110,10 @@ class AuditClientTest {
     @Test fun aMoveOutDeadlineReadsAsUnconfirmedNotSilence() = runBlocking {
         val timeout = runCatching { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(1_000) } }.exceptionOrNull()!!
         assertTrue(timeout is kotlinx.coroutines.TimeoutCancellationException)
-        assertEquals(UNCONFIRMED_WRITE_MESSAGE, moveOutFailureMessage(timeout))
+        assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(timeout))
+        // A lost answer may have made the new family, whose phrase went with it.
+        assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(java.io.IOException("reset")))
+        assertEquals(MOVE_OUT_UNCONFIRMED, moveOutFailureMessage(http(503, """{"detail":"no"}""")))
         assertNull(moveOutFailureMessage(kotlinx.coroutines.CancellationException("disposed")))
         assertEquals("You don't have permission to move this person out.", moveOutFailureMessage(http(403, """{"detail":"no"}""")))
         assertEquals(PASSKEY_REQUIRED, moveOutFailureMessage(http(400, """{"detail":{"code":"passkey_required","message":"x"}}""")))

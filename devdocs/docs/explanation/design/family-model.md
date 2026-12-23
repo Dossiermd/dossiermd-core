@@ -329,7 +329,9 @@ shown only to them.
 **Leaving** (`POST /families/{id}/leave`) is open to any role, for the leaver's own membership.
 The leaver chooses what stays behind as `everything`, `placeholder`, `placeholder_hereditary` or
 `nothing`, and can take a copy with them. Erasure itself runs asynchronously after the access cut;
-see [Backups, restore and erasure](../security/backup-and-erasure-safeguards.md).
+see [Backups, restore and erasure](../security/backup-and-erasure-safeguards.md). A family's last
+owner names a new owner. When nobody else can become one yet, the server refuses until the leaver
+has seen a warning and accepted that the family will have no owner.
 
 Optionally, both move-out and graduation propose a connection and a member link between the old
 and new families, so hereditary awareness can keep flowing. The other family must accept both

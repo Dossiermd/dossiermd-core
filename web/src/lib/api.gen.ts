@@ -11579,7 +11579,7 @@ export interface components {
         /** CloseAccountConflictOut */
         CloseAccountConflictOut: {
             /** Detail */
-            detail: components["schemas"]["CloseAccountMembershipChanged"] | ("reauthentication_required: confirm this action again" | "erasure already requested");
+            detail: components["schemas"]["CloseAccountMembershipChanged"] | ("reauthentication_required: confirm this action again" | "erasure already requested" | "no_owner_left");
         };
         /** CloseAccountErrorOut */
         CloseAccountErrorOut: {
@@ -11700,6 +11700,11 @@ export interface components {
             family_id: string;
             /** Is Last Owner */
             is_last_owner: boolean;
+            /**
+             * Left Without Owner
+             * @default false
+             */
+            left_without_owner: boolean;
             /** Name */
             name: string;
         };
@@ -17846,6 +17851,12 @@ export interface components {
         };
         /** LeaveFamilyRequest */
         LeaveFamilyRequest: {
+            /**
+             * Accept No Owner
+             * @description Confirms leaving the family without an owner, when nobody left can become one. Without it that departure is refused with 409 `no_owner_left`.
+             * @default false
+             */
+            accept_no_owner: boolean;
             /** Attempt Grant */
             attempt_grant?: string | null;
             /** New Owner User Id */
@@ -18258,6 +18269,11 @@ export interface components {
             };
             /** Pending Email */
             pending_email?: string | null;
+            /**
+             * Recovery Phrase Needed
+             * @default []
+             */
+            recovery_phrase_needed: string[];
             /** Reset Hold Kind */
             reset_hold_kind?: ("reset" | "recovery" | "recovery_ready") | null;
             /** Reset Hold Release At */
@@ -25542,6 +25558,12 @@ export interface components {
         ShareStatus: "active" | "revoked";
         /** SharedFamilyChoice */
         SharedFamilyChoice: {
+            /**
+             * Accept No Owner
+             * @description Confirms leaving the family without an owner, when nobody left can become one. Without it that departure is refused with 409 `no_owner_left`.
+             * @default false
+             */
+            accept_no_owner: boolean;
             /**
              * Family Id
              * Format: uuid

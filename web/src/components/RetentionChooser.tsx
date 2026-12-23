@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/input";
+import { noOwnerWarning } from "@/lib/erasure";
 import type { Schemas } from "@/lib/schema";
 import { pendingMembershipRole, roleLabel } from "@/lib/roles";
 
@@ -79,6 +80,15 @@ export function RetentionChooser<T extends string = Retention>({
         </p>
       )}
     </fieldset>
+  );
+}
+
+/** Beside "what stays" in leave and account closure, where the picker would otherwise be. */
+export function NoOwnerWarning({ family }: { family: string }) {
+  return (
+    <p className="rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm font-medium">
+      {noOwnerWarning(family)}
+    </p>
   );
 }
 

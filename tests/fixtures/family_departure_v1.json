@@ -1,0 +1,10 @@
+{
+  "no_owner_warning": "{family} will have no owner once you leave, because nobody else in it can become one yet. Nobody will be able to delete it or make someone an owner. If you invited someone, ask them to confirm their email address first, then choose them as the new owner here.",
+  "no_owner_left": "This family would be left without an owner. Read the warning, then confirm again.",
+  "moved_out_title": "Your new family is ready",
+  "moved_out_body": "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below.",
+  "move_out_unconfirmed": "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security.",
+  "recovery_prompt_title": "Make a new recovery phrase",
+  "recovery_prompt_body": "This family has no recovery phrase you can use. If you forget your password and have no other signed-in device, you could lose its records.",
+  "recovery_prompt_action": "Make a phrase"
+}

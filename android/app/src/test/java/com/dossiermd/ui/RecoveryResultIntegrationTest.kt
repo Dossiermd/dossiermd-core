@@ -88,20 +88,44 @@ class RecoveryResultIntegrationTest {
         val requests=api.requestBodies.filter { it.first=="POST" && it.second==path }
         Assert.assertEquals(2,requests.size); Assert.assertEquals(requests[0].third,requests[1].third)
     }
-    @Test fun moveOutReusesActualRecoveryResultAndAcknowledgesAfterSaving() {
-        val movePath="families/$FAMILY_ID/members/mem-2/move-out"
-        api.on(movePath,gson.toJson(MoveOutResult("new-family",words)),bodyDelayMs=1000)
-        val repo=api.repository(); var dismissed=0; var moved=0
-        compose.renderScreen { MoveOutDialog(repo,FAMILY_ID,"mem-2","Robert Wilson",{dismissed++},{moved++}) }
+    private val movePath="families/$FAMILY_ID/members/mem-1/move-out"
+    private fun renderMoveOut(shown: () -> Boolean = { true }, onDismiss: () -> Unit = {}, onMovedOut: () -> Unit = {}): MainViewModel {
+        api.on("me", "{}", statusCode = 503)
+        val vm=compose.loggedInTestViewModel(api.repository())
+        compose.renderScreen {
+            if(shown()) MoveOutDialog(vm,FAMILY_ID,"mem-1","Robert Ellison",onDismiss,onMovedOut)
+            LeaveFamilyResultHost(vm)
+        }
         compose.onNodeWithText("Your password").performTextInput("correct horse") // the re-auth password
+        return vm
+    }
+    @Test fun moveOutReusesActualRecoveryResultAndAcknowledgesAfterSaving() {
+        api.on(movePath,gson.toJson(MoveOutResult("new-family",words,connection_id="c1")),bodyDelayMs=1000)
+        var open by mutableStateOf(true); var moved=0
+        val vm=renderMoveOut({ open },{ open=false },{ moved++ })
         compose.onNodeWithText("Move out",substring=false).performClick()
         compose.onNodeWithText("Cancel").assertIsNotEnabled().tapEvenIfDisabled()
-        compose.awaitText("Save their recovery phrase")
-        Assert.assertEquals(0,dismissed); Assert.assertEquals(0,moved)
+        compose.awaitText(MOVED_OUT_TITLE)
+        Assert.assertFalse(open); Assert.assertEquals(0,moved)
+        compose.onNodeWithText(MOVED_OUT_BODY).assertExists()
+        compose.onNodeWithText(BRIDGE_REQUEST_SENT).assertExists()
+        compose.waitForSessionCondition(20_000) { vm.leaveSessionRefreshFailed }
         compose.captureDialog("move-out-recovery-result")
         compose.onNodeWithText("zebra").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("I've written it down").performClick()
-        Assert.assertEquals(1,moved); Assert.assertEquals(1,dismissed)
+        Assert.assertEquals(1,moved); Assert.assertNull(vm.acceptedLeave)
         Assert.assertEquals(1,api.requests.count { it=="POST $movePath" })
+    }
+    // The person screen drops the form as soon as the moved person is read again.
+    @Test fun aMoveOutPhraseIsShownEvenWhenItsFormIsAlreadyGone() {
+        api.on(movePath,gson.toJson(MoveOutResult("new-family",words)),bodyDelayMs=1000)
+        var open by mutableStateOf(true)
+        renderMoveOut({ open })
+        compose.onNodeWithText("Move out",substring=false).performClick()
+        compose.waitForSessionCondition { api.requests.any { it=="POST $movePath" } }
+        compose.runOnIdle { open=false }
+        compose.onNodeWithText("Your password").assertDoesNotExist()
+        compose.waitForSessionCondition(10_000) { compose.onAllNodesWithText("zebra").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(BRIDGE_REQUEST_SENT).assertDoesNotExist()
     }
 }

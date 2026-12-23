@@ -19,7 +19,7 @@ import com.dossiermd.ui.design.FormDialog
 /** Membership identity ignores names, counts and ordering, as in web SettingsPage.closeMembership. */
 private fun closeMembership(preview: ClosePreviewOut): Any =
     preview.erase.map { it.family_id }.toSet() to preview.shared.associate {
-        it.family_id to (it.is_last_owner to it.candidates.map { candidate -> candidate.user_id }.toSet())
+        it.family_id to Triple(it.is_last_owner, it.left_without_owner, it.candidates.map { candidate -> candidate.user_id }.toSet())
     }
 
 /** Preview and explicit per-family choices, then the canonical irreversible confirmation gate.
@@ -46,6 +46,7 @@ internal fun CloseAccountDialog(repo: DossierMDRepository, onDismiss: () -> Unit
     val sharedChoices = loaded?.shared.orEmpty().map { family ->
         (choices[family.family_id] ?: SharedFamilyChoice(family.family_id, "everything"))
             .let { if (family.is_last_owner) it else it.copy(new_owner_user_id = null) }
+            .copy(accept_no_owner = family.left_without_owner)
     }
     val needsPassword = true // Every closure requires current credentials.
     val missingOwner = loaded?.shared.orEmpty().zip(sharedChoices).any { (family, choice) ->
@@ -108,6 +109,7 @@ internal fun CloseAccountDialog(repo: DossierMDRepository, onDismiss: () -> Unit
                             selectedMode = null
                             previewRefresh++
                             if (detail.contains("new_owner_required")) "Choose a new owner for each family where you are the last owner."
+                            else if (detail.contains("no_owner_left")) ErasureCopy.NO_OWNER_LEFT
                             else if (detail.contains("membership_changed")) "Your family memberships changed. Review the updated choices and confirm again."
                             else detail.ifBlank { "Review your choices and confirm again." }
                         }
@@ -176,6 +178,7 @@ internal fun CloseAccountDialog(repo: DossierMDRepository, onDismiss: () -> Unit
                         loaded.shared.zip(sharedChoices).forEach { (family, choice) ->
                             Text(family.name)
                             StaysChooser(choice.stays, { stays -> choices = choices + (family.family_id to choice.copy(stays = stays)) }, enabled = !write.busy)
+                            if (family.left_without_owner) Text(noOwnerWarning(family.name))
                             if (family.is_last_owner) {
                                 NewOwnerPicker(family.candidates, choice.new_owner_user_id, enabled = !write.busy) { owner ->
                                     choices = choices + (family.family_id to choice.copy(new_owner_user_id = owner))

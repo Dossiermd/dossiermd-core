@@ -6,8 +6,7 @@ final class BridgeAuthorityTests: XCTestCase {
     func testPendingCopyRequiresBothRealConfirmations() {
         XCTAssertEqual(BRIDGE_REQUEST_LABEL, "Send a connection request")
         XCTAssertEqual(BRIDGE_REQUEST_HINT, "The other family must accept the request and confirm the person before sharing starts.")
-        XCTAssertEqual(bridgeRequestMessage("c1"), "Connection request sent. Sharing starts after both confirmations.")
-        XCTAssertNil(bridgeRequestMessage(nil))
+        XCTAssertEqual(BRIDGE_REQUEST_SENT, "Connection request sent. Sharing starts after both confirmations.")
     }
     func testSuggestionNeverLabelsItselfLinked() {
         XCTAssertEqual(bridgeLinkStatus("pending", "f1", "f1"), "Needs your confirmation")

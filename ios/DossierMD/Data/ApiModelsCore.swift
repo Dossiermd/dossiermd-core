@@ -560,6 +560,7 @@ struct SharedFamilyChoice: Codable, Hashable {
     var family_id: String
     var stays: String // "everything" | "placeholder" | "placeholder_hereditary" | "nothing"
     var new_owner_user_id: String?
+    @DefaultFalse var accept_no_owner: Bool = false
 }
 
 struct OwnerCandidate: Codable, Hashable {
@@ -580,6 +581,7 @@ struct ClosePreviewShared: Codable, Hashable {
     var family_id: String
     var name: String
     var is_last_owner: Bool
+    @DefaultFalse var left_without_owner: Bool = false
     var candidates: [OwnerCandidate]
 }
 
@@ -620,6 +622,7 @@ struct LeaveFamilyRequest: Codable, Hashable {
     var stays: String // "everything" | "placeholder" | "placeholder_hereditary" | "nothing"
     @DefaultFalse var take_copy: Bool = false
     var new_owner_user_id: String?
+    @DefaultFalse var accept_no_owner: Bool = false
     var password: String
     var totp_code: String?
     var preauth_nonce: String? = nil
@@ -716,6 +719,8 @@ struct Me: Codable, Hashable, Identifiable {
     var pending_email: String?
     // TOTP on, or any passkey. Nil (an older server, an old snapshot) is unknown: no prompt.
     var mfa_enrolled: Bool? = nil
+    // Families this person owns whose recovery phrase nobody holds.
+    @DefaultEmptyList var recovery_phrase_needed: [String] = []
     // When a held password reset takes effect; nil = none waiting.
     var reset_hold_release_at: String? = nil
     // What is waiting: "reset" | "recovery" (a 72-hour recovery) | "recovery_ready" (released,

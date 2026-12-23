@@ -94,7 +94,7 @@ describe("the shared re-auth form (leave, move out, delete person, new family)",
       <form onSubmit={(e) => {
         e.preventDefault();
         void form.body()
-          .then((body) => api.leaveFamily(familyId, { stays: "everything", take_copy: false, ...body }))
+          .then((body) => api.leaveFamily(familyId, { stays: "everything", take_copy: false, accept_no_owner: false, ...body }))
           .then(() => setResult("left"), (err: unknown) => setResult(form.message(err) ?? "failed"));
       }}>
         <ReauthFields id="t" form={form} disabled={false} />
@@ -271,7 +271,7 @@ describe("a server that claims the password-era mode after this browser pinned i
         <form onSubmit={(e) => {
           e.preventDefault();
           void form.body()
-            .then((body) => api.leaveFamily(familyId, { stays: "everything", take_copy: false, ...body }))
+            .then((body) => api.leaveFamily(familyId, { stays: "everything", take_copy: false, accept_no_owner: false, ...body }))
             .then(() => setResult("left"), (err: unknown) => setResult(form.message(err) ?? "failed"));
         }}>
           <ReauthFields id="t" form={form} disabled={false} />

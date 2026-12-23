@@ -25,7 +25,14 @@ import kotlinx.coroutines.ensureActive
 
 /** Kept in the view model, above family-scoped pages, until acknowledged. Never persisted. */
 // TWIN: iOS Screens/LeaveFamilyDialog.swift AcceptedLeave (receipt belongs to one login).
-internal data class AcceptedLeave(val userId: String, val familyId: String, val familyName: String, val result: LeaveFamilyOut, val onDismiss: () -> Unit)
+internal data class AcceptedLeave(val userId: String, val familyId: String, val familyName: String, val result: LeaveFamilyOut,
+    /** Set when the person moved out into their own new family, which has its own wording. */
+    val movedOut: MovedOut? = null, val onDismiss: () -> Unit)
+internal data class MovedOut(val requestSent: Boolean)
+
+// ↔ web LeaveFamilyResultProvider.tsx / iOS Screens/LeaveFamilyDialog.swift.
+internal const val MOVED_OUT_TITLE = "Your new family is ready"
+internal const val MOVED_OUT_BODY = "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below."
 
 /** Any membership may leave, including a viewer or a login with no claimed person.
  * TWIN: web/components/LeaveFamilyDialog.tsx. */
@@ -69,6 +76,7 @@ fun LeaveFamilyDialog(
                             reauth.send(familyId) { passkey -> owner.attempt { proof -> repo.api.leaveFamily(familyId, LeaveFamilyRequest(
                                 stays = stays, take_copy = takeCopy,
                                 new_owner_user_id = if (current?.is_last_owner == true) newOwner else null,
+                                accept_no_owner = current?.left_without_owner == true,
                                 password = password, totp_code = totpCode.trim().ifBlank { null },
                                 preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
                                 passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
@@ -83,6 +91,7 @@ fun LeaveFamilyDialog(
                                 passkeyRequired -> PASSKEY_REQUIRED
                                 detail.contains("nothing_to_copy") -> "You don't have a person record in this family to copy. Turn off the copy option to leave."
                                 detail.contains("sole_login") -> "You are the only login in this family. Use Delete this family in Your data to remove it."
+                                detail.contains("no_owner_left") -> ErasureCopy.NO_OWNER_LEFT
                                 detail.contains("new_owner_required") -> "Choose a new owner before leaving this family."
                                 detail.contains("membership_changed") -> "Your family memberships changed. Review the updated choices and confirm again."
                                 e.code() == 400 && detail.contains("password", true) -> "That password didn't match."
@@ -117,6 +126,7 @@ fun LeaveFamilyDialog(
                             Switch(takeCopy, { takeCopy = it }, enabled = !write.busy,
                                 modifier = Modifier.semantics { contentDescription = "Take a copy into a new personal family" })
                         }
+                        if (current.left_without_owner) Text(noOwnerWarning(familyName))
                         if (current.is_last_owner) NewOwnerPicker(current.candidates, newOwner, enabled = !write.busy) { newOwner = it }
                         DossierTextField(value = password, onChange = { password = it }, label = "Your password", enabled = !write.busy, password = true)
                         if (totpEnabled) DossierTextField(value = totpCode, onChange = { totpCode = it }, label = "Authentication code",
@@ -150,17 +160,18 @@ internal fun LeaveFamilyResultHost(vm: MainViewModel) {
         val dismiss = { vm.acceptedLeave = null; accepted.onDismiss() }
         FormDialog(
             onDismissRequest = { if (!hasPhrase) dismiss() },
-            title = { Text("You have left the family") },
+            title = { Text(if (accepted.movedOut != null) MOVED_OUT_TITLE else "You have left the family") },
             confirmButton = { TextButton(onClick = dismiss) { Text(if (hasPhrase) "I've written it down" else "Done") } },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("You have left ${accepted.familyName}.")
+                    Text(if (accepted.movedOut != null) MOVED_OUT_BODY else "You have left ${accepted.familyName}.")
+                    if (accepted.movedOut?.requestSent == true) Text(BRIDGE_REQUEST_SENT)
                     accepted.result.request_id?.let { requestId ->
                         Text(if (completed) "Your data has been deleted according to your choice."
                             else "Your data is being deleted according to your choice. Your access to this family has ended.")
                         ErasureStatusCard(requestId, onCompleted = { completed = true }, load = vm.repo.api::erasureRequest)
                     }
-                    MutedText(ErasureCopy.NOT_REACHED)
+                    if (accepted.movedOut == null) MutedText(ErasureCopy.NOT_REACHED)
                     LeaveSessionRefreshStatus(vm)
                     accepted.result.recovery_code?.let { phrase ->
                         Text("Save your recovery phrase")

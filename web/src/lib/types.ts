@@ -75,6 +75,8 @@ export interface Me {
   units: Unit[];
   // TOTP on or any passkey held; absent on an older server, where the prompt stays hidden.
   mfa_enrolled?: Schemas["MeResponse"]["mfa_enrolled"];
+  // Families this person owns whose recovery phrase nobody holds.
+  recovery_phrase_needed?: Schemas["MeResponse"]["recovery_phrase_needed"];
   // When a held password reset takes effect; null or absent when none waits.
   reset_hold_release_at?: Schemas["MeResponse"]["reset_hold_release_at"];
   reset_hold_kind?: Schemas["MeResponse"]["reset_hold_kind"];

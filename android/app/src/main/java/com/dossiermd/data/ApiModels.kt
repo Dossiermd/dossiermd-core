@@ -504,6 +504,7 @@ data class SharedFamilyChoice(
     val family_id: String,
     val stays: String, // "everything" | "placeholder" | "placeholder_hereditary" | "nothing"
     val new_owner_user_id: String? = null,
+    val accept_no_owner: Boolean = false,
 )
 
 data class OwnerCandidate(
@@ -524,6 +525,7 @@ data class ClosePreviewShared(
     val family_id: String,
     val name: String,
     val is_last_owner: Boolean,
+    val left_without_owner: Boolean = false,
     val candidates: List<OwnerCandidate>,
 )
 
@@ -565,6 +567,7 @@ data class LeaveFamilyRequest(
     val stays: String, // "everything" | "placeholder" | "placeholder_hereditary" | "nothing"
     val take_copy: Boolean = false,
     val new_owner_user_id: String? = null,
+    val accept_no_owner: Boolean = false,
     val password: String,
     val totp_code: String? = null,
     val preauth_nonce: String? = null,
@@ -662,6 +665,8 @@ data class Me(
     val email_configured: Boolean = true,
     // TOTP on, or any passkey. Null (an older server, an old snapshot) is unknown: no prompt.
     val mfa_enrolled: Boolean? = null,
+    // Families this person owns whose recovery phrase nobody holds. Null in an old snapshot.
+    val recovery_phrase_needed: List<String>? = null,
     // When a held password reset takes effect; null = none waiting.
     val reset_hold_release_at: String? = null,
     // What is held: "reset" | "recovery" | "recovery_ready" (a 72-hour recovery whose keys were

@@ -228,7 +228,7 @@ struct SecurityScreen: View {
                 .buttonStyle(.bordered)
             }
             ZeroKnowledgeCustodyCard(repo: repo, familyId: session.activeFamilyId, userEmail: session.me.email, canManage: canReissue, me: session.me)
-            FamilyKeyChangeCard(repo: repo, session: session)
+            FamilyKeyChangeCard(repo: repo, session: session, onPhraseSaved: { vm.reloadSession() })
                 .id(session.activeFamilyId)
         }
         .toast(message: $holdToast)
@@ -276,7 +276,8 @@ struct SecurityScreen: View {
                 familyId: session.activeFamilyId,
                 unconfirmed: $reissueUnconfirmedUnits,
                 onDismiss: { reissueOpen = false },
-                me: session.me
+                me: session.me,
+                onReissued: { vm.reloadSession() } // Me stops asking for a phrase.
             )
         }
     }
@@ -752,6 +753,7 @@ private struct ReissueRecoveryDialog: View {
     let onDismiss: () -> Void
     /// The signed-in `/me`, so a passkey-only account knows up front (`passkeyNeededUpFront`).
     var me: Me? = nil
+    var onReissued: () -> Void = {}
 
     @State private var password = ""
     @State private var phrase: String?
@@ -844,7 +846,7 @@ private struct ReissueRecoveryDialog: View {
                     }
                 } else {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("I've saved it", action: onDismiss)
+                        Button("I've saved it") { onDismiss(); onReissued() }
                             .fontWeight(.semibold)
                     }
                 }

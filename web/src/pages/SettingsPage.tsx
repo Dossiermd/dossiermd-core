@@ -17,7 +17,7 @@ import { useReauthPasskey } from "@/lib/useReauthPasskey";
 import { EmailInCard } from "@/components/settings/EmailInCard";
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
 import { LeaveFamilyDialog } from "@/components/LeaveFamilyDialog";
-import { NewOwnerPicker, RetentionChooser } from "@/components/RetentionChooser";
+import { NewOwnerPicker, NoOwnerWarning, RetentionChooser } from "@/components/RetentionChooser";
 import { PageHeader } from "@/components/PageHeader";
 import { PlanSummaryCard } from "@/components/PlanSummaryCard";
 import { UnitSwitcher } from "@/components/UnitSwitcher";
@@ -683,6 +683,7 @@ export function FamiliesCard() {
                 familyId={family.family_id}
                 familyName={family.name}
                 isLastOwner={family.is_last_owner}
+                leftWithoutOwner={family.left_without_owner}
                 candidates={family.candidates}
                 onOpenChange={setLeaveOpen}
               />
@@ -708,7 +709,7 @@ export function FamiliesCard() {
 function closeMembership(preview: Schemas["ClosePreviewOut"]): string {
   return JSON.stringify({
     erase: preview.erase.map((family) => family.family_id).sort(),
-    shared: preview.shared.map((family) => [family.family_id, family.is_last_owner, family.candidates.map((candidate) => candidate.user_id).sort()])
+    shared: preview.shared.map((family) => [family.family_id, family.is_last_owner, family.left_without_owner, family.candidates.map((candidate) => candidate.user_id).sort()])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   });
 }
@@ -742,9 +743,10 @@ function AccountActionsForm() {
     queryFn: api.getCloseAccountPreview,
     enabled: open,
   });
-  const sharedFamilies = (preview.data?.shared ?? []).map((family) => familyChoices[family.family_id] ?? {
-    family_id: family.family_id, stays: "everything" as const,
-  });
+  const sharedFamilies = (preview.data?.shared ?? []).map((family) => ({
+    ...(familyChoices[family.family_id] ?? { family_id: family.family_id, stays: "everything" as const }),
+    accept_no_owner: family.left_without_owner,
+  }));
   const needsPassword = true; // TWIN: Android CloseAccountDialog ↔ iOS CloseAccountChoices.
   const missingOwner = preview.data?.shared.some((family, index) => family.is_last_owner && !family.candidates.some((candidate) => candidate.user_id === sharedFamilies[index].new_owner_user_id));
   const [password, setPassword] = useState("");
@@ -831,6 +833,11 @@ function AccountActionsForm() {
           setPassword(""); setTotpCode("");
           setAuthError("Your sign-in settings changed. Enter your password and code again.");
           void twofa.refetch();
+          return;
+        }
+        if (err.status === 409 && err.message.includes("no_owner_left")) {
+          setAuthError(ERASURE_COPY.noOwnerLeft);
+          void preview.refetch();
           return;
         }
         if (err.status === 422 && err.message.includes("new_owner_required")) {
@@ -951,6 +958,7 @@ function AccountActionsForm() {
                 return <fieldset key={family.family_id} className="space-y-3 rounded-lg border p-3" disabled={close.isPending || ambiguous}>
                   <legend className="px-1 text-sm font-semibold">{family.name}</legend>
                   <RetentionChooser value={choice.stays} options={STAYS_OPTIONS} onChange={(stays) => updateChoice({ stays })} disabled={close.isPending || ambiguous} />
+                  {family.left_without_owner && <NoOwnerWarning family={family.name} />}
                   {family.is_last_owner && <NewOwnerPicker candidates={family.candidates} value={choice.new_owner_user_id ?? ""} onChange={(new_owner_user_id) => updateChoice({ new_owner_user_id })} disabled={close.isPending || ambiguous} />}
                 </fieldset>;
               })}

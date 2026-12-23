@@ -223,6 +223,7 @@ struct FamilyKeyChangeOffer: View {
 struct FamilyKeyChangeCard: View {
     let repo: DossierMDRepository
     let session: Session
+    var onPhraseSaved: () -> Void = {}
     @ObservedObject private var change = FamilyKeyChange.shared
 
     var body: some View {
@@ -234,7 +235,7 @@ struct FamilyKeyChangeCard: View {
                 Announced("The keys of \(name) are being changed. Switch back to it for its new recovery phrase.")
             }
         } else if pending != nil || offersKeyChange(session) {
-            OwnFamilyKeyChange(repo: repo, session: session)
+            OwnFamilyKeyChange(repo: repo, session: session, onPhraseSaved: onPhraseSaved)
         }
     }
 }
@@ -242,6 +243,7 @@ struct FamilyKeyChangeCard: View {
 private struct OwnFamilyKeyChange: View {
     let repo: DossierMDRepository
     let session: Session
+    let onPhraseSaved: () -> Void
     @ObservedObject private var change = FamilyKeyChange.shared
     @ObservedObject private var offline = OfflineState.shared
     /// Without this answer the card is not offered at all.
@@ -279,7 +281,7 @@ private struct OwnFamilyKeyChange: View {
             }
         }
         .sheet(isPresented: $phraseOpen) {
-            if let phrase = mine?.recoveryPhrase { NewFamilyPhraseSheet(phrase: phrase) }
+            if let phrase = mine?.recoveryPhrase { NewFamilyPhraseSheet(phrase: phrase, onSaved: onPhraseSaved) }
         }
         .onChange(of: mine?.done == true, initial: true) { _, done in phraseOpen = done }
     }
@@ -315,6 +317,7 @@ private struct OwnFamilyKeyChange: View {
 /// The family's new recovery phrase. This phone holds the only copy, so it closes only by hand.
 private struct NewFamilyPhraseSheet: View {
     let phrase: String
+    let onSaved: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -332,7 +335,7 @@ private struct NewFamilyPhraseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("I've saved it") { FamilyKeyChange.shared.forget() }.fontWeight(.semibold)
+                    Button("I've saved it") { FamilyKeyChange.shared.forget(); onSaved() }.fontWeight(.semibold)
                 }
             }
         }

@@ -69,6 +69,21 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         XCTAssertEqual(live.activeFamilyId, "family-2")
     }
 
+    /// The person page is gone by the time the move answers: the root sheet still shows the phrase.
+    @MainActor func testAMovedOutPhraseSurvivesTheAdoptionOfTheNewFamily() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe))
+        vm.movingOut = MoveOutDraft(familyId: "family-1", memberId: "member-1", memberName: "Test")
+        vm.acceptLeave(AcceptedLeave(userId: "user-1", familyId: "family-1", familyName: "Family",
+                                     result: LeaveFamilyOut(copy_family_id: "family-2", recovery_code: "SYNTHETIC TEST PHRASE"),
+                                     onDismiss: {}, movedOut: MovedOut(requestSent: true)))
+        vm.movingOut = nil
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+        XCTAssertTrue(vm.canPresentAcceptedLeave)
+        XCTAssertEqual(vm.acceptedLeave?.result.recovery_code, "SYNTHETIC TEST PHRASE")
+    }
+
     @MainActor func testRetainedFamilyQueueSurvivesLeavingAnotherFamily() async throws {
         let queue = fixture.vault.queue("user-1")
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: "pending", kind: "measurement", familyId: "family-1",

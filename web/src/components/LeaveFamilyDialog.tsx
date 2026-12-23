@@ -1,7 +1,7 @@
 import { ReauthFields, useReauthForm } from "./ReauthFields";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
-import { NewOwnerPicker, RetentionChooser } from "@/components/RetentionChooser";
+import { NewOwnerPicker, NoOwnerWarning, RetentionChooser } from "@/components/RetentionChooser";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { LoadError, Spinner } from "@/components/ui/feedback";
@@ -17,6 +17,7 @@ function leaveError(error: unknown, reauthMessage: string | null): string {
   if (error instanceof ApiError) {
     if (error.message.includes("nothing_to_copy")) return "You don't have a person record in this family to copy. Turn off the copy option to leave.";
     if (error.message.includes("sole_login")) return "You are the only login in this family. Use Delete this family in Your data to remove it.";
+    if (error.message.includes("no_owner_left")) return ERASURE_COPY.noOwnerLeft;
     if (error.message.includes("new_owner_required")) return "Choose a new owner before leaving this family.";
     return reauthMessage ?? error.message;
   }
@@ -28,6 +29,7 @@ export function LeaveFamilyDialog({
   familyId,
   familyName,
   isLastOwner,
+  leftWithoutOwner,
   candidates,
   trigger,
   open: controlledOpen,
@@ -37,6 +39,7 @@ export function LeaveFamilyDialog({
   familyId: string;
   familyName: string;
   isLastOwner?: boolean;
+  leftWithoutOwner?: boolean;
   candidates?: Schemas["OwnerCandidate"][];
   trigger?: ReactNode;
   open?: boolean;
@@ -52,6 +55,8 @@ export function LeaveFamilyDialog({
   const [stays, setStays] = useState<Stays>("everything");
   const [takeCopy, setTakeCopy] = useState(false);
   const [newOwner, setNewOwner] = useState("");
+  // The server found no possible owner although the preview still offered one or said nothing.
+  const [noOwnerRefused, setNoOwnerRefused] = useState(false);
   const reauth = useReauthForm(familyId, `${familyId}:${open}`, open);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
@@ -62,7 +67,8 @@ export function LeaveFamilyDialog({
     enabled: open && isLastOwner === undefined,
   });
   const family = preview.data?.shared.find((f) => f.family_id === familyId);
-  const lastOwner = isLastOwner ?? family?.is_last_owner;
+  const noOwnerLeft = noOwnerRefused || (leftWithoutOwner ?? family?.left_without_owner ?? false);
+  const lastOwner = !noOwnerLeft && (isLastOwner ?? family?.is_last_owner);
   const ownerCandidates = candidates ?? family?.candidates ?? [];
 
   const changeOpen = (next: boolean) => {
@@ -74,6 +80,7 @@ export function LeaveFamilyDialog({
       setStays("everything");
       setTakeCopy(false);
       setNewOwner("");
+      setNoOwnerRefused(false);
       setError(null);
     }
   };
@@ -88,6 +95,7 @@ export function LeaveFamilyDialog({
       const result = await api.leaveFamily(familyId, {
         ...await reauth.body(),
         stays, take_copy: takeCopy, new_owner_user_id: lastOwner ? newOwner : undefined,
+        accept_no_owner: noOwnerLeft,
       });
       setOpen(false);
       setAccepted(true);
@@ -97,6 +105,12 @@ export function LeaveFamilyDialog({
       reauth.reset();
       accept({ familyId, familyName, result, onDismiss: () => { setAccepted(false); onOpenChange?.(false); onLeft?.(); } });
     } catch (err) {
+      if (err instanceof ApiError && err.message.includes("no_owner_left")) setNoOwnerRefused(true);
+      // The other way round: someone can take over after all, so accepting no owner is not enough.
+      if (err instanceof ApiError && err.message.includes("new_owner_required")) {
+        setNoOwnerRefused(false);
+        if (isLastOwner === undefined) void preview.refetch();
+      }
       setError(leaveError(err, reauth.message(err)));
     } finally {
       submitting.current = false;
@@ -123,6 +137,7 @@ export function LeaveFamilyDialog({
             <Field label="Take a copy into a new personal family" htmlFor={`leave-copy-${familyId}`}>
               <Switch id={`leave-copy-${familyId}`} checked={takeCopy} onCheckedChange={setTakeCopy} disabled={pending} />
             </Field>
+            {noOwnerLeft && <NoOwnerWarning family={familyName} />}
             {lastOwner && <NewOwnerPicker candidates={ownerCandidates} value={newOwner} onChange={setNewOwner} disabled={pending} />}
             <ReauthFields id={`leave-${familyId}`} form={reauth} disabled={pending} />
             <p className="text-sm text-muted-foreground">{ERASURE_COPY.notReached}</p>
