@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -64,6 +65,12 @@ class SteadyActionsTest {
         above = 3_000
         compose.onNodeWithText("Save").performClick()
         assertEquals(1, taps)
+    }
+
+    @Test fun aTapOnAButtonNothingCanScrollToFails() {
+        compose.setContent { Button({ taps++ }, Modifier.offset(y = 3_000.dp)) { Text("Save") } }
+        assertThrows(AssertionError::class.java) { compose.onNodeWithText("Save").performClick() }
+        assertEquals(0, taps)
     }
 
     @Test fun aTapOnAButtonThatStaysLockedFailsAndOneMeantForItDoesNothing() {

@@ -23,7 +23,12 @@ private const val ACTION_WAIT_MS = 10_000L
  */
 fun SemanticsNodeInteraction.performClick(): SemanticsNodeInteraction {
     val node = awaitNode("be enabled") { SemanticsProperties.Disabled !in it.config }
-    if (!node.middleIsOnScreen()) runCatching { composePerformScrollTo() }
+    if (!node.middleIsOnScreen()) {
+        val scroll = runCatching { composePerformScrollTo() }
+        if (!fetchSemanticsNode().middleIsOnScreen()) {
+            throw AssertionError("The middle of the node is off the screen, so a tap would miss it", scroll.exceptionOrNull())
+        }
+    }
     return composePerformClick()
 }
 
