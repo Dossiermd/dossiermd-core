@@ -894,7 +894,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 554,
+        "registration_order": 555,
         "route_kind": "api"
       },
       "policy": {
@@ -1150,7 +1150,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 549,
+        "registration_order": 550,
         "route_kind": "api"
       },
       "policy": {
@@ -1335,7 +1335,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 618,
+        "registration_order": 619,
         "route_kind": "api"
       },
       "policy": {
@@ -14032,7 +14032,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 594,
+        "registration_order": 595,
         "route_kind": "api"
       },
       "policy": {
@@ -23397,6 +23397,224 @@
             "order": 0,
             "parent": {
               "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.require_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 4,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.observability.email_in"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.services.cost_admission.admit_operator_privileged",
+          "app.services.inbound_mail.health.inbound_health"
+        ],
+        "endpoint": "app.api.observability.email_in",
+        "key": {
+          "method": "GET",
+          "path": "/admin/observability/email-in"
+        },
+        "methods": [
+          "GET"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 536,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [],
+              "callable": "app.deps.require_admin",
+              "kind": "dependency",
+              "phase": "handler",
+              "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+            }
+          ],
+          "reason": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing.",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "GET",
+          "path": "/admin/observability/email-in"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.privileged.user"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.require_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
               "callable": "app.api.observability.growth_"
             }
           },
@@ -24242,7 +24460,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 539,
+        "registration_order": 540,
         "route_kind": "api"
       },
       "policy": {
@@ -24485,7 +24703,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 540,
+        "registration_order": 541,
         "route_kind": "api"
       },
       "policy": {
@@ -24728,7 +24946,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 541,
+        "registration_order": 542,
         "route_kind": "api"
       },
       "policy": {
@@ -24972,7 +25190,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 546,
+        "registration_order": 547,
         "route_kind": "api"
       },
       "policy": {
@@ -25215,7 +25433,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 551,
+        "registration_order": 552,
         "route_kind": "api"
       },
       "policy": {
@@ -25469,7 +25687,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 552,
+        "registration_order": 553,
         "route_kind": "api"
       },
       "policy": {
@@ -25724,7 +25942,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 545,
+        "registration_order": 546,
         "route_kind": "api"
       },
       "policy": {
@@ -25967,7 +26185,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 543,
+        "registration_order": 544,
         "route_kind": "api"
       },
       "policy": {
@@ -26200,7 +26418,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 536,
+        "registration_order": 537,
         "route_kind": "api"
       },
       "policy": {
@@ -26449,7 +26667,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 537,
+        "registration_order": 538,
         "route_kind": "api"
       },
       "policy": {
@@ -26703,7 +26921,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 538,
+        "registration_order": 539,
         "route_kind": "api"
       },
       "policy": {
@@ -26946,7 +27164,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 547,
+        "registration_order": 548,
         "route_kind": "api"
       },
       "policy": {
@@ -27189,7 +27407,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 550,
+        "registration_order": 551,
         "route_kind": "api"
       },
       "policy": {
@@ -28106,7 +28324,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 609,
+        "registration_order": 610,
         "route_kind": "api"
       },
       "policy": {
@@ -28396,7 +28614,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 610,
+        "registration_order": 611,
         "route_kind": "api"
       },
       "policy": {
@@ -28678,7 +28896,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 607,
+        "registration_order": 608,
         "route_kind": "api"
       },
       "policy": {
@@ -28961,7 +29179,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 612,
+        "registration_order": 613,
         "route_kind": "api"
       },
       "policy": {
@@ -29160,7 +29378,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 619,
+        "registration_order": 620,
         "route_kind": "api"
       },
       "policy": {
@@ -29397,7 +29615,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 600,
+        "registration_order": 601,
         "route_kind": "api"
       },
       "policy": {
@@ -29681,7 +29899,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 601,
+        "registration_order": 602,
         "route_kind": "api"
       },
       "policy": {
@@ -29954,7 +30172,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 599,
+        "registration_order": 600,
         "route_kind": "api"
       },
       "policy": {
@@ -30171,7 +30389,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 614,
+        "registration_order": 615,
         "route_kind": "api"
       },
       "policy": {
@@ -30413,7 +30631,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 604,
+        "registration_order": 605,
         "route_kind": "api"
       },
       "policy": {
@@ -30698,7 +30916,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 605,
+        "registration_order": 606,
         "route_kind": "api"
       },
       "policy": {
@@ -30990,7 +31208,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 598,
+        "registration_order": 599,
         "route_kind": "api"
       },
       "policy": {
@@ -31557,7 +31775,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 595,
+        "registration_order": 596,
         "route_kind": "api"
       },
       "policy": {
@@ -33717,7 +33935,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 596,
+        "registration_order": 597,
         "route_kind": "api"
       },
       "policy": {
@@ -60987,7 +61205,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 588,
+        "registration_order": 589,
         "route_kind": "api"
       },
       "policy": {
@@ -61247,7 +61465,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 587,
+        "registration_order": 588,
         "route_kind": "api"
       },
       "policy": {
@@ -61513,7 +61731,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 591,
+        "registration_order": 592,
         "route_kind": "api"
       },
       "policy": {
@@ -61809,7 +62027,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 589,
+        "registration_order": 590,
         "route_kind": "api"
       },
       "policy": {
@@ -62100,7 +62318,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 593,
+        "registration_order": 594,
         "route_kind": "api"
       },
       "policy": {
@@ -73136,7 +73354,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 580,
+        "registration_order": 581,
         "route_kind": "api"
       },
       "policy": {
@@ -73297,7 +73515,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 579,
+        "registration_order": 580,
         "route_kind": "api"
       },
       "policy": {
@@ -73457,7 +73675,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 578,
+        "registration_order": 579,
         "route_kind": "api"
       },
       "policy": {
@@ -73617,7 +73835,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 577,
+        "registration_order": 578,
         "route_kind": "api"
       },
       "policy": {
@@ -73777,7 +73995,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 576,
+        "registration_order": 577,
         "route_kind": "api"
       },
       "policy": {
@@ -73940,7 +74158,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 575,
+        "registration_order": 576,
         "route_kind": "api"
       },
       "policy": {
@@ -74100,7 +74318,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 574,
+        "registration_order": 575,
         "route_kind": "api"
       },
       "policy": {
@@ -74260,7 +74478,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 573,
+        "registration_order": 574,
         "route_kind": "api"
       },
       "policy": {
@@ -74420,7 +74638,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 586,
+        "registration_order": 587,
         "route_kind": "api"
       },
       "policy": {
@@ -74585,7 +74803,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 585,
+        "registration_order": 586,
         "route_kind": "api"
       },
       "policy": {
@@ -74745,7 +74963,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 584,
+        "registration_order": 585,
         "route_kind": "api"
       },
       "policy": {
@@ -74921,7 +75139,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 583,
+        "registration_order": 584,
         "route_kind": "api"
       },
       "policy": {
@@ -92545,7 +92763,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 542,
+        "registration_order": 543,
         "route_kind": "api"
       },
       "policy": {
@@ -92816,7 +93034,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 553,
+        "registration_order": 554,
         "route_kind": "api"
       },
       "policy": {
@@ -93083,7 +93301,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 544,
+        "registration_order": 545,
         "route_kind": "api"
       },
       "policy": {
@@ -93340,7 +93558,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 548,
+        "registration_order": 549,
         "route_kind": "api"
       },
       "policy": {
@@ -93602,7 +93820,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 556,
+        "registration_order": 557,
         "route_kind": "api"
       },
       "policy": {
@@ -93878,7 +94096,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 555,
+        "registration_order": 556,
         "route_kind": "api"
       },
       "policy": {
@@ -95073,7 +95291,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 611,
+        "registration_order": 612,
         "route_kind": "api"
       },
       "policy": {
@@ -95447,7 +95665,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 608,
+        "registration_order": 609,
         "route_kind": "api"
       },
       "policy": {
@@ -95665,7 +95883,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 617,
+        "registration_order": 618,
         "route_kind": "api"
       },
       "policy": {
@@ -95954,7 +96172,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 602,
+        "registration_order": 603,
         "route_kind": "api"
       },
       "policy": {
@@ -96287,7 +96505,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 603,
+        "registration_order": 604,
         "route_kind": "api"
       },
       "policy": {
@@ -96503,7 +96721,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 613,
+        "registration_order": 614,
         "route_kind": "api"
       },
       "policy": {
@@ -96673,7 +96891,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 616,
+        "registration_order": 617,
         "route_kind": "api"
       },
       "policy": {
@@ -96848,7 +97066,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 615,
+        "registration_order": 616,
         "route_kind": "api"
       },
       "policy": {
@@ -97095,7 +97313,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 606,
+        "registration_order": 607,
         "route_kind": "api"
       },
       "policy": {
@@ -111139,7 +111357,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 570,
+        "registration_order": 571,
         "route_kind": "api"
       },
       "policy": {
@@ -111405,7 +111623,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 569,
+        "registration_order": 570,
         "route_kind": "api"
       },
       "policy": {
@@ -111647,7 +111865,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 571,
+        "registration_order": 572,
         "route_kind": "api"
       },
       "policy": {
@@ -111881,7 +112099,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 564,
+        "registration_order": 565,
         "route_kind": "api"
       },
       "policy": {
@@ -112117,7 +112335,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 563,
+        "registration_order": 564,
         "route_kind": "api"
       },
       "policy": {
@@ -112363,7 +112581,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 565,
+        "registration_order": 566,
         "route_kind": "api"
       },
       "policy": {
@@ -112704,7 +112922,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 559,
+        "registration_order": 560,
         "route_kind": "api"
       },
       "policy": {
@@ -112946,7 +113164,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 558,
+        "registration_order": 559,
         "route_kind": "api"
       },
       "policy": {
@@ -113163,7 +113381,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 557,
+        "registration_order": 558,
         "route_kind": "api"
       },
       "policy": {
@@ -113420,7 +113638,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 567,
+        "registration_order": 568,
         "route_kind": "api"
       },
       "policy": {
@@ -113661,7 +113879,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 566,
+        "registration_order": 567,
         "route_kind": "api"
       },
       "policy": {
@@ -113898,7 +114116,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 568,
+        "registration_order": 569,
         "route_kind": "api"
       },
       "policy": {
@@ -114139,7 +114357,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 561,
+        "registration_order": 562,
         "route_kind": "api"
       },
       "policy": {
@@ -114370,7 +114588,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 572,
+        "registration_order": 573,
         "route_kind": "api"
       },
       "policy": {
@@ -114584,7 +114802,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 562,
+        "registration_order": 563,
         "route_kind": "api"
       },
       "policy": {
@@ -114823,7 +115041,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 560,
+        "registration_order": 561,
         "route_kind": "api"
       },
       "policy": {
@@ -138144,7 +138362,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 597,
+        "registration_order": 598,
         "route_kind": "api"
       },
       "policy": {
@@ -149465,7 +149683,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 590,
+        "registration_order": 591,
         "route_kind": "api"
       },
       "policy": {
@@ -162233,7 +162451,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 582,
+        "registration_order": 583,
         "route_kind": "api"
       },
       "policy": {
@@ -162397,7 +162615,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 581,
+        "registration_order": 582,
         "route_kind": "api"
       },
       "policy": {
@@ -164826,6 +165044,7 @@
           "app.config.get_settings",
           "app.services.feature_flags.feature_may_be_enabled",
           "app.services.inbound_mail.gate.postmark_configured",
+          "app.services.inbound_mail.health.note_drops",
           "app.services.inbound_mail.receive.receive_message",
           "app.services.ratelimit.client_identity",
           "app.services.secops.collector.emit"
@@ -169162,7 +169381,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 592,
+        "registration_order": 593,
         "route_kind": "api"
       },
       "policy": {

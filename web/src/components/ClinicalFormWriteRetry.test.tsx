@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { establishSession } from "@/lib/browserSession.apiTestSupport";
 import { sessionEpoch } from "@/lib/api";
 import { createRetryCases } from "@/test/createRetryCases";
-vi.mock("@/providers/AuthProvider", async () => ({ ...await vi.importActual<typeof import("@/providers/AuthProvider")>("@/providers/AuthProvider"), useAuth: () => ({ user: { id: "u1", country: "GB", unit_system: "metric", onboarding: {} } }) }));
+vi.mock("@/providers/AuthProvider", async () => ({ ...await vi.importActual<typeof import("@/providers/AuthProvider")>("@/providers/AuthProvider"), useAuth: () => ({ user: { id: "u1", country: "GB", unit_system: "metric", onboarding: { immunizations: "done" } } }) }));
 vi.unmock("sonner");
 
 beforeEach(async () => {

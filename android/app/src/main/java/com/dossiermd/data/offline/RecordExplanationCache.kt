@@ -36,6 +36,10 @@ fun validExplanationResult(result: ExplanationResult): Boolean = runCatching {
 fun explanationCacheEligible(out: ExplanationOut): Boolean = out.result != null &&
     out.state in setOf(ExplanationOutState.ready, ExplanationOutState.basic, ExplanationOutState.historical) && validExplanationResult(out.result)
 
+/** The saved copies changed while a call was in flight, so its answer is stale. Not a revocation, which
+ *  announces itself through [OfflineVault.explanationAuthorizationChanged]: the same call may be made again. */
+class ExplanationFenceMoved : kotlinx.coroutines.CancellationException("Saved explanation authorization changed")
+
 /** One encrypted envelope; all reads/mutations share the vault lifecycle's monitor. */
 class RecordExplanationCache(private val vault: OfflineVault) {
     data class Entry(val out: ExplanationOut, val savedAt: Long)
@@ -59,7 +63,7 @@ class RecordExplanationCache(private val vault: OfflineVault) {
     }
     fun revision(stamp: OfflineVault.ScopeStamp): Long = synchronized(vault) { load(stamp).revision }
     fun <T> withRevision(stamp: OfflineVault.ScopeStamp, revision: Long, action: () -> T): T = synchronized(vault) {
-        if (load(stamp).revision != revision) throw kotlinx.coroutines.CancellationException("Saved explanation authorization changed")
+        if (load(stamp).revision != revision) throw ExplanationFenceMoved()
         action()
     }
     fun get(stamp: OfflineVault.ScopeStamp, id: String): Entry? = synchronized(vault) { load(stamp).entriesById[id] }
