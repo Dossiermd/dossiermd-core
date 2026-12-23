@@ -58,9 +58,9 @@ export const TIER_LABEL: Record<TriggerTier, string> = {
 export function tierBadgeClass(tier: string): string {
   switch (tier) {
     case "strong":
-      return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+      return "bg-ochre-tint text-ochre";
     case "possible":
-      return "bg-sky-500/15 text-sky-700 dark:text-sky-300";
+      return "bg-steel-tint text-steel";
     case "insufficient":
       return "bg-muted text-muted-foreground";
     default:

@@ -132,6 +132,7 @@ _TABLES = [
     "memberships",
     "family_members",
     "family_keys",
+    "family_key_changes",
     "invitations",
     "claim_grants",
     "unit_connections",

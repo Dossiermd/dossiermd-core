@@ -239,11 +239,18 @@ async def _revoke_login_keys(
     re-invite must not hand them back, and a reset guard must not count it as a holder), and
     its API tokens and AI-assistant grants for this family end with their key wraps."""
     now = claim_grants._now()
-    await session.execute(
-        delete(FamilyMemberKey).where(
-            FamilyMemberKey.family_id == family_id, FamilyMemberKey.user_id == user_id
-        )
+    held = await session.scalars(
+        delete(FamilyMemberKey)
+        .where(FamilyMemberKey.family_id == family_id, FamilyMemberKey.user_id == user_id)
+        .returning(FamilyMemberKey.id)
     )
+    if held.all():
+        # Their device may still hold the keys: offer the owners a change of keys.
+        await session.execute(
+            update(FamilyKey)
+            .where(FamilyKey.family_id == family_id)
+            .values(rotation_recommended_at=now)
+        )
     await session.execute(
         update(PersonalAccessToken)
         .where(
