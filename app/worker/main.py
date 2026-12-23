@@ -98,7 +98,7 @@ from app.services.schedule import (
     iter_reminder_family_batches,
     process_reminder_batch,
 )
-from app.services.secops import flusher, kms_alarm
+from app.services.secops import audit_rules, flusher, kms_alarm
 from app.services.secops.jobs import (
     secops_audit_rules,
     secops_feeds,
@@ -2250,7 +2250,11 @@ class WorkerSettings:
         cron(capture_worker_metrics, minute=set(range(0, 60, 1))),
         cron(instrument(sweep_key_changes_job), minute=set(range(60)), max_tries=1),
         # Security operations. The audit rules always run; the rest wait for DM_SECOPS_ENABLED.
-        cron(instrument(secops_audit_rules), minute=set(range(60))),
+        cron(
+            instrument(secops_audit_rules),
+            minute=set(range(60)),
+            timeout=audit_rules.JOB_TIMEOUT_SECONDS,
+        ),
         cron(instrument(secops_tick), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_notify), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_prune), hour=4, minute=5),
