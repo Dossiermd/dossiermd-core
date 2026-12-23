@@ -113,6 +113,12 @@ An operator pairs the phone from **Your account**, and the app then opens with a
 keeps the session in memory only. The session ends when the operator locks the app or leaves it for a
 minute, and each unlock is a new sign-in.
 
+An extension can add pages, Security tabs and Data sources cards to the app, as it can to the web
+console. The app is built with the empty
+[`EXTENSION`](gh:android/operator/src/stub/java/com/dossiermd/operator/Stub.kt#EXTENSION) unless the
+Gradle property `dm.operatorExtension` names a folder with another one
+([ADR-0063](/adr/0063-public-core-in-two-repositories)).
+
 ### Feature flags
 
 Flags are the main way an operator shapes an install

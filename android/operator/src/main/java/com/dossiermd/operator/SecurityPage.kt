@@ -65,14 +65,23 @@ internal fun SecurityPage(page: PageScope) {
         Detail("Back to security", { found = null }) { FoundEntity(page, it) }
         return
     }
+    val extras = LocalExtension.current.securityTabs
+    val counts = extras.map { extra -> key(extra.label) { rememberLoad { extra.count?.invoke(page) ?: 0 } } }
     Column {
-        PrimaryScrollableTabRow(TABS.indexOf(tab), edgePadding = 8.dp) {
+        PrimaryScrollableTabRow((TABS + extras.map { it.label }).indexOf(tab), edgePadding = 8.dp) {
             TABS.forEach { Tab(it == tab, { chosen = it }, text = { Text(it) }) }
+            extras.forEachIndexed { index, extra ->
+                val count = counts[index].data?.takeIf { it > 0 }
+                Tab(extra.label == tab, { chosen = extra.label }, text = {
+                    Text(if (count == null) extra.label else "${extra.label} ($count)")
+                })
+            }
         }
         val show = { id: String -> alertId = id }
         val lookUp = { asking = true }
+        val extra = extras.indexOfFirst { it.label == tab }
         key(tab) {
-            PageBody {
+            if (extra >= 0) extras[extra].content(page, counts[extra]::reload) else PageBody {
                 when (tab) {
                     "Overview" -> Overview(page, show)
                     "Alerts" -> Alerts(page, filters, show, lookUp)

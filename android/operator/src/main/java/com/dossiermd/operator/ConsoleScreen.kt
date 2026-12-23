@@ -78,6 +78,11 @@ private val PAGES = listOf(
     ConsolePage("account", "Your account", Icons.Outlined.Person) { AccountPage(it) },
 )
 
+internal fun menu(extension: OperatorExtension) = extension.pages.fold(PAGES) { pages, extra ->
+    val at = pages.indexOfFirst { it.route == extra.after } + 1
+    pages.take(at) + extra.page + pages.drop(at)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConsoleScreen(open: OperatorState.Open, model: OperatorModel, prompt: FingerprintPrompt) {
@@ -88,7 +93,8 @@ internal fun ConsoleScreen(open: OperatorState.Open, model: OperatorModel, promp
     val page = remember(open) {
         PageScope(open.console, open.account, model.stepUp(open, prompt), snackbar, scope, model::lock)
     }
-    val pages = PAGES.filter { it.minRole == null || page.atLeast(it.minRole) }
+    val extension = LocalExtension.current
+    val pages = remember(extension) { menu(extension) }.filter { it.minRole == null || page.atLeast(it.minRole) }
     var route by remember { mutableStateOf(HOME) }
     val current = pages.first { it.route == route }
     var refreshes by remember { mutableIntStateOf(0) }

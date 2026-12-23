@@ -39,6 +39,12 @@ val hasReleaseSigning =
     !releaseKeystoreFile.isNullOrBlank() && !releaseKeystorePassword.isNullOrBlank() &&
         !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()
 
+// The pages that an extension adds (ADR-0063): the folder that -Pdm.operatorExtension names, with
+// `main` and `test` in it, or the empty registry in src/stub.
+val operatorExtension = (project.findProperty("dm.operatorExtension") as String?)?.takeIf { it.isNotBlank() }
+    ?.let { rootProject.file(it) }
+operatorExtension?.let { require(it.resolve("main").isDirectory) { "No operator extension at $it" } }
+
 // The design system and the JSON reader are the patient app's own files, compiled here as they are.
 // Each one is named, so nothing that handles a patient's data can slip into this app. A listed file
 // may only use what this list (or this module) also has.
@@ -110,10 +116,12 @@ android {
     sourceSets.getByName("main") {
         kotlin.directories.add("../licences/src/main/java")
         kotlin.directories.add(layout.buildDirectory.dir("generated/shared/java").get().asFile.path)
+        kotlin.directories.add(operatorExtension?.resolve("main")?.path ?: "src/stub/java")
         res.directories.add(layout.buildDirectory.dir("generated/shared/res").get().asFile.path)
     }
     sourceSets.getByName("test") {
         kotlin.directories.add(layout.buildDirectory.dir("generated/shared/testJava").get().asFile.path)
+        operatorExtension?.let { kotlin.directories.add(it.resolve("test").path) }
         resources.directories.add("../../tests/fixtures")
     }
     // The shared files read com.dossiermd.R and com.dossiermd.BuildConfig.
