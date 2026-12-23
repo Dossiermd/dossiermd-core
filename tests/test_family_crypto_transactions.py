@@ -60,6 +60,7 @@ async def db_session():
             "memberships",
             "family_members",
             "family_keys",
+            "family_key_changes",
             "audit_logs",
         )
     ]

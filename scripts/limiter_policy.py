@@ -1599,6 +1599,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         # Claiming a restored family erases the claimant's own, re-authenticated the same way.
         ("family_erase", "app.api.units.finish_family_claim", True),
         ("recovery_reissue", "app.api.units.reissue_unit_recovery_phrase", True),
+        # The family's keys change together with its recovery phrase.
+        ("recovery_reissue", "app.api.family_key_change.request_family_key_change", True),
         ("security_read", "app.api.passkeys.list_passkeys", False),
         ("security_read", "app.api.users.security_activity", False),
     )
@@ -3102,6 +3104,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         "app.api.opaque_auth.get_vault_keys",
         "app.api.units.list_member_public_keys",
         "app.api.units.get_unit_recovery_wrap",
+        "app.api.family_key_change.get_family_key_change",
     ):
         vk_admit = (
             read_ep,
