@@ -455,8 +455,7 @@ final class MainViewModel: ObservableObject {
             McpTokenState.clearAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
-            // This login's new recovery phrase, and the password it was asked for.
-            FamilyKeyChange.shared.forget()
+            // The password this login was asked for.
             VaultUnlockPrompt.shared.clear()
             self?.stopRecovery()
             self?.healthSyncTask?.cancel()

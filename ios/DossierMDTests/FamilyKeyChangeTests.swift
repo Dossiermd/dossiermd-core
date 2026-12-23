@@ -295,6 +295,38 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertNil(FamilyKeyChange.shared.ended)
     }
 
+    /// Neither is charged as a password attempt.
+    func testOldKeysOrAMissingSecretKeyAreRefusedBeforeThePassword() async throws {
+        var keys = try signIn()
+        keys.has_secret_key = true
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(keys)))
+        do {
+            try await fixture.repository.requestFamilyKeyChange(
+                familyId: family, email: OpaqueLoginStub.email, password: OpaqueLoginStub.password, secretKey: nil
+            ) { SecondFactor(totpCode: nil, passkey: nil) }
+            XCTFail("sent without the Secret Key")
+        } catch {
+            XCTAssertEqual(keyChangeRequestFailure(error), "This account also needs its Secret Key to confirm your password.")
+        }
+        RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(try vaultKeys(2))))
+        do { try await change(); XCTFail("sent with old keys") } catch {
+            XCTAssertEqual(keyChangeRequestFailure(error), KeyChangeCopy.PROMPT_BANNER)
+        }
+        XCTAssertEqual(VaultUnlockPrompt.shared.familyId, family)
+        XCTAssertNil(FamilyKeyChange.shared.pending)
+        XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/reauth/start"), 0)
+    }
+
+    func testSigningOutDropsThePhraseButAnEndingThatIsCalledOffKeepsIt() async throws {
+        try signIn()
+        RecoveryURLProtocol.route("/key-change", try status(nil))
+        try await change()
+        fixture.tokens.notifySessionEnding()
+        XCTAssertNotNil(FamilyKeyChange.shared.pending)
+        fixture.tokens.clear()
+        XCTAssertNil(FamilyKeyChange.shared.pending)
+    }
+
     func testAPublicKeyThatIsNotTheOwnersIsRefusedAndTheRecoveryCopyIsOnlyMadeWhenAsked() throws {
         let owner = "00000000-0000-4000-8000-0000000000b1"
         func build(_ roster: [MemberPublicKeyOut], _ pubRecovery: Data?) throws -> FamilyKeyChange.Made {

@@ -273,7 +273,7 @@ private struct OwnFamilyKeyChange: View {
         .loadTask(id: familyId, into: $vaultKeys) { try await repo.api.vaultKeys() }
         .followsKeyChange(repo, familyId, refresh: refresh, into: $state)
         .sheet(isPresented: $open) {
-            FamilyKeyChangeSheet(repo: repo, session: session, needsSecretKey: vaultKeys.value?.has_secret_key == true) {
+            FamilyKeyChangeSheet(repo: repo, session: session) {
                 open = false
                 asked += 1
             }
@@ -343,10 +343,11 @@ private struct NewFamilyPhraseSheet: View {
 private struct FamilyKeyChangeSheet: View {
     let repo: DossierMDRepository
     let session: Session
-    let needsSecretKey: Bool
     let onClose: () -> Void
     /// An unknown status asks for a passkey only once the server does (`reauth.learn`).
     @State private var twofa: LoadState<TwoFAStatus> = .loading
+    /// The request itself refuses without a Secret Key the account needs.
+    @State private var vaultKeys: LoadState<VaultKeysOut> = .loading
     @StateObject private var reauth = ReauthPasskeyState()
     @State private var password = ""
     @State private var secretKey = ""
@@ -354,6 +355,7 @@ private struct FamilyKeyChangeSheet: View {
     @State private var busy = false
     @State private var error: String?
 
+    private var needsSecretKey: Bool { vaultKeys.value?.has_secret_key == true }
     private var totpEnabled: Bool { twofa.value?.enabled == true }
     private var ready: Bool {
         !password.isEmpty
@@ -399,6 +401,7 @@ private struct FamilyKeyChangeSheet: View {
         .accessibilityIdentifier("keys.change.dialog")
         .interactiveDismissDisabled(busy)
         .loadTask(id: session.activeFamilyId, into: $twofa) { try await repo.api.twofaStatus() }
+        .loadTask(id: session.activeFamilyId, into: $vaultKeys) { try await repo.api.vaultKeys() }
         .reauthPasskeyUpFront(reauth, me: session.me, twoFactorEnabled: twofa.value?.enabled)
         .onDisappear { password = ""; secretKey = ""; code = "" }
     }

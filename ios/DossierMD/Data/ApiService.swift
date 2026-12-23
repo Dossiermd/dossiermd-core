@@ -526,6 +526,8 @@ class ApiService: @unchecked Sendable {
         if let held, let expected, held >= expected { return }
         try? tokens.withSessionGeneration(owner.generation) {
             VaultUnlockPrompt.shared.raise(familyId, neededEpoch: expected ?? (held ?? 0) + 1)
+            // The new keys may have come in since the first look.
+            if let now = VaultCustody.heldKeyEpoch(familyId) { VaultUnlockPrompt.shared.held(familyId, epoch: now) }
         }
     }
 

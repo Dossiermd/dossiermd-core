@@ -341,6 +341,13 @@ final class TokenStore: @unchecked Sendable {
     /// app lock and new tokens for the same person, so a long health upload still finishes for them.
     func loginGeneration() -> Int { mutation { loginCount } }
 
+    /// Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+    /// may already be the family's only one. Caller holds sessionMutationLock.
+    private func loginEnded() {
+        loginCount += 1
+        FamilyKeyChange.shared.forget()
+    }
+
     /// Runs [publish] only while [expected] is still the login; throws once it has ended.
     func withLogin(_ expected: Int, _ publish: () throws -> Void = {}) throws {
         try mutation {
@@ -1265,7 +1272,7 @@ final class TokenStore: @unchecked Sendable {
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
-        loginCount += 1
+        loginEnded()
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
@@ -1520,7 +1527,7 @@ final class TokenStore: @unchecked Sendable {
         mutation {
             reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
-            if sessionEnding { loginCount += 1 }
+            if sessionEnding { loginEnded() }
             record = nil
             VaultCustody.lockInMemory()
         }

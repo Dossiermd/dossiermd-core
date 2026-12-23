@@ -843,6 +843,14 @@ final class DossierMDRepository: @unchecked Sendable {
         let roster = try await rawApi.memberPublicKeys(familyId)
         var server = try await rawApi.vaultEpoch()
         guard let family = keys.family_keys?.first(where: { $0.family_id == familyId }) else { throw refusal }
+        if keys.has_secret_key, secretKey?.isEmpty != false {
+            throw OpaqueAccount.Refusal(message: "This account also needs its Secret Key to confirm your password.")
+        }
+        // Another owner changed the keys: this phone has to open the current ones first.
+        if (VaultCustody.heldKeyEpoch(familyId) ?? 0) < family.key_epoch {
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: family.key_epoch)
+            throw OpaqueAccount.Refusal(message: KeyChangeCopy.PROMPT_BANNER)
+        }
         // A family without a 72-hour copy does not gain one here.
         if server.pub_recovery?.isEmpty == true || !family.recovery_escrow_active || family.strict_tno {
             server.pub_recovery = nil
