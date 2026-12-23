@@ -11,6 +11,7 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { NetworkError } from "@/lib/api";
+import * as familyKeyChange from "@/lib/familyKeyChange";
 import { AppShell, CountBadge, NavRow } from "./AppShell";
 import { accents, paintedContrast, tokens } from "@/test/themeContrast";
 
@@ -114,12 +115,12 @@ function TestPage() {
   return <><PageHeader title={pathname} /><p>synthetic page</p><button onClick={() => navigate(-1)}>Back</button></>;
 }
 
-function renderShell(role = demoUnit.role, path: string | string[] = "/") {
+function renderShell(role = demoUnit.role, path: string | string[] = "/", logout = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={Array.isArray(path) ? path : [path]}>
-        <AuthContext.Provider value={{ user: demoMe, logout: vi.fn() } as never}>
+        <AuthContext.Provider value={{ user: demoMe, logout } as never}>
           <UnitContext.Provider
             value={{ units: [demoUnit], activeUnit: { ...demoUnit, role }, setActiveUnitId: vi.fn() }}
           ><FeatureFlagProvider>
@@ -388,6 +389,32 @@ describe("Inbox badge reads", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Switch person and account menu" })[0]);
     expect(await screen.findByRole("menuitem", { name: /Sign out/ })).toBeTruthy();
     await waitFor(() => expect(screen.queryAllByRole("menuitem", { name: /Send feedback/ })).toHaveLength(count));
+  });
+
+  it("asks before a sign-out deletes a new recovery phrase nobody has saved", async () => {
+    const pending = vi.spyOn(familyKeyChange, "pendingKeyChange")
+      .mockReturnValue({ familyId: demoUnit.id, attemptId: "a", recoveryPhrase: "alpha bravo", done: false });
+    const logout = vi.fn();
+    renderShell(undefined, "/", logout);
+    const signOut = async () => {
+      await userEvent.click(screen.getAllByRole("button", { name: "Switch person and account menu" })[0]);
+      await userEvent.click(await screen.findByRole("menuitem", { name: /Sign out/ }));
+    };
+    await signOut();
+    let dialog = await screen.findByRole("dialog", { name: "Sign out?" });
+    expect(within(dialog).getByText(familyKeyChange.KEY_CHANGE_COPY.sign_out)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(logout).not.toHaveBeenCalled();
+    await signOut();
+    dialog = await screen.findByRole("dialog", { name: "Sign out?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    expect(logout).toHaveBeenCalledOnce();
+    pending.mockReturnValue(null);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await signOut();
+    expect(logout).toHaveBeenCalledTimes(2);
+    pending.mockRestore();
   });
 
   it("never requests counts for a viewer", async () => {

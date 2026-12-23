@@ -25,6 +25,7 @@ from typing import Any, Protocol, cast
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.document import Document
 from app.models.record import MedicalRecord
@@ -304,7 +305,13 @@ async def commit_and_run_followups(session: AsyncSession) -> None:
             and state.key[1][0] in resource_ids
             and obj not in session.dirty
         ):
+            sealed = isinstance(obj, Document) and obj.filename_ciphertext is not None
+            names = (obj.filename, obj.display_name) if sealed else None
             await session.refresh(obj)
+            if names is not None:
+                # The columns hold a placeholder; keep the names this request sealed or opened.
+                set_committed_value(obj, "filename", names[0])
+                set_committed_value(obj, "display_name", names[1])
 
 
 def assert_followups_owned(session: AsyncSession) -> None:

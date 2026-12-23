@@ -576,6 +576,7 @@ private struct DevicesCardContent: View {
     let session: Session
     @StateObject private var state: DevicesHistoryState
     @ObservedObject private var offline = OfflineState.shared
+    @State private var unsent: String?
 
     init(vm: MainViewModel, session: Session, owner: DevicesHistoryOwner) {
         self.vm = vm
@@ -604,7 +605,8 @@ private struct DevicesCardContent: View {
         }
     }
 
-    /// The "Sign out everywhere?" message: what survives a sign-out, said only when it applies.
+    /// The "Sign out everywhere?" message: what survives a sign-out and what it deletes, said only
+    /// when it applies.
     private var signOutAllMessage: String {
         var message = "Every device — including this one — is signed out immediately. You'll need to sign in again."
         if session.flag("public_api"),
@@ -612,6 +614,7 @@ private struct DevicesCardContent: View {
             message += " This doesn't revoke your API keys — you can revoke them in Settings."
         }
         if session.flag("mcp_connector") { message += " " + SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE }
+        if let unsent { message += "\n\n" + unsent }
         return message
     }
 
@@ -648,7 +651,12 @@ private struct DevicesCardContent: View {
                     }
                 }
             }
-            Button { state.confirmAll = true } label: {
+            Button {
+                Task {
+                    unsent = await vm.signOutQueueLine()
+                    state.confirmAll = true
+                }
+            } label: {
                 Text("Sign out everywhere").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)

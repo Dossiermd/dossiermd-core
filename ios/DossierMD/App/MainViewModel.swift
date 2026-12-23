@@ -2514,13 +2514,16 @@ final class MainViewModel: ObservableObject {
     }
 
     /// What a sign-out would delete, said in the words every sign-out confirm shows
-    /// (`signOutConfirmCopy`), or nil when nothing waits. EVERY queued row counts, a refused or
-    /// unreadable one included, because signing out deletes them all (the queue lives under the
-    /// vault). Nonisolated, so opening and decrypting the queue file stays off the main thread.
+    /// (`KeyChangeCopy.SIGN_OUT`, `signOutConfirmCopy`), or nil when nothing waits: a family's new
+    /// recovery phrase that nobody has saved yet, and what the queue holds. EVERY queued row counts,
+    /// a refused or unreadable one included, because signing out deletes them all (the queue lives
+    /// under the vault). Nonisolated, so opening and decrypting the queue file stays off the main thread.
     /// Twin: Android `rememberQueuedWriteCount`.
     nonisolated func signOutQueueLine() async -> String? {
-        guard let queue = repo.offlineQueue() else { return nil }
-        return signOutConfirmCopy(await queue.open())
+        let unsent = signOutConfirmCopy(await repo.offlineQueue()?.open() ?? .empty)
+        let phrase = FamilyKeyChange.shared.pending == nil ? nil : KeyChangeCopy.SIGN_OUT
+        let lines = [phrase, unsent].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
     }
 
     /// Optional one-shot copy on the existing login-message channel (TWIN: Android logout).
