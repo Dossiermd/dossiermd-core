@@ -48,6 +48,26 @@ CASES = {
             str(uuid.uuid4())
         ),
     ),
+    "phone-options": (
+        "/phone/options",
+        "adminphone",
+        lambda: ({"credential_id": "A" * 43}, "credential:" + "A" * 43),
+    ),
+    "phone-pair-options": (
+        "/phone/pair/options",
+        "adminphonepair",
+        lambda: ({"email": EMAIL, "password": "x" * 16, "code": "A" * 43}, f"email:{EMAIL}"),
+    ),
+    "phone-pair-complete": (
+        "/phone/pair/complete",
+        "adminphonepair",
+        lambda: (
+            lambda cid: (
+                {"challenge_id": cid, "credential": {}, "label": "Phone"},
+                f"challenge:{cid}",
+            )
+        )(str(uuid.uuid4())),
+    ),
 }
 
 

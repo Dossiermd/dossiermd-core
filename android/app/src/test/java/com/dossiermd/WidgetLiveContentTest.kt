@@ -1,0 +1,145 @@
+package com.dossiermd
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import android.widget.TextView
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.appwidget.runComposition
+import androidx.test.core.app.ApplicationProvider
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.TokenPair
+import com.dossiermd.data.TokenStore
+import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.ui.FAMILY_ID
+import com.dossiermd.ui.FakeApi
+import com.dossiermd.ui.realApp
+import com.dossiermd.widget.WaterSnap
+import com.dossiermd.widget.WaterWidget
+import com.dossiermd.widget.WidgetSnapshot
+import com.dossiermd.widget.clearWidgets
+import com.dossiermd.widget.updateAllWidgets
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+/**
+ * A widget's content while its Glance session lives, composed by Glance itself.
+ *
+ * A session runs `provideGlance` once and stays up for most of a minute. A widget just added said
+ * "Unlock DossierMD" with no app lock set, and one already up kept its old figures after a refresh.
+ */
+@OptIn(ExperimentalGlanceApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class WidgetLiveContentTest {
+    private val api = FakeApi()
+    private val appContext: android.app.Application get() = ApplicationProvider.getApplicationContext()
+    private lateinit var tokens: TokenStore
+    private lateinit var context: Context
+    private var session: Job? = null
+    private val latest = AtomicReference<RemoteViews?>()
+
+    @Before fun setup() {
+        val repo = DossierMDRepository(api.service(), TokenStore(appContext), HealthConnectManager(appContext))
+        tokens = repo.tokens
+        runBlocking { tokens.save(TokenPair("access", "refresh")) }
+        val app = realApp(repo)
+        context = object : ContextWrapper(appContext) {
+            override fun getApplicationContext(): Context = app
+        }
+    }
+
+    @After fun teardown() {
+        session?.cancel()
+        api.stop()
+        runBlocking {
+            tokens.clear()
+            tokens.clearWidgetSnapshot()
+        }
+    }
+
+    private fun store(water: String) = runBlocking {
+        val now = System.currentTimeMillis()
+        tokens.setWidgetSnapshot(
+            WidgetSnapshot(
+                familyId = FAMILY_ID, memberId = "mem-1", syncedAt = now, readingsSyncedAt = now,
+                water = WaterSnap(loggedMl = 750, targetMl = 2000, display = water, unit = "2 L", quickAddMl = 200, quickAddLabel = "+200 ml"),
+            ).toJson(),
+        )
+    }
+
+    private fun compose() {
+        session = CoroutineScope(Dispatchers.Default).launch {
+            WaterWidget().runComposition(context, sizes = listOf(DpSize(140.dp, 140.dp)), state = emptyPreferences())
+                .collect { latest.set(it) }
+        }
+    }
+
+    private fun texts(view: View): List<String> = when (view) {
+        is TextView -> listOf(view.text.toString())
+        is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun shown(): String =
+        latest.get()?.let { texts(it.apply(appContext, FrameLayout(appContext))).joinToString("|") }.orEmpty()
+
+    private fun awaitShown(text: String) {
+        val until = System.nanoTime() + 15_000_000_000L
+        while (System.nanoTime() < until) {
+            ShadowLooper.idleMainLooper()
+            if (text in shown()) return
+            Thread.sleep(25)
+        }
+        throw AssertionError("expected \"$text\", the widget shows \"${shown()}\"")
+    }
+
+    @Test fun aLiveWidgetShowsItsFiguresFollowsARefreshAndHidesThemWhenClearedOrLocked() {
+        store("750 ml")
+        compose()
+        // First thing shown: the figure, not "Unlock DossierMD", because no app lock is set.
+        val until = System.nanoTime() + 15_000_000_000L
+        while (latest.get() == null && System.nanoTime() < until) { ShadowLooper.idleMainLooper(); Thread.sleep(25) }
+        assertTrue(shown(), "|750|" in shown())
+
+        store("900 ml")
+        runBlocking { updateAllWidgets(context) }
+        awaitShown("|900|")
+
+        // A sign-out or a duress PIN clears the snapshot: a widget still up must drop the figures too.
+        runBlocking { clearWidgets(context) }
+        awaitShown("Not synced today")
+        assertFalse(shown(), "|900|" in shown())
+
+        store("900 ml")
+        runBlocking { updateAllWidgets(context) }
+        awaitShown("|900|")
+
+        runBlocking {
+            tokens.enablePinLock("sealed", "duress")
+            tokens.setLockDueAtMs(System.currentTimeMillis())
+            updateAllWidgets(context)
+        }
+        awaitShown("Unlock DossierMD")
+        assertFalse(shown(), "|900|" in shown())
+    }
+}

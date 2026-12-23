@@ -175,6 +175,13 @@ final class AccountTakeoverClientTests: XCTestCase {
         XCTAssertEqual(notificationActionRoute(hold), "security")
         XCTAssertEqual(Reminders.title(for: hold), RESET_HOLD_TITLE)
         XCTAssertEqual(Reminders.body(for: hold), RESET_HOLD_NOTICE)
+        // The same row stands for a 72-hour recovery, and the system notification must say so.
+        for kind in ["recovery", "recovery_ready"] {
+            var recovery = hold
+            recovery.reset_hold_kind = kind
+            XCTAssertEqual(Reminders.title(for: recovery), "An account recovery is waiting")
+            XCTAssertEqual(Reminders.body(for: recovery), RESET_HOLD_NOTICE)
+        }
         XCTAssertTrue(isAllowedPendingRoute("security"))
         // Fixed copy keeps its words behind an armed app lock, like every account notice.
         XCTAssertEqual(reminderDeliveryText(lockArmed: true, kind: "share_used", title: SHARE_USED_TITLE, body: SHARE_USED_NOTICE).body, SHARE_USED_NOTICE)

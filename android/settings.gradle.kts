@@ -38,3 +38,6 @@ include(":app")
 // Wear OS companion — complications + a tile fed over the Data Layer by :app. Shares the
 // applicationId (a Data Layer requirement) but no code; see wear/build.gradle.kts.
 include(":wear")
+// The operator console's own app (ADR-0084). It compiles a short list of :app's design files;
+// see operator/build.gradle.kts.
+include(":operator")

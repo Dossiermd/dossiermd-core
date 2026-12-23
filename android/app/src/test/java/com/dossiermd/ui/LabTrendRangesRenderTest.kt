@@ -75,4 +75,18 @@ class LabTrendRangesRenderTest {
         compose.onAllNodesWithText(RANGES_DIFFER_NOTE).assertCountEquals(0)
         compose.onAllNodesWithText(PER_POINT_RANGES_SPOKEN).assertCountEquals(0)
     }
+
+    @Test fun everyLabelIsTheCollectionDayWithNoClockTime() {
+        val previous = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.timeZone = "America/New_York"
+            render(listOf(result("r1", earlier, 6.9, 3.5, 5.1), result("r2", later, 5.8, 3.5, 5.1)))
+            val axis = "Date axis ${fmtShortDate(earlier)} – ${fmtShortDate(later)}."
+            assertTrue(chartDescription().contains(axis))
+            compose.onNodeWithText("Latest 5.8 mmol/L · ${fmtDate(later)}", substring = false).assertExists()
+            compose.onNodeWithText("${fmtDate(earlier)} – ${fmtDate(later)}", substring = true).assertExists()
+        } finally {
+            DateFormatPrefs.timeZone = previous
+        }
+    }
 }

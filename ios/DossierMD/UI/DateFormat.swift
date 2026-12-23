@@ -112,6 +112,15 @@ func tempUnitLabel() -> String { TempUnitPrefs.unit == "f" ? "°F" : "°C" }
 func displayZone(_ context: FormatContext = DateFormatPrefs.context) -> TimeZone {
     TimeZone(identifier: context.timezone) ?? TimeZone(secondsFromGMT: 0)!
 }
+/// Noon on a civil day in the display zone: the instant of a chart point that stands for a whole
+/// day, so every date formatter names that day. Twins: web `civilNoonIso` (utils.ts) ↔ Android.
+func civilNoonIso(_ day: String, context: FormatContext = DateFormatPrefs.context) -> String {
+    guard let utc = parseIsoDate(day) else { return day }
+    var zoned = utcCalendar; zoned.timeZone = displayZone(context)
+    var c = utcCalendar.dateComponents([.year, .month, .day], from: utc); c.hour = 12
+    guard let noon = zoned.date(from: c) else { return day }
+    return ISO8601DateFormatter().string(from: noon)
+}
 func dayFirst(_ context: FormatContext = DateFormatPrefs.context) -> Bool { context.dateOrder == "dmy" }
 private var utcCalendar: Calendar {
     var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(secondsFromGMT: 0)!; return cal

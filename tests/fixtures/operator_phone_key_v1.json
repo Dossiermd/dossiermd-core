@@ -1,0 +1,39 @@
+{
+  "_": "What the operator app's phone key signs. The app builds these bytes; the server's own test authenticator builds the same ones.",
+  "seed": 11,
+  "origin": "https://admin.example.com:7402",
+  "credential_id": "N7jyIJKgMAWx1Ek_qmiLuU0g6gFyq7cIDeFheTWuC6k",
+  "public_key": {
+    "x": "3ed113b7883b4c590638379db0c21cda16742ed0255048bf433391d374bc21d1",
+    "y": "9099209accc4c8a224c843afa4f4c68a090d04da5e9889dae2f8eefce82a3740"
+  },
+  "creation_options": {
+    "challenge": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA",
+    "rp": {
+      "id": "admin.example.com"
+    }
+  },
+  "registration": {
+    "id": "N7jyIJKgMAWx1Ek_qmiLuU0g6gFyq7cIDeFheTWuC6k",
+    "rawId": "N7jyIJKgMAWx1Ek_qmiLuU0g6gFyq7cIDeFheTWuC6k",
+    "type": "public-key",
+    "response": {
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoicTgzdkVqUldlSkNyemU4U05GWjRrS3ZON3hJMFZuaVFxODN2RWpSV2VKQSIsIm9yaWdpbiI6Imh0dHBzOi8vYWRtaW4uZXhhbXBsZS5jb206NzQwMiIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVikEjTldPbAzi-21dsun6SFBTMBIN1OkPasOl_2y6BNaBxFAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDe48iCSoDAFsdRJP6poi7lNIOoBcqu3CA3hYXk1rguppQECAyYgASFYID7RE7eIO0xZBjg3nbDCHNoWdC7QJVBIv0MzkdN0vCHRIlggkJkgmszEyKIkyEOvpPTGigkNBNpemIna4vju_OgqN0A"
+    }
+  },
+  "request_options": {
+    "challenge": "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA",
+    "rpId": "admin.example.com"
+  },
+  "assertion": {
+    "id": "N7jyIJKgMAWx1Ek_qmiLuU0g6gFyq7cIDeFheTWuC6k",
+    "rawId": "N7jyIJKgMAWx1Ek_qmiLuU0g6gFyq7cIDeFheTWuC6k",
+    "type": "public-key",
+    "response": {
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoicTgzdkVqUldlSkNyemU4U05GWjRrS3ZON3hJMFZuaVFxODN2RWpSV2VKQSIsIm9yaWdpbiI6Imh0dHBzOi8vYWRtaW4uZXhhbXBsZS5jb206NzQwMiIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "authenticatorData": "EjTldPbAzi-21dsun6SFBTMBIN1OkPasOl_2y6BNaBwFAAAAAA",
+      "signature": "MEYCIQDXxd71wuLer4ytSqN29zZVOQ4f2Fkus9Je5A7lcW1AMgIhAMAe5HNH-onfpkF02zpgeiL3paJrMDZH_6vmzHg9-r3d"
+    }
+  }
+}

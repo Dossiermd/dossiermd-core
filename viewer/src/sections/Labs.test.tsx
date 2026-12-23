@@ -12,6 +12,7 @@ import { deliverFixtureArchive, resetArchive } from "~/test/archive";
 import { FIXTURES } from "~/test/fixtures";
 import { renderSection } from "~/test/render";
 import { PER_POINT_RANGES_SPOKEN, RANGES_DIFFER_NOTE, SOME_SUGGESTED_NOTE } from "@/lib/labs";
+import { setUserTimeZone } from "@/lib/utils";
 import { analyteSeries, LabPanelDetail, LabsIndex } from "./Labs";
 
 const [LIPID, HBA1C, EARLIER_LIPID] = FIXTURES.lab_panels;
@@ -342,6 +343,23 @@ describe("lab trend conversion and display", () => {
     expect(whiskers(document.body)).toHaveLength(1);
     expect(screen.getByText(RANGES_DIFFER_NOTE)).toBeTruthy();
     expect(screen.getByText("1 result in another unit is not shown.")).toBeTruthy();
+  });
+
+  it.each(["UTC", "America/New_York", "Pacific/Auckland"])("keeps a medication that starts or stops on an edge day in %s", (zone) => {
+    setUserTimeZone(zone);
+    try {
+      ingest(["lab_panels", 1, { rows: INR_PANELS }]);
+      const base = { ...FIXTURES.supplements[0], active: true };
+      ingest(["supplements", 1, { rows: [
+        { ...base, id: "edge-start", name: "Starts last day", started_on: "2026-01-02", ended_on: null, spans: undefined },
+        { ...base, id: "edge-stop", name: "Stops first day", started_on: "2025-12-01", ended_on: "2026-01-01", spans: undefined },
+      ] }]);
+      showPanel("inr-panel-1");
+      fireEvent.click(screen.getByRole("button", { name: "Inr" }));
+      const chart = document.body.textContent + [...document.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).join(" ");
+      expect(chart).toContain("Starts last day");
+      expect(chart).toContain("Stops first day");
+    } finally { setUserTimeZone(undefined); }
   });
 
   it.each(["mg/L", null])("uses the newest custom unit %s and excludes incompatible older units", (unit) => {

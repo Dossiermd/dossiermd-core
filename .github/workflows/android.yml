@@ -98,6 +98,7 @@ jobs:
           path: |
             android/app/build/reports/
             android/wear/build/reports/
+            android/operator/build/reports/
           if-no-files-found: ignore
 
   assemble:
@@ -136,6 +137,7 @@ jobs:
           path: |
             android/app/build/outputs/mapping/release/mapping.txt
             android/wear/build/outputs/mapping/release/mapping.txt
+            android/operator/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -165,8 +167,8 @@ jobs:
           # Not `tools`: see the lint job.
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      # Robolectric's android-all runtimes are Gradle dependencies used offline (app/wear
-      # build.gradle.kts); its own Maven fetch is off. cache-warm.yml leaves these three large jars
+      # Robolectric's android-all runtimes are Gradle dependencies used offline (each
+      # module's build.gradle.kts); its own Maven fetch is off. cache-warm.yml leaves these three large jars
       # out of the cache, so each shard downloads them from Google's mirror (settings.gradle.kts).
       # Evidence for the load-sensitive Compose timeouts: what the machine was doing when a
       # 20 s wait ran out. A sample every 15 s (load, memory, top CPU users) beside the test JVM's GC
@@ -192,7 +194,7 @@ jobs:
           # verifyRoborazziDebug runs testDebugUnitTest (which writes the JaCoCo execution data the
           # coverage job reports on) and compares the checked-in goldens against a fresh render. A
           # plain test run captures nothing, so this task is what makes the screenshots a gate rather
-          # than decoration. :wear's suite is small and runs whole in shard 1.
+          # than decoration. The :wear and :operator suites are small and run whole in shard 1.
           #
           # TWO Gradle runs, one after another, never one. Asked for together, Gradle (configuration
           # cache on) overlaps them: the 4 GB Kotlin daemon compiling the test sources beside the
@@ -203,8 +205,8 @@ jobs:
           tasks=":app:verifyRoborazziDebug"
           compile=":app:compileDebugUnitTestKotlin"
           if [ "$SHARD" = 1 ]; then
-            tasks="$tasks :wear:verifyRoborazziDebug"
-            compile="$compile :wear:compileDebugUnitTestKotlin"
+            tasks="$tasks :wear:verifyRoborazziDebug :operator:testDebugUnitTest"
+            compile="$compile :wear:compileDebugUnitTestKotlin :operator:compileDebugUnitTestKotlin"
           fi
           # Shard 1's new build-cache entries (the app compiled from this commit) go to the
           # coverage job, which then needs no compile of its own.
@@ -213,11 +215,11 @@ jobs:
           # No --build-cache here: several tests read files their task does not declare as inputs
           # (web twins, fonts), so a cached pass could outlive a change to what they check.
           ./gradlew --no-daemon "-Pdm.testShard=$SHARD/6" $tasks
-      # The build reruns a failed test once on CI (org.gradle.test-retry in app/ and wear/). List what
+      # The build reruns a failed test once on CI (org.gradle.test-retry in each module). List what
       # passed on retry (flaky) and what failed twice as annotations and in the job summary.
       - name: Report flaky tests (passed on retry)
         if: always()
-        run: python3 scripts/report_junit_flakes.py android/app/build/test-results android/wear/build/test-results
+        run: python3 scripts/report_junit_flakes.py android/app/build/test-results android/wear/build/test-results android/operator/build/test-results
       - name: Upload coverage data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -225,6 +227,7 @@ jobs:
           path: |
             android/app/build/outputs/unit_test_code_coverage/
             android/wear/build/outputs/unit_test_code_coverage/
+            android/operator/build/outputs/unit_test_code_coverage/
           if-no-files-found: error
           retention-days: 1
       - name: Collect this commit's build-cache entries
@@ -254,7 +257,9 @@ jobs:
             android/app/build/test-results/
             android/app/build/outputs/roborazzi/
             android/wear/build/reports/
+            android/operator/build/reports/
             android/wear/build/test-results/
+            android/operator/build/test-results/
             android/wear/build/outputs/roborazzi/
           if-no-files-found: ignore
 
@@ -295,7 +300,7 @@ jobs:
           mkdir -p ~/.gradle/caches/build-cache-1
           tar -xf "$RUNNER_TEMP/build-cache.tar" -C ~/.gradle/caches/build-cache-1
           # A JaCoCo .exec file is a sequence of sessions, so the shards' files concatenate into one.
-          for module in app wear; do
+          for module in app wear operator; do
             out="android/$module/build/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"
             mkdir -p "$(dirname "$out")"
             find "$DATA" -path "*/$module/build/outputs/unit_test_code_coverage/*" -name '*.exec' -print0 \
@@ -307,7 +312,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           # The tests ran in the shards: -x keeps Gradle from running them again over the merged data.
-          ./gradlew --no-daemon --build-cache createDebugUnitTestCoverageReport -x :app:testDebugUnitTest -x :wear:testDebugUnitTest
+          ./gradlew --no-daemon --build-cache createDebugUnitTestCoverageReport -x :app:testDebugUnitTest -x :wear:testDebugUnitTest -x :operator:testDebugUnitTest
       - name: Upload Android unit-test coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -315,4 +320,5 @@ jobs:
           path: |
             android/app/build/reports/coverage/test/debug/
             android/wear/build/reports/coverage/test/debug/
+            android/operator/build/reports/coverage/test/debug/
           if-no-files-found: error

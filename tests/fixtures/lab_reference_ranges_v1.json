@@ -11,6 +11,7 @@
     "range_unread_note": "We couldn't read this line in full. Check the value, unit, range and flag against the report.",
     "range_caveat": "Flags compare each value with the reference range recorded for that result. They are not a diagnosis.",
     "lab_dialog_intro": "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report.",
+    "collection_date_needed": "Add the date these results were collected.",
     "reference_band_label": "reference range",
     "suggested_band_label": "suggested range",
     "some_suggested_note": "These include suggested ranges, which were not printed on a report.",

@@ -22,7 +22,7 @@ import {
 } from "@/lib/labs";
 import type { BucketPoint } from "@/lib/rollup";
 import type { LabPanel, LabResult } from "@/lib/types";
-import { formatDate, titleCase } from "@/lib/utils";
+import { civilNoonIso, effectiveTimeZone, formatDate, isoDateInZone, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -220,10 +220,9 @@ function AnalyteTrend({
   const { rows: episodes } = useMemberRows("episodes", memberId);
   const exportedOn = useBoot()?.manifest.created_at;
   const lanes = useMemo(() => {
-    const stamps = series.points
-      .map((p) => Date.parse(p.measured_at))
-      .filter((n) => !Number.isNaN(n));
-    if (stamps.length === 0 || !exportedOn) return [];
+    if (series.points.length === 0 || !exportedOn) return [];
+    // Whole days: the lanes place a day at noon UTC, the points at noon in the archive's zone.
+    const days = series.points.map((p) => isoDateInZone(p.measured_at, effectiveTimeZone())).sort();
     return buildRegimenLanes(
       {
         supplements: supplements as RegimenSupplement[],
@@ -236,7 +235,7 @@ function AnalyteTrend({
           notes?: string | null;
         }[],
       },
-      { startMs: Math.min(...stamps), endMs: Math.max(...stamps) },
+      { startMs: Date.parse(`${days[0]}T00:00:00Z`), endMs: Date.parse(`${days[days.length - 1]}T23:59:59Z`) },
       { includePrivate: true, nowMs: Date.parse(exportedOn) },
     );
   }, [series.points, supplements, intakes, doses, episodes, exportedOn]);
@@ -272,6 +271,7 @@ function AnalyteTrend({
           refHigh={series.refHigh}
           refLabel={series.suggested ? SUGGESTED_BAND_LABEL : REFERENCE_BAND_LABEL}
           pointRanges={series.pointRanges}
+          dateOnly
           yLabel={series.unit ? `${label} (${series.unit})` : label}
           xLabel="Date"
           regimenLanes={lanes.length > 0 ? lanes : undefined}
@@ -340,7 +340,7 @@ export function analyteSeries(
       metric_type: "other",
       custom_metric: analyte,
       unit,
-      measured_at: `${panel.collected_on}T12:00:00.000Z`,
+      measured_at: civilNoonIso(panel.collected_on),
       value,
       value2: null,
       notes: result.notes ?? null,

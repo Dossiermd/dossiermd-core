@@ -429,6 +429,7 @@ enum Reminders {
         case "sharing_policy": return SHARING_POLICY_TITLE
         // A supply alert names no item and no date: nothing about the regimen on a lock screen.
         case "supply_low", "supply_out": return supplyOsTitle(n.kind)
+        case "security_reset_hold": return resetHoldNotice(n.reset_hold_kind, nil).title
         default: return securityNoticeCopy(n.kind)?.title ?? n.title ?? "Reminder"
         }
     }

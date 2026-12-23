@@ -27,6 +27,7 @@ class StrictModeToggleTest {
     private inner class Server(private val challenges: Boolean = true) {
         val sent = mutableListOf<StrictTnoIn>()
         var sealed = 0
+        var unlocks = 0
 
         fun out(body: StrictTnoIn, ke2: String? = null) = StrictTnoOut(
             family_id = body.family_id,
@@ -50,7 +51,7 @@ class StrictModeToggleTest {
                 password = password,
                 hasSecretKey = false,
                 currentSecretKey = "",
-                keysUnlocked = { unlocked },
+                unlockKeys = { unlocks++; unlocked },
                 challenge = { body ->
                     sent += body
                     out(body, if (challenges) TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(body.rebind_ke1!!))) else null)
@@ -89,7 +90,7 @@ class StrictModeToggleTest {
         var built = 0
         changeStrictMode(
             familyId = familyId, nextStrict = true, email = email, password = "right-password",
-            hasSecretKey = false, currentSecretKey = "", keysUnlocked = { true },
+            hasSecretKey = false, currentSecretKey = "", unlockKeys = { true },
             challenge = { body ->
                 sent += body
                 StrictTnoOut(
@@ -124,7 +125,7 @@ class StrictModeToggleTest {
         val order = mutableListOf<String>()
         changeStrictMode(
             familyId = familyId, nextStrict = false, email = email, password = "right-password",
-            hasSecretKey = false, currentSecretKey = "", keysUnlocked = { true },
+            hasSecretKey = false, currentSecretKey = "", unlockKeys = { true },
             challenge = { body ->
                 order += "challenge"
                 server.out(body, TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(body.rebind_ke1!!))))
@@ -156,7 +157,7 @@ class StrictModeToggleTest {
             changeStrictMode(
                 familyId = familyId, nextStrict = true, email = email, password = "right-password",
                 hasSecretKey = true, currentSecretKey = "DM3-AAAAAA-AAAAAA-AAAAAA-AAAAAA",
-                keysUnlocked = { true },
+                unlockKeys = { true },
                 challenge = { body ->
                     StrictTnoOut(
                         familyId, false, false, true,
@@ -171,9 +172,51 @@ class StrictModeToggleTest {
         assertEquals("Incorrect current password or Secret Key.", failure?.message)
     }
 
-    /** Re-enabling recovery with the keys locked on this device used to
-     *  send the change with no recovery copy. It is now refused before anything is sent. */
-    @Test fun reEnablingRecoveryWithLockedKeysIsRefusedBeforeAnythingIsSent() = runBlocking {
+    /** Locked keys are opened in place, before the copy is sealed; the person is not sent away to
+     *  sign in again. Turning strict mode ON needs no keys and opens none. */
+    @Test fun reEnablingRecoveryUnlocksTheKeysFirstAndCompletes() = runBlocking {
+        val order = mutableListOf<String>()
+        val server = Server()
+        changeStrictMode(
+            familyId = familyId, nextStrict = false, email = email, password = "right-password",
+            hasSecretKey = false, currentSecretKey = "",
+            unlockKeys = { order += "unlock"; true },
+            challenge = { body ->
+                order += "challenge"
+                server.out(body, TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(body.rebind_ke1!!))))
+            },
+            sealRecoveryCopy = { order += "seal"; "sealed-copy" },
+            apply = { body ->
+                order += "apply"
+                assertEquals("sealed-copy", body.recovery_hsm_wrapped)
+                server.out(body)
+            },
+        )
+        assertEquals(listOf("unlock", "seal", "challenge", "apply"), order)
+
+        server.change(nextStrict = true, password = "right-password")
+        assertEquals(0, server.unlocks)
+    }
+
+    @Test fun aWrongPasswordFoundWhileUnlockingReadsLikeOneInTheExchange() = runBlocking {
+        val server = Server()
+        val failure = runCatching {
+            changeStrictMode(
+                familyId = familyId, nextStrict = false, email = email, password = "wrong-password",
+                hasSecretKey = false, currentSecretKey = "",
+                unlockKeys = { throw com.dossiermd.security.OpaqueAccount.WrongPasswordException() },
+                challenge = { body -> server.sent += body; server.out(body) },
+                sealRecoveryCopy = { error("sealed without keys") },
+                apply = { error("the change was sent without a proof") },
+            )
+        }.exceptionOrNull()
+        assertEquals("Incorrect current password.", failure?.message)
+        assertTrue("no second attempt may be started", server.sent.isEmpty())
+    }
+
+    /** Re-enabling recovery with keys that cannot be opened here used to
+     *  send the change with no recovery copy. It is refused before anything is sent. */
+    @Test fun reEnablingRecoveryWithKeysThatStayLockedIsRefusedBeforeAnythingIsSent() = runBlocking {
         val server = Server()
         val failure = runCatching {
             server.change(nextStrict = false, password = "right-password", unlocked = false)
@@ -202,7 +245,7 @@ class StrictModeToggleTest {
         val unavailable = runCatching {
             changeStrictMode(
                 familyId = familyId, nextStrict = false, email = email, password = "right-password",
-                hasSecretKey = false, currentSecretKey = "", keysUnlocked = { true },
+                hasSecretKey = false, currentSecretKey = "", unlockKeys = { true },
                 challenge = { body -> started = true; server.out(body) },
                 sealRecoveryCopy = { throw StrictModeRecoveryException(STRICT_RECOVERY_UNAVAILABLE) },
                 apply = { error("the change was sent without a recovery copy") },
