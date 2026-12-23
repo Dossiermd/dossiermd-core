@@ -185,8 +185,8 @@ in [`app/services/ratelimit.py`](gh:app/services/ratelimit.py), backed by Redis.
 
 If someone is guessing at an account, its delays would slow the owner as well. The owner can ask
 for a sign-in link or code by email (`POST /auth/signin-link/request`). It admits one password
-attempt outside that account's failure ledger. It proves the inbox and nothing more: the password,
-and any second factor, are still required.
+attempt without that delay; a wrong password still counts as a failure. It proves the inbox and
+nothing more: the password, and any second factor, are still required.
 
 ## Sessions, refresh and revocation
 

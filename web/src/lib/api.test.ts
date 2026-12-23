@@ -2200,6 +2200,23 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     }
   });
 
+  it("sends a mailed code's grant with the first step of the sign-in", async () => {
+    const epoch = await signedEpoch();
+    setServerKeyConfirmHandler(() => true);
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+    const proof = { preauth_nonce: "nonce", attempt_grant: "grant" };
+    await expect(api.opaqueLogin({ email: "ada@example.com", password: "pw", proof })).rejects.toMatchObject({ status: 401 });
+    await expect(api.opaqueLogin({ email: "ada@example.com", password: "pw" })).rejects.toMatchObject({ status: 401 });
+    const starts = (fetchMock.mock.calls as [string, RequestInit][])
+      .filter(([url]) => url.endsWith("/auth/opaque/login/start"))
+      .map(([, init]) => JSON.parse(String(init.body)));
+    expect(starts).toEqual([
+      { email: "ada@example.com", ke1: expect.any(String), ...proof },
+      { email: "ada@example.com", ke1: expect.any(String) },
+    ]);
+  });
+
   it("refuses a sign-in before it sends anything when the server's keys cannot be verified", async () => {
     const credentials = { email: "ada@example.com", password: "pw" };
     // 1. The check cannot be completed (no usable epoch): the fixed sentence, shared with iOS.

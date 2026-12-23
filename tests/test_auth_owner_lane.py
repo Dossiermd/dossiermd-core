@@ -13,7 +13,9 @@ from sqlalchemy import select
 
 import app.db as db
 from app.models.user import User
+from app.security.opaque import b64u_encode
 from app.services import ratelimit as admission
+from tests import test_tno_account_support as tno
 from tests.session_cases import issue_access
 from tests.test_devices import PASSWORD, _register
 
@@ -191,11 +193,12 @@ async def test_saturated_guesses_do_not_block_owner_password(
     assert account_key not in memory_auth_policy.failures
 
 
-async def test_owner_wrong_password_spends_exactly_one_attempt(client, mail):
+async def test_owner_wrong_password_spends_exactly_one_attempt(client, mail, memory_auth_policy):
     await _register(client, EMAIL)
     proof = await exchanged(client, (await issued(client, mail))[0])
     wrong = await client.post("/auth/login", json={"email": EMAIL, "password": "wrong", **proof})
     assert wrong.status_code == 401
+    assert memory_auth_policy.failures[admission.auth_account_key(EMAIL)]["count"] == 1
     retry = await client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD, **proof})
     assert retry.status_code == 400
 
@@ -338,10 +341,10 @@ async def test_reauth_owner_grant_is_session_bound_and_still_checks_password(
 async def test_owner_finish_store_loss_returns_no_session(client, mail, monkeypatch):
     await _register(client, EMAIL)
     proof = await exchanged(client, (await issued(client, mail))[0])
-    from app.api import auth
+    from app.api import opaque_auth
 
     monkeypatch.setattr(
-        auth, "auth_finish", AsyncMock(side_effect=admission.security_store_unavailable())
+        opaque_auth, "auth_finish", AsyncMock(side_effect=admission.security_store_unavailable())
     )
     response = await client.post(
         "/auth/login", json={"email": EMAIL, "password": PASSWORD, **proof}
@@ -439,18 +442,17 @@ async def test_random_grant_probe_pays_network_before_account_lookup(
 ):
     from starlette.requests import Request
 
-    from app.api import auth
-    from app.schemas import LoginRequest
+    from app.api import opaque_auth
 
     session = AsyncMock()
     session.scalar.side_effect = AssertionError("random grant reached account lookup")
     denied = AsyncMock(side_effect=HTTPException(429, "paced", headers={"Retry-After": "60"}))
     monkeypatch.setattr(admission, "network_guess_admit", denied)
     with pytest.raises(HTTPException) as caught:
-        await auth.login(
-            LoginRequest(
+        await opaque_auth.opaque_login_start(
+            opaque_auth.OpaqueLoginStartIn(
                 email=EMAIL,
-                password=PASSWORD,
+                ke1=b64u_encode(tno.proof_start(PASSWORD, EMAIL).ke1),
                 attempt_grant=secrets.token_urlsafe(32),
                 preauth_nonce=secrets.token_urlsafe(32),
             ),
@@ -460,6 +462,115 @@ async def test_random_grant_probe_pays_network_before_account_lookup(
         )
     assert caught.value.status_code == 429
     session.scalar.assert_not_called()
+
+
+@pytest.mark.foundation_redis
+async def test_real_redis_a_mailed_code_admits_one_waiting_sign_in(
+    client, real_auth_redis, monkeypatch, mail
+):
+    """Issue 1029: the grant goes with the first step, and the ceremony carries its admission to
+    the second, however many guesses arrive before and in between."""
+    from app.config import get_settings
+    from app.deps import get_redis
+    from app.main import app
+
+    monkeypatch.setattr(get_settings(), "client_ip_mode", "direct")
+    monkeypatch.setitem(app.dependency_overrides, get_redis, lambda: real_auth_redis)
+    email = f"owner-{uuid.uuid4().hex}@example.com"
+    await tno.register(client, email=email, password=PASSWORD)
+    ledger = f"auth:v1:fail:{admission.auth_account_key(email)}"
+
+    async def guessed() -> None:
+        ready = int((await real_auth_redis.time())[0]) * 1000 + 600_000
+        await real_auth_redis.hset(ledger, mapping={"failures": 20, "ready_at_ms": ready})
+        await real_auth_redis.expire(ledger, 900)
+
+    async def start(password: str, **proof):
+        state = tno.proof_start(password, email)
+        response = await client.post(
+            "/auth/opaque/login/start",
+            json={"email": email, "ke1": b64u_encode(state.ke1), **proof},
+        )
+        return state, response
+
+    async def finish(state, started):
+        body = started.json()
+        return await client.post(
+            "/auth/opaque/login/finish",
+            json={
+                "ceremony_id": body["ceremony_id"],
+                "ke3": tno.proof_finish(state, body["ke2"]),
+            },
+        )
+
+    proof = await exchanged(client, (await issued(client, mail, email=email))[0])
+    await guessed()
+    assert (await start(PASSWORD))[1].status_code == 429
+    state, started = await start(PASSWORD, **proof)
+    assert started.status_code == 200, started.text
+    # Charged like any other attempt, and the grant is spent.
+    assert await real_auth_redis.hget(ledger, "failures") == b"21"
+    assert (await start(PASSWORD, **proof))[1].status_code == 400
+    await guessed()
+    signed = await finish(state, started)
+    assert signed.status_code == 200, signed.text
+    assert signed.json()["access_token"]
+    assert not await real_auth_redis.exists(ledger)
+    again = await finish(state, started)  # one ceremony, one attempt
+    assert again.status_code == 401, again.text
+
+
+async def test_a_sign_in_start_needs_both_halves_of_a_grant_of_its_own_address(client, mail):
+    other = "owner-lane-other@example.com"
+    await tno.register(client, email=EMAIL, password=PASSWORD)
+    await tno.register(client, email=other, password=PASSWORD)
+    proof = await exchanged(client, (await issued(client, mail))[0])
+    ke1 = b64u_encode(tno.proof_start(PASSWORD, EMAIL).ke1)
+
+    async def start(email, body):
+        return await client.post(
+            "/auth/opaque/login/start", json={"email": email, "ke1": ke1, **body}
+        )
+
+    for half in proof:
+        assert (await start(EMAIL, {half: proof[half]})).status_code == 422
+    # Someone else's address and an unknown one get the same refusal, and spend nothing.
+    refusals = [await start(address, proof) for address in (other, "nobody-here@example.com")]
+    assert [r.status_code for r in refusals] == [400, 400]
+    assert refusals[0].json() == refusals[1].json()
+    signed, _ = await tno.login(client, email=EMAIL, password=PASSWORD, proof=proof)
+    assert signed.status_code == 200, signed.text
+
+
+@pytest.mark.parametrize("ends", ["credential change", "grant expiry"])
+async def test_an_admitted_sign_in_ends_with_its_authority_between_its_steps(
+    client, mail, memory_auth_policy, ends
+):
+    await tno.register(client, email=EMAIL, password=PASSWORD)
+    proof = await exchanged(client, (await issued(client, mail))[0])
+    state = tno.proof_start(PASSWORD, EMAIL)
+    started = await client.post(
+        "/auth/opaque/login/start",
+        json={"email": EMAIL, "ke1": b64u_encode(state.ke1), **proof},
+    )
+    assert started.status_code == 200, started.text
+    if ends == "grant expiry":
+        memory_auth_policy.advance(301)
+    else:
+        async with db.SessionLocal() as session:
+            user = await session.scalar(select(User).where(User.email == EMAIL))
+            user.token_version += 1
+            await session.commit()
+    finished = await client.post(
+        "/auth/opaque/login/finish",
+        json={
+            "ceremony_id": started.json()["ceremony_id"],
+            "ke3": tno.proof_finish(state, started.json()["ke2"]),
+        },
+    )
+    # Never a wait: the exchange is spent, so only a new code helps.
+    assert finished.status_code == 400, finished.text
+    assert finished.json()["detail"] == "This sign-in proof is invalid or has expired."
 
 
 @pytest.mark.foundation_redis

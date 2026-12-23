@@ -6455,9 +6455,13 @@ data class OpaqueRegisterFinishIn(
     override fun toString() = "OpaqueRegisterFinishIn([redacted])"
 }
 
+/** [attempt_grant] + [preauth_nonce]: a mailed code's admission for this one attempt. It replaces
+ *  the account's wait, never the password or the second factor. */
 data class OpaqueLoginStartIn(
     val email: String,
     val ke1: String,
+    val preauth_nonce: String? = null,
+    val attempt_grant: String? = null,
 )
 
 data class OpaqueLoginStartOut(
