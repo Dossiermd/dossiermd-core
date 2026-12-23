@@ -211,7 +211,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`, as percent-encoded UTF-8), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 
@@ -220,7 +220,8 @@ MAGIC "DMARC1\0\0" (8 bytes) || salt (16) || nonce prefix (4) || frame*
 frame = length (4 bytes, big-endian) || AES-256-GCM ciphertext of up to 1 MiB of the ZIP
 ```
 
-- The key is Argon2id over the UTF-8 passphrase with time cost 3, 64 MiB memory, parallelism 4 and a 32-byte output.
+- The passphrase is normalized first: Unicode NFKC, then curly quotes and guillemets become `'` or `"`, and an en or em dash becomes `--`, because phones make those changes while someone types. Nothing is trimmed, and capital letters count.
+- The key is Argon2id over the UTF-8 of that text with time cost 3, 64 MiB memory, parallelism 4 and a 32-byte output.
 - Frame *n* uses the nonce `prefix || n` (8-byte big-endian counter) and the associated data `n (8 bytes) || final (1 byte)`, where `final` is 1 only on the last frame. A truncated, reordered or extended file fails to decrypt.
 
 ## Readable JSON export

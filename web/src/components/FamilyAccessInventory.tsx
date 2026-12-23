@@ -397,7 +397,7 @@ function MembershipRow({
   // The avatar + name link to that person's profile page when they have one.
   const identity = (
     <>
-      <GeneratedAvatar name={m.display_name} className="size-10 text-sm" />
+      <GeneratedAvatar name={m.display_name} className="size-10 text-sm" decorative />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-sm font-semibold">
           {m.display_name}
