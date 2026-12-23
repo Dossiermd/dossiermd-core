@@ -1285,7 +1285,7 @@ describe("workout length corrections", () => {
   it("trusts a live clock up to three hours, then needs a typed length within it", () => {
     for (const [elapsed, typed, seconds] of [
       [2400, "", 2400], [10800, "", 10800], [10801, "", null], [82800, "40", 2400], [82800, "1:02:10", 3730],
-      [12630, "3:30", 12600], [82800, "45:30", null],
+      [12630, "3:30", 12600], [82800, "1:15 ", 4500], [82800, "45:30", null],
       [82800, "23:00:00", 82800], [82800, "23:00:01", null], [82800, "0", null], [82800, "abc", null],
     ] as const) expect(liveWorkoutSeconds(elapsed, typed), `${elapsed} ${typed}`).toBe(seconds);
     expect(realLengthPrompt(83100)).toBe("The clock ran for 23h 5m. How long was the workout?");

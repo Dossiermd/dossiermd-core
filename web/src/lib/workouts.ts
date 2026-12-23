@@ -1042,7 +1042,7 @@ export const realLengthPrompt = (elapsedSeconds: number): string =>
  *  three hours "3:30" means hours, and a mm:ss reading would save minutes. */
 export function liveWorkoutSeconds(elapsedSeconds: number, typed: string): number | null {
   if (elapsedSeconds <= LIVE_CLOCK_CHECK_SECONDS) return elapsedSeconds;
-  const seconds = parseMinSec(typed.split(":").length === 2 ? `${typed}:00` : typed);
+  const seconds = parseMinSec(typed.split(":").length === 2 ? `${typed.trim()}:00` : typed);
   return seconds != null && seconds > 0 && seconds <= elapsedSeconds ? seconds : null;
 }
 

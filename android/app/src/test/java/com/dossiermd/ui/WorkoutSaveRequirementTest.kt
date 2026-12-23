@@ -30,6 +30,7 @@ class WorkoutSaveRequirementTest {
         assertEquals(null, liveWorkoutSeconds(10801, ""))
         assertEquals(2400L, liveWorkoutSeconds(82800, "40"))
         assertEquals(12600L, liveWorkoutSeconds(12630, "3:30"))
+        assertEquals(4500L, liveWorkoutSeconds(82800, "1:15 "))
         assertEquals(null, liveWorkoutSeconds(82800, "45:30"))
         assertEquals(3730L, liveWorkoutSeconds(82800, "1:02:10"))
         assertEquals(82800L, liveWorkoutSeconds(82800, "23:00:00"))
