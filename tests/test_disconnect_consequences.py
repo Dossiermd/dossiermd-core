@@ -390,6 +390,16 @@ async def test_disconnect_publishes_cross_family_resources_to_both_families(clie
 
 
 @pytest.mark.asyncio
+async def test_keeping_people_publishes_my_own_relationships(client, bus):
+    a_token, a_unit, _, _, b_unit, _, conn_id = await _linked_families(client, "pub-rel")
+    bus.events.clear()
+    r = await client.post(f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(a_token))
+    assert r.status_code == 200, r.text
+    assert (a_unit, "relationships") in bus.events
+    assert (b_unit, "relationships") not in bus.events
+
+
+@pytest.mark.asyncio
 async def test_disconnect_audit_reason_records_every_consequence(client):
     a_token, a_unit, ann, b_token, b_unit, _, conn_id = await _linked_families(client, "audit")
     await _share(client, a_token, a_unit, ann, b_unit)

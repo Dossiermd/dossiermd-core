@@ -192,6 +192,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var notKept by remember { mutableStateOf<String?>(null) }
     // The write may have been saved, so closing its dialog reads the list again.
     var recheck by remember { mutableStateOf(false) }
     fun dismiss(hide: () -> Unit) {
@@ -203,6 +204,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
         if (busy) return
         busy = true
         error = null
+        notKept = null
         scope.launch {
             try { block(); onSuccess(); refresh++ }
             catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE; recheck = true }
@@ -235,6 +237,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
     val acceptedCount = rows.count { it.status == "accepted" }
     ScreenColumn("Connections", eyebrow = "More · Sharing", onBack = onBack, intro = conns?.getOrNull()?.let { "$incomingCount waiting on you · $acceptedCount in place" }) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+        LinksNotKeptNotice(notKept)
         if (conns?.isFailure == true) TextButton(onClick = { refresh++ }) { Text("Retry connections") }
         ListState(conns, empty = "No connections yet.") { list ->
             val incoming = list.filter { it.status == "pending" && it.direction == "incoming" }
@@ -301,7 +304,10 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     onDismiss = { dismiss { showDisconnect = false } },
                                     busy = busy, error = error,
                                     onConfirm = { mode, revokeShares ->
-                                        act(onSuccess = { showDisconnect = false }) { repo.api.revokeConnection(c.id, mode, revokeShares) }
+                                        act(onSuccess = { showDisconnect = false }) {
+                                            val ended = repo.api.revokeConnection(c.id, mode, revokeShares)
+                                            notKept = linksNotKeptMessage(ended.relationships_not_kept)
+                                        }
                                     },
                                 )
                             }
@@ -698,6 +704,23 @@ private fun ConnHeader(c: ConnectionOut) {
     )
 }
 
+// What keeping a disconnected family's people could not keep.
+// TWIN: web lib/disconnect.ts ↔ iOS Screens/ConnectionsScreen.swift. Change together.
+internal fun keptNamesNote(family: String): String =
+    "A name we can't read becomes \"Relative from $family\" until you change it."
+
+/** Null when every family link came along. */
+internal fun linksNotKeptMessage(count: Int): String? =
+    if (count > 0) {
+        "$count family ${if (count == 1) "link" else "links"} couldn't be kept. Check how the people in your tree are related."
+    } else null
+
+/** That message on the page a disconnect was made from. */
+@Composable
+internal fun LinksNotKeptNotice(message: String?) {
+    message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+}
+
 /**
  * Disconnect from an accepted connection, with a choice — PRESERVE (copy their
  * people into your tree as managed members so the family history survives) or
@@ -729,7 +752,8 @@ internal fun DisconnectDialog(
                     selected = mode == "preserve",
                     title = "Keep their people in my tree",
                     body = "Copy ${connection.other_family_name}'s relatives into your tree as " +
-                        "managed people, so your family history survives.",
+                        "managed people, so your family history survives. " +
+                        keptNamesNote(connection.other_family_name),
                     enabled = !busy,
                     onClick = { mode = "preserve" },
                 )
