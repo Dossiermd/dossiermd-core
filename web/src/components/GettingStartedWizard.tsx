@@ -681,7 +681,7 @@ function RecordStepForm({ familyId, self, onDone, renderContent = (form) => form
   // A listed condition/allergy is stored coded, exactly as the main Add-record dialog does.
   const buildBody = () => recordCreateBody(value, self.id);
   // A medication is saved as a real one, by the same step the goals add (MedicationStep). Its form
-  // stays mounted here, above the dialog, so "Leave" cannot drop its frozen save (FollowUpHost).
+  // stays mounted here, above the dialog, so "Leave form" cannot drop its frozen save (FollowUpHost).
   const isMedication = value.type === "medication";
   const offered = useFeatureFlags()("medications") || isMedication
     ? ONBOARD_RECORD_TYPES : ONBOARD_RECORD_TYPES.filter((t) => t !== "medication");
@@ -1331,7 +1331,7 @@ export function GettingStartedWizard({
     <StarterSavedContext.Provider value={getSaved}>
     <StarterDocumentContext.Provider value={docCtx}>
     {/* A follow-up step stays mounted here, above the dialog, and shows inside it (FollowUpHost),
-        so "Leave" cannot drop its frozen save body or idempotency key. */}
+        so "Leave form" cannot drop its frozen save body or idempotency key. */}
     {followKey && self && (
       <FollowUpHost key={`${ownerScope}:${generation}:${followKey}`} container={followSlot}>
         <FollowUpForm stepKey={followKey} familyId={familyId ?? ""} self={self} onDone={advance} />

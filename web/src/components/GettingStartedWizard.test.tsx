@@ -562,7 +562,7 @@ describe("GettingStartedWizard record step, Medication", () => {
     // Another type now would drop the only copy of the unconfirmed save.
     expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
